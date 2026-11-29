@@ -34,7 +34,6 @@ static GROUPS: [VoicegroupRoot; 2] = [
     group("audio/voicegroup/pred", PRED, 0, 3),
     group("audio/voicegroup/alias", ALIAS, 2, 1),
 ];
-/// A song playing through the alias group.
 static SELECTING_ALIAS: [SongRoot; 1] = [song(ALIAS)];
 
 const fn song(voicegroup: u32) -> SongRoot {

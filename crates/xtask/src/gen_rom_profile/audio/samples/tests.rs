@@ -16,8 +16,8 @@ fn pcm() -> Vec<u8> {
 /// retained interpolation guard `wav.rs` always keeps (module docs).
 const GUARD_SAMPLE: u8 = 0xA5;
 
-/// `data` with [`GUARD_SAMPLE`] appended, matching the buffer `wav.rs`
-/// and the ROM importer both retain past the logical sample count.
+/// `data` with [`GUARD_SAMPLE`] appended: the buffer `wav.rs` and the ROM
+/// importer both retain past the logical sample count.
 fn with_guard(data: &[u8]) -> Vec<u8> {
     let mut out = data.to_vec();
     out.push(GUARD_SAMPLE);
@@ -259,9 +259,8 @@ fn a_programmable_wave_payload_with_trailing_bytes_is_rejected() {
 
 #[test]
 fn a_programmable_wave_payload_with_a_malformed_length_is_rejected() {
-    // Short payloads were already refused by the raw slice; this pins that
-    // refusal through the canonical decoder (the oversized case is the
-    // trailing-bytes test, which is the regression).
+    // The canonical decoder refuses short payloads; the oversized case is the
+    // trailing-bytes test above.
     let mut payload = programmable_wave_payload();
     payload.pop();
     assert_wave_entry_shape("wave-truncated", payload, &WAVE_TABLE);

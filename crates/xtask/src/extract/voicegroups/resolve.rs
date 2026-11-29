@@ -35,14 +35,10 @@ use super::parser::{
 };
 use super::{IndexedLinkOrderItem, VOICE_SLOT_COUNT};
 
-/// Pack id prefix of a `DirectSound` sample, ahead of the sample's name.
 pub(in crate::extract) const DIRECT_SOUND_ID_PREFIX: &str = "audio/sample/direct-sound/";
-/// Pack id prefix of a programmable-wave sample, ahead of its two-digit number.
 pub(in crate::extract) const PROGRAMMABLE_WAVE_ID_PREFIX: &str = "audio/sample/programmable-wave/";
 
-/// Assembler symbol prefix of a `DirectSound` sample, ahead of the sample's name.
 pub(in crate::extract) const DIRECT_SOUND_SYMBOL_PREFIX: &str = "DirectSoundWaveData_";
-/// Assembler symbol prefix of a programmable-wave sample, ahead of its number.
 pub(in crate::extract) const PROGRAMMABLE_WAVE_SYMBOL_PREFIX: &str = "ProgrammableWaveData_";
 
 /// One fully-resolved voicegroup slot: every reference (sample, child

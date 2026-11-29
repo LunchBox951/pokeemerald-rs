@@ -114,8 +114,6 @@ pub(super) fn plan_song(
     })
 }
 
-/// The pack song `song_id`, decoded.
-///
 /// # Errors
 ///
 /// The pack-entry errors, or [`GenRomProfileError::EntryShape`] naming

@@ -19,7 +19,6 @@ use super::{
 /// decided by the voicegroup slot that points at it (`closure`), never here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct SampleCandidates {
-    /// The pack id.
     pub id: String,
     /// The `WaveData` header length, `0` for a programmable wave.
     pub header_len: u32,
@@ -98,8 +97,6 @@ pub(super) fn locate_direct_sound(
     Ok(found)
 }
 
-/// The report line for a located `DirectSound` sample.
-///
 /// The ROM holds `data_len` logical samples plus one interpolation-guard byte
 /// wav2agb's payload writer always emits (`crates/xtask/src/extract/wav.rs`'s
 /// module docs).
@@ -266,7 +263,6 @@ pub(super) fn locate_programmable_wave(
         .collect()
 }
 
-/// The report line for a located programmable-wave table.
 pub(super) fn programmable_wave_line(plan: &SamplePlan, copies: usize) -> ReportLine {
     // The pack pads the index to two digits; upstream does not.
     let number = plan

@@ -26,7 +26,6 @@ pub(super) fn key_split(
     Ok(VoiceEntry::KeySplit(voice))
 }
 
-/// The profile's key-split table whose label sits at `ptr`.
 pub(super) fn key_split_root<'a>(
     audio: &'a AudioRoots,
     root: &'static str,

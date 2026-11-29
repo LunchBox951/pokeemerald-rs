@@ -353,7 +353,6 @@ pub enum ExtractError {
     ),
     /// A sample definitions file does not parse as the pinned upstream shape.
     SampleDefinitions {
-        /// Source path.
         path: PathBuf,
         /// One-based line.
         line: usize,

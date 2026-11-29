@@ -299,7 +299,6 @@ mod real_checkout {
     const CHECKPOINT_VOICEGROUP_COUNT: usize = 35;
     const CHECKPOINT_SAMPLE_COUNT: usize = 96;
 
-    /// The audio entries the extractor writes for the checkpoint manifest.
     fn extract_audio_pack() -> Result<Vec<u8>, ExtractError> {
         let upstream = repo_root().join("pokeemerald");
         let mut writer = PackWriter::new();

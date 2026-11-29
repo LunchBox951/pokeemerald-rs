@@ -89,8 +89,8 @@ fn ids(list: &[&str]) -> BTreeSet<String> {
     list.iter().map(|id| (*id).to_owned()).collect()
 }
 
-/// A checkout holding only the sample definitions `define` lists: `(label, incbin path)`
-/// pairs for each of `direct_sound_data.inc` and `programmable_wave_data.inc`.
+/// A checkout whose `direct_sound_data.inc` and `programmable_wave_data.inc` hold the given
+/// `(label, incbin path)` pairs and nothing else.
 fn scratch_checkout(
     name: &str,
     direct_sound: &[(&str, &str)],
@@ -438,8 +438,6 @@ fn encode_programmable_wave_matches_the_documented_wire_format() {
     assert_eq!(bytes, expected);
 }
 
-/// The runtime decoder accepts what the extractor writes and recovers
-/// the mapped `assets` value.
 #[test]
 fn encoded_payloads_decode_through_the_assets_schema() {
     let pcm = [-1, 0, 1, 127, -128];

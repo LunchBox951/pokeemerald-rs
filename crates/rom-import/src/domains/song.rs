@@ -33,12 +33,10 @@
 //! BPM halved; `PAN`, `BEND`, and `TUNE` store `64 + value`. Decoding ends
 //! at `FINE` or reconnects to an already decoded execution context.
 //!
-//! A loop's second lap often arrives with a different running status, key or
-//! velocity from its first, though the loop never reads them before setting
-//! them. [`fold`] merges those contexts back into one body, so the track is
-//! the checkout compiler's stream with its explicit `Goto`. The bytes after a
-//! `GOTO` (the rests and `FINE` `tools/mid2agb` writes there) are kept when
-//! they decode, as the compiler's trailing events are.
+//! [`fold`] merges contexts that behave the same, so a loop body appears once
+//! with an explicit `Goto`, as in the checkout compiler's stream. The bytes
+//! after a `GOTO` (the rests and `FINE` `tools/mid2agb` writes there) are kept
+//! when they decode, as the compiler's trailing events are.
 //!
 //! Rests come out of the ROM in `tools/mid2agb`'s chunking and go into the
 //! pack in [`assets::Song::new`]'s canonical shape; nothing here has to
@@ -97,7 +95,6 @@ const XCMD_IECV: u8 = 0x08;
 const XCMD_IECL: u8 = 0x09;
 /// `C_V`, the centre `PAN`/`BEND`/`TUNE` store.
 const CENTER: u8 = 0x40;
-/// A `GOTO`'s pointer operand.
 const GOTO_OPERAND_BYTES: usize = 4;
 /// The engine's `patternStack` depth.
 const MAX_PATTERN_DEPTH: usize = 3;
@@ -244,7 +241,6 @@ struct Track<'r, 'a> {
     events: Vec<SongEvent>,
     /// Where each of `events` came from, aligned with it.
     points: Vec<Point>,
-    /// The command being executed.
     command: Point,
     /// The bytes after each executed `GOTO`: unreachable by execution, but
     /// part of the track's stream.

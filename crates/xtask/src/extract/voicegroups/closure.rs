@@ -95,7 +95,6 @@ fn check_closed(groups: &[ResolvedVoiceGroup]) -> Result<(), VoiceGroupError> {
     Ok(())
 }
 
-/// The pack id of every `DirectSound` and programmable-wave sample `groups` reference.
 pub(super) fn referenced_sample_ids(groups: &[ResolvedVoiceGroup]) -> BTreeSet<String> {
     groups
         .iter()

@@ -37,7 +37,6 @@ pub(super) struct Closure {
     pub programmable_wave: Vec<SamplePlan>,
 }
 
-/// The source the walk checks the ROM against.
 pub(super) struct Sources<'a> {
     pub groups: &'a HashMap<String, RawVoiceGroup>,
     pub tables: &'a HashMap<String, RawKeySplitTable>,
@@ -326,7 +325,7 @@ impl Slot<'_> {
         }
     }
 
-    /// The cartridge pointer `offset` bytes into the slot.
+    /// The pointer `offset` bytes into the slot, or `None` unless it is a cartridge address.
     fn pointer(&self, ctx: &Context<'_>, offset: u32) -> Option<u32> {
         u32_at_addr(ctx.rom, self.addr + offset).filter(|value| to_offset(*value).is_some())
     }

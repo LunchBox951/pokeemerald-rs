@@ -4,8 +4,7 @@
 //! The samples are exactly the ids the emitted voicegroups reference
 //! (`super::voicegroups::extract_voicegroups` returns them), so a sample
 //! source that is missing or invalid fails extraction instead of leaving a
-//! dangling reference in the pack. Real-pack integration tests verify that
-//! every sample id reached through the resolved voicegroups exists in the pack.
+//! dangling reference in the pack.
 //!
 //! The payload schema is owned by `crates/assets`: each decoded WAV or
 //! programmable-wave table is mapped onto [`assets::Sample`] and written by
@@ -107,7 +106,6 @@ fn programmable_wave_entry(
     ))
 }
 
-/// A sample id's source file: a `DirectSound` WAV name or a programmable-wave number.
 enum SampleSource<'a> {
     DirectSound(&'a str),
     ProgrammableWave(u32),

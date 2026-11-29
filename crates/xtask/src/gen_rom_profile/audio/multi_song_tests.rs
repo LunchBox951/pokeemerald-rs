@@ -80,7 +80,6 @@ fn sample_payload(pcm: &[u8]) -> Vec<u8> {
     payload
 }
 
-/// The 16-byte `WaveData` header of a sample of `pcm`.
 fn wave_header(pcm: &[u8]) -> Vec<u8> {
     let mut header = vec![0u8; 4];
     header.extend_from_slice(&0x2000u32.to_le_bytes());
@@ -94,7 +93,6 @@ fn plant_sample(rom: RomFixture, at: usize, pcm: &[u8]) -> RomFixture {
         .write(at + 16, &guarded(pcm))
 }
 
-/// A `voice_directsound` slot's 12 bytes.
 fn direct_slot(sample_header: usize) -> Vec<u8> {
     let mut slot = vec![0x00, 60, 0, 0];
     slot.extend_from_slice(&bus(sample_header).to_le_bytes());
@@ -102,7 +100,6 @@ fn direct_slot(sample_header: usize) -> Vec<u8> {
     slot
 }
 
-/// A rhythm or key-split slot's 12 bytes.
 fn indirect_slot(kind: u8, child: usize, table: usize) -> Vec<u8> {
     let mut slot = vec![kind, 0, 0, 0];
     slot.extend_from_slice(&bus(child).to_le_bytes());
@@ -259,7 +256,6 @@ impl World {
         self.rom[at..at + bytes.len()].copy_from_slice(bytes);
     }
 
-    /// Locates against this world, with `name` naming the scratch directory.
     fn locate(&self, name: &str) -> Result<AudioPlan, GenRomProfileError> {
         let dir = scratch(name);
         let upstream = write_upstream(&dir, &self.songs_h);
@@ -285,7 +281,6 @@ impl World {
     }
 }
 
-/// The upstream `sound/` files the world reads.
 fn write_upstream(dir: &std::path::Path, songs_h: &str) -> PathBuf {
     let upstream = dir.join("upstream");
     let groups = upstream.join("sound/voicegroups");

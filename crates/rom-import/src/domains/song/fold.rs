@@ -19,7 +19,6 @@ use assets::SongEvent;
 /// ran under.
 pub(super) type Point = (usize, Vec<usize>);
 
-/// One slot of the folded stream.
 enum Item {
     Event(usize),
     Jump(usize),
