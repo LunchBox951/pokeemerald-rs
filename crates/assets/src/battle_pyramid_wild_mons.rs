@@ -125,6 +125,7 @@ impl PyramidMonLevel {
         }
     }
 
+    /// The level, always `1` to [`MAX_LEVEL`].
     #[must_use]
     pub const fn level(self) -> u8 {
         self.0
@@ -140,6 +141,8 @@ impl PyramidMonLevel {
 pub struct PyramidLevelOffset(u8);
 
 impl PyramidLevelOffset {
+    /// Accepts any byte: upstream subtracts `lvl` from the facility level
+    /// unchecked (`src/battle_pyramid.c:1367-1368`).
     #[must_use]
     pub const fn new(offset: u8) -> Self {
         Self(offset)
@@ -155,12 +158,15 @@ impl PyramidLevelOffset {
 /// The `lvl` of a record, tagged with the meaning its level mode gives it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PyramidWildLevel {
+    /// A Level 50 record's absolute level, before the `-5..=5` spread
+    /// (`src/battle_pyramid.c:1373`).
     Level50(PyramidMonLevel),
     /// An Open Level record's offset from the facility level.
     OpenLevelOffset(PyramidLevelOffset),
 }
 
 impl PyramidWildLevel {
+    /// The level mode whose roster a record carrying this `lvl` belongs to.
     #[must_use]
     pub const fn mode(self) -> PyramidLevelMode {
         match self {
@@ -271,6 +277,7 @@ impl PyramidWildMon {
         }
     }
 
+    /// The record's `species` field (`src/battle_pyramid.c:47`).
     #[must_use]
     pub const fn species(&self) -> SpeciesId {
         self.species
