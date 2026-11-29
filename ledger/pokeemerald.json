@@ -170,6 +170,12 @@
           "spec": "S-6",
           "status": "stubbed"
         },
+        "BattleScript_EffectHaze": {
+          "reason": "data/battle_scripts_1.s:562-571, dispatched from EFFECT_HAZE (25). Modelled by crate::battle::execute::Battle::execute_haze_move after the shared canceller and PP steps: the script has no accuracycheck and no failure branch, so the move always succeeds, draws nothing, and spends its PP even when every stage is already default (see src/battle_script_commands.c#Cmd_normalisebuffs). STRINGID_STATCHANGESGONE is mapped to message id 249 in the battle_narration module for BattleEvent::StatChangesEliminated. NOT modelled: the attackanimation and waitanimation presentation, and the message-box timing and presentation of the printed string, which remain a presentation gap; Mist, Psych Up, Focus Energy and other volatiles are outside the command, and AI scoring (AI_CBM_Haze, AI_CV_Haze) is not ported.",
+          "rust_target": "crates/battle/src/battle/execute/haze.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
         "BattleScript_EffectHit": {
           "reason": "data/battle_scripts_1.s:236-:266 (EffectHit -> HitFromAtkCanceler -> AtkString -> CritCalc -> AtkAnimation -> MoveEnd) plus the :273 miss exit and :3556 BattleScript_NoPPForMove. resolve_hit reproduces the RNG-relevant step order: attackcanceler's no-PP abort (Battle::act), accuracycheck, critcalc, damagecalc, typecalc, adjustnormaldamage's 85-100% roll (plus EFFECT_FALSE_SWIPE's one-HP survival clamp, see ledger src/battle_script_commands.c#Cmd_adjustnormaldamage), and seteffectwithchance's discarded draw at :265; ppreduce is handled by the turn engine. The Surf/underwater prelude at :237-:240, animation/message steps, and every other BattleScript_* in this file are not modelled.",
           "rust_target": "crates/battle/src/hit.rs",
@@ -29568,6 +29574,12 @@
         "Cmd_negativedamage": {
           "reason": "battle_script_commands.c:6925-:6932, whole body: gBattleMoveDamage = -(gHpDealt / 2) with the -1 floor applied AFTER the halving, rewritten as drain::drain_amount. The command has no other branch and makes no Random() call. The load-bearing half is which value is halved: gHpDealt is the HP the target ACTUALLY lost (Cmd_datahpupdate's clamp at :1928-:1932), not the formula's raw output, so an overkill drain heals a little; Battle::execute_drain_move feeds it Battle::apply_damage_to_target's return value and crates/battle/tests/turn_engine/pipelines.rs pins that wiring at turn level.",
           "rust_target": "crates/battle/src/drain.rs",
+          "spec": "S-6",
+          "status": "rewritten"
+        },
+        "Cmd_normalisebuffs": {
+          "reason": "battle_script_commands.c:7108-7119, called from BattleScript_EffectHaze (data/battle_scripts_1.s:562-571; see data/battle_scripts_1.s#BattleScript_EffectHaze). Modelled by crate::battle::execute::Battle::execute_haze_move: every stat stage of both battlers returns to the default (DEFAULT_STAT_STAGE), the command touches no other battler field, and it makes no Random() call. In singles gBattlersCount is two, so the loop covers exactly the player and the enemy. Reported as BattleEvent::StatChangesEliminated.",
+          "rust_target": "crates/battle/src/battle/execute/haze.rs",
           "spec": "S-6",
           "status": "rewritten"
         },

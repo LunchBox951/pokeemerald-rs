@@ -42,6 +42,7 @@ mod burn;
 mod color_change;
 mod cute_charm;
 mod effect_spore;
+mod haze;
 mod pipelines;
 mod restore_hp;
 mod rollout;
@@ -100,6 +101,7 @@ pub(super) enum MovePipeline {
     Rollout,
     Attract,
     Yawn,
+    Haze,
     RestoreHp,
     OrdinaryHit,
 }
@@ -152,6 +154,8 @@ impl MovePipeline {
             (Self::Attract, crate::attract::ensure_resolvable)
         } else if yawn::is_yawn_effect(effect) {
             (Self::Yawn, yawn::ensure_resolvable)
+        } else if haze::is_haze_effect(effect) {
+            (Self::Haze, haze::ensure_resolvable)
         } else if restore_hp::is_restore_hp_effect(effect) {
             (Self::RestoreHp, restore_hp::ensure_resolvable)
         } else {
@@ -485,6 +489,10 @@ impl Battle {
             }
             MovePipeline::Yawn => {
                 self.execute_yawn_move(attacker_is_player, move_id, events);
+                Ok(())
+            }
+            MovePipeline::Haze => {
+                self.execute_haze_move(attacker_is_player, move_id, events);
                 Ok(())
             }
             MovePipeline::RestoreHp => {
@@ -1290,6 +1298,7 @@ mod pipeline_agreement_tests {
         (&[117], MovePipeline::Rollout),
         (&[120], MovePipeline::Attract),
         (&[187], MovePipeline::Yawn),
+        (&[25], MovePipeline::Haze),
         (&[32], MovePipeline::RestoreHp),
         (
             &[
@@ -1330,6 +1339,7 @@ mod pipeline_agreement_tests {
                     || crate::rollout::ensure_resolvable(dex, move_id).is_ok()
                     || crate::attract::ensure_resolvable(dex, move_id).is_ok()
                     || move_id == MoveId::YAWN
+                    || move_id == MoveId::HAZE
                     || matches!(move_id, MoveId::RECOVER | MoveId::SLACK_OFF);
                 if accepted {
                     Ok(())

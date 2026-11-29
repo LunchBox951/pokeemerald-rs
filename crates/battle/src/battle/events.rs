@@ -384,6 +384,14 @@ pub enum BattleEvent {
         /// The move that failed to heal.
         move_id: MoveId,
     },
+    /// Haze reset both battlers' stages (`STRINGID_STATCHANGESGONE`,
+    /// `data/battle_scripts_1.s:562`-`:571`), even when none had changed.
+    StatChangesEliminated {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that reset the stages.
+        move_id: MoveId,
+    },
     /// The target's Insomnia or Vital Spirit made Yawn ineffective
     /// (`STRINGID_PKMNSXMADEITINEFFECTIVE`,
     /// `BattleScript_PrintBankAbilityMadeIneffective`,

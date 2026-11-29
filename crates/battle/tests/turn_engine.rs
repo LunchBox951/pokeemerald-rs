@@ -42,6 +42,8 @@ mod flame_body_contact;
 mod flinch;
 #[path = "turn_engine/freeze.rs"]
 mod freeze;
+#[path = "turn_engine/haze.rs"]
+mod haze;
 #[path = "turn_engine/leech_seed/mod.rs"]
 mod leech_seed;
 #[path = "turn_engine/lifecycle.rs"]

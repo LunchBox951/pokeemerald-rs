@@ -144,6 +144,7 @@ fn ability_and_status_events() -> Vec<BattleEvent> {
             healed: 4,
         },
         BattleEvent::HpAlreadyFull { by_player, move_id },
+        BattleEvent::StatChangesEliminated { by_player, move_id },
         BattleEvent::MadeDrowsy { by_player, move_id },
         BattleEvent::YawnAbilityProtected {
             by_player,
@@ -271,7 +272,7 @@ fn party_events() -> Vec<BattleEvent> {
 }
 
 /// How many variants `BattleEvent` has.
-const VARIANTS: usize = 99;
+const VARIANTS: usize = 100;
 
 /// A variant's position in `BattleEvent`. The match has no wildcard, so a new
 /// variant stops this file compiling until it is listed here and in the
@@ -378,6 +379,7 @@ const fn variant(event: &BattleEvent) -> usize {
         BattleEvent::AttackerSynchronizeFireTypeProtected { .. } => 96,
         BattleEvent::RegainedHealth { .. } => 97,
         BattleEvent::HpAlreadyFull { .. } => 98,
+        BattleEvent::StatChangesEliminated { .. } => 99,
     }
 }
 
@@ -474,4 +476,24 @@ fn restore_hp_outcomes_print_the_regained_and_full_hp_strings() {
     assert_eq!(regained[0].template, TemplateId::Table(75));
     assert_eq!(full.len(), 1);
     assert_eq!(full[0].template, TemplateId::Table(76));
+}
+
+/// Haze prints `STRINGID_STATCHANGESGONE` once, with no battler or buffer
+/// substitution (`BattleScript_EffectHaze`, `data/battle_scripts_1.s:562`-`:571`).
+#[test]
+fn haze_prints_the_stat_changes_gone_string_once() {
+    for by_player in [true, false] {
+        let requests = narrator(BattleKind::Wild)
+            .requests(
+                &AssetNames,
+                &BattleEvent::StatChangesEliminated {
+                    by_player,
+                    move_id: MoveId::HAZE,
+                },
+            )
+            .unwrap();
+
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].template, TemplateId::Table(249));
+    }
 }
