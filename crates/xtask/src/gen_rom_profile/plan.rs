@@ -12,8 +12,9 @@ use rom_import::Encoding;
 pub enum Resolution {
     /// Exactly one place in the ROM held the expected bytes.
     UniqueSignature,
-    /// The bytes appeared more than once; a struct field or an adjacent,
-    /// already-unique root chose between them.
+    /// The address was placed by structure, whatever the root's own hit count:
+    /// a struct field, an offset in an already-located table, or an adjacent,
+    /// already-located root.
     StructDerived,
     /// The address came from a pointer inside an already-located struct,
     /// never from a search.
