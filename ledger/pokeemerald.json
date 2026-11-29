@@ -32762,6 +32762,12 @@
           "spec": "S-5",
           "status": "rewritten"
         },
+        "DidPlayerGetFirstFans": {
+          "reason": "field_specials.c:4256-4259: engine::field_specials::{num_fans_of_player, is_fan_of_player, did_player_get_first_fans, fan_counter} are pure functions over a caller-supplied 16-bit value standing in for VAR_FANCLUB_FAN_COUNTER (layout, src/field_specials.c:3940-3966): num_fans_of_player counts the set bits 8 to 15 (GetNumFansOfPlayerInTrainerFanClub, :4116-4128), is_fan_of_player tests one member's bit (IsFanClubMemberFanOfPlayer, :4158-4161), did_player_get_first_fans tests bit 7 (DidPlayerGetFirstFans, :4256-4259), and fan_counter returns the low seven bits (FANCLUB_COUNTER, 0x007F). The member is a checked FanClubMember, so only ids 8 to 15 (FANCLUB_MEMBER1 to FANCLUB_MEMBER8, include/constants/field_specials.h:69-76) are accepted, where upstream shifts by an unchecked script value (gSpecialVar_0x8004). No mutation and no RNG draw. Not modelled: reading the variable from the save block, gaining or losing fans, the play-time timer, VAR_LILYCOVE_FAN_CLUB_STATE, name buffering and hide flags, and the callers that branch on the result of this file-local helper (:3977).",
+          "rust_target": "crates/engine/src/field_specials.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
         "FoundAbandonedShipRoom1Key": {
           "reason": "field_specials.c:1328-1337. engine::overworld::abandoned_ship_keys::found_abandoned_ship_room_key with AbandonedShipRoom::Room1: stores the room's flag id (FLAG_HIDDEN_ITEM_ABANDONED_SHIP_RM_1_KEY, resolved through assets::hidden_item_flags, flags.h:577-580) in VAR_0x8004 on both answers, then returns whether that flag is set, changing no flag and no other variable. No RNG. Not modelled: the specialvar dispatch (crate::script::specials), the sparkle field effect and the AbandonedShip_HiddenFloorRooms scripts that branch on VAR_RESULT (scripts.inc:47-83), and the key pickup.",
           "rust_target": "crates/engine/src/overworld/abandoned_ship_keys.rs",
@@ -32804,11 +32810,23 @@
           "spec": "S-5",
           "status": "stubbed"
         },
+        "GetNumFansOfPlayerInTrainerFanClub": {
+          "reason": "field_specials.c:4116-4128: engine::field_specials::{num_fans_of_player, is_fan_of_player, did_player_get_first_fans, fan_counter} are pure functions over a caller-supplied 16-bit value standing in for VAR_FANCLUB_FAN_COUNTER (layout, src/field_specials.c:3940-3966): num_fans_of_player counts the set bits 8 to 15 (GetNumFansOfPlayerInTrainerFanClub, :4116-4128), is_fan_of_player tests one member's bit (IsFanClubMemberFanOfPlayer, :4158-4161), did_player_get_first_fans tests bit 7 (DidPlayerGetFirstFans, :4256-4259), and fan_counter returns the low seven bits (FANCLUB_COUNTER, 0x007F). The member is a checked FanClubMember, so only ids 8 to 15 (FANCLUB_MEMBER1 to FANCLUB_MEMBER8, include/constants/field_specials.h:69-76) are accepted, where upstream shifts by an unchecked script value (gSpecialVar_0x8004). No mutation and no RNG draw. Not modelled: reading the variable from the save block, gaining or losing fans, the play-time timer, VAR_LILYCOVE_FAN_CLUB_STATE, name buffering and hide flags, dispatching the specials (crate::script::specials lists only the names of IsFanClubMemberFanOfPlayer and GetNumFansOfPlayerInTrainerFanClub).",
+          "rust_target": "crates/engine/src/field_specials.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
         "IncrementBirthIslandRockStepCount": {
           "reason": "field_specials.c:3377-3387, called from ProcessPlayerFieldInput on tookStep right after IncrementGameStat(GAME_STAT_STEPS) and before TryStartStepBasedScript (field_control_avatar.c:155-160). OverworldPhase::increment_birth_island_rock_step_count, run from count_took_step, advances VAR_DEOXYS_ROCK_STEP_COUNT (vars.h:72, a saved event var) on MAP_BIRTH_ISLAND_EXTERIOR only, as a u16 wrapping increment that stores zero once the result passes 99, so a loaded value of 99 or more resets rather than climbing and 0xFFFF wraps to zero with no panic and no RNG draw. A landing a coord event or door-shaped warp then claims is still counted; the forced landing, the escalator arrival's held walk-off and an unfinished crossing are not (take_stepped_onto), as for GAME_STAT_STEPS. Not modelled: the rock movement and palette (SetDeoxysRockPalette, the Deoxys triangle scripts), the puzzle outcome, the Deoxys encounter and the trip to the island.",
           "rust_target": "crates/pokeemerald-rs/src/flow/overworld_phase/birth_island_rock.rs",
           "spec": "S-5",
           "status": "rewritten"
+        },
+        "IsFanClubMemberFanOfPlayer": {
+          "reason": "field_specials.c:4158-4161: engine::field_specials::{num_fans_of_player, is_fan_of_player, did_player_get_first_fans, fan_counter} are pure functions over a caller-supplied 16-bit value standing in for VAR_FANCLUB_FAN_COUNTER (layout, src/field_specials.c:3940-3966): num_fans_of_player counts the set bits 8 to 15 (GetNumFansOfPlayerInTrainerFanClub, :4116-4128), is_fan_of_player tests one member's bit (IsFanClubMemberFanOfPlayer, :4158-4161), did_player_get_first_fans tests bit 7 (DidPlayerGetFirstFans, :4256-4259), and fan_counter returns the low seven bits (FANCLUB_COUNTER, 0x007F). The member is a checked FanClubMember, so only ids 8 to 15 (FANCLUB_MEMBER1 to FANCLUB_MEMBER8, include/constants/field_specials.h:69-76) are accepted, where upstream shifts by an unchecked script value (gSpecialVar_0x8004). No mutation and no RNG draw. Not modelled: reading the variable from the save block, gaining or losing fans, the play-time timer, VAR_LILYCOVE_FAN_CLUB_STATE, name buffering and hide flags, dispatching the specials (crate::script::specials lists only the names of IsFanClubMemberFanOfPlayer and GetNumFansOfPlayerInTrainerFanClub).",
+          "rust_target": "crates/engine/src/field_specials.rs",
+          "spec": "S-5",
+          "status": "stubbed"
         },
         "SetPacifidlogTMReceivedDay": {
           "reason": "field_specials.c:1566-1570. EventData::set_pacifidlog_tm_received_day stores the caller-supplied s16 local day in VAR_PACIFIDLOG_TM_RECEIVED_DAY (vars.h:214) and returns the stored value, both as the u16 two's-complement image upstream's s16-to-u16 VarSet and return conversions produce (-1 gives 0xFFFF, i16::MIN gives 0x8000), unnormalised. The variable is an ordinary saved var, so it round-trips through SaveBlock1 and no RNG draw is made. Not modelled: where gLocalTime.days comes from (the real-time clock policy, issue #2396), the SetPacifidlogTMReceivedDay special's dispatch (crate::script::specials lists it by name only), and the TM gift choice, text and map wiring in PacifidlogTown_House2's scripts.",
