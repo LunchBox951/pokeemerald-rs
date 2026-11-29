@@ -4,6 +4,20 @@ Concise patch notes for development versions, carried from `dev` through the rel
 
 [`RELEASE.md` §Changelog](RELEASE.md#changelog) owns the update policy and entry format. Versions follow the repository's `FINAL.MAJOR.MINOR.PATCH` scheme.
 
+## [0.0.149.0] - 2026-11-28
+
+- General improvements in preparation for the party and summary screens: they now respond to the controller, moving between Pokémon, viewing summary pages, switching party order and handling held items. They are not yet drawn on screen or opened from the start menu.
+
+## [0.0.148.0] - 2026-11-28
+
+- Battle messages that stop at a page prompt now show the bobbing down arrow while they wait for a button press, as in the original game.
+- General improvements in preparation for more battle moves: Mist Ball can lower the target's Special Attack, Psywave deals damage that varies with the user's level, and Recover and Slack Off restore the user's HP, as in the original game.
+
+## [0.0.147.0] - 2026-11-27
+
+- BAG is now the first choice on the field start menu. Choosing it fades the field to black, opens the Bag with your saved items, and closing it fades back to the field with the start menu reopened on BAG, as in the original game. The Bag tidies its pockets when you open it, and it remembers where you were when you reopen it. Items you rearranged or tossed stay that way while you play, and are kept in your save file once you SAVE. Using and registering items from the field Bag are still being prepared.
+- Aurora Beam can now lower the target's Attack. Hyper Cutter, Clear Body, White Smoke and Shield Dust block the drop, as in the original game.
+
 ## [0.0.146.0] - 2026-11-26
 
 - Choosing TAKE on a lead Pokémon holding MAIL now asks whether to send the removed MAIL to your PC. YES stores it in your PC's mailbox, or says the mailbox is full; NO offers to return the MAIL to your BAG with its message erased, as in the original game.
@@ -649,6 +663,9 @@ Concise patch notes for development versions, carried from `dev` through the rel
 
 - Initial prerelease establishing the repository release path, with an early title screen, new-game introduction, and exploration of the opening area.
 
+[0.0.149.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/3fa24cf745f83768e4d14f7773ad30ebf307ab94...dev
+[0.0.148.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/abf5266d43a79838f137342b947c71ca830f87b7...3fa24cf745f83768e4d14f7773ad30ebf307ab94
+[0.0.147.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/70716a1449d6563071896a7cb44180f542daeae2...abf5266d43a79838f137342b947c71ca830f87b7
 [0.0.146.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/d5cf383bd4fc090f5bcf411248fcced1508e8d8d...dev
 [0.0.145.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/d065fce456fcf84399616885376c66d6ca8ea64c...dev
 [0.0.144.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/e4071950fffc09a11102ef9f9a020d18bceb1806...dev

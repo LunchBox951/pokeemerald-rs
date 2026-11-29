@@ -43,6 +43,7 @@ mod color_change;
 mod cute_charm;
 mod effect_spore;
 mod pipelines;
+mod restore_hp;
 mod rollout;
 mod yawn;
 use pipelines::hit_failure_event;
@@ -99,6 +100,7 @@ pub(super) enum MovePipeline {
     Rollout,
     Attract,
     Yawn,
+    RestoreHp,
     OrdinaryHit,
 }
 
@@ -150,6 +152,8 @@ impl MovePipeline {
             (Self::Attract, crate::attract::ensure_resolvable)
         } else if yawn::is_yawn_effect(effect) {
             (Self::Yawn, yawn::ensure_resolvable)
+        } else if restore_hp::is_restore_hp_effect(effect) {
+            (Self::RestoreHp, restore_hp::ensure_resolvable)
         } else {
             (Self::OrdinaryHit, crate::hit::ensure_resolvable)
         }
@@ -483,6 +487,10 @@ impl Battle {
                 self.execute_yawn_move(attacker_is_player, move_id, events);
                 Ok(())
             }
+            MovePipeline::RestoreHp => {
+                self.execute_restore_hp_move(attacker_is_player, move_id, events);
+                Ok(())
+            }
             MovePipeline::OrdinaryHit => {
                 self.execute_hit_move(attacker_is_player, move_id, rng, events)
             }
@@ -672,6 +680,7 @@ impl Battle {
                 }
             }
             SecondaryApplication::AttackDown
+            | SecondaryApplication::SpecialAttackDown
             | SecondaryApplication::SpeedDown
             | SecondaryApplication::AccuracyDown => {
                 if let Some(stat) = secondary_effect.dropped_stat() {
@@ -686,14 +695,15 @@ impl Battle {
         poisoned_synchronize_holder
     }
 
-    /// `MOVE_EFFECT_ATK_MINUS_1`, `MOVE_EFFECT_SPD_MINUS_1` and
-    /// `MOVE_EFFECT_ACC_MINUS_1` as secondary effects: one `stat` stage off a target that survived the hit.
+    /// `MOVE_EFFECT_ATK_MINUS_1`, `MOVE_EFFECT_SP_ATK_MINUS_1`,
+    /// `MOVE_EFFECT_SPD_MINUS_1` and `MOVE_EFFECT_ACC_MINUS_1` as secondary
+    /// effects: one `stat` stage off a target that survived the hit.
     /// `SetMoveEffect` leads with an `hp == 0` guard
     /// (`battle_script_commands.c:2261`-`:2264`), and a target already at the
     /// minimum stage is left alone with no message because `ChangeStatBuffs`
     /// runs with `flags == 0` (`:7056`-`:7059`, `:7094`-`:7095`). Clear Body,
     /// White Smoke and Shield Dust, Keen Eye for Accuracy and Hyper Cutter for
-    /// Attack, never reach this point ([`crate::secondary::spend_effect_chance_draw`]).
+    /// Attack only, never reach this point ([`crate::secondary::spend_effect_chance_draw`]).
     fn apply_secondary_stat_drop(
         &mut self,
         attacker_is_player: bool,
@@ -1270,7 +1280,7 @@ mod pipeline_agreement_tests {
             MovePipeline::StatChange,
         ),
         (&[3], MovePipeline::Drain),
-        (&[41, 87, 130], MovePipeline::FixedDamage),
+        (&[41, 87, 88, 130], MovePipeline::FixedDamage),
         (&[29], MovePipeline::MultiHit),
         (&[47, 85, 174], MovePipeline::Flag),
         (&[156], MovePipeline::DefenseCurl),
@@ -1280,10 +1290,11 @@ mod pipeline_agreement_tests {
         (&[117], MovePipeline::Rollout),
         (&[120], MovePipeline::Attract),
         (&[187], MovePipeline::Yawn),
+        (&[32], MovePipeline::RestoreHp),
         (
             &[
-                0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 55, 56, 61, 63, 64, 68, 70, 73, 74, 76, 78,
-                96, 101, 103, 110, 125, 131, 141, 150, 163,
+                0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 55, 56, 61, 63, 64, 68, 70, 71, 73, 74, 76,
+                78, 96, 101, 103, 110, 125, 131, 141, 150, 163,
             ],
             MovePipeline::OrdinaryHit,
         ),
@@ -1318,7 +1329,8 @@ mod pipeline_agreement_tests {
                     || crate::leech_seed::ensure_resolvable(dex, move_id).is_ok()
                     || crate::rollout::ensure_resolvable(dex, move_id).is_ok()
                     || crate::attract::ensure_resolvable(dex, move_id).is_ok()
-                    || move_id == MoveId::YAWN;
+                    || move_id == MoveId::YAWN
+                    || matches!(move_id, MoveId::RECOVER | MoveId::SLACK_OFF);
                 if accepted {
                     Ok(())
                 } else {
