@@ -33,8 +33,9 @@
 //! Events word group (see [`easy_chat_events`]), the facility-class portrait
 //! and trainer-class lookups (see [`facility_classes`]), the four NPC trade
 //! offers with their mail messages (see [`ingame_trades`]), and the Lilycove
-//! Lady quiz, favor, and contest data (see [`lilycove_lady`]), and the Frontier
-//! Brain appearance thresholds (see [`frontier_brain_thresholds`]); more data
+//! Lady quiz, favor, and contest data (see [`lilycove_lady`]), the Frontier
+//! Brain appearance thresholds (see [`frontier_brain_thresholds`]), and the
+//! Pokémon Lottery prize items (see [`lottery_prizes`]); more data
 //! follows as the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
@@ -89,6 +90,7 @@ pub mod items;
 pub mod keypad_icons;
 pub mod level_up_learnsets;
 pub mod lilycove_lady;
+pub mod lottery_prizes;
 pub mod map_events;
 pub mod map_headers;
 pub mod map_layouts;
@@ -186,6 +188,7 @@ pub use lilycove_lady::{
     LilycoveLadyKind, QuizLadyQuiz, CONTEST_CATEGORY_COUNT, EC_EMPTY_WORD, FAVOR_REQUEST_COUNT,
     LILYCOVE_LADY_COUNT, QUIZ_COUNT, QUIZ_QUESTION_LEN,
 };
+pub use lottery_prizes::{lottery_prize, LotteryPrizeError, LOTTERY_PRIZE_TIER_COUNT};
 pub use map_events::{
     BgEvent, BgEventKind, CoordEvent, CoordEventKind, CoordWeather, FacingDirection, MapEvents,
     MapEventsTable, MovementType, ObjectEvent, SecretBaseId, TrainerType, WarpDestination,
