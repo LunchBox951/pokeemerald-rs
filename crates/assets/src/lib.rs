@@ -34,7 +34,8 @@
 //! and trainer-class lookups (see [`facility_classes`]), the four NPC trade
 //! offers with their mail messages (see [`ingame_trades`]), and the Lilycove
 //! Lady quiz, favor, and contest data (see [`lilycove_lady`]), and the Frontier
-//! Brain appearance thresholds (see [`frontier_brain_thresholds`]); more data
+//! Brain appearance thresholds (see [`frontier_brain_thresholds`]), and the Secret
+//! Base entrance positions (see [`secret_base_entrances`]); more data
 //! follows as the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
@@ -104,6 +105,7 @@ pub mod pokenav_city_maps;
 pub mod region_map_layout;
 pub mod ribbon_descriptions;
 pub mod script_refs;
+pub mod secret_base_entrances;
 pub mod slot_machine_reels;
 pub mod species;
 pub mod species_names;
@@ -211,6 +213,9 @@ pub use region_map_layout::{
     REGION_MAP_WIDTH,
 };
 pub use script_refs::{MapScriptTableRef, ScriptRef};
+pub use secret_base_entrances::{
+    secret_base_entrance, SecretBaseEntrance, SecretBaseEntranceError, SECRET_BASE_GROUP_COUNT,
+};
 
 // `items::ItemId` is the full item-table identifier; it is intentionally *not*
 // re-exported at the crate root to avoid clashing with `species::ItemId` (the

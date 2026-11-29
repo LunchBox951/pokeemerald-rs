@@ -35517,6 +35517,12 @@
           "rust_target": "crates/pokeemerald-rs/src/flow/overworld_phase/connections.rs",
           "spec": "I-3",
           "status": "stubbed"
+        },
+        "sSecretBaseEntrancePositions": {
+          "reason": "src/secret_base.c:111-137 sSecretBaseEntrancePositions, transcribed as the 24 group rows of map, warp id, and the x and y of the tile in front of the computer, behind secret_base_entrance. Upstream indexes the flat four-bytes-per-group array with SECRET_BASE_GROUP(n); the lookup is by group ordinal 0 (Red Cave 1) to 23 (Shrub 4) and refuses an ordinal outside the table rather than clamping. Every warp id is 0 and every map is that group's own MAP_SECRET_BASE_* map, checked against the map-header table by unit tests that pin all 24 rows. NOT modelled: the accessor macros (:139-142) and their readers (:415, :495-496), sSecretBaseEntranceMetatiles, secret base id decoding, warp execution, save state, and decoration placement. The parent src/secret_base.c stays pending.",
+          "rust_target": "crates/assets/src/secret_base_entrances.rs",
+          "spec": "S-4",
+          "status": "ported"
         }
       },
       "category": "code.source",
