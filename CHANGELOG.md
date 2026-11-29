@@ -11,7 +11,7 @@ Concise patch notes for development versions, carried from `dev` through the rel
 ## [0.0.148.0] - 2026-11-28
 
 - Battle messages that stop at a page prompt now show the bobbing down arrow while they wait for a button press, as in the original game.
-- General improvements in preparation for more battle moves: Mist Ball can lower the target's Special Attack, Psywave deals damage that varies with the user's level, and Recover and Slack Off restore the user's HP, as in the original game.
+- General improvements in preparation for more battle moves: Mist Ball lowering the target's Special Attack, Psywave dealing damage that varies with the user's level, and Recover and Slack Off restoring the user's HP now work as in the original game. No Pokémon you can meet or receive yet knows these moves, and the health bar does not yet rise to show restored HP.
 
 ## [0.0.147.0] - 2026-11-27
 
