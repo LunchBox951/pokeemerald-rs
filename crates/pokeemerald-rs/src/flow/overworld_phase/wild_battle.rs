@@ -83,9 +83,10 @@ impl OverworldPhase {
     }
 
     /// The species of a trapper `screen` finds holding the lead, or a reserve the battle
-    /// would send out in its place. A Run Away lead escapes before any reply, so it never
-    /// hands over to a reserve; any other lead may faint on a failed escape, and a reserve
-    /// the trap holds could not then run.
+    /// would send out in its place. A Run Away holder escapes before any reply, so it never
+    /// hands over to the member behind it; any other member may faint on a failed escape,
+    /// and the next reserve in party order, which the battle sends out, could not then run
+    /// if the trap holds it.
     fn trapper_holding_party(
         &self,
         screen: &wild_encounter::WildTableScreen,
@@ -98,9 +99,15 @@ impl OverworldPhase {
             return None;
         }
         let (reserves, _) = self.saved_reserve_owners(&Dex::new());
-        reserves
-            .iter()
-            .find_map(|reserve| screen.trapper_holding(reserve.battler()))
+        for reserve in reserves.iter().map(LoadedLead::battler) {
+            if let Some(species) = screen.trapper_holding(reserve) {
+                return Some(species);
+            }
+            if reserve.ability() == assets::AbilityId::RUN_AWAY {
+                break;
+            }
+        }
+        None
     }
 
     /// Gates the encounter roll, since `Battle::new` refuses a fainted or inadmissible lead, or one

@@ -639,6 +639,22 @@ mod trapped_reserve {
     }
 
     #[test]
+    fn a_run_away_reserve_shields_a_grounded_member_behind_it() {
+        let mut phase = mirage_tower_phase(mon(PIDGEY), &mon(RATTATA));
+        phase.save1.player_party[2] = saved(&mon(ZIGZAGOON));
+        phase.save1.player_party_count = 3;
+        assert!(phase.wild_table_fightable());
+    }
+
+    #[test]
+    fn a_grounded_member_ahead_of_a_run_away_reserve_still_closes_the_screen() {
+        let mut phase = mirage_tower_phase(mon(PIDGEY), &mon(ZIGZAGOON));
+        phase.save1.player_party[2] = saved(&mon(RATTATA));
+        phase.save1.player_party_count = 3;
+        assert!(!phase.wild_table_fightable());
+    }
+
+    #[test]
     fn a_run_away_lead_escapes_before_any_reserve_could_enter() {
         let mut phase = mirage_tower_phase(mon(RATTATA), &mon(ZIGZAGOON));
         assert!(phase.wild_table_fightable());
