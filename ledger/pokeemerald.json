@@ -32756,6 +32756,36 @@
     },
     "src/field_specials.c": {
       "artifacts": {
+        "CheckLeadMonBeauty": {
+          "reason": "field_specials.c:1198-1204, called by data/maps/SlateportCity_PokemonFanClub/scripts.inc:137. engine::field_specials::is_condition_maxed is the threshold shared with the other four CheckLeadMon contest-condition specials: it takes the caller-supplied lead Pokemon's raw beauty condition byte and is true at 200 or more, false below, a pure function with no mutation and no RNG draw. Not modelled: GetLeadMonIndex's choice of lead Pokemon (field_specials.c:1531-1542), reading MON_DATA_BEAUTY from the party, dispatching the special (crate::script::specials lists only its name) and the scarf giver's VAR_RESULT branch in the Slateport Pokemon Fan Club scripts. ",
+          "rust_target": "crates/engine/src/field_specials/contest_condition.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
+        "CheckLeadMonCool": {
+          "reason": "field_specials.c:1190-1196, called by data/maps/SlateportCity_PokemonFanClub/scripts.inc:128. engine::field_specials::is_condition_maxed is the threshold shared with the other four CheckLeadMon contest-condition specials: it takes the caller-supplied lead Pokemon's raw cool condition byte and is true at 200 or more, false below, a pure function with no mutation and no RNG draw. Not modelled: GetLeadMonIndex's choice of lead Pokemon (field_specials.c:1531-1542), reading MON_DATA_COOL from the party, dispatching the special (crate::script::specials lists only its name) and the scarf giver's VAR_RESULT branch in the Slateport Pokemon Fan Club scripts. ",
+          "rust_target": "crates/engine/src/field_specials/contest_condition.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
+        "CheckLeadMonCute": {
+          "reason": "field_specials.c:1206-1212, called by data/maps/SlateportCity_PokemonFanClub/scripts.inc:146. engine::field_specials::is_condition_maxed is the threshold shared with the other four CheckLeadMon contest-condition specials: it takes the caller-supplied lead Pokemon's raw cute condition byte and is true at 200 or more, false below, a pure function with no mutation and no RNG draw. Not modelled: GetLeadMonIndex's choice of lead Pokemon (field_specials.c:1531-1542), reading MON_DATA_CUTE from the party, dispatching the special (crate::script::specials lists only its name) and the scarf giver's VAR_RESULT branch in the Slateport Pokemon Fan Club scripts. ",
+          "rust_target": "crates/engine/src/field_specials/contest_condition.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
+        "CheckLeadMonSmart": {
+          "reason": "field_specials.c:1214-1220, called by data/maps/SlateportCity_PokemonFanClub/scripts.inc:155. engine::field_specials::is_condition_maxed is the threshold shared with the other four CheckLeadMon contest-condition specials: it takes the caller-supplied lead Pokemon's raw smart condition byte and is true at 200 or more, false below, a pure function with no mutation and no RNG draw. Not modelled: GetLeadMonIndex's choice of lead Pokemon (field_specials.c:1531-1542), reading MON_DATA_SMART from the party, dispatching the special (crate::script::specials lists only its name) and the scarf giver's VAR_RESULT branch in the Slateport Pokemon Fan Club scripts. ",
+          "rust_target": "crates/engine/src/field_specials/contest_condition.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
+        "CheckLeadMonTough": {
+          "reason": "field_specials.c:1222-1228, called by data/maps/SlateportCity_PokemonFanClub/scripts.inc:164. engine::field_specials::is_condition_maxed is the threshold shared with the other four CheckLeadMon contest-condition specials: it takes the caller-supplied lead Pokemon's raw tough condition byte and is true at 200 or more, false below, a pure function with no mutation and no RNG draw. Not modelled: GetLeadMonIndex's choice of lead Pokemon (field_specials.c:1531-1542), reading MON_DATA_TOUGH from the party, dispatching the special (crate::script::specials lists only its name) and the scarf giver's VAR_RESULT branch in the Slateport Pokemon Fan Club scripts. ",
+          "rust_target": "crates/engine/src/field_specials/contest_condition.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
         "CountSSTidalStep": {
           "reason": "field_specials.c:288-294. EventData::count_ss_tidal_step: while FLAG_SYS_CRUISE_MODE (0x88D, flags.h:1403) is set, adds the u16 delta to VAR_CRUISE_STEP_COUNT (0x404A, vars.h:94) with u16 wraparound and returns whether the count has reached SS_TIDAL_MAX_STEPS (205, field_specials.h:27); with the flag clear the counter is untouched and it returns false. No RNG. Pending, not modelled: the walking caller (field_control_avatar.c:597-603), the arrival script, ship movement and presentation; SetSSTidalFlag and ResetSSTidalFlag are separate.",
           "rust_target": "crates/engine/src/event_data.rs",
