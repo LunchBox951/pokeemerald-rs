@@ -16,7 +16,6 @@ use std::fmt;
 /// The number of positions on the Reel Time strip (`REELTIME_SYMBOLS`).
 pub const REEL_TIME_POSITIONS: usize = 6;
 
-/// A failed lookup in the Reel Time strip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReelTimeError {
     /// The position is not below [`REEL_TIME_POSITIONS`].
@@ -50,8 +49,6 @@ impl Error for ReelTimeError {}
 pub struct ReelTimeNumber(u8);
 
 impl ReelTimeNumber {
-    /// Validates a raw strip value.
-    ///
     /// # Errors
     ///
     /// Returns [`ReelTimeError::UnknownNumber`] when `value` is not below
@@ -64,7 +61,6 @@ impl ReelTimeNumber {
         }
     }
 
-    /// Returns the raw upstream value.
     #[must_use]
     pub const fn value(self) -> u8 {
         self.0
@@ -87,8 +83,6 @@ pub const fn reel_time_strip() -> &'static [ReelTimeNumber; REEL_TIME_POSITIONS]
     &REEL_TIME_STRIP
 }
 
-/// Returns the number at `position` on the strip.
-///
 /// # Errors
 ///
 /// Returns [`ReelTimeError::InvalidPosition`] when `position` is not below
