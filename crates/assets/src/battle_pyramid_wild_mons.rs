@@ -125,7 +125,6 @@ impl PyramidMonLevel {
         }
     }
 
-    /// Returns the level.
     #[must_use]
     pub const fn level(self) -> u8 {
         self.0
@@ -141,7 +140,6 @@ impl PyramidMonLevel {
 pub struct PyramidLevelOffset(u8);
 
 impl PyramidLevelOffset {
-    /// Wraps a raw offset.
     #[must_use]
     pub const fn new(offset: u8) -> Self {
         Self(offset)
@@ -157,14 +155,12 @@ impl PyramidLevelOffset {
 /// The `lvl` of a record, tagged with the meaning its level mode gives it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PyramidWildLevel {
-    /// A Level 50 record's level.
     Level50(PyramidMonLevel),
     /// An Open Level record's offset from the facility level.
     OpenLevelOffset(PyramidLevelOffset),
 }
 
 impl PyramidWildLevel {
-    /// Returns the level mode this value belongs to.
     #[must_use]
     pub const fn mode(self) -> PyramidLevelMode {
         match self {
@@ -261,7 +257,6 @@ impl PyramidWildMon {
         }
     }
 
-    /// An Open Level record.
     const fn open_level(
         species: SpeciesId,
         offset: u8,
@@ -276,7 +271,6 @@ impl PyramidWildMon {
         }
     }
 
-    /// Returns the species (`species`).
     #[must_use]
     pub const fn species(&self) -> SpeciesId {
         self.species
