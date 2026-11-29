@@ -111,7 +111,13 @@ pub(super) fn requests(
     if let Some(requests) = yawn_protection_results(narrator, event) {
         return Ok(requests);
     }
+    if let Some(requests) = restore_hp_results(narrator, event) {
+        return Ok(requests);
+    }
     if let Some(requests) = status_results(narrator, event) {
+        return Ok(requests);
+    }
+    if let Some(requests) = flame_body_results(narrator, event) {
         return Ok(requests);
     }
     if let Some(requests) = end_turn_and_spore_results(narrator, event) {
@@ -473,6 +479,47 @@ fn yawn_protection_results(
     Some(vec![table(id::PKMNSXMADEITINEFFECTIVE, context)])
 }
 
+/// `BattleScript_EffectRestoreHp`'s heal and `BattleScript_AlreadyAtFullHp`
+/// (`data/battle_scripts_1.s:672`-`:684`, `:2042`-`:2046`): both print the
+/// user's name, because `Cmd_tryhealhalfhealth` makes the user the target
+/// (`src/battle_script_commands.c:6619`-`:6620`).
+fn restore_hp_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
+    let (by_player, string) = match *event {
+        BattleEvent::RegainedHealth { by_player, .. } => (by_player, id::PKMNREGAINEDHEALTH),
+        BattleEvent::HpAlreadyFull { by_player, .. } => (by_player, id::PKMNHPFULL),
+        _ => return None,
+    };
+    let mut context = narrator.context();
+    context.defender = Some(Side::user(by_player));
+    Some(vec![table(string, context)])
+}
+
+/// Flame Body's contact burn and its Synchronize reflection
+/// (`gGotBurnedStringIds[B_MSG_STATUSED_BY_ABILITY]`, `src/battle_message.c:1090`-
+/// `:1094`), whose Fire-type protection shares the poison reflection's
+/// `STRINGID_PKMNSXHADNOEFFECTONY` arm in [`status_results`].
+fn flame_body_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
+    let base = narrator.context();
+    let request = match *event {
+        BattleEvent::BurnedByFlameBody { by_player, .. } => reflected(
+            id::PKMNBURNEDBY,
+            base,
+            Side::user(by_player),
+            AbilityId::FLAME_BODY,
+            Holder::Target,
+        ),
+        BattleEvent::BurnedByAttackerSynchronize { by_player, .. } => reflected(
+            id::PKMNBURNEDBY,
+            base,
+            Side::user(by_player),
+            AbilityId::SYNCHRONIZE,
+            Holder::User,
+        ),
+        _ => return None,
+    };
+    Some(vec![request])
+}
+
 /// Status moves and the abilities that pass a status on.
 fn status_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
     let base = narrator.context();
@@ -554,7 +601,8 @@ fn status_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narrat
             AbilityId::SYNCHRONIZE,
             Holder::Target,
         ),
-        BattleEvent::AttackerSynchronizePoisonOrSteelTypeProtected { by_player, .. } => reflected(
+        BattleEvent::AttackerSynchronizePoisonOrSteelTypeProtected { by_player, .. }
+        | BattleEvent::AttackerSynchronizeFireTypeProtected { by_player, .. } => reflected(
             id::PKMNSXHADNOEFFECTONY,
             base,
             Side::user(by_player),
