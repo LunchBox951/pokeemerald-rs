@@ -120,78 +120,147 @@ impl BattleUsage {
 }
 
 /// Identifies an effect applied by a held item.
+///
+/// The ids and the named constants follow `HOLD_EFFECT_*` in upstream's
+/// `include/constants/hold_effects.h`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct HoldEffect(pub u8);
 
 impl HoldEffect {
     /// No held effect.
     pub const NONE: HoldEffect = HoldEffect(0);
-    pub(crate) const RESTORE_HP: HoldEffect = HoldEffect(1);
-    pub(crate) const CURE_PARALYSIS: HoldEffect = HoldEffect(2);
-    pub(crate) const CURE_SLEEP: HoldEffect = HoldEffect(3);
-    pub(crate) const CURE_POISON: HoldEffect = HoldEffect(4);
-    pub(crate) const CURE_BURN: HoldEffect = HoldEffect(5);
-    pub(crate) const CURE_FREEZE: HoldEffect = HoldEffect(6);
-    pub(crate) const RESTORE_PP: HoldEffect = HoldEffect(7);
-    pub(crate) const CURE_CONFUSION: HoldEffect = HoldEffect(8);
-    pub(crate) const CURE_STATUS: HoldEffect = HoldEffect(9);
-    pub(crate) const CONFUSE_SPICY: HoldEffect = HoldEffect(10);
-    pub(crate) const CONFUSE_DRY: HoldEffect = HoldEffect(11);
-    pub(crate) const CONFUSE_SWEET: HoldEffect = HoldEffect(12);
-    pub(crate) const CONFUSE_BITTER: HoldEffect = HoldEffect(13);
-    pub(crate) const CONFUSE_SOUR: HoldEffect = HoldEffect(14);
-    pub(crate) const ATTACK_UP: HoldEffect = HoldEffect(15);
-    pub(crate) const DEFENSE_UP: HoldEffect = HoldEffect(16);
-    pub(crate) const SPEED_UP: HoldEffect = HoldEffect(17);
-    pub(crate) const SPECIAL_ATTACK_UP: HoldEffect = HoldEffect(18);
-    pub(crate) const SPECIAL_DEFENSE_UP: HoldEffect = HoldEffect(19);
-    pub(crate) const CRITICAL_UP: HoldEffect = HoldEffect(20);
-    pub(crate) const RANDOM_STAT_UP: HoldEffect = HoldEffect(21);
-    pub(crate) const EVASION_UP: HoldEffect = HoldEffect(22);
-    pub(crate) const RESTORE_STATS: HoldEffect = HoldEffect(23);
-    pub(crate) const MACHO_BRACE: HoldEffect = HoldEffect(24);
-    pub(crate) const EXP_SHARE: HoldEffect = HoldEffect(25);
-    pub(crate) const QUICK_CLAW: HoldEffect = HoldEffect(26);
-    pub(crate) const FRIENDSHIP_UP: HoldEffect = HoldEffect(27);
-    pub(crate) const CURE_ATTRACT: HoldEffect = HoldEffect(28);
-    pub(crate) const CHOICE_BAND: HoldEffect = HoldEffect(29);
-    pub(crate) const FLINCH: HoldEffect = HoldEffect(30);
-    pub(crate) const BUG_POWER: HoldEffect = HoldEffect(31);
-    pub(crate) const DOUBLE_PRIZE: HoldEffect = HoldEffect(32);
-    pub(crate) const REPEL: HoldEffect = HoldEffect(33);
-    pub(crate) const SOUL_DEW: HoldEffect = HoldEffect(34);
-    pub(crate) const DEEP_SEA_TOOTH: HoldEffect = HoldEffect(35);
-    pub(crate) const DEEP_SEA_SCALE: HoldEffect = HoldEffect(36);
-    pub(crate) const CAN_ALWAYS_RUN: HoldEffect = HoldEffect(37);
-    pub(crate) const PREVENT_EVOLUTION: HoldEffect = HoldEffect(38);
-    pub(crate) const FOCUS_BAND: HoldEffect = HoldEffect(39);
-    pub(crate) const LUCKY_EGG: HoldEffect = HoldEffect(40);
-    pub(crate) const SCOPE_LENS: HoldEffect = HoldEffect(41);
-    pub(crate) const STEEL_POWER: HoldEffect = HoldEffect(42);
-    pub(crate) const LEFTOVERS: HoldEffect = HoldEffect(43);
-    pub(crate) const DRAGON_SCALE: HoldEffect = HoldEffect(44);
-    pub(crate) const LIGHT_BALL: HoldEffect = HoldEffect(45);
-    pub(crate) const GROUND_POWER: HoldEffect = HoldEffect(46);
-    pub(crate) const ROCK_POWER: HoldEffect = HoldEffect(47);
-    pub(crate) const GRASS_POWER: HoldEffect = HoldEffect(48);
-    pub(crate) const DARK_POWER: HoldEffect = HoldEffect(49);
-    pub(crate) const FIGHTING_POWER: HoldEffect = HoldEffect(50);
-    pub(crate) const ELECTRIC_POWER: HoldEffect = HoldEffect(51);
-    pub(crate) const WATER_POWER: HoldEffect = HoldEffect(52);
-    pub(crate) const FLYING_POWER: HoldEffect = HoldEffect(53);
-    pub(crate) const POISON_POWER: HoldEffect = HoldEffect(54);
-    pub(crate) const ICE_POWER: HoldEffect = HoldEffect(55);
-    pub(crate) const GHOST_POWER: HoldEffect = HoldEffect(56);
-    pub(crate) const PSYCHIC_POWER: HoldEffect = HoldEffect(57);
-    pub(crate) const FIRE_POWER: HoldEffect = HoldEffect(58);
-    pub(crate) const DRAGON_POWER: HoldEffect = HoldEffect(59);
-    pub(crate) const NORMAL_POWER: HoldEffect = HoldEffect(60);
-    pub(crate) const UP_GRADE: HoldEffect = HoldEffect(61);
-    pub(crate) const SHELL_BELL: HoldEffect = HoldEffect(62);
-    pub(crate) const LUCKY_PUNCH: HoldEffect = HoldEffect(63);
-    pub(crate) const METAL_POWDER: HoldEffect = HoldEffect(64);
-    pub(crate) const THICK_CLUB: HoldEffect = HoldEffect(65);
-    pub(crate) const STICK: HoldEffect = HoldEffect(66);
+    /// Restores HP when it runs low (Oran Berry, Sitrus Berry, Berry Juice).
+    pub const RESTORE_HP: HoldEffect = HoldEffect(1);
+    /// Cures paralysis once, then is consumed (Cheri Berry).
+    pub const CURE_PARALYSIS: HoldEffect = HoldEffect(2);
+    /// Cures sleep once, then is consumed (Chesto Berry).
+    pub const CURE_SLEEP: HoldEffect = HoldEffect(3);
+    /// Cures poison once, then is consumed (Pecha Berry).
+    pub const CURE_POISON: HoldEffect = HoldEffect(4);
+    /// Cures a burn once, then is consumed (Rawst Berry).
+    pub const CURE_BURN: HoldEffect = HoldEffect(5);
+    /// Cures freezing once, then is consumed (Aspear Berry).
+    pub const CURE_FREEZE: HoldEffect = HoldEffect(6);
+    /// Restores the PP of a move that has run out (Leppa Berry).
+    pub const RESTORE_PP: HoldEffect = HoldEffect(7);
+    /// Cures confusion once, then is consumed (Persim Berry).
+    pub const CURE_CONFUSION: HoldEffect = HoldEffect(8);
+    /// Cures any major status or confusion once, then is consumed (Lum Berry).
+    pub const CURE_STATUS: HoldEffect = HoldEffect(9);
+    /// Restores HP when low, but confuses a holder that dislikes spicy flavors (Figy Berry).
+    pub const CONFUSE_SPICY: HoldEffect = HoldEffect(10);
+    /// Restores HP when low, but confuses a holder that dislikes dry flavors (Wiki Berry).
+    pub const CONFUSE_DRY: HoldEffect = HoldEffect(11);
+    /// Restores HP when low, but confuses a holder that dislikes sweet flavors (Mago Berry).
+    pub const CONFUSE_SWEET: HoldEffect = HoldEffect(12);
+    /// Restores HP when low, but confuses a holder that dislikes bitter flavors (Aguav Berry).
+    pub const CONFUSE_BITTER: HoldEffect = HoldEffect(13);
+    /// Restores HP when low, but confuses a holder that dislikes sour flavors (Iapapa Berry).
+    pub const CONFUSE_SOUR: HoldEffect = HoldEffect(14);
+    /// Raises Attack when HP runs low (Liechi Berry).
+    pub const ATTACK_UP: HoldEffect = HoldEffect(15);
+    /// Raises Defense when HP runs low (Ganlon Berry).
+    pub const DEFENSE_UP: HoldEffect = HoldEffect(16);
+    /// Raises Speed when HP runs low (Salac Berry).
+    pub const SPEED_UP: HoldEffect = HoldEffect(17);
+    /// Raises Special Attack when HP runs low (Petaya Berry).
+    pub const SPECIAL_ATTACK_UP: HoldEffect = HoldEffect(18);
+    /// Raises Special Defense when HP runs low (Apicot Berry).
+    pub const SPECIAL_DEFENSE_UP: HoldEffect = HoldEffect(19);
+    /// Raises the critical-hit stage when HP runs low (Lansat Berry).
+    pub const CRITICAL_UP: HoldEffect = HoldEffect(20);
+    /// Raises one randomly chosen stat when HP runs low (Starf Berry).
+    pub const RANDOM_STAT_UP: HoldEffect = HoldEffect(21);
+    /// Lowers the accuracy of moves aimed at the holder (Bright Powder, Lax Incense).
+    pub const EVASION_UP: HoldEffect = HoldEffect(22);
+    /// Resets lowered stat stages once, then is consumed (White Herb).
+    pub const RESTORE_STATS: HoldEffect = HoldEffect(23);
+    /// Halves the holder's Speed and doubles the effort values it gains (Macho Brace).
+    pub const MACHO_BRACE: HoldEffect = HoldEffect(24);
+    /// Gives a holder a share of a battle's experience even if it did not fight (Exp. Share).
+    pub const EXP_SHARE: HoldEffect = HoldEffect(25);
+    /// Sometimes lets the holder act first in a turn (Quick Claw).
+    pub const QUICK_CLAW: HoldEffect = HoldEffect(26);
+    /// Increases the friendship the holder gains (Soothe Bell).
+    pub const FRIENDSHIP_UP: HoldEffect = HoldEffect(27);
+    /// Cures infatuation once, then is consumed (Mental Herb).
+    pub const CURE_ATTRACT: HoldEffect = HoldEffect(28);
+    /// Boosts the holder's Attack but locks it into the first move it uses (Choice Band).
+    pub const CHOICE_BAND: HoldEffect = HoldEffect(29);
+    /// Gives the holder's damaging hits a chance to make the target flinch (King's Rock).
+    pub const FLINCH: HoldEffect = HoldEffect(30);
+    /// Boosts the holder's Bug-type moves (Silver Powder).
+    pub const BUG_POWER: HoldEffect = HoldEffect(31);
+    /// Doubles the prize money from a trainer battle (Amulet Coin).
+    pub const DOUBLE_PRIZE: HoldEffect = HoldEffect(32);
+    /// Lowers the wild encounter rate while the holder leads the party (Cleanse Tag).
+    pub const REPEL: HoldEffect = HoldEffect(33);
+    /// Boosts Special Attack and Special Defense of Latias and Latios (Soul Dew).
+    pub const SOUL_DEW: HoldEffect = HoldEffect(34);
+    /// Boosts the Special Attack of Clamperl (Deep Sea Tooth).
+    pub const DEEP_SEA_TOOTH: HoldEffect = HoldEffect(35);
+    /// Boosts the Special Defense of Clamperl (Deep Sea Scale).
+    pub const DEEP_SEA_SCALE: HoldEffect = HoldEffect(36);
+    /// Lets the holder always escape from a wild battle (Smoke Ball).
+    pub const CAN_ALWAYS_RUN: HoldEffect = HoldEffect(37);
+    /// Stops the holder from evolving (Everstone).
+    pub const PREVENT_EVOLUTION: HoldEffect = HoldEffect(38);
+    /// Sometimes lets the holder survive a knockout blow with 1 HP (Focus Band).
+    pub const FOCUS_BAND: HoldEffect = HoldEffect(39);
+    /// Boosts the experience the holder gains (Lucky Egg).
+    pub const LUCKY_EGG: HoldEffect = HoldEffect(40);
+    /// Raises the holder's critical-hit stage (Scope Lens).
+    pub const SCOPE_LENS: HoldEffect = HoldEffect(41);
+    /// Boosts the holder's Steel-type moves (Metal Coat).
+    pub const STEEL_POWER: HoldEffect = HoldEffect(42);
+    /// Restores a little HP to the holder at the end of each turn (Leftovers).
+    pub const LEFTOVERS: HoldEffect = HoldEffect(43);
+    /// Evolves Seadra into Kingdra when traded (Dragon Scale).
+    pub const DRAGON_SCALE: HoldEffect = HoldEffect(44);
+    /// Doubles the Special Attack of Pikachu (Light Ball).
+    pub const LIGHT_BALL: HoldEffect = HoldEffect(45);
+    /// Boosts the holder's Ground-type moves (Soft Sand).
+    pub const GROUND_POWER: HoldEffect = HoldEffect(46);
+    /// Boosts the holder's Rock-type moves (Hard Stone).
+    pub const ROCK_POWER: HoldEffect = HoldEffect(47);
+    /// Boosts the holder's Grass-type moves (Miracle Seed).
+    pub const GRASS_POWER: HoldEffect = HoldEffect(48);
+    /// Boosts the holder's Dark-type moves (Black Glasses).
+    pub const DARK_POWER: HoldEffect = HoldEffect(49);
+    /// Boosts the holder's Fighting-type moves (Black Belt).
+    pub const FIGHTING_POWER: HoldEffect = HoldEffect(50);
+    /// Boosts the holder's Electric-type moves (Magnet).
+    pub const ELECTRIC_POWER: HoldEffect = HoldEffect(51);
+    /// Boosts the holder's Water-type moves (Mystic Water, Sea Incense).
+    pub const WATER_POWER: HoldEffect = HoldEffect(52);
+    /// Boosts the holder's Flying-type moves (Sharp Beak).
+    pub const FLYING_POWER: HoldEffect = HoldEffect(53);
+    /// Boosts the holder's Poison-type moves (Poison Barb).
+    pub const POISON_POWER: HoldEffect = HoldEffect(54);
+    /// Boosts the holder's Ice-type moves (Never-Melt Ice).
+    pub const ICE_POWER: HoldEffect = HoldEffect(55);
+    /// Boosts the holder's Ghost-type moves (Spell Tag).
+    pub const GHOST_POWER: HoldEffect = HoldEffect(56);
+    /// Boosts the holder's Psychic-type moves (Twisted Spoon).
+    pub const PSYCHIC_POWER: HoldEffect = HoldEffect(57);
+    /// Boosts the holder's Fire-type moves (Charcoal).
+    pub const FIRE_POWER: HoldEffect = HoldEffect(58);
+    /// Boosts the holder's Dragon-type moves (Dragon Fang).
+    pub const DRAGON_POWER: HoldEffect = HoldEffect(59);
+    /// Boosts the holder's Normal-type moves (Silk Scarf).
+    pub const NORMAL_POWER: HoldEffect = HoldEffect(60);
+    /// Evolves Porygon into Porygon2 when traded (Up-Grade).
+    pub const UP_GRADE: HoldEffect = HoldEffect(61);
+    /// Restores HP to the holder based on the damage it deals (Shell Bell).
+    pub const SHELL_BELL: HoldEffect = HoldEffect(62);
+    /// Raises the critical-hit stage of Chansey (Lucky Punch).
+    pub const LUCKY_PUNCH: HoldEffect = HoldEffect(63);
+    /// Raises the Defense of Ditto (Metal Powder).
+    pub const METAL_POWDER: HoldEffect = HoldEffect(64);
+    /// Doubles the Attack of Cubone and Marowak (Thick Club).
+    pub const THICK_CLUB: HoldEffect = HoldEffect(65);
+    /// Raises the critical-hit stage of Farfetch'd (Stick).
+    pub const STICK: HoldEffect = HoldEffect(66);
 
     /// Returns the stored effect identifier.
     #[must_use]
