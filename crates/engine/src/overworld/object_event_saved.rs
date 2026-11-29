@@ -19,6 +19,9 @@ pub struct SavedLiveObject {
     pub origin: Option<MapId>,
     /// The object's `localId` on that map.
     pub local_id: u8,
+    /// Its index in `gObjectEvents` (`1..=15`), which `LoadObjectEvents` restores it to
+    /// (`load_save.c:188-194`).
+    pub object_slot: usize,
     /// The state to put back, in the collection's current map's coordinates.
     pub state: SavedLiveState,
 }
@@ -40,14 +43,20 @@ impl ObjectEventCollection {
         by_object_slot.sort_unstable_by_key(|&(object_slot, _)| object_slot);
         by_object_slot
             .into_iter()
-            .filter_map(|(_, entry)| {
-                let Lifecycle::Active { initial, .. } = entry.lifecycle else {
+            .filter_map(|(object_slot, entry)| {
+                let Lifecycle::Active {
+                    initial,
+                    sequence_index,
+                    ..
+                } = entry.lifecycle
+                else {
                     return None;
                 };
                 let state = &entry.state;
                 Some(SavedLiveObject {
                     origin: entry.carried_from,
                     local_id: entry.template.local_id,
+                    object_slot,
                     state: SavedLiveState {
                         position: state.position(),
                         previous_position: state.previous_position(),
@@ -56,6 +65,7 @@ impl ObjectEventCollection {
                         facing: state.facing(),
                         movement_type: state.movement_type(),
                         initial,
+                        direction_sequence_index: sequence_index,
                     },
                 })
             })
@@ -69,15 +79,15 @@ impl ObjectEventCollection {
     /// map's own, whose template `carried_template` names (`None` if the origin's events have
     /// no such object): the shape [`Self::carry_across_connection`] leaves, so a later crossing
     /// finds it by `(carried_from, local_id)`. A saved object naming no template, or repeating
-    /// one already restored, is skipped, as is one that finds the object pool full.
+    /// one already restored, is skipped, as is one whose object slot is outside `1..=15` or
+    /// already held.
     ///
-    /// Each takes the lowest free object slot and the lowest free sprite slot in turn, so the
-    /// objects keep the relative `gObjectEvents` order they were saved in and their sprites
-    /// follow it, as a return to the field creates them
-    /// ([`Self::recreate_sprites_on_return_to_field`]). Its callback restarts at step 0 with no
+    /// Each takes its saved object slot, its saved `directionSequenceIndex`, and the lowest free
+    /// sprite slot in turn, so sprites follow the saved order, as a return to the field creates
+    /// them in `gObjectEvents` order (`SpawnObjectEventsOnReturnToField`,
+    /// `event_object_movement.c:1715-1726`). Its callback restarts at step 0 with no
     /// delay, as a recreated sprite's data is cleared (`event_object_movement.c:4895-4901`).
-    /// Its range is its template's, as admission leaves it; the save does not record
-    /// `directionSequenceIndex`, so a patrol resumes on its outbound leg. The player
+    /// Its range is its template's, as admission leaves it. The player
     /// tile is taken as the one the spawn window was last reconciled at, so no map-load
     /// admission follows: an entry not restored stays unadmitted until the player moves.
     pub fn restore_saved(
@@ -88,9 +98,10 @@ impl ObjectEventCollection {
     ) -> usize {
         let mut restored = 0;
         for object in saved {
-            let Some(object_slot) = self.lowest_free_object_slot() else {
+            let object_slot = object.object_slot;
+            if !self.object_slot_is_free(object_slot) {
                 continue;
-            };
+            }
             let sprite_slot = self.lowest_free_sprite_slot();
             let lifecycle = |(range_x, range_y): (u8, u8)| Lifecycle::Active {
                 object_slot,
@@ -99,7 +110,7 @@ impl ObjectEventCollection {
                 type_func_id: 0,
                 delay: 0,
                 scheduled: object.state.movement_type,
-                sequence_index: 0,
+                sequence_index: object.state.direction_sequence_index,
                 range_x,
                 range_y,
             };

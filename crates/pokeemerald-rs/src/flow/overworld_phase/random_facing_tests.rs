@@ -424,6 +424,29 @@ mod rendered {
     }
 
     #[test]
+    fn a_continue_puts_each_object_back_in_its_saved_slot_and_saves_it_there_again() {
+        let mut phase = turned_west();
+        phase.copy_party_and_objects_to_save();
+        let objects = phase.save1.npc_objects.as_ref().unwrap();
+        let moved = engine::save::SavedNpcObject {
+            object_slot: 4,
+            direction_sequence_index: 1,
+            ..objects.objects()[0]
+        };
+        phase.save1.npc_objects =
+            engine::save::SavedNpcObjects::new(objects.map_group(), objects.map_num(), vec![moved]);
+
+        let mut resumed = continued(phase.save1.clone(), phase.save2.clone());
+
+        assert_eq!(resumed.object_events.get(1).unwrap().object_slot(), Some(4));
+        resumed.copy_party_and_objects_to_save();
+        assert_eq!(
+            resumed.save1.npc_objects.as_ref().unwrap().objects(),
+            [moved]
+        );
+    }
+
+    #[test]
     fn an_empty_snapshot_respawns_nothing_until_the_player_moves() {
         let mut phase = turned_west();
         assert!(phase.object_events.remove_by_local_id(1));

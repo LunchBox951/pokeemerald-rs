@@ -361,3 +361,77 @@ fn restored_objects_take_object_slots_in_saved_order_with_their_admission_range(
         "the slots and the zero authored range raised to one, as admission left them"
     );
 }
+
+#[test]
+fn a_restored_patrol_on_its_return_leg_keeps_heading_home() {
+    // WalkUpAndDown, range 2, from (20, 20): out to (20, 18), back; frame 48 completes the
+    // first return walk onto (20, 19) with the direction index at 1.
+    let mut template = template(1, 20, 20, MovementType::WalkUpAndDown, NEVER_HIDDEN);
+    template.movement_range_x = 2;
+    template.movement_range_y = 2;
+    let mut rig = Rig::new(vec![template], (20, 25));
+    rig.tick(48);
+    assert_eq!(rig.collection.get(1).unwrap().state().position(), (20, 19));
+    let saved = rig.collection.saved_objects();
+
+    let mut resumed = Rig {
+        collection: reloaded(&rig),
+        ..rig
+    };
+    resumed
+        .collection
+        .restore_saved(&saved, (20, 25), no_carried);
+    // One 16-frame walk; the frame after it starts the next leg.
+    resumed.tick(16);
+
+    assert_eq!(
+        resumed.collection.get(1).unwrap().state().position(),
+        (20, 20),
+        "upstream saves directionSequenceIndex, so the patrol continues home (south)"
+    );
+}
+
+#[test]
+fn restoring_keeps_each_objects_saved_object_slot() {
+    // Upstream's `SaveObjectEvents`/`LoadObjectEvents` copy `gObjectEvents[i]` by index, so a
+    // hole below a saved object survives a continue.
+    let mut rig = Rig::new(
+        vec![
+            template(1, 20, 18, MovementType::FaceUp, NEVER_HIDDEN),
+            template(2, 22, 20, MovementType::FaceUp, NEVER_HIDDEN),
+        ],
+        PLAYER,
+    );
+    rig.tick(1);
+    assert_eq!(rig.collection.get(2).unwrap().object_slot(), Some(2));
+    assert!(rig.collection.remove_by_local_id(1));
+    let saved = rig.collection.saved_objects();
+
+    let mut resumed = reloaded(&rig);
+    assert_eq!(resumed.restore_saved(&saved, PLAYER, no_carried), 1);
+    assert_eq!(
+        resumed.get(2).unwrap().object_slot(),
+        Some(2),
+        "the object keeps the gObjectEvents slot it was saved in"
+    );
+}
+
+#[test]
+fn a_saved_object_naming_a_held_or_out_of_range_slot_is_skipped() {
+    let mut rig = rig();
+    rig.tick(1);
+    let saved = rig.collection.saved_objects();
+    assert_eq!(saved.len(), 3);
+    let mut clashing = saved.clone();
+    clashing[1].object_slot = clashing[0].object_slot;
+    clashing[2].object_slot = 16;
+
+    let mut resumed = reloaded(&rig);
+    assert_eq!(resumed.restore_saved(&clashing, PLAYER, no_carried), 1);
+    assert!(!resumed.get(2).unwrap().is_active());
+    assert!(!resumed.get(3).unwrap().is_active());
+
+    clashing[2].object_slot = 0;
+    let mut resumed = reloaded(&rig);
+    assert_eq!(resumed.restore_saved(&clashing, PLAYER, no_carried), 1);
+}

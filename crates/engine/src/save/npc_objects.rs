@@ -4,8 +4,10 @@
 //! (`SaveObjectEvents`/`LoadObjectEvents`, `src/load_save.c:180-194`); slot 0 is the player
 //! ([`super::block::SavedObjectEvent`]) and slots 1 to 15 hold the map's active objects.
 //! [`SavedNpcObjects`] models the live state of the active ones the overworld scheduler can
-//! change -- identity (the object's origin map and local id), movement type, facing, both elevations and the three coordinate pairs
-//! -- at their upstream offsets (`include/global.fieldmap.h:195-254`). Every other byte of a
+//! change -- identity (the object's origin map and local id), movement type, facing, both
+//! elevations, the three coordinate pairs and `directionSequenceIndex` -- at their upstream
+//! offsets (`include/global.fieldmap.h:195-254`), each in the `objectEvents` slot of its
+//! `gObjectEvents` index, as upstream copies them by index. Every other byte of a
 //! record (sprite ids, flag bitfields, metatile behaviours, `movementDirection`, ...) is a
 //! runtime value the port recreates on load, and is preserved from the base when patching.
 //!
@@ -43,6 +45,7 @@ use super::block::{
 pub const NPC_OBJECT_CAPACITY: usize = 15;
 
 const FIRST_NPC_SLOT: usize = 1;
+const NPC_SLOTS: std::ops::RangeInclusive<u8> = 1..=15;
 const IS_PLAYER_OFFSET: usize = 0x02;
 const MARKER_OFFSET: usize = 0x03;
 const MOVEMENT_TYPE_OFFSET: usize = 0x06;
@@ -51,6 +54,7 @@ const MAP_NUM_OFFSET: usize = 0x09;
 const MAP_GROUP_OFFSET: usize = 0x0A;
 const INITIAL_COORDS_OFFSET: usize = 0x0C;
 const PREVIOUS_COORDS_OFFSET: usize = 0x14;
+const DIRECTION_SEQUENCE_INDEX_OFFSET: usize = 0x21;
 const PADDING2_OFFSET: usize = 0x23;
 const STAMP_LEN: usize = std::mem::size_of::<u32>();
 // `padding2` of slots 5 and 6 (record indices 4 and 5) hold the snapshot's map.
@@ -61,9 +65,14 @@ const fn record(index: usize) -> usize {
     OBJECT_EVENTS_OFFSET + (FIRST_NPC_SLOT + index) * OBJECT_EVENT_LEN
 }
 
+const fn slot_record(object_slot: u8) -> usize {
+    OBJECT_EVENTS_OFFSET + object_slot as usize * OBJECT_EVENT_LEN
+}
+
 // The 15 records fill `objectEvents` up to `objectEventTemplates` at 0xC70
 // (`include/global.h:1018-1019`) and the stamp spans four of them.
 const _: () = assert!(record(NPC_OBJECT_CAPACITY) == 0xC70);
+const _: () = assert!(slot_record(*NPC_SLOTS.end()) == record(NPC_OBJECT_CAPACITY - 1));
 const _: () = assert!(MAP_NUM_RECORD < NPC_OBJECT_CAPACITY);
 
 /// One active non-player object's saved state. Coordinates are the saved map's -- also for an
@@ -71,6 +80,8 @@ const _: () = assert!(MAP_NUM_RECORD < NPC_OBJECT_CAPACITY);
 /// (`include/fieldmap.h:18`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SavedNpcObject {
+    /// The object's `gObjectEvents` index, `1..=15`: the `objectEvents` slot it is saved in.
+    pub object_slot: u8,
     /// `mapGroup`: the map the object belongs to, which is the snapshot's map unless it was
     /// carried in across a connection.
     pub map_group: u8,
@@ -92,6 +103,8 @@ pub struct SavedNpcObject {
     pub current: Coords16,
     /// `previousCoords`.
     pub previous: Coords16,
+    /// `directionSequenceIndex`.
+    pub direction_sequence_index: u8,
 }
 
 /// Every non-player object active when the game was saved on one map.
@@ -103,12 +116,19 @@ pub struct SavedNpcObjects {
 }
 
 impl SavedNpcObjects {
-    /// A snapshot of `objects` on map (`map_group`, `map_num`), or `None` when more than
-    /// [`NPC_OBJECT_CAPACITY`] are active: upstream cannot hold them, and truncating would drop
-    /// objects silently.
+    /// A snapshot of `objects` on map (`map_group`, `map_num`), or `None` when two objects
+    /// name one object slot or one names a slot outside `1..=15`: `objectEvents` holds one
+    /// object per slot, and dropping one would lose it silently.
     #[must_use]
-    pub fn new(map_group: u8, map_num: u8, objects: Vec<SavedNpcObject>) -> Option<Self> {
-        (objects.len() <= NPC_OBJECT_CAPACITY).then_some(Self {
+    pub fn new(map_group: u8, map_num: u8, mut objects: Vec<SavedNpcObject>) -> Option<Self> {
+        objects.sort_unstable_by_key(|object| object.object_slot);
+        let slots_valid = objects
+            .iter()
+            .all(|object| NPC_SLOTS.contains(&object.object_slot))
+            && objects
+                .windows(2)
+                .all(|pair| pair[0].object_slot != pair[1].object_slot);
+        slots_valid.then_some(Self {
             map_group,
             map_num,
             objects,
@@ -127,7 +147,7 @@ impl SavedNpcObjects {
         self.map_num
     }
 
-    /// The active objects, in save-slot order.
+    /// The active objects, in object-slot order.
     #[must_use]
     pub fn objects(&self) -> &[SavedNpcObject] {
         &self.objects
@@ -145,11 +165,10 @@ impl SavedNpcObjects {
         base[record(MAP_GROUP_RECORD) + PADDING2_OFFSET] = snapshot.map_group;
         base[record(MAP_NUM_RECORD) + PADDING2_OFFSET] = snapshot.map_num;
         for index in 0..NPC_OBJECT_CAPACITY {
-            let at = record(index);
-            base[at] &= !OBJECT_EVENT_ACTIVE_BIT;
-            let Some(object) = snapshot.objects.get(index) else {
-                continue;
-            };
+            base[record(index)] &= !OBJECT_EVENT_ACTIVE_BIT;
+        }
+        for object in &snapshot.objects {
+            let at = slot_record(object.object_slot);
             base[at] |= OBJECT_EVENT_ACTIVE_BIT;
             base[at + IS_PLAYER_OFFSET] &= !OBJECT_EVENT_IS_PLAYER_BIT;
             base[at + MOVEMENT_TYPE_OFFSET] = object.movement_type;
@@ -166,6 +185,7 @@ impl SavedNpcObjects {
                 object.current,
             );
             write_coords(base, at + PREVIOUS_COORDS_OFFSET, object.previous);
+            base[at + DIRECTION_SEQUENCE_INDEX_OFFSET] = object.direction_sequence_index;
             // Only the facing nibble is modeled; `movementDirection` stays as loaded.
             let directions = &mut base[at + OBJECT_EVENT_DIRECTIONS_OFFSET];
             *directions = (*directions & !DIRECTION_NIBBLE_MASK)
@@ -194,13 +214,14 @@ impl SavedNpcObjects {
         }
         let map_group = bytes[record(MAP_GROUP_RECORD) + PADDING2_OFFSET];
         let map_num = bytes[record(MAP_NUM_RECORD) + PADDING2_OFFSET];
-        let objects = (0..NPC_OBJECT_CAPACITY)
-            .map(record)
-            .filter(|&at| {
+        let objects = NPC_SLOTS
+            .map(|object_slot| (object_slot, slot_record(object_slot)))
+            .filter(|&(_, at)| {
                 bytes[at] & OBJECT_EVENT_ACTIVE_BIT != 0
                     && bytes[at + IS_PLAYER_OFFSET] & OBJECT_EVENT_IS_PLAYER_BIT == 0
             })
-            .map(|at| SavedNpcObject {
+            .map(|(object_slot, at)| SavedNpcObject {
+                object_slot,
                 map_group: bytes[at + MAP_GROUP_OFFSET],
                 map_num: bytes[at + MAP_NUM_OFFSET],
                 local_id: bytes[at + LOCAL_ID_OFFSET],
@@ -214,6 +235,7 @@ impl SavedNpcObjects {
                 initial: read_coords(bytes, at + INITIAL_COORDS_OFFSET),
                 current: read_coords(bytes, at + OBJECT_EVENT_CURRENT_COORDS_OFFSET),
                 previous: read_coords(bytes, at + PREVIOUS_COORDS_OFFSET),
+                direction_sequence_index: bytes[at + DIRECTION_SEQUENCE_INDEX_OFFSET],
             })
             .collect();
         Some(Self {

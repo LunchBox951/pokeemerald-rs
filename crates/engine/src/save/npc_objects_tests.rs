@@ -8,6 +8,7 @@ const LOOK_AROUND: u8 = 1;
 fn youngster() -> SavedNpcObject {
     let tile = Coords16 { x: 16, y: 8 };
     SavedNpcObject {
+        object_slot: 1,
         map_group: ROUTE_101.0,
         map_num: ROUTE_101.1,
         local_id: 1,
@@ -18,6 +19,14 @@ fn youngster() -> SavedNpcObject {
         initial: tile,
         current: tile,
         previous: tile,
+        direction_sequence_index: 0,
+    }
+}
+
+fn in_slot(object_slot: u8) -> SavedNpcObject {
+    SavedNpcObject {
+        object_slot,
+        ..youngster()
     }
 }
 
@@ -65,7 +74,7 @@ fn records_sit_at_the_upstream_offsets_after_the_player_slot() {
 
 #[test]
 fn a_snapshot_round_trips_through_the_bytes() {
-    let mut walked = youngster();
+    let mut walked = in_slot(2);
     walked.facing_direction = 4;
     walked.previous = Coords16 { x: 16, y: 7 };
     walked.current = Coords16 { x: -3, y: 9 };
@@ -113,7 +122,9 @@ fn patching_leaves_unmodeled_bits_and_neighbours_alone() {
     );
     assert_eq!(bytes[at + 0x01], 0xFF);
     assert_eq!(bytes[at + 0x04], 0xFF, "spriteId");
-    assert_eq!(bytes[at + 0x1A..at + 0x23], [0xFF; 9]);
+    assert_eq!(bytes[at + 0x1A..at + 0x21], [0xFF; 7]);
+    assert_eq!(bytes[at + 0x21], 0, "directionSequenceIndex");
+    assert_eq!(bytes[at + 0x22], 0xFF, "playerCopyableMovement");
     assert_eq!(
         bytes[record(1)],
         0xFE,
@@ -130,16 +141,38 @@ fn patching_leaves_unmodeled_bits_and_neighbours_alone() {
 }
 
 #[test]
-fn fifteen_objects_fill_the_array_and_a_sixteenth_is_refused() {
-    let full = snapshot(vec![youngster(); NPC_OBJECT_CAPACITY]);
+fn fifteen_objects_fill_the_array() {
+    let full = snapshot(NPC_SLOTS.map(in_slot).collect());
     let bytes = patched(&full);
     assert_eq!(bytes[record(NPC_OBJECT_CAPACITY - 1)], 0x01);
     assert_eq!(bytes[0xC70..0xC70 + 0x24], [0; 0x24], "templates untouched");
     assert_eq!(SavedNpcObjects::from_bytes(&bytes), Some(full));
+}
+
+#[test]
+fn each_record_sits_in_its_objects_slot_with_its_direction_sequence_index() {
+    let returning = SavedNpcObject {
+        direction_sequence_index: 1,
+        ..in_slot(3)
+    };
+    let saved = snapshot(vec![returning, in_slot(1)]);
+    let bytes = patched(&saved);
+    assert_eq!(bytes[record(0)], 0x01, "slot 1");
+    assert_eq!(bytes[record(1)], 0x00, "slot 2 stays a hole");
+    assert_eq!(bytes[record(2)], 0x01, "slot 3");
+    assert_eq!(bytes[record(2) + 0x21], 1, "directionSequenceIndex");
+    let decoded = SavedNpcObjects::from_bytes(&bytes).unwrap();
+    assert_eq!(decoded.objects(), [in_slot(1), returning]);
+}
+
+#[test]
+fn a_snapshot_naming_a_slot_twice_or_outside_the_array_is_refused() {
     assert_eq!(
-        SavedNpcObjects::new(0, 16, vec![youngster(); NPC_OBJECT_CAPACITY + 1]),
+        SavedNpcObjects::new(0, 16, vec![in_slot(2), in_slot(2)]),
         None
     );
+    assert_eq!(SavedNpcObjects::new(0, 16, vec![in_slot(0)]), None);
+    assert_eq!(SavedNpcObjects::new(0, 16, vec![in_slot(16)]), None);
 }
 
 #[test]
@@ -160,7 +193,7 @@ fn withdrawing_a_snapshot_clears_its_marker() {
 
 #[test]
 fn a_record_keeps_its_own_map_and_a_player_record_is_not_decoded() {
-    let mut bytes = patched(&snapshot(vec![youngster(), youngster(), youngster()]));
+    let mut bytes = patched(&snapshot(vec![in_slot(1), in_slot(2), in_slot(3)]));
     bytes[record(1) + 0x0A] = 3;
     bytes[record(1) + 0x09] = 7;
     bytes[record(2) + 0x02] |= OBJECT_EVENT_IS_PLAYER_BIT;
@@ -168,7 +201,7 @@ fn a_record_keeps_its_own_map_and_a_player_record_is_not_decoded() {
     let carried = SavedNpcObject {
         map_group: 3,
         map_num: 7,
-        ..youngster()
+        ..in_slot(2)
     };
     assert_eq!(decoded.objects(), [youngster(), carried]);
     assert_eq!(

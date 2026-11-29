@@ -107,6 +107,7 @@ fn sample_npc_snapshot() -> SavedNpcObjects {
         0,
         16,
         vec![SavedNpcObject {
+            object_slot: 2,
             map_group: 0,
             map_num: 16,
             local_id: 1,
@@ -117,6 +118,7 @@ fn sample_npc_snapshot() -> SavedNpcObjects {
             initial: tile,
             current: tile,
             previous: tile,
+            direction_sequence_index: 1,
         }],
     )
     .unwrap()

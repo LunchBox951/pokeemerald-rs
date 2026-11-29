@@ -284,6 +284,8 @@ pub struct SavedLiveState {
     pub movement_type: MovementType,
     /// `initialCoords`, the template tile the object was spawned for.
     pub initial: TilePos,
+    /// `directionSequenceIndex` (`include/global.fieldmap.h:251`).
+    pub direction_sequence_index: u8,
 }
 
 /// Mutable position, previous-position, elevation, facing, and movement state copied from an

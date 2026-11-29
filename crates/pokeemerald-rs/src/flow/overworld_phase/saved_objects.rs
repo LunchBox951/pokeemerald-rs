@@ -28,7 +28,7 @@ fn tile(coords: Coords16) -> (i32, i32) {
 }
 
 /// The snapshot a SAVE records of `objects` standing on `map`, or `None` when it cannot be
-/// represented -- more objects than `objectEvents` has slots, or a tile outside an `s16` -- in
+/// represented -- an object slot `objectEvents` lacks, or a tile outside an `s16` -- in
 /// which case the save carries no snapshot and a continue seeds the templates instead. An
 /// object carried in across a connection is recorded under the map its template belongs to.
 pub(super) fn capture(map: MapId, objects: &ObjectEventCollection) -> Option<SavedNpcObjects> {
@@ -40,6 +40,7 @@ pub(super) fn capture(map: MapId, objects: &ObjectEventCollection) -> Option<Sav
             let state = object.state;
             let (map_group, map_num) = map_numbers(object.origin.unwrap_or(map))?;
             Some(SavedNpcObject {
+                object_slot: u8::try_from(object.object_slot).ok()?,
                 map_group,
                 map_num,
                 local_id: object.local_id,
@@ -50,6 +51,7 @@ pub(super) fn capture(map: MapId, objects: &ObjectEventCollection) -> Option<Sav
                 initial: coords(state.initial)?,
                 current: coords(state.position)?,
                 previous: coords(state.previous_position)?,
+                direction_sequence_index: state.direction_sequence_index,
             })
         })
         .collect::<Option<Vec<_>>>()?;
@@ -83,6 +85,7 @@ fn live(map: MapId, saved: &SavedNpcObject) -> Option<SavedLiveObject> {
     Some(SavedLiveObject {
         origin: origin(map, saved).ok()?,
         local_id: saved.local_id,
+        object_slot: usize::from(saved.object_slot),
         state: SavedLiveState {
             position: tile(saved.current),
             previous_position: tile(saved.previous),
@@ -91,6 +94,7 @@ fn live(map: MapId, saved: &SavedNpcObject) -> Option<SavedLiveObject> {
             facing: Direction::from_dir_id(saved.facing_direction)?,
             movement_type: MovementType::from_id(saved.movement_type).ok()?,
             initial: tile(saved.initial),
+            direction_sequence_index: saved.direction_sequence_index,
         },
     })
 }

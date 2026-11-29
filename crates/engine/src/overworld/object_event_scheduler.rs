@@ -296,12 +296,16 @@ impl ObjectEventCollection {
     /// `GetAvailableObjectEventId` (`:1367-1374`): the lowest object slot in `1..=15` no active
     /// entry holds, carried ones included, or `None` once the pool is full.
     pub(super) fn lowest_free_object_slot(&self) -> Option<usize> {
-        (1..=NPC_OBJECT_SLOTS).find(|&slot| {
-            !self
+        (1..=NPC_OBJECT_SLOTS).find(|&slot| self.object_slot_is_free(slot))
+    }
+
+    /// Whether `slot` is an NPC slot (`1..=15`) no active entry holds.
+    pub(super) fn object_slot_is_free(&self, slot: usize) -> bool {
+        (1..=NPC_OBJECT_SLOTS).contains(&slot)
+            && !self
                 .entries
                 .iter()
                 .any(|entry| entry.lifecycle.object_slot() == Some(slot))
-        })
     }
 
     /// The lowest sprite slot no active entry holds: the first index at which the sorted held slots
