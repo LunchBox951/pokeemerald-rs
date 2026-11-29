@@ -187,7 +187,8 @@ impl HoldEffect {
     pub const CURE_ATTRACT: HoldEffect = HoldEffect(28);
     /// Boosts the holder's Attack but locks it into the first move it uses (Choice Band).
     pub const CHOICE_BAND: HoldEffect = HoldEffect(29);
-    /// Gives the holder's damaging hits a chance to make the target flinch (King's Rock).
+    /// Gives the holder's damaging hits a chance to make the target flinch, only for moves
+    /// flagged as King's Rock affected (King's Rock).
     pub const FLINCH: HoldEffect = HoldEffect(30);
     /// Boosts the holder's Bug-type moves (Silver Powder).
     pub const BUG_POWER: HoldEffect = HoldEffect(31);
