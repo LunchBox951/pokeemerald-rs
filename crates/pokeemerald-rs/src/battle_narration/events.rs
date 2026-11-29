@@ -776,6 +776,7 @@ fn stat_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narratio
             base.user_vs_target(Side::user(by_player))
                 .with_buffer(0, stat_buffer(stat)),
         ),
+        BattleEvent::StatChangesEliminated { .. } => table(id::STATCHANGESGONE, base),
         _ => return None,
     };
     Some(vec![request])

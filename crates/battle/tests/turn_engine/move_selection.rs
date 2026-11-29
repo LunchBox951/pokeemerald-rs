@@ -21,7 +21,7 @@ const POISON_STING: MoveId = MoveId::POISON_STING;
 const SUPERSONIC: MoveId = MoveId::SUPERSONIC;
 const HYPER_VOICE: MoveId = MoveId::HYPER_VOICE;
 const HORN_DRILL: MoveId = MoveId::HORN_DRILL;
-const HAZE: MoveId = MoveId::HAZE;
+const REFLECT: MoveId = MoveId::REFLECT;
 
 const CHARMANDER: u16 = 4;
 const RATTATA: u16 = 19;
@@ -429,7 +429,7 @@ fn unsupported_moves_are_rejected_at_the_right_boundary_for_each_side() {
     let healthy = |dex: &Dex| max_iv_mon(dex, CHARMANDER, 50, vec![TACKLE]);
 
     for (bad_move, expected) in [
-        (HAZE, BattleError::NonDamagingMove(HAZE)),
+        (REFLECT, BattleError::NonDamagingMove(REFLECT)),
         (HORN_DRILL, BattleError::UnsupportedMoveEffect(HORN_DRILL)),
     ] {
         // Construction screens the wild mon's whole moveset, since the
