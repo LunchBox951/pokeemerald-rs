@@ -45,8 +45,7 @@ use crate::battle_moves::MoveId;
 use crate::experience::MAX_LEVEL;
 use crate::species::SpeciesId;
 
-/// The number of rounds in each level mode (`TOTAL_PYRAMID_ROUNDS`).
-pub const PYRAMID_ROUNDS: usize = 20;
+pub use crate::battle_pyramid_items::PYRAMID_ROUNDS;
 
 /// The number of records in each round.
 pub const PYRAMID_WILD_MON_SLOTS: usize = 8;

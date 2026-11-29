@@ -5,6 +5,9 @@
 //! the thread-group leader's descriptor table. A test thread that unshared
 //! its own table before reopening the level holds it at a number that table
 //! never had, so the fallback finds nothing, as with `/proc` unmounted.
+//! A level whose owner read is left would then be restored through a
+//! readable open from its parent, so that open is refused as the mode bits
+//! refuse it once the read is gone.
 //! Root, which may lack `unshare(2)` in a container, instead hands the
 //! level to another user and gives up the capabilities that override
 //! ownership and mode bits, so both chmods are refused.
@@ -14,6 +17,7 @@ use std::path::Path;
 
 use rustix::thread::{CapabilitySet, CapabilitySets, UnshareFlags};
 
+use super::super::dest::readable_open_refused;
 use super::super::{entry_names, fs, TempDir};
 
 /// `nobody`, which root hands the level to.
@@ -21,11 +25,14 @@ const NOBODY: u32 = 65_534;
 
 /// Fails the owner-access restore of `level`, about to be reopened on this
 /// thread with its owner's search gone, and answers the capabilities to
-/// put back; `Err` when this environment refuses the unshare.
+/// put back and, off root, the guard holding the readable open refused;
+/// `Err` when this environment refuses the unshare.
 ///
 /// Must run on a thread other than the thread-group leader, which alone
 /// keeps the table `/proc/self/fd` reads.
-fn fail_restore_of(level: &Path) -> rustix::io::Result<CapabilitySets> {
+fn fail_restore_of(
+    level: &Path,
+) -> rustix::io::Result<(CapabilitySets, Option<readable_open_refused::Guard>)> {
     let held = rustix::thread::capabilities(None).unwrap();
     let mut bound_by_modes = held;
     bound_by_modes.effective -=
@@ -33,6 +40,7 @@ fn fail_restore_of(level: &Path) -> rustix::io::Result<CapabilitySets> {
     if rustix::process::geteuid().is_root() {
         std::os::unix::fs::chown(level, Some(NOBODY), None).unwrap();
         rustix::thread::set_capabilities(None, bound_by_modes).unwrap();
+        Ok((held, None))
     } else {
         rustix::thread::set_capabilities(None, bound_by_modes).unwrap();
         // SAFETY: only this thread's table is unshared, and no descriptor
@@ -41,15 +49,18 @@ fn fail_restore_of(level: &Path) -> rustix::io::Result<CapabilitySets> {
         // what was open before stay open, unowned, until this child
         // process exits.
         unsafe { rustix::thread::unshare_unsafe(UnshareFlags::FILES) }?;
+        Ok((held, Some(readable_open_refused::refuse())))
     }
-    Ok(held)
 }
 
-/// Creates `a/b` under `mask`, a umask taking the owner's write and
-/// search, with `b`'s owner-access restore failing for real, and rolls back
-/// what creation returned: the error, `b` recorded last with both pins and
-/// still at the masked mode, and `a` with its access restored. Both are
-/// removed, `b` without any capture, with nothing left beside them.
+/// Creates `a/b` under `mask`, a umask taking the owner's search, with
+/// `b`'s owner-access restore failing for real, and rolls back what
+/// creation returned: the error, `b` recorded last with both pins and still
+/// at the masked mode, and `a` with its access restored. Both are removed,
+/// `b` without any capture, with nothing left beside them.
+///
+/// Rollback runs with the restore still failing as it did, so root, too,
+/// meets a `b` its owner can neither list nor be granted the bits to list.
 fn assert_failed_restore_is_rolled_back(label: &'static str, mask: u32) {
     std::thread::spawn(move || {
         let dir = TempDir::new(label);
@@ -71,13 +82,13 @@ fn assert_failed_restore_is_rolled_back(label: &'static str, mask: u32) {
             },
             &mut || None,
         );
-        match induced.unwrap() {
-            Ok(held) => rustix::thread::set_capabilities(None, held).unwrap(),
+        let (held, _refused) = match induced.unwrap() {
+            Ok(induced) => induced,
             Err(refused) => {
                 rustix::process::umask(previous);
                 panic!("failure boundary not exercised: unshare(CLONE_FILES) refused ({refused})");
             }
-        }
+        };
         let Err((created, source)) = result else {
             panic!("creation succeeded with the owner-access restore failing");
         };
@@ -114,6 +125,7 @@ fn assert_failed_restore_is_rolled_back(label: &'static str, mask: u32) {
         // does to the quarantine made for `a` is not what this covers.
         rustix::process::umask(previous);
         let stages = super::rollback_stages(&created);
+        rustix::thread::set_capabilities(None, held).unwrap();
 
         assert!(!level.exists(), "the level whose restore failed was left");
         assert_eq!(entry_names(&dir.path), Vec::<String>::new());
@@ -121,7 +133,7 @@ fn assert_failed_restore_is_rolled_back(label: &'static str, mask: u32) {
         // captured; `a` was second, through the quarantine.
         assert!(
             stages.iter().all(|&(taken, _)| taken == 2),
-            "the level without owner write was moved into a quarantine: {stages:?}"
+            "the level its owner cannot list or move was moved into a quarantine: {stages:?}"
         );
     })
     .join()
@@ -146,4 +158,17 @@ fn a_level_left_owner_read_only_by_a_failed_restore_is_removed_with_its_ancestor
         return;
     }
     assert_failed_restore_is_rolled_back("restore-failed-0400", 0o377);
+}
+
+#[test]
+fn a_level_left_owner_write_only_by_a_failed_restore_is_removed_with_its_ancestors_silently() {
+    // `b` keeps the write a rename into the quarantine needs, but its owner
+    // can neither list it nor be granted the bits to: it is unlinked in
+    // place, which removes it only because it is empty.
+    if super::assert_silent(
+        "import_rom::created_dirs::tests::permissions::failed_restore::a_level_left_owner_write_only_by_a_failed_restore_is_removed_with_its_ancestors_silently",
+    ) {
+        return;
+    }
+    assert_failed_restore_is_rolled_back("restore-failed-0200", 0o577);
 }
