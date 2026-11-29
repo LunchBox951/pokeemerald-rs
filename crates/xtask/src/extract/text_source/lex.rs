@@ -121,17 +121,22 @@ fn scan(src: &str) -> Result<(Vec<Token>, Option<usize>), Fault> {
     Ok((out, directive))
 }
 
-/// The source characters with each backslash-newline removed, as C's second
-/// translation phase does before comments and directives are recognized, and
-/// the physical line each remaining character came from.
+/// The source characters with each backslash-newline (LF or CRLF) removed, as
+/// C's second translation phase does before comments and directives are
+/// recognized, and the physical line each remaining character came from.
 fn splice_lines(src: &str) -> (Vec<char>, Vec<usize>) {
     let raw: Vec<char> = src.chars().collect();
     let (mut chars, mut lines) = (Vec::with_capacity(raw.len()), Vec::with_capacity(raw.len()));
     let (mut i, mut line) = (0, 1);
     while i < raw.len() {
-        if raw[i] == '\\' && raw.get(i + 1) == Some(&'\n') {
+        let splice = match (raw[i], raw.get(i + 1), raw.get(i + 2)) {
+            ('\\', Some('\n'), _) => 2,
+            ('\\', Some('\r'), Some('\n')) => 3,
+            _ => 0,
+        };
+        if splice > 0 {
             line += 1;
-            i += 2;
+            i += splice;
             continue;
         }
         chars.push(raw[i]);

@@ -455,8 +455,8 @@ fn a_hash_inside_a_line_comment_is_not_a_directive() {
 
 #[test]
 fn a_directive_after_a_comment_closed_across_a_line_splice_is_refused() {
-    // The second input is new behaviour: its `#` shares a physical line with
-    // the `/` that closes the comment. The first the base already refused.
+    // In the second input the `#` shares a physical line with the `/` that
+    // closes the comment.
     for (prefix, line) in [
         ("/* comment *\\\n/\n#define _(s) \"b\"\n/* end */\n", 3),
         ("/* comment *\\\n/ #define _(s) \"b\"\n/* end */\n", 2),
@@ -467,6 +467,30 @@ fn a_directive_after_a_comment_closed_across_a_line_splice_is_refused() {
         assert!(fault_.detail.contains("preprocessor"), "{fault_:?}");
         assert_eq!(fault_.line, line, "{prefix:?}");
     }
+}
+
+#[test]
+fn a_directive_after_a_comment_closed_across_a_crlf_line_splice_is_refused() {
+    let text = format!(
+        "/* comment *\\\r\n/ #define _(s) \"b\"\r\n/* end */\r\n{}",
+        names(&in_order())
+    );
+    let (file, fault_) = fault(build_with(&constants(&in_order()), &text));
+    assert_eq!(file, File::Names);
+    assert!(fault_.detail.contains("preprocessor"), "{fault_:?}");
+    assert_eq!(fault_.line, 2);
+}
+
+#[test]
+fn a_crlf_line_splice_continues_a_string_and_a_line_comment() {
+    let (tokens, directive) =
+        tokenize_with_directive("\"a\\\r\nb\"\r\n// c \\\r\n #if 0\r\nd").unwrap();
+    let seen: Vec<_> = tokens.iter().map(|t| (&t.tok, t.line)).collect();
+    assert_eq!(
+        seen,
+        [(&Tok::Str("ab".into()), 1), (&Tok::Ident("d".into()), 5)]
+    );
+    assert_eq!(directive, None);
 }
 
 #[test]
