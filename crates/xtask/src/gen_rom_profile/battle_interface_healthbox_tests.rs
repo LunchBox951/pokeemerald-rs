@@ -249,3 +249,25 @@ fn the_battle_bar_is_the_three_sheets_in_order_not_any_other_order() {
         );
     });
 }
+
+#[test]
+fn a_table_row_whose_bytes_repeat_is_not_reported_unique() {
+    let (rom, entries) = fixture();
+    with_context("battle-interface-repeat-provenance", &rom, entries, |ctx| {
+        let row = element_bytes(11);
+        let hits = ctx.raw.find_all(&[row]);
+        assert!(
+            hits[0].len() > 1,
+            "row 11's bytes sit at several ROM places"
+        );
+        let mut report = Vec::new();
+        locate(ctx, &mut report).expect("located");
+        let id = &healthbox_table_ids()[11];
+        let line = report.iter().find(|l| &l.id == id).expect("reported");
+        assert_ne!(
+            line.resolution,
+            crate::gen_rom_profile::plan::Resolution::UniqueSignature,
+            "{id} is placed by its table offset, not by a unique signature"
+        );
+    });
+}

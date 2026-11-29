@@ -35,7 +35,9 @@ use super::images::{locate_images, ImageQuery};
 use super::locate::exactly_one;
 use super::lz77_blobs::locate_lz77_blobs;
 use super::palettes::{locate_unique, locate_unique_as};
-use super::plan::{BattleInterfacePlan, BlobPlan, PalettePlan, ReportLine, SymbolExpectation};
+use super::plan::{
+    BattleInterfacePlan, BlobPlan, PalettePlan, ReportLine, Resolution, SymbolExpectation,
+};
 use super::tilesets::len32;
 use super::Context;
 use crate::extract::scope::{healthbox_battle_bar_id, healthbox_frame_ids, healthbox_table_ids};
@@ -199,10 +201,13 @@ fn locate_element_table(
     let mut addr = base;
     for (id, payload) in ids.iter().zip(&payloads) {
         let len = len32(payload);
-        let line = ReportLine::unique(id, addr, len);
+        let line = ReportLine::unique(id, addr, len)
+            .with(Resolution::StructDerived)
+            .note(format!(
+                "placed by its offset in {ELEMENT_TABLE_SYMBOL}, found as the thirteen-record concatenation"
+            ));
         report.push(if addr == base {
             line.symbol(ELEMENT_TABLE_SYMBOL)
-                .note("first row of the thirteen-record table, found as their concatenation")
         } else {
             line.interior()
         });
