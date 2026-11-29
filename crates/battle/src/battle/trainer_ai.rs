@@ -91,6 +91,16 @@ const FIRST_TURN_SETUP_BONUS_THRESHOLD: u16 = 80;
 const ATTACK_DROP_USER_HP_THRESHOLD: u32 = 90;
 const DEFENSE_DROP_USER_HP_THRESHOLD: u32 = 70;
 const STAT_DROP_TARGET_HP_THRESHOLD: u32 = 70;
+
+/// `AI_CV_AccuracyDown` (`data/battle_ai_scripts.s:1198`-`:1233`).
+const ACCURACY_DROP_HP_THRESHOLD: u32 = 70;
+const ACCURACY_DROP_LOW_HP_THRESHOLD: u32 = 40;
+const ACCURACY_DROP_HP_ROLL_THRESHOLD: u16 = 100;
+const ACCURACY_DROP_USER_STAGE_ROLL_THRESHOLD: u16 = 80;
+const ACCURACY_DROP_BONUS_ROLL_THRESHOLD: u16 = 70;
+const ACCURACY_DROP_TAIL_ROLL_THRESHOLD: u16 = 70;
+/// Raw stage 4 or below is offset -2 or lower (raw `r` is offset `r - 6`).
+const ACCURACY_DROP_USER_STAGE_CEILING: i8 = -2;
 const HEAVILY_LOWERED_STAT_STAGE: i8 = -3;
 const FIRST_TURN: u8 = 0;
 
@@ -238,8 +248,9 @@ enum ScoreableEffect {
     UnchangedAfterPrologue(MoveEffect),
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
     /// `AI_CheckViability` and `AI_SetupFirstTurn` branches are not ported,
-    /// except that Defense Curl has no viability branch and the Speed raises
-    /// have `AI_CV_SpeedUp`.
+    /// except that Defense Curl has no viability branch, Evasion-down has
+    /// `AI_CV_EvasionDown`, Accuracy-down has `AI_CV_AccuracyDown` and the
+    /// Speed raises have `AI_CV_SpeedUp`.
     StatLabel(MoveEffect, StatChangeEffect),
 }
 
@@ -296,8 +307,14 @@ impl ScoreableEffect {
             Self::UnchangedAfterPrologue(effect) => effect,
             Self::StatLabel(effect, _) => {
                 return !flags.contains(AiFlags::SETUP_FIRST_TURN)
-                    && (effect == MoveEffect::DEFENSE_CURL
-                        || SPEED_RAISE_EFFECTS.contains(&effect)
+                    && (matches!(
+                        effect,
+                        MoveEffect::DEFENSE_CURL
+                            | MoveEffect::EVASION_DOWN
+                            | MoveEffect::EVASION_DOWN_2
+                            | MoveEffect::ACCURACY_DOWN
+                            | MoveEffect::ACCURACY_DOWN_2
+                    ) || SPEED_RAISE_EFFECTS.contains(&effect)
                         || !flags.contains(AiFlags::CHECK_VIABILITY));
             }
             Self::HighRiskForDamage => return flags == AiFlags::CHECK_BAD_MOVE,
@@ -1119,11 +1136,17 @@ fn score_viability(
         ScoreableEffect::HighRiskForDamage => {
             return Err(BattleError::UnscoreableMoveEffect(move_id))
         }
+        ScoreableEffect::StatLabel(MoveEffect::EVASION_DOWN | MoveEffect::EVASION_DOWN_2, _) => {
+            score_evasion_drop_viability(scores, slot, user, target, rng);
+        }
+        ScoreableEffect::StatLabel(MoveEffect::ACCURACY_DOWN | MoveEffect::ACCURACY_DOWN_2, _) => {
+            score_accuracy_drop_viability(scores, slot, user, target, rng);
+        }
         ScoreableEffect::StatLabel(effect, _) if SPEED_RAISE_EFFECTS.contains(&effect) => {
             score_speed_up_viability(scores, slot, user, target, rng);
         }
         // Defense Curl is absent from `AI_CheckViability`'s dispatch
-        // (`data/battle_ai_scripts.s:652-776`); every other label is unported.
+        // (`data/battle_ai_scripts.s:652-776`); every other remaining label is unported.
         ScoreableEffect::StatLabel(effect, _) if effect == MoveEffect::DEFENSE_CURL => {}
         ScoreableEffect::Paralyze => score_paralyze_viability(scores, slot, user, target, rng),
         ScoreableEffect::Confuse | ScoreableEffect::LeechSeed | ScoreableEffect::StatLabel(..) => {
@@ -1354,10 +1377,81 @@ fn score_defense_drop_viability(
     target: &BattlePokemon,
     rng: &mut impl BattleRng,
 ) {
+    score_stage_guarded_drop_viability(scores, slot, user, target, target.stages().defense, rng);
+}
+
+/// `AI_CV_EvasionDown` (`data/battle_ai_scripts.s:1235`-`:1245`).
+fn score_evasion_drop_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    score_stage_guarded_drop_viability(scores, slot, user, target, target.stages().evasion, rng);
+}
+
+/// `AI_CV_AccuracyDown` (`data/battle_ai_scripts.s:1198`-`:1233`, dispatched at
+/// `:672`, `:700`).
+///
+/// Unlike the guarded drops it rolls on a different condition and adds bonuses,
+/// so it does not use [`score_stage_guarded_drop_viability`]. The Rooted
+/// (`:1216`-`:1219`) and Cursed (`:1220`-`:1223`) bonuses are absent: the crate
+/// has no such battler state, so neither can hold and neither draws.
+fn score_accuracy_drop_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    let user_hp = current_hp_percent(user);
+    let target_hp = current_hp_percent(target);
+
+    if (user_hp < ACCURACY_DROP_HP_THRESHOLD || target_hp <= ACCURACY_DROP_HP_THRESHOLD)
+        && random_roll_is_at_least(rng, ACCURACY_DROP_HP_ROLL_THRESHOLD)
+    {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+    if user.stages().accuracy.offset() <= ACCURACY_DROP_USER_STAGE_CEILING
+        && random_roll_is_at_least(rng, ACCURACY_DROP_USER_STAGE_ROLL_THRESHOLD)
+    {
+        scores.adjust(slot, DISCOURAGE);
+    }
+    for target_is_afflicted in [
+        target.status1().is_bad_poisoned(),
+        target.volatiles().seeded(),
+    ] {
+        if target_is_afflicted && random_roll_is_at_least(rng, ACCURACY_DROP_BONUS_ROLL_THRESHOLD) {
+            scores.adjust(slot, ENCOURAGE);
+        }
+    }
+
+    if user_hp > ACCURACY_DROP_HP_THRESHOLD || target.stages().accuracy == StatStage::NEUTRAL {
+        return;
+    }
+    let either_side_is_nearly_fainted =
+        user_hp < ACCURACY_DROP_LOW_HP_THRESHOLD || target_hp < ACCURACY_DROP_LOW_HP_THRESHOLD;
+    if either_side_is_nearly_fainted
+        || random_roll_is_at_least(rng, ACCURACY_DROP_TAIL_ROLL_THRESHOLD)
+    {
+        scores.adjust(slot, DISCOURAGE);
+    }
+}
+
+/// The branch `AI_CV_DefenseDown` and `AI_CV_EvasionDown` share
+/// (`data/battle_ai_scripts.s:1124`-`:1134`, `:1235`-`:1245`).
+fn score_stage_guarded_drop_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    dropped_stage: StatStage,
+    rng: &mut impl BattleRng,
+) {
     let user_is_healthy = current_hp_percent(user) >= DEFENSE_DROP_USER_HP_THRESHOLD;
-    let defense_is_not_heavily_lowered =
-        target.stages().defense.offset() > HEAVILY_LOWERED_STAT_STAGE;
-    let skip_discouragement_roll = user_is_healthy && defense_is_not_heavily_lowered;
+    let stage_is_not_heavily_lowered = dropped_stage.offset() > HEAVILY_LOWERED_STAT_STAGE;
+    let skip_discouragement_roll = user_is_healthy && stage_is_not_heavily_lowered;
 
     if !skip_discouragement_roll && random_roll_is_at_least(rng, STAT_DROP_DISCOURAGEMENT_THRESHOLD)
     {
@@ -2637,6 +2731,8 @@ mod tests {
 }
 
 #[cfg(test)]
+mod accuracy_down_viability_tests;
+#[cfg(test)]
 mod always_hit_viability_tests;
 #[cfg(test)]
 mod attract_tests;
@@ -2644,6 +2740,8 @@ mod attract_tests;
 mod charge_tests;
 #[cfg(test)]
 mod drain_viability_tests;
+#[cfg(test)]
+mod evasion_down_viability_tests;
 #[cfg(test)]
 mod leech_seed_tests;
 #[cfg(test)]
