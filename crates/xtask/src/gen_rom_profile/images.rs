@@ -351,6 +351,22 @@ impl ImageCopies {
         addr: u32,
         report: &mut Vec<ReportLine>,
     ) -> Result<ImagePlan, GenRomProfileError> {
+        self.plan_at_decided_by(ctx, addr, "the table row names this one", report)
+    }
+
+    /// [`Self::plan_at`] for a copy that something other than a table row
+    /// chose; `decided_by` ends the note that says what.
+    ///
+    /// # Errors
+    ///
+    /// [`GenRomProfileError::NotFound`] if the art has no copy at `addr`.
+    pub fn plan_at_decided_by(
+        &self,
+        ctx: &Context<'_>,
+        addr: u32,
+        decided_by: &str,
+        report: &mut Vec<ReportLine>,
+    ) -> Result<ImagePlan, GenRomProfileError> {
         if !self.copies.contains_key(&addr) {
             return Err(GenRomProfileError::NotFound {
                 id: self.query.id.clone(),
@@ -360,8 +376,7 @@ impl ImageCopies {
             (
                 Resolution::StructDerived,
                 format!(
-                    "art repeats at {} addresses holding identical bytes; the table row names \
-                     this one",
+                    "art repeats at {} addresses holding identical bytes; {decided_by}",
                     self.copies.len()
                 ),
             )

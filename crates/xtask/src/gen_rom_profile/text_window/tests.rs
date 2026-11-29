@@ -6,9 +6,9 @@ use pack_format::{image_entry_from_tiles, palette_entry, PackEntry};
 use rom_import::fixture::RomFixture;
 use rom_import::Encoding;
 
-use super::{locate, locate_window_palettes, DUPLICATED_PALETTE, WINDOW_BANKS};
+use super::{locate, locate_window_palettes, ADJACENT_IMAGE, DUPLICATED_PALETTE, WINDOW_BANKS};
 use crate::gen_rom_profile::error::GenRomProfileError;
-use crate::gen_rom_profile::plan::{PalettePlan, ReportLine, SymbolExpectation};
+use crate::gen_rom_profile::plan::{PalettePlan, ReportLine, Resolution, SymbolExpectation};
 use crate::gen_rom_profile::tests::with_context;
 
 const TABLE_OFFSET: usize = 0x50_0000;
@@ -94,6 +94,7 @@ const FRAME_PALETTE_BASE: usize = 0x20_0000;
 const MESSAGE_BOX_PALETTE: usize = 0x30_0000;
 const MESSAGE_BOX_GFX: usize = MESSAGE_BOX_PALETTE + 32;
 const WINDOW_TABLE: usize = 0x31_0000;
+const MESSAGE_BOX_SEED: u16 = 100;
 
 fn rom_addr(offset: usize) -> u32 {
     0x0800_0000 + u32::try_from(offset).expect("small")
@@ -130,7 +131,6 @@ fn palette(id: &str, seed: u16) -> PackEntry {
 /// palettes, the message box (palette immediately before its tiles), and the
 /// `sTextWindowPalettes` table. Returns the ROM and the matching pack entries.
 fn domain() -> (Vec<u8>, Vec<PackEntry>) {
-    const MESSAGE_BOX_SEED: u16 = 100;
     let mut fixture = RomFixture::new().emerald_header();
     let mut entries = Vec::new();
     for frame in 1..=FRAME_COUNT {
@@ -360,4 +360,114 @@ fn a_short_message_box_bank_is_refused() {
         GenRomProfileError::StructMismatch { id, .. } => assert_eq!(id, DUPLICATED_PALETTE),
         other => panic!("expected StructMismatch, got {other}"),
     }
+}
+
+/// Plants the message box's tiles at `at`, with its palette in the 32 bytes before when asked.
+fn plant_twin(rom: &mut [u8], at: usize, with_palette: bool) {
+    rom[at..at + 64].copy_from_slice(&tile_bytes(50));
+    if with_palette {
+        rom[at - 32..at].copy_from_slice(&palette_payload(MESSAGE_BOX_SEED));
+    }
+}
+
+#[test]
+fn a_lower_message_box_twin_without_its_palette_does_not_hide_the_adjacent_pair() {
+    let (rom, entries) = domain();
+    let mut rom = rom;
+    let twin = 0x08_0000;
+    plant_twin(&mut rom, twin, false);
+    let report = with_context("tw-lower-twin", &rom, entries, |ctx| {
+        let mut report = Vec::new();
+        locate(ctx, &mut report).expect("the adjacent gfx/palette pair is still in the ROM");
+        report
+    });
+    assert_eq!(
+        line(&report, "text-window/image/message_box").addr,
+        rom_addr(MESSAGE_BOX_GFX)
+    );
+    assert_eq!(
+        line(&report, "text-window/palette/message_box").addr,
+        rom_addr(MESSAGE_BOX_PALETTE)
+    );
+}
+
+#[test]
+fn the_adjacency_that_chose_a_repeated_message_box_is_reported_as_structural() {
+    let (mut rom, entries) = domain();
+    plant_twin(&mut rom, 0x08_0000, false);
+    let report = with_context("tw-twin-resolution", &rom, entries, |ctx| {
+        let mut report = Vec::new();
+        locate(ctx, &mut report).expect("one pair is adjacent");
+        report
+    });
+    let image = line(&report, "text-window/image/message_box");
+    assert_eq!(image.resolution, Resolution::StructDerived);
+    let note = image.note.as_deref().expect("the choice is explained");
+    assert!(note.contains("palette"), "{note}");
+    assert!(note.contains("2 addresses"), "{note}");
+}
+
+#[test]
+fn a_higher_message_box_twin_without_its_palette_leaves_the_lower_pair() {
+    let (mut rom, entries) = domain();
+    plant_twin(&mut rom, 0x40_0000, false);
+    let report = with_context("tw-higher-twin", &rom, entries, |ctx| {
+        let mut report = Vec::new();
+        locate(ctx, &mut report).expect("the lower pair is adjacent");
+        report
+    });
+    assert_eq!(
+        line(&report, "text-window/image/message_box").addr,
+        rom_addr(MESSAGE_BOX_GFX)
+    );
+    assert_eq!(
+        line(&report, "text-window/palette/message_box").addr,
+        rom_addr(MESSAGE_BOX_PALETTE)
+    );
+}
+
+#[test]
+fn a_single_message_box_is_not_reported_as_a_choice() {
+    let report = located_report("tw-single-message-box");
+    let image = line(&report, "text-window/image/message_box");
+    assert_eq!(image.resolution, Resolution::UniqueSignature);
+    assert!(image.note.is_none());
+}
+
+#[test]
+fn message_box_tiles_with_no_adjacent_palette_are_refused() {
+    let (mut rom, entries) = domain();
+    rom[MESSAGE_BOX_PALETTE] ^= 0xFF;
+    plant_twin(&mut rom, 0x08_0000, false);
+    let result = with_context("tw-no-pair", &rom, entries, |ctx| {
+        locate(ctx, &mut Vec::new())
+    });
+    match result.unwrap_err() {
+        GenRomProfileError::StructMismatch { id, .. } => assert_eq!(id, DUPLICATED_PALETTE),
+        other => panic!("expected StructMismatch, got {other}"),
+    }
+}
+
+#[test]
+fn two_adjacent_message_box_pairs_are_refused_naming_both() {
+    let (mut rom, entries) = domain();
+    plant_twin(&mut rom, 0x08_0000, true);
+    let mut report = Vec::new();
+    let result = with_context("tw-two-pairs", &rom, entries, |ctx| {
+        locate(ctx, &mut report)
+    });
+    match result.unwrap_err() {
+        GenRomProfileError::Ambiguous { id, addrs } => {
+            assert_eq!(id, ADJACENT_IMAGE);
+            assert_eq!(addrs, [rom_addr(0x08_0000), rom_addr(MESSAGE_BOX_GFX)]);
+        }
+        other => panic!("expected Ambiguous, got {other}"),
+    }
+    assert!(
+        report
+            .iter()
+            .all(|line| !line.id.starts_with("text-window/image/message_box")
+                && line.id != DUPLICATED_PALETTE),
+        "a refusal must write no message-box address"
+    );
 }
