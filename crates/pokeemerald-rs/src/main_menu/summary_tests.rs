@@ -208,15 +208,15 @@ fn a_shorter_name_still_ends_at_the_same_right_edge() {
 
 #[test]
 fn the_text_is_the_male_blue_or_the_female_pink_never_the_header_grey() {
-    for (gender, color) in [
-        (PlayerGender::Male, MALE_BLUE),
-        (PlayerGender::Female, FEMALE_PINK),
-        (PlayerGender::Other(7), FEMALE_PINK),
+    for (case, gender, color) in [
+        ("male", PlayerGender::Male, MALE_BLUE),
+        ("female", PlayerGender::Female, FEMALE_PINK),
+        ("unmodelled", PlayerGender::Other(7), FEMALE_PINK),
     ] {
         let fb = compose_continue(&summary("AB", gender, play_time(0, 0), &[]));
         assert!(
             !runs(&fb, CONTINUE_TOP_PX + 17, color).is_empty(),
-            "{gender:?}"
+            "{case}"
         );
     }
 }
