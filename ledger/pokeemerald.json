@@ -34873,6 +34873,12 @@
           "rust_target": "crates/battle/src/stat_stage.rs",
           "spec": "S-6",
           "status": "ported"
+        },
+        "sHoldEffectToType": {
+          "reason": "sHoldEffectToType (src/pokemon.c:1919-1938) is the 17 ordered (hold effect, type) rows, from the Bug-power effect with Bug to the Normal-power effect with Normal, exposed as HOLD_EFFECT_TYPES with a boosted_type(HoldEffect) -> Option<Type> lookup in crates/assets/src/hold_effect_types.rs. Only the table is modelled: the damage multiplier read at src/pokemon.c:3171-3174 is not applied from it, and held-item admission in crates/battle/src/battle/held_item.rs still refuses type-boosting items.",
+          "rust_target": "crates/assets/src/hold_effect_types.rs",
+          "spec": "S-4",
+          "status": "ported"
         }
       },
       "category": "code.source",
