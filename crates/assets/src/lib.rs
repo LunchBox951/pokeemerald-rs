@@ -23,13 +23,19 @@
 //! normal-ribbon description lines (see [`ribbon_descriptions`]), the Battle
 //! Factory move-style lists and required counts (see
 //! [`battle_factory_styles`]), the Battle Pike wild Pokémon rosters (see
-//! [`battle_pike_wild_mons`]), the Battle Pyramid floor-item and Pickup
+//! [`battle_pike_wild_mons`]), the Battle Pike room hint and Queen-healing
+//! tables (see [`battle_pike_rooms`]), the Battle Pyramid floor-item and Pickup
 //! distributions (see [`battle_pyramid_items`]), the Trainer Hill prize
 //! lists (see [`trainer_hill_prizes`]), the slot-machine reel strips and
-//! starting positions (see [`slot_machine_reels`]) and the Reel Time number
+//! starting positions (see [`slot_machine_reels`]), the Reel Time number
 //! strip (see [`slot_machine_reel_time`]), the region-map section
-//! grid (see [`region_map_layout`]), and the Battle Palace per-nature
-//! move-group, target and flavor tables (see [`battle_palace`]); more data
+//! grid (see [`region_map_layout`]), the Battle Palace per-nature
+//! move-group, target and flavor tables (see [`battle_palace`]), the Easy Chat
+//! Events word group (see [`easy_chat_events`]), the facility-class portrait
+//! and trainer-class lookups (see [`facility_classes`]), the four NPC trade
+//! offers with their mail messages (see [`ingame_trades`]), and the Lilycove
+//! Lady quiz, favor, and contest data (see [`lilycove_lady`]), and the Frontier
+//! Brain appearance thresholds (see [`frontier_brain_thresholds`]); more data
 //! follows as the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
@@ -54,27 +60,36 @@
 pub mod abilities;
 pub mod arena_mind_ratings;
 pub mod audio;
+pub mod bard_events;
 pub mod battle_anim;
 pub mod battle_factory_styles;
 pub mod battle_moves;
 pub mod battle_palace;
+pub mod battle_pike_rooms;
 pub mod battle_pike_wild_mons;
 pub mod battle_pyramid_items;
 pub mod berries;
 pub mod bundled_overworld;
+pub mod credits;
 pub mod decorations;
 pub mod easy_chat;
+pub mod easy_chat_events;
 pub mod egg_moves;
 pub mod enemy_elevation;
 pub mod error;
 pub mod event_scripts;
 pub mod evolution;
 pub mod experience;
+pub mod facility_classes;
 pub mod fonts;
+pub mod frontier_brain_thresholds;
+pub mod frontier_exchange_corner;
 pub mod hidden_item_flags;
+pub mod ingame_trades;
 pub mod items;
 pub mod keypad_icons;
 pub mod level_up_learnsets;
+pub mod lilycove_lady;
 pub mod map_events;
 pub mod map_headers;
 pub mod map_layouts;
@@ -114,6 +129,7 @@ pub use audio::{
     ProgrammableWaveVoice, RhythmVoice, Sample, SampleId, Song, SongEvent, Square1Voice,
     Square2Voice, VoiceEntry, VoiceGroup, VoiceGroupId, MAX_TRACKS, VOICE_SLOT_COUNT,
 };
+pub use bard_events::{BardEventsError, BardSlot, BardSoundTemplate, EventsBardTemplates};
 pub use battle_factory_styles::{FactoryStyle, FACTORY_LISTED_STYLE_COUNT};
 pub use battle_moves::{
     MoveData, MoveEffect, MoveFlags, MoveId, MoveTable, MoveTarget, MoveType, MOVES_COUNT,
@@ -121,6 +137,10 @@ pub use battle_moves::{
 pub use battle_palace::{
     battle_palace_flavor_text, battle_palace_move_group_likelihood, battle_palace_move_target,
     BattlePalaceError, MoveGroupLikelihood, PalaceFlavorText, PalaceTarget, NATURES_COUNT,
+};
+pub use battle_pike_rooms::{
+    queen_heal_count, room_hint, PikeHint, PikeRoomError, PikeRoomType, PIKE_QUEEN_HEAL_ROWS,
+    PIKE_ROOM_POSITIONS, PIKE_ROOM_TYPES,
 };
 pub use battle_pike_wild_mons::{
     pike_header, pike_wild_mon, PikeLevelDecrement, PikeLevelMode, PikeWildMon, PikeWildMonError,
@@ -144,13 +164,30 @@ pub use enemy_elevation::{enemy_elevation, ENEMY_ELEVATED_SPECIES_COUNT};
 pub use error::AssetError;
 pub use evolution::{EvoMethod, Evolution, EvolutionTable};
 pub use experience::{experience_for_level, MAX_LEVEL};
+pub use facility_classes::{
+    facility_class_to_pic_index, facility_class_to_trainer_class, FacilityClass,
+    FacilityClassError, FACILITY_CLASSES_COUNT,
+};
 pub use fonts::{
     FontGlyphSheet, FontId, FontImageRef, Glyph, GlyphSource, GlyphSources, OwnedFontGlyphSheet,
     OwnedGlyphSources, GLYPH_COLUMNS, GLYPH_COUNT, GLYPH_PIXELS, GLYPH_ROWS, GLYPH_SIZE,
     SHEET_HEIGHT, SHEET_WIDTH,
 };
+pub use frontier_brain_thresholds::{
+    frontier_brain_thresholds, FrontierBrainThresholds, FrontierBrainThresholdsError,
+    FRONTIER_FACILITY_COUNT,
+};
+pub use ingame_trades::{
+    InGameTrade, InGameTradeError, InGameTradeId, InGameTradeMail, InGameTradeTable, TradeOtGender,
+    INGAME_TRADES_COUNT, INGAME_TRADE_MAIL_COUNT, INGAME_TRADE_MAIL_WORDS_COUNT,
+};
 pub use keypad_icons::KeypadIconSheet;
 pub use level_up_learnsets::{LevelUpLearnsets, LevelUpMove, SPECIES_COUNT};
+pub use lilycove_lady::{
+    ContestCategory, ContestLadyRecord, FavorLadyRequest, LilycoveLadyData, LilycoveLadyError,
+    LilycoveLadyKind, QuizLadyQuiz, CONTEST_CATEGORY_COUNT, EC_EMPTY_WORD, FAVOR_REQUEST_COUNT,
+    LILYCOVE_LADY_COUNT, QUIZ_COUNT, QUIZ_QUESTION_LEN,
+};
 pub use map_events::{
     BgEvent, BgEventKind, CoordEvent, CoordEventKind, CoordWeather, FacingDirection, MapEvents,
     MapEventsTable, MovementType, ObjectEvent, SecretBaseId, TrainerType, WarpDestination,
@@ -197,6 +234,9 @@ pub use pack::{
     PcWallpaperId, PcWallpaperTile, PokeBallHandle, PokedexGraphicsHandle, StarterChooserHandle,
     StarterPreviewHandle, StarterSpecies, TextPrinterDownArrow, TilesetHandle,
     TrainerBattlerHandle, TrainerPicHandle, WallClockHandle,
+};
+pub use pack::{
+    SightTrainerIntroSpeechTable, SIGHT_TRAINER_INTRO_COUNT, SIGHT_TRAINER_INTRO_SCRIPTS,
 };
 pub use pokedex::{
     NationalDexNo, PokedexData, PokedexEntry, PokedexError, PokedexOrderKind, PokedexOrders,
