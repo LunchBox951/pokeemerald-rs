@@ -261,11 +261,14 @@ pub(crate) struct OverworldPhase {
     /// (`field_control_avatar.c:38-39`). Restarted on every map
     /// transition ([`Self::warp_to`], [`Self::cross_connection`]).
     pub(super) wild: WildEncounterState,
-    /// [`Self::wild_table_fightable`]'s memo: the last map screened and
-    /// its verdict, keyed on the map itself so the map change is the
-    /// invalidation rather than a call site having to remember to
-    /// re-screen.
-    pub(super) wild_table_screen: Option<(assets::MapId, bool)>,
+    /// [`Self::wild_table_fightable`]'s memo: the last map screened, keyed on
+    /// the map itself so the map change is the invalidation rather than a
+    /// call site having to remember to re-screen. It holds nothing about the
+    /// lead.
+    pub(super) wild_table_screen: Option<super::wild_encounter::WildTableScreen>,
+    /// The trapper [`Self::wild_table_fightable`] last found holding the lead,
+    /// so the diagnostic prints once per map and trapper rather than once per step.
+    pub(super) wild_trap_refusal: Option<(assets::MapId, assets::SpeciesId)>,
     /// The refusal [`Self::wild_lead_admissible`] last reported, so the
     /// diagnostic prints once per refusal rather than once per step.
     pub(super) wild_lead_refusal: Option<battle::BattleError>,
@@ -751,6 +754,7 @@ impl OverworldPhase {
             wild: WildEncounterState::new(),
             wild_table_screen: None,
             wild_lead_refusal: None,
+            wild_trap_refusal: None,
             lead: None,
             undecodable_lead_retained: false,
             active_battle: None,
@@ -929,6 +933,7 @@ impl OverworldPhase {
             wild: WildEncounterState::new(),
             wild_table_screen: None,
             wild_lead_refusal: None,
+            wild_trap_refusal: None,
             lead: None,
             undecodable_lead_retained: false,
             active_battle: None,

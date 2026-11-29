@@ -44,18 +44,61 @@ impl WildBattle {
 
 impl OverworldPhase {
     /// Whether the current map's land table only rolls species the battle
-    /// engine can fight ([`wild_encounter::map_wild_table_fightable`]). `false`
-    /// disables the encounter roll before any RNG draw. The answer is memoised
-    /// against [`OverworldPhase::map_id`], so a map change recomputes it.
+    /// engine can fight, and none whose trap holds the lead or a reserve that
+    /// could replace it ([`wild_encounter::WildTableScreen`]). `false` disables the encounter
+    /// roll before any RNG draw. The map's table is screened once per
+    /// [`OverworldPhase::map_id`]; the trap is judged against the party on every
+    /// call, so a party change takes effect without a map change.
     pub(in crate::flow) fn wild_table_fightable(&mut self) -> bool {
-        match self.wild_table_screen {
-            Some((map, fightable)) if map == self.map_id => fightable,
-            _ => {
-                let fightable = wild_encounter::map_wild_table_fightable(self.map_id);
-                self.wild_table_screen = Some((self.map_id, fightable));
-                fightable
+        if !self
+            .wild_table_screen
+            .as_ref()
+            .is_some_and(|screen| screen.map == self.map_id)
+        {
+            self.wild_table_screen = Some(wild_encounter::WildTableScreen::of(self.map_id));
+        }
+        let screen = self
+            .wild_table_screen
+            .as_ref()
+            .expect("the screen was just filled for this map");
+        if !screen.fightable() {
+            self.wild_trap_refusal = None;
+            return false;
+        }
+        let holder = self
+            .trapper_holding_party(screen)
+            .map(|species| (self.map_id, species));
+        if let Some((map, species)) = holder {
+            if self.wild_trap_refusal != holder {
+                eprintln!(
+                    "wild encounters: disabled on {} while the lead can't escape {species:?}'s trap",
+                    map.name()
+                );
             }
         }
+        self.wild_trap_refusal = holder;
+        holder.is_none()
+    }
+
+    /// The species of a trapper `screen` finds holding the lead, or a reserve the battle
+    /// would send out in its place. A Run Away lead escapes before any reply, so it never
+    /// hands over to a reserve; any other lead may faint on a failed escape, and a reserve
+    /// the trap holds could not then run.
+    fn trapper_holding_party(
+        &self,
+        screen: &wild_encounter::WildTableScreen,
+    ) -> Option<assets::SpeciesId> {
+        let lead = self.lead_battler()?;
+        if let Some(species) = screen.trapper_holding(lead) {
+            return Some(species);
+        }
+        if !screen.can_trap() || lead.ability() == assets::AbilityId::RUN_AWAY {
+            return None;
+        }
+        let (reserves, _) = self.saved_reserve_owners(&Dex::new());
+        reserves
+            .iter()
+            .find_map(|reserve| screen.trapper_holding(reserve.battler()))
     }
 
     /// Gates the encounter roll, since `Battle::new` refuses a fainted or inadmissible lead, or one

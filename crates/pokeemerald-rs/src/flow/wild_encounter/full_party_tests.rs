@@ -580,3 +580,67 @@ fn later_grass_steps_after_an_undecodable_reserve_loss_draw_nothing() {
         "the saved party keeps its bytes"
     );
 }
+
+/// Mirage Tower 1F's Trapinch (Arena Trap) holds a grounded runner without Run Away.
+/// A lead it cannot hold may still faint on a failed escape, so the reserve that
+/// replaces it is screened too.
+mod trapped_reserve {
+    use super::*;
+    use crate::flow::wild_encounter::test_support::player_mon;
+
+    const PIDGEY: u16 = 16;
+    const RATTATA: u16 = 19;
+    const ZIGZAGOON: u16 = assets::SpeciesId::ZIGZAGOON.0;
+
+    fn mirage_tower_phase(lead: BattlePokemon, reserve: BattlePokemon) -> OverworldPhase {
+        let mut phase = OverworldPhase::for_test(
+            crate::overworld::test_support::synthetic_scene_with_special_tiles(10, 10, &[]),
+            assets::MapId("MAP_MIRAGE_TOWER_1F"),
+            PlayerState::new((2, 5), 3, Direction::East),
+            None,
+        )
+        .with_private_object_event_rng();
+        phase.save1.player_party[0] = saved(&lead);
+        phase.save1.player_party[1] = saved(&reserve);
+        phase.save1.player_party_count = 2;
+        phase.set_backed_lead_for_test(0, phase.save1.player_party[0], lead);
+        phase
+    }
+
+    fn mon(species: u16) -> BattlePokemon {
+        player_mon(species, 50, vec![MoveId::POUND])
+    }
+
+    #[test]
+    fn a_grounded_reserve_behind_a_flying_lead_keeps_the_trap_screen_closed() {
+        let lead = mon(PIDGEY);
+        assert_eq!(
+            battle::escape::ensure_admissible(&lead, &mon(PIDGEY)),
+            Ok(()),
+            "setup: the lead alone is not held"
+        );
+        let mut phase = mirage_tower_phase(lead, mon(ZIGZAGOON));
+        assert!(!phase.wild_table_fightable());
+    }
+
+    #[test]
+    fn a_reserve_the_trap_cannot_hold_leaves_the_screen_open() {
+        let mut escaping = mirage_tower_phase(mon(PIDGEY), mon(RATTATA));
+        assert!(
+            escaping.wild_table_fightable(),
+            "a Run Away reserve escapes"
+        );
+
+        let mut fainted_reserve = mirage_tower_phase(mon(PIDGEY), fainted(mon(ZIGZAGOON)));
+        assert!(
+            fainted_reserve.wild_table_fightable(),
+            "a fainted member never enters"
+        );
+    }
+
+    #[test]
+    fn a_run_away_lead_escapes_before_any_reserve_could_enter() {
+        let mut phase = mirage_tower_phase(mon(RATTATA), mon(ZIGZAGOON));
+        assert!(phase.wild_table_fightable());
+    }
+}
