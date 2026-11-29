@@ -280,7 +280,8 @@ impl OverworldPhase {
     /// a fixed one.
     ///
     /// `special TryPrepareSecondApproachingTrainer` sits between the two
-    /// upstream and always reports "no second trainer" here (module docs).
+    /// upstream and reports "no second trainer" here: a two-trainer encounter is refused
+    /// before an approach starts (module docs).
     ///
     /// A message box that cannot be built at all -- a missing or corrupt
     /// font/frame asset, [`NpcDialog::open_at_speed`]'s own error -- starts

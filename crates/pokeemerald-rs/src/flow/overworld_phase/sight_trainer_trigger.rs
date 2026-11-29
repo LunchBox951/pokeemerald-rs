@@ -187,7 +187,9 @@ fn already_defeated(trainer_id: TrainerId, event_data: &EventData) -> bool {
 /// and that gate is not evaluated: with two usable mons upstream starts the
 /// fight and this port does not. Both twins' cones are still checked every
 /// frame, and the scan continues to the next candidate as `CheckTrainer`'s
-/// own `return 0` does. Recorded on the ledger's
+/// own `return 0` does; a double-battle cone scanned after a selected single
+/// trainer is that trainer's partner, refused with the pair (`begin_sight_trainer_approach_if_seen`).
+/// Recorded on the ledger's
 /// `data/maps/Route103#Route103_SightTrainers` artifact.
 ///
 /// `false` (proceed to attempt construction, which separately fails closed)
@@ -206,6 +208,10 @@ struct SightScan {
     /// The first eligible candidate, in scan order, or `None`: its live
     /// entry (carrying the local ID a later approach keeps) and table row.
     selected: Option<(LiveObjectEvent, &'static SightTrainer)>,
+    /// The next eligible candidate after `selected` in scan order, a double-battle row
+    /// included: the second trainer upstream's loop collects when the party has two usable
+    /// members (`trainer_see.c:197-217`).
+    second: Option<&'static SightTrainer>,
     /// Whether *any* not-yet-defeated `TRAINER_TYPE_NORMAL` cone reached the
     /// player this scan, selected or refused. `false` is "the player is
     /// outside every cone", the one fact that resets [`SightTrainerLog`].
@@ -217,10 +223,10 @@ struct SightScan {
 
 /// Scan `objects`' admitted entries, in object-slot order, for the first `TRAINER_TYPE_NORMAL` sight
 /// trainer whose cone reaches `player` and who is currently eligible to
-/// fight.
+/// fight, and for the next eligible one after it ([`SightScan::second`]).
 ///
-/// This is `CheckForTrainersWantingBattle` (`trainer_see.c:189-222`) plus
-/// `CheckTrainer` (`:224-256`): the scan order is the live object slot
+/// This is `CheckForTrainersWantingBattle` (`trainer_see.c:191-246`) plus
+/// `CheckTrainer` (`:248-299`): the scan order is the live object slot
 /// ([`LiveObjectEvent::object_slot`], upstream's `gObjectEvents` index) --
 /// not the map's `object_events` declaration order -- an already-defeated
 /// trainer is skipped
@@ -269,11 +275,13 @@ fn find_sight_trainer(
             continue;
         }
         scan.any_cone_reached = true;
-        if trainer_data_wants_double_battle(entry.id) {
+        let double = trainer_data_wants_double_battle(entry.id);
+        if double {
             scan.doubles_refused.push(entry.id);
-            continue;
         }
-        if scan.selected.is_none() {
+        if scan.selected.is_some() {
+            scan.second.get_or_insert(entry);
+        } else if !double {
             scan.selected = Some((*live, entry));
         }
     }
@@ -351,7 +359,7 @@ impl SightTrainerLog {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SightTrainerOutcome {
     /// Nothing happened: no cone reached the player, or the one that did was
-    /// refused. The rest of the frame runs as usual -- movement, warps,
+    /// refused (a two-trainer encounter included). The rest of the frame runs as usual -- movement, warps,
     /// encounters and interactions all still get their turn.
     ///
     /// Refusals deliberately do *not* preempt: this check reruns every
@@ -436,6 +444,13 @@ impl OverworldPhase {
     /// refused leaves the stream byte-identical for as long as the player
     /// cares to stand there.
     ///
+    /// Two eligible trainers with two usable party members are refused the same way, ahead of
+    /// the lead lookup and every draw: upstream's loop keeps scanning past the first trainer
+    /// when `GetMonsStateToDoubles_2` reports two usable members and starts a two-trainer
+    /// battle (`trainer_see.c:197-217,228-239`), which this port cannot field. With one usable
+    /// member (an egg or a fainted member beside the lead included) the first trainer in scan
+    /// order fights alone, as upstream's `break` at `:216` leaves it.
+    ///
     /// The walls that remain on this route, each pinned with its exact error
     /// by this module's
     /// `refused_sight_trainers_real_parties_fail_to_construct_for_exactly_these_reasons`:
@@ -477,6 +492,19 @@ impl OverworldPhase {
         let Some((live, entry)) = scan.selected else {
             return SightTrainerOutcome::Refused;
         };
+        if let Some(second) = scan.second {
+            if self.party_has_two_usable_members() {
+                if self.sight_trainer_log.should_log(entry.id) {
+                    eprintln!(
+                        "sight trainer: trainers {:?} and {:?} both see the player and the party \
+                         has two usable members -- upstream starts a two-trainer battle, which \
+                         this port has no doubles support for; refused before any draw",
+                        entry.id, second.id
+                    );
+                }
+                return SightTrainerOutcome::Refused;
+            }
+        }
         let trainer_id = entry.id;
         // `Self::synthetic_sight_trainer`: a constructible party in place of
         // one no listed sight trainer has yet.
@@ -545,6 +573,13 @@ impl OverworldPhase {
                 SightTrainerOutcome::Refused
             }
         }
+    }
+
+    /// Whether the saved party holds two usable members (`GetMonsStateToDoubles_2`,
+    /// `pokemon.c:4527-4544`), the gate on a second trainer joining the scan. An unsaved
+    /// party counts none: its lead is not a saved record.
+    fn party_has_two_usable_members(&self) -> bool {
+        crate::party::usable_member_count(&self.save1.player_party) >= 2
     }
 
     /// Play one frame of an in-progress sight-trainer battle (issue #264) --

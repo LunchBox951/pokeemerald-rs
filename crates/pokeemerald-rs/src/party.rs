@@ -789,6 +789,20 @@ fn record_is_egg_or_bad_egg(record: &Pokemon) -> bool {
         })
 }
 
+/// How many of `party`'s records `GetMonsStateToDoubles_2` counts as usable: a validated
+/// species that is neither an egg nor a Bad Egg, with HP left
+/// (`pokeemerald/src/pokemon.c:4527-4544`, which walks all six slots).
+pub(crate) fn usable_member_count(party: &[Pokemon]) -> usize {
+    party
+        .iter()
+        .filter(|record| {
+            record.hp != 0
+                && record_has_validated_species(record)
+                && !record_is_egg_or_bad_egg(record)
+        })
+        .count()
+}
+
 /// Species, personality and ability of party slot 0 when it is not an egg:
 /// `CreateWildMon`, `PickWildMonNature` and `ChooseWildMonLevel` check
 /// `gPlayerParty[0]` -- not an egg by the unencrypted header's `isEgg` bit
