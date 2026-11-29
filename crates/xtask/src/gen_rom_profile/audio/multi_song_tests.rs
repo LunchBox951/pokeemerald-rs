@@ -570,3 +570,26 @@ fn slots_pointing_at_two_copies_of_one_key_split_table_are_refused() {
         "{err:?}"
     );
 }
+
+#[test]
+fn a_key_split_table_inside_a_sample_is_refused() {
+    let mut world = World::new();
+    // `drum`'s PCM opens with the `halves` bytes, and the key-split slot
+    // points there instead of at the table.
+    let mut drum = SPLIT_TABLE.to_vec();
+    drum.extend_from_slice(&pcm(3)[SPLIT_TABLE.len()..]);
+    world.write(DRUM_AT + 16, &guarded(&drum));
+    world
+        .pack
+        .insert(SAMPLE_DRUM.to_owned(), sample_payload(&drum));
+    world.write(
+        OTHER_GROUP_AT + 24,
+        &indirect_slot(0x40, DRUMS_GROUP_AT, DRUM_AT + 16),
+    );
+    let err = world.locate("multi-table-in-sample").unwrap_err();
+    assert!(
+        matches!(&err, GenRomProfileError::StructMismatch { reason, .. }
+            if reason.contains("overlaps")),
+        "{err:?}"
+    );
+}

@@ -72,7 +72,8 @@ fn check_voicegroups(ctx: &Context<'_>, plan: &AudioPlan) -> Result<(), GenRomPr
 
 /// Requires every song header, voicegroup, key-split table and sample to be
 /// its own place: two ids at one address, or two samples or tables whose bytes
-/// overlap, mean one of the derivations picked the wrong copy.
+/// overlap, mean one of the derivations picked the wrong copy. Tables and
+/// samples are checked as one list, so a table inside a sample is refused.
 ///
 /// Voicegroups are exempt from the overlap rule: a biased group's address is an
 /// alias before its first declared slot, and a child may be the tail of a
@@ -94,16 +95,13 @@ fn check_distinct_addresses(plan: &AudioPlan) -> Result<(), GenRomProfileError> 
             .iter()
             .map(|group| (group.id.clone(), group.addr, 1)),
     )?;
-    distinct(
-        "key-split table",
-        plan.keysplits.iter().map(|table| {
-            (
-                format!("keysplit_{}", table.label),
-                table.addr + u32::from(table.starting_note),
-                u32::from(table.len),
-            )
-        }),
-    )?;
+    let tables = plan.keysplits.iter().map(|table| {
+        (
+            format!("keysplit_{}", table.label),
+            table.addr + u32::from(table.starting_note),
+            u32::from(table.len),
+        )
+    });
     let samples = plan
         .direct_sound
         .iter()
@@ -117,7 +115,7 @@ fn check_distinct_addresses(plan: &AudioPlan) -> Result<(), GenRomProfileError> 
                 sample.header_len + sample.data_len + guard,
             )
         });
-    distinct("sample", samples)
+    distinct("key-split table or sample", tables.chain(samples))
 }
 
 /// Requires `roots` (id, address, byte length) to occupy disjoint ranges.
