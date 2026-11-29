@@ -532,3 +532,41 @@ fn planning_is_independent_of_the_order_the_pack_lists_songs() {
     );
     assert_eq!(plan.song_table, bus(SONG_TABLE_AT));
 }
+
+#[test]
+fn slots_pointing_at_two_copies_of_one_key_split_table_are_refused() {
+    const TABLE_COPY_AT: usize = 0x24_0000;
+    let mut world = World::new();
+    // A fourth `other` slot splits over a byte-identical copy of `halves`.
+    world.write(TABLE_COPY_AT, &SPLIT_TABLE);
+    world.write(
+        OTHER_GROUP_AT + 36,
+        &indirect_slot(0x40, DRUMS_GROUP_AT, TABLE_COPY_AT),
+    );
+    let children = VoiceGroupId("audio/voicegroup/drums".to_owned());
+    let split = || {
+        VoiceEntry::KeySplit(
+            KeySplitVoice::new(0, SPLIT_TABLE.to_vec(), children.clone()).expect("a valid table"),
+        )
+    };
+    world.pack.insert(
+        "audio/voicegroup/other".to_owned(),
+        group_payload(
+            vec![
+                direct_voice(SAMPLE_TONE2),
+                VoiceEntry::Rhythm(RhythmVoice {
+                    children: children.clone(),
+                }),
+                split(),
+                split(),
+            ],
+            Some(filler_voice()),
+        ),
+    );
+    let err = world.locate("multi-two-table-copies").unwrap_err();
+    assert!(
+        matches!(&err, GenRomProfileError::StructMismatch { id, reason }
+            if id == "keysplit_halves" && reason.contains("two copies")),
+        "{err:?}"
+    );
+}

@@ -67,6 +67,7 @@ pub(super) fn walk(
         groups: BTreeMap::new(),
         queue: VecDeque::new(),
         keysplits: BTreeMap::new(),
+        keysplit_labels: BTreeMap::new(),
         samples: BTreeMap::new(),
     };
     for (id, &addr) in roots {
@@ -85,6 +86,8 @@ struct Walk<'a, 'c> {
     groups: BTreeMap<String, u32>,
     queue: VecDeque<String>,
     keysplits: BTreeMap<u32, KeysplitPlan>,
+    /// Every bound key-split table's address by source label.
+    keysplit_labels: BTreeMap<String, u32>,
     /// Every sample slot's chosen address by pack id.
     samples: BTreeMap<String, u32>,
 }
@@ -180,6 +183,12 @@ impl Walk<'_, '_> {
                         == Some(table.table.as_slice())
             },
         )?;
+        if let Some(bound) = self.keysplit_labels.insert(label.clone(), addr) {
+            return Err(GenRomProfileError::StructMismatch {
+                id: format!("keysplit_{label}"),
+                reason: format!("voicegroup slots point at two copies, {bound:08X} and {addr:08X}"),
+            });
+        }
         let len = u16::try_from(table.table.len()).expect("a key-split table fits in u16");
         self.keysplits.insert(
             addr,
