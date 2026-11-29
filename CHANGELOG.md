@@ -4,6 +4,10 @@ Concise patch notes for development versions, carried from `dev` through the rel
 
 [`RELEASE.md` §Changelog](RELEASE.md#changelog) owns the update policy and entry format. Versions follow the repository's `FINAL.MAJOR.MINOR.PATCH` scheme.
 
+## [0.0.151.0] - 2026-11-29
+
+- General improvements in preparation for the early-game background music: the asset pack now carries every instrument and sample the opening area's songs need.
+
 ## [0.0.150.0] - 2026-11-29
 
 - The CONTINUE window on the main menu now shows your player name, play time and badge count, as in the original game.
@@ -669,7 +673,8 @@ Concise patch notes for development versions, carried from `dev` through the rel
 
 - Initial prerelease establishing the repository release path, with an early title screen, new-game introduction, and exploration of the opening area.
 
-[0.0.150.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/a1aa090a9aaab18660d4f236a07d731148798f89...dev
+[0.0.151.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/50b6eb26653a4e637e92a6367dc8ddf8693c1e75...dev
+[0.0.150.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/a1aa090a9aaab18660d4f236a07d731148798f89...50b6eb26653a4e637e92a6367dc8ddf8693c1e75
 [0.0.149.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/3fa24cf745f83768e4d14f7773ad30ebf307ab94...a1aa090a9aaab18660d4f236a07d731148798f89
 [0.0.148.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/abf5266d43a79838f137342b947c71ca830f87b7...3fa24cf745f83768e4d14f7773ad30ebf307ab94
 [0.0.147.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/70716a1449d6563071896a7cb44180f542daeae2...abf5266d43a79838f137342b947c71ca830f87b7
