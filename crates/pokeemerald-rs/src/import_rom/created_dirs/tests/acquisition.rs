@@ -419,8 +419,13 @@ fn a_private_directory_whose_open_fails_is_not_left_behind_silently() {
     assert!(created.is_empty());
     let left = private_entries(&dir.path);
     let message = source.to_string();
+    assert_eq!(
+        left.len(),
+        1,
+        "the directory that could not be checked was removed or another was made"
+    );
     assert!(
-        left.is_empty() || left.iter().all(|name| message.contains(name.as_str())),
+        message.contains(left[0].as_str()),
         "private directory {left:?} left behind; failure was only: {message}"
     );
 }
@@ -537,4 +542,96 @@ fn a_private_directory_moved_away_before_cleanup_is_not_reported_as_standing() {
         !warning.contains("check it before deleting") && warning.contains("moved away"),
         "{warning:?}"
     );
+}
+
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+#[test]
+fn a_replacement_at_the_private_name_that_could_not_be_moved_is_not_called_this_runs() {
+    // The move aside fails with an error other than a missing name or an
+    // unsupported rename, so nothing was moved. A writer of the parent had
+    // put its own directory at the private name; the warning must not call
+    // that this run's directory or advise on deleting it.
+    let dir = TempDir::new("discard-unmoved-replaced");
+    let (parent, name, held) = private_directory_in(&dir.path);
+    let moved = dir.join("moved");
+    let replacement = dir.path.join(&name);
+    let aside = std::ffi::OsString::from(".import-fedcba9876543210");
+
+    let refusing = super::acquire::tests_seam::refuse_noreplace(rustix::io::Errno::ACCESS);
+    let outcome = super::acquire::discard_private(&parent, &name, &aside, &held, &mut || {
+        fs::rename(&replacement, &moved).unwrap();
+        fs::create_dir(&replacement).unwrap();
+    });
+    drop(refusing);
+
+    assert!(
+        matches!(&outcome, super::acquire::Discard::Foreign { at } if *at == name),
+        "the replacement was reported as this run's directory"
+    );
+    let warning = super::acquire::left_standing_warning(&outcome, std::ffi::OsStr::new("a"))
+        .expect("the user is told what was left");
+    assert!(!warning.contains("check it before deleting"), "{warning:?}");
+    assert!(replacement.is_dir(), "the replacement was removed");
+    assert!(moved.is_dir(), "the verified directory was removed");
+}
+
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+#[test]
+fn a_private_directory_that_could_not_be_moved_is_kept_with_the_error() {
+    // The same failed move with nothing swapped in: the entry at the private
+    // name is this run's, and it is reported there with the rename's error.
+    let dir = TempDir::new("discard-unmoved");
+    let (parent, name, held) = private_directory_in(&dir.path);
+    let aside = std::ffi::OsString::from(".import-fedcba9876543210");
+
+    let refusing = super::acquire::tests_seam::refuse_noreplace(rustix::io::Errno::ACCESS);
+    let outcome = super::acquire::discard_private(&parent, &name, &aside, &held, &mut || {});
+    drop(refusing);
+
+    match outcome {
+        super::acquire::Discard::Kept { at, error } => {
+            assert_eq!(at, name);
+            assert_eq!(
+                error.raw_os_error(),
+                Some(rustix::io::Errno::ACCESS.raw_os_error())
+            );
+        }
+        _ => panic!("this run's directory that could not be moved was not reported as kept"),
+    }
+    assert_eq!(entry_names(&dir.path), [".import-0123456789abcdef"]);
+}
+
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+#[test]
+fn a_private_directory_moved_away_from_aside_before_its_unlink_is_reported_gone() {
+    // The directory was found at the aside name to be the verified one, then
+    // a writer of the parent moved it away before the unlink. Nothing stands
+    // at the aside name, so the warning must not send the user to check it.
+    let dir = TempDir::new("discard-aside-moved-away");
+    let (parent, name, held) = private_directory_in(&dir.path);
+    let moved = dir.join("moved");
+    let aside = std::ffi::OsString::from(".import-fedcba9876543210");
+    let aside_path = dir.path.join(&aside);
+
+    let outcome = super::acquire::discard_private_with(
+        &parent,
+        &name,
+        &aside,
+        &held,
+        &mut || {},
+        &mut || fs::rename(&aside_path, &moved).unwrap(),
+    );
+
+    assert!(
+        matches!(&outcome, super::acquire::Discard::Gone { at } if *at == aside),
+        "a directory moved away from the aside name was reported as standing there"
+    );
+    let warning = super::acquire::left_standing_warning(&outcome, std::ffi::OsStr::new("a"))
+        .expect("the user is told the directory was not removed");
+    assert!(
+        !warning.contains("check it before deleting") && warning.contains("moved away"),
+        "{warning:?}"
+    );
+    assert!(moved.is_dir(), "cleanup removed the directory moved away");
+    assert_eq!(entry_names(&dir.path), ["moved"]);
 }

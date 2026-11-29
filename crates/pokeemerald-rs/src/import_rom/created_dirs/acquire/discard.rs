@@ -70,21 +70,8 @@ pub(in super::super) fn discard_private_with(
             // No rename that refuses to replace here, so the name is checked
             // and then unlinked, which a same-user writer can come between;
             // all it can cost is an empty directory of its own.
-            let found =
-                rustix::fs::statat(&**parent, private, rustix::fs::AtFlags::SYMLINK_NOFOLLOW);
-            if matches!(found, Err(rustix::io::Errno::NOENT)) {
-                return Discard::Gone {
-                    at: private.to_owned(),
-                };
-            }
-            let unchanged = found
-                .ok()
-                .zip(rustix::fs::fstat(held).ok())
-                .is_some_and(|(found, ours)| same_directory_identity(&found, &ours));
-            if !unchanged {
-                return Discard::Foreign {
-                    at: private.to_owned(),
-                };
+            if let Some(not_ours) = unless_held_at(parent, private, held) {
+                return not_ours;
             }
             return match rustix::fs::unlinkat(&**parent, private, rustix::fs::AtFlags::REMOVEDIR) {
                 Ok(()) => Discard::Removed,
@@ -99,12 +86,13 @@ pub(in super::super) fn discard_private_with(
                 at: private.to_owned(),
             }
         }
-        // Nothing was moved: it still stands at `private`.
+        // Nothing was moved, so whatever stands at `private` is still there;
+        // it is called this run's only once it is found to be `held`.
         Err(errno) => {
-            return Discard::Kept {
+            return unless_held_at(parent, private, held).unwrap_or_else(|| Discard::Kept {
                 at: private.to_owned(),
                 error: errno.into(),
-            }
+            })
         }
     }
     let ours = match (
@@ -118,6 +106,10 @@ pub(in super::super) fn discard_private_with(
         before_unlink();
         match rustix::fs::unlinkat(&**parent, aside, rustix::fs::AtFlags::REMOVEDIR) {
             Ok(()) => Discard::Removed,
+            // Moved away from `aside` since it was found there.
+            Err(rustix::io::Errno::NOENT) => Discard::Gone {
+                at: aside.to_owned(),
+            },
             // It stands at `aside`, not at `private`.
             Err(errno) => Discard::Kept {
                 at: aside.to_owned(),
@@ -131,6 +123,30 @@ pub(in super::super) fn discard_private_with(
         };
         Discard::Foreign { at: at.to_owned() }
     }
+}
+
+/// What cleanup reports for `private` in `parent` when the entry there is
+/// not `held`: [`Discard::Gone`] if nothing stands there, else
+/// [`Discard::Foreign`], including when it cannot be looked at. `None` when
+/// it is found to be `held`.
+fn unless_held_at(
+    parent: &std::os::fd::OwnedFd,
+    private: &OsStr,
+    held: &std::os::fd::OwnedFd,
+) -> Option<Discard> {
+    let found = rustix::fs::statat(parent, private, rustix::fs::AtFlags::SYMLINK_NOFOLLOW);
+    if matches!(found, Err(rustix::io::Errno::NOENT)) {
+        return Some(Discard::Gone {
+            at: private.to_owned(),
+        });
+    }
+    let ours = found
+        .ok()
+        .zip(rustix::fs::fstat(held).ok())
+        .is_some_and(|(found, ours)| same_directory_identity(&found, &ours));
+    (!ours).then(|| Discard::Foreign {
+        at: private.to_owned(),
+    })
 }
 
 /// Says on stderr where a private directory that [`discard_private`] did not
