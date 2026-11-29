@@ -7,6 +7,8 @@ Concise patch notes for development versions, carried from `dev` through the rel
 ## [0.0.150.0] - 2026-11-29
 
 - The CONTINUE window on the main menu now shows your player name, play time and badge count, as in the original game.
+- General improvements in preparation for smarter opposing trainers: they can now weigh moves that lower your Pokémon's accuracy, as in the original game.
+- Bag pockets you did not change keep their place after you toss or swap an item.
 
 ## [0.0.149.0] - 2026-11-28
 

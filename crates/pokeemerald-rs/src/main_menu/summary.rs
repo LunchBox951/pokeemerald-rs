@@ -25,7 +25,6 @@ const VALUE_RIGHT_EDGE: i32 = 0xD0;
 const FIRST_ROW_Y: i32 = 17;
 const SECOND_ROW_Y: i32 = 33;
 
-/// The hours field shows three digits and the minutes two.
 const HOURS_DIGITS: u8 = 3;
 const MINUTES_DIGITS: u8 = 2;
 
@@ -144,7 +143,6 @@ pub(super) fn time_tokens(time: PlayTime) -> Vec<Token> {
     tokens
 }
 
-/// The earned badges among the eight consecutive badge flags.
 pub(super) fn badge_count(block1: &SaveBlock1) -> u8 {
     let earned = (FIRST_BADGE_FLAG..FIRST_BADGE_FLAG + BADGE_COUNT)
         .filter(|&flag| block1.event_data.flag_get(flag).unwrap_or(false))
