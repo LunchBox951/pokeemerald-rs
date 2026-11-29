@@ -214,10 +214,7 @@ fn the_text_is_the_male_blue_or_the_female_pink_never_the_header_grey() {
         ("unmodelled", PlayerGender::Other(7), FEMALE_PINK),
     ] {
         let fb = compose_continue(&summary("AB", gender, play_time(0, 0), &[]));
-        assert!(
-            !runs(&fb, CONTINUE_TOP_PX + 17, color).is_empty(),
-            "{case}"
-        );
+        assert!(!runs(&fb, CONTINUE_TOP_PX + 17, color).is_empty(), "{case}");
     }
 }
 
