@@ -6,7 +6,7 @@ use super::*;
 /// The paths [`create_directories`] recorded, in order -- the one field
 /// both platform arms of [`CreatedDirectory`] carry, and what these tests
 /// care about: which levels it claims, not how it pins them.
-fn created_paths(created: &[CreatedDirectory]) -> Vec<PathBuf> {
+pub(super) fn created_paths(created: &[CreatedDirectory]) -> Vec<PathBuf> {
     created.iter().map(|dir| dir.path.clone()).collect()
 }
 

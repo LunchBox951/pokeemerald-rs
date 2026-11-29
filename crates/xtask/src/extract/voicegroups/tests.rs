@@ -2,6 +2,7 @@ use super::{
     discover_voicegroup_sources, extract_voicegroup_closure, index_link_order,
     index_voicegroup_sources, link_order_successors,
 };
+use crate::extract::owned_fixture::OwnedDir;
 use pack_format::PackWriter;
 
 const TITLE_VOICEGROUP_LABEL: &str = "title";
@@ -244,19 +245,15 @@ fn voicegroup_source_discovery_rejects_missing_dir() {
 
 #[test]
 fn two_inc_files_declaring_the_same_label_are_rejected() {
-    let root = std::env::temp_dir().join(format!(
-        "pokeemerald-rs-voicegroup-duplicate-label-test-{}",
-        std::process::id()
-    ));
+    let owned = OwnedDir::create("pokeemerald-rs-voicegroup-duplicate-label-test").unwrap();
+    let root = owned.path().to_path_buf();
     let dir = root.join("sound/voicegroups");
-    let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&dir).unwrap();
     let body = "voice_group demo\n\tvoice_square_1 60, 0, 0, 2, 0, 0, 15, 0\n";
     std::fs::write(dir.join("a.inc"), body).unwrap();
     std::fs::write(dir.join("b.inc"), body).unwrap();
 
     let err = index_voicegroup_sources(&root).unwrap_err();
-    std::fs::remove_dir_all(&root).unwrap();
 
     match err {
         crate::extract::ExtractError::DuplicateVoiceGroupLabel {
@@ -278,11 +275,8 @@ fn link_order_successors_returns_every_file_after_top_label_in_order() {
     labels_by_relative_path.insert("a.inc".to_owned(), "a".to_owned());
     labels_by_relative_path.insert("b.inc".to_owned(), "b".to_owned());
     labels_by_relative_path.insert("c.inc".to_owned(), "c".to_owned());
-    let root = std::env::temp_dir().join(format!(
-        "pokeemerald-rs-voicegroup-link-order-test-{}-{}",
-        std::process::id(),
-        line!()
-    ));
+    let owned = OwnedDir::create("pokeemerald-rs-voicegroup-link-order-test").unwrap();
+    let root = owned.path().to_path_buf();
     std::fs::create_dir_all(root.join("sound")).unwrap();
     std::fs::write(
         root.join("sound/voice_groups.inc"),
@@ -291,7 +285,6 @@ fn link_order_successors_returns_every_file_after_top_label_in_order() {
     .unwrap();
 
     let successors = link_order_successors(&root, "a", &labels_by_relative_path).unwrap();
-    std::fs::remove_dir_all(&root).unwrap();
 
     assert_eq!(successors, vec!["b".to_owned(), "c".to_owned()]);
 }
@@ -301,11 +294,8 @@ fn link_order_successors_is_empty_when_top_label_is_last() {
     let mut labels_by_relative_path = std::collections::HashMap::new();
     labels_by_relative_path.insert("a.inc".to_owned(), "a".to_owned());
     labels_by_relative_path.insert("b.inc".to_owned(), "b".to_owned());
-    let root = std::env::temp_dir().join(format!(
-        "pokeemerald-rs-voicegroup-link-order-last-test-{}-{}",
-        std::process::id(),
-        line!()
-    ));
+    let owned = OwnedDir::create("pokeemerald-rs-voicegroup-link-order-last-test").unwrap();
+    let root = owned.path().to_path_buf();
     std::fs::create_dir_all(root.join("sound")).unwrap();
     std::fs::write(
         root.join("sound/voice_groups.inc"),
@@ -314,7 +304,6 @@ fn link_order_successors_is_empty_when_top_label_is_last() {
     .unwrap();
 
     let successors = link_order_successors(&root, "b", &labels_by_relative_path).unwrap();
-    std::fs::remove_dir_all(&root).unwrap();
 
     assert_eq!(successors, Vec::<String>::new());
 }
@@ -325,11 +314,8 @@ fn link_order_successors_stop_at_a_foreign_include_barrier() {
     labels_by_relative_path.insert("a.inc".to_owned(), "a".to_owned());
     labels_by_relative_path.insert("b.inc".to_owned(), "b".to_owned());
     labels_by_relative_path.insert("c.inc".to_owned(), "c".to_owned());
-    let root = std::env::temp_dir().join(format!(
-        "pokeemerald-rs-voicegroup-link-order-barrier-test-{}-{}",
-        std::process::id(),
-        line!()
-    ));
+    let owned = OwnedDir::create("pokeemerald-rs-voicegroup-link-order-barrier-test").unwrap();
+    let root = owned.path().to_path_buf();
     std::fs::create_dir_all(root.join("sound")).unwrap();
     std::fs::write(
         root.join("sound/voice_groups.inc"),
@@ -339,7 +325,6 @@ fn link_order_successors_stop_at_a_foreign_include_barrier() {
 
     let before_barrier = link_order_successors(&root, "a", &labels_by_relative_path).unwrap();
     let after_barrier = link_order_successors(&root, "b", &labels_by_relative_path).unwrap();
-    std::fs::remove_dir_all(&root).unwrap();
 
     assert_eq!(before_barrier, Vec::<String>::new());
     assert_eq!(after_barrier, vec!["c".to_owned()]);
@@ -348,16 +333,12 @@ fn link_order_successors_stop_at_a_foreign_include_barrier() {
 #[test]
 fn link_order_successors_is_empty_when_top_label_is_unlinked() {
     let labels_by_relative_path = std::collections::HashMap::new();
-    let root = std::env::temp_dir().join(format!(
-        "pokeemerald-rs-voicegroup-link-order-unlinked-test-{}-{}",
-        std::process::id(),
-        line!()
-    ));
+    let owned = OwnedDir::create("pokeemerald-rs-voicegroup-link-order-unlinked-test").unwrap();
+    let root = owned.path().to_path_buf();
     std::fs::create_dir_all(root.join("sound")).unwrap();
     std::fs::write(root.join("sound/voice_groups.inc"), "").unwrap();
 
     let successors = link_order_successors(&root, "solo", &labels_by_relative_path).unwrap();
-    std::fs::remove_dir_all(&root).unwrap();
 
     assert_eq!(successors, Vec::<String>::new());
 }
@@ -365,11 +346,8 @@ fn link_order_successors_is_empty_when_top_label_is_unlinked() {
 #[test]
 fn link_order_successors_rejects_an_unindexed_linked_file() {
     let labels_by_relative_path = std::collections::HashMap::new();
-    let root = std::env::temp_dir().join(format!(
-        "pokeemerald-rs-voicegroup-link-order-unindexed-test-{}-{}",
-        std::process::id(),
-        line!()
-    ));
+    let owned = OwnedDir::create("pokeemerald-rs-voicegroup-link-order-unindexed-test").unwrap();
+    let root = owned.path().to_path_buf();
     std::fs::create_dir_all(root.join("sound")).unwrap();
     std::fs::write(
         root.join("sound/voice_groups.inc"),
@@ -378,7 +356,6 @@ fn link_order_successors_rejects_an_unindexed_linked_file() {
     .unwrap();
 
     let err = link_order_successors(&root, "ghost", &labels_by_relative_path).unwrap_err();
-    std::fs::remove_dir_all(&root).unwrap();
 
     match err {
         crate::extract::ExtractError::VoiceGroup(

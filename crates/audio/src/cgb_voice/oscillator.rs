@@ -51,6 +51,19 @@ impl Oscillator {
         }
     }
 
+    /// A square's contribution at its current duty position, without stepping
+    /// it: the level the sample about to be emitted would carry. `None` for
+    /// Wave and Noise, whose latch at a length expiry needs no refresh.
+    pub(super) fn square_held_contribution(&mut self, frame_gain: i32) -> Option<i32> {
+        match self {
+            Self::Square(square) => {
+                let level = square.held_level();
+                self.relatched_square_contribution(level, frame_gain)
+            }
+            Self::Wave { .. } | Self::Noise(_) => None,
+        }
+    }
+
     /// A square's contribution at a `level` its register write latched,
     /// without stepping it; `None` for Wave and Noise.
     pub(super) fn relatched_square_contribution(&self, level: i8, frame_gain: i32) -> Option<i32> {
@@ -65,12 +78,12 @@ impl Oscillator {
     /// The first pass's `NRx1` store, as the byte the length counter loads
     /// from. A square sums its duty into the byte and re-selects the duty from
     /// the result ([`SquareChannel::write_nrx1`]); noise stores the raw length
-    /// byte; wave has no such store and returns `None`.
-    pub(super) fn write_nrx1(&mut self, length_register: u8) -> Option<u8> {
+    /// byte; wave stores the whole byte as the 8-bit `NR31` length, with no
+    /// duty bits to re-select.
+    pub(super) fn write_nrx1(&mut self, length_register: u8) -> u8 {
         match self {
-            Self::Square(square) => Some(square.write_nrx1(length_register)),
-            Self::Noise(_) => Some(length_register),
-            Self::Wave { .. } => None,
+            Self::Square(square) => square.write_nrx1(length_register),
+            Self::Noise(_) | Self::Wave { .. } => length_register,
         }
     }
 
@@ -196,6 +209,14 @@ impl Oscillator {
         }
     }
 
+    /// Undoes the admitted pitch's retime of an inherited square clock before
+    /// the first pass writes its own pitch; a no-op otherwise.
+    pub(super) fn rewind_inherited_clock(&mut self) {
+        if let Self::Square(square) = self {
+            square.rewind_to_predecessor_clock();
+        }
+    }
+
     /// Plays the replacement's note-on writes against the noise or square
     /// predecessor it inherited; a no-op otherwise.
     pub(super) fn commit_initial_writes(&mut self, retires_on_first_pass: bool) {
@@ -273,7 +294,8 @@ mod nr32_attenuation_tests {
     #[test]
     fn full_volume_keeps_the_centered_nibble() {
         assert_eq!(render(15, 15), 7 * WAVE_SAMPLE_SCALE);
-        assert_eq!(render(0, 31), -8 * WAVE_SAMPLE_SCALE);
+        // Levels past the table read `gClockTable`, which mutes (`cgb_voice.rs`).
+        assert_eq!(render(0, 31), 0);
     }
 }
 

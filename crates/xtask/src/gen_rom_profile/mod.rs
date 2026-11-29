@@ -18,7 +18,7 @@
 //! No ROM bytes leave this tool: the table carries offsets, lengths,
 //! dimensions, counts, and names, plus the whole-file SHA-1 `rom_import`
 //! already ships, and no other hash of ROM data. A pack missing the whole
-//! fixed asset domain (fonts, tilesets, layouts, interface palettes) is
+//! fixed asset domain (fonts, tilesets, layouts, interface images and palettes) is
 //! refused.
 
 mod audio;
@@ -33,6 +33,7 @@ mod evolution_scene;
 mod field_messages;
 mod fonts;
 mod images;
+mod interface;
 mod inventory;
 mod layouts;
 mod locate;
@@ -42,15 +43,19 @@ mod naming_screen;
 mod opening_scene;
 mod pack_source;
 mod palettes;
+mod party_menu;
 mod plan;
 mod poke_ball;
 mod search;
+mod sight_trainer_intro_speeches;
 mod sprites;
 mod starter_chooser;
 mod text_window;
 mod tilesets;
 mod title;
 mod trainer_battlers;
+mod trainer_class_names;
+mod trainer_defeat_speeches;
 mod trainer_front;
 
 use std::collections::hash_map::RandomState;
@@ -172,11 +177,15 @@ fn locate_profile(
         sprites: sprites::locate(ctx, lines)?,
         layouts: layouts::locate(ctx, lines)?,
         fonts: fonts::locate(ctx, lines)?,
+        font_images: fonts::locate_keypad_icons(ctx, lines)?,
         text_window: text_window::locate(ctx, lines)?,
-        interface: locate_interface_palettes(ctx, lines)?,
+        interface: interface::locate(ctx, lines)?,
         audio: audio::locate(ctx, lines)?,
         battle_messages: battle_messages::locate(ctx, lines)?,
         field_messages: field_messages::locate(ctx, lines)?,
+        trainer_defeat_speeches: trainer_defeat_speeches::locate(ctx, lines)?,
+        sight_trainer_intro_speeches: sight_trainer_intro_speeches::locate(ctx, lines)?,
+        trainer_class_names: trainer_class_names::locate(ctx, lines)?,
         battle_anims: battle_anims::locate(ctx, lines)?,
         bag: bag::locate(ctx, lines)?,
         starter_chooser: starter_chooser::locate(ctx, lines)?,
@@ -184,6 +193,7 @@ fn locate_profile(
         evolution_scene: evolution_scene::locate(ctx, lines)?,
         battle_interface: battle_interface::locate(ctx, lines)?,
         naming_screen: naming_screen::locate(ctx, lines)?,
+        party_menu: party_menu::locate(ctx, lines)?,
         battlers: battlers::locate(ctx, lines)?,
         poke_ball: poke_ball::locate(ctx, lines)?,
         trainer_front,
@@ -541,3 +551,7 @@ mod field_message_tests;
 mod inventory_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod trainer_class_name_tests;
+#[cfg(test)]
+mod trainer_defeat_speech_tests;
