@@ -375,26 +375,55 @@ pub(super) fn pack_fixture_path(dir_hint: &str, attempt: u32) -> std::path::Path
     ))
 }
 
+const MAX_FIXTURE_NAME_ATTEMPTS: u32 = 64;
+
 /// Writes `bytes` to a freshly created file. Creation is exclusive
 /// (`O_EXCL`), which refuses any existing entry, including a symlink, so a
-/// preplanted link is never followed or truncated; a taken name moves on to
+/// preplanted link is never followed or truncated; a refused name moves on to
 /// the next candidate.
 pub(super) fn write_pack(dir_hint: &str, bytes: &[u8]) -> std::path::PathBuf {
-    use std::io::Write;
-    for attempt in 0.. {
+    write_pack_with(dir_hint, bytes, create_exclusive)
+}
+
+fn create_exclusive(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+}
+
+/// [`write_pack`] with the creation call supplied, so a test can answer as a
+/// platform would. A name answering `AlreadyExists` or `PermissionDenied` is
+/// skipped (Windows answers the latter for a name pending deletion); any other
+/// error, or `MAX_FIXTURE_NAME_ATTEMPTS` refusals, panics naming the last path.
+pub(super) fn write_pack_with(
+    dir_hint: &str,
+    bytes: &[u8],
+    mut create: impl FnMut(&std::path::Path) -> std::io::Result<std::fs::File>,
+) -> std::path::PathBuf {
+    use std::io::{ErrorKind, Write};
+    let mut last_refusal = None;
+    for attempt in 0..MAX_FIXTURE_NAME_ATTEMPTS {
         let path = pack_fixture_path(dir_hint, attempt);
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-        {
+        match create(&path) {
             Ok(mut file) => {
                 file.write_all(bytes).unwrap();
                 return path;
             }
-            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    ErrorKind::AlreadyExists | ErrorKind::PermissionDenied
+                ) =>
+            {
+                last_refusal = Some((path, err));
+            }
             Err(err) => panic!("create pack fixture {}: {err}", path.display()),
         }
     }
-    unreachable!()
+    let (path, err) = last_refusal.expect("at least one attempt ran");
+    panic!(
+        "create pack fixture {}: refused {MAX_FIXTURE_NAME_ATTEMPTS} names, last: {err}",
+        path.display()
+    )
 }

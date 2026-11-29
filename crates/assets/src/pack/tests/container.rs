@@ -1,7 +1,7 @@
 use super::super::{AssetPack, EntryKind, PackError, FORMAT_VERSION};
 use super::shared::{
-    image_meta, pack_bytes, synthetic_pack, write_pack, write_synthetic_pack, Entry,
-    EXPECTED_FRAME_HEIGHT, EXPECTED_FRAME_WIDTH, IMAGE_KIND_TAG, PALETTE_KIND_TAG,
+    image_meta, pack_bytes, synthetic_pack, write_pack, write_pack_with, write_synthetic_pack,
+    Entry, EXPECTED_FRAME_HEIGHT, EXPECTED_FRAME_WIDTH, IMAGE_KIND_TAG, PALETTE_KIND_TAG,
     TEXT_WINDOW_BIT_DEPTH, TEXT_WINDOW_PALETTE_COLOR_COUNT,
 };
 
@@ -283,6 +283,65 @@ fn write_pack_does_not_follow_a_preplanted_symlink() {
         "fixture reused the symlink path"
     );
     assert!(written == bytes, "fixture bytes differ");
+}
+
+#[test]
+fn write_pack_skips_a_name_that_answers_access_denied() {
+    const REFUSED_NAMES: u32 = 2;
+    let hint = "access-denied-skip";
+    let mut tried = Vec::new();
+    let bytes = synthetic_pack();
+    let path = write_pack_with(hint, &bytes, |path| {
+        tried.push(path.to_path_buf());
+        if tried.len() <= REFUSED_NAMES as usize {
+            Err(std::io::ErrorKind::PermissionDenied.into())
+        } else {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(path)
+        }
+    });
+
+    let written = std::fs::read(&path).unwrap();
+    let refused_left_nothing = tried[..REFUSED_NAMES as usize]
+        .iter()
+        .all(|refused| !refused.exists());
+    let _ = std::fs::remove_file(&path);
+
+    assert_eq!(path, super::shared::pack_fixture_path(hint, REFUSED_NAMES));
+    assert!(written == bytes, "fixture bytes differ");
+    assert!(refused_left_nothing, "a refused name was created");
+}
+
+#[test]
+fn write_pack_gives_up_on_a_persistent_access_denied_naming_the_path() {
+    let hint = "access-denied-persistent";
+    let outcome = std::panic::catch_unwind(|| {
+        write_pack_with(hint, &[], |_| {
+            Err(std::io::ErrorKind::PermissionDenied.into())
+        })
+    });
+
+    let message = *outcome
+        .expect_err("a persistent refusal must panic")
+        .downcast::<String>()
+        .unwrap();
+    let last = super::shared::pack_fixture_path(hint, 63);
+    assert!(
+        message.contains(&last.display().to_string()),
+        "panic does not name the last path: {message}"
+    );
+}
+
+#[test]
+fn write_pack_panics_on_an_error_that_is_not_a_taken_name() {
+    let outcome = std::panic::catch_unwind(|| {
+        write_pack_with("other-error", &[], |_| {
+            Err(std::io::ErrorKind::NotFound.into())
+        })
+    });
+    assert!(outcome.is_err());
 }
 
 #[test]
