@@ -8,7 +8,9 @@
 
 use crate::common::{max_iv_mon, script, SequenceRng};
 use assets::{MoveId, SpeciesId};
-use battle::{Battle, BattleEvent, BattlePokemon, Dex, PlayerAction, StatStage, StatStages, Status1};
+use battle::{
+    Battle, BattleEvent, BattlePokemon, Dex, PlayerAction, StatStage, StatStages, Status1,
+};
 
 const HAZE: MoveId = MoveId::HAZE;
 const SPLASH: MoveId = MoveId::SPLASH;
@@ -193,10 +195,7 @@ fn haze_leaves_focus_energy_confusion_and_primary_status_alone() {
             .take_turn(PlayerAction::UseMove(0), &mut rng)
             .unwrap();
 
-        assert!(
-            events.contains(&eliminated(player_uses_haze)),
-            "{events:?}"
-        );
+        assert!(events.contains(&eliminated(player_uses_haze)), "{events:?}");
         for mon in [battle.player(), battle.enemy()] {
             assert!(mon.volatiles().focus_energy);
             assert!(mon.volatiles().confused());
