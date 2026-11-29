@@ -14,9 +14,27 @@ const STEP_LIMIT: u16 = 999;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct AbnormalWeatherLocation(u8);
 
-/// A `VAR_ABNORMAL_WEATHER_LOCATION` value above 16, which upstream would index past its route table.
+/// Why a stored abnormal-weather location was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LocationOutOfRange(pub u16);
+pub enum AbnormalWeatherError {
+    /// A `VAR_ABNORMAL_WEATHER_LOCATION` value above 16, which upstream would index past its route table.
+    LocationOutOfRange(u16),
+}
+
+impl std::fmt::Display for AbnormalWeatherError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::LocationOutOfRange(raw) => {
+                write!(
+                    f,
+                    "abnormal weather location {raw} is past the 16-entry route table"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for AbnormalWeatherError {}
 
 /// Map number, in group 0, of Routes 114, 115, 116, 118, 105, 125, 127 and 129; each serves two consecutive
 /// locations (`src/field_specials.c:3504-3522`).
@@ -35,11 +53,11 @@ impl AbnormalWeatherLocation {
     /// # Errors
     ///
     /// Refuses a value above 16, which upstream would use to index past its route table.
-    pub fn from_var(raw: u16) -> Result<Option<Self>, LocationOutOfRange> {
+    pub fn from_var(raw: u16) -> Result<Option<Self>, AbnormalWeatherError> {
         match u8::try_from(raw) {
             Ok(0) => Ok(None),
             Ok(place @ 1..=16) => Ok(Some(Self(place))),
-            _ => Err(LocationOutOfRange(raw)),
+            _ => Err(AbnormalWeatherError::LocationOutOfRange(raw)),
         }
     }
 
@@ -324,6 +342,16 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_location_propagates_as_a_standard_error_naming_the_value() {
+        fn read(raw: u16) -> Result<Option<AbnormalWeatherLocation>, Box<dyn std::error::Error>> {
+            Ok(AbnormalWeatherLocation::from_var(raw)?)
+        }
+        let message = read(17).unwrap_err().to_string();
+        assert!(message.contains("17"), "{message}");
+        assert!(read(16).is_ok());
+    }
+
+    #[test]
     fn location_variable_round_trips_and_refuses_values_past_the_table() {
         assert_eq!(AbnormalWeatherLocation::from_var(0), Ok(None));
         for raw in 1..=16 {
@@ -331,11 +359,11 @@ mod tests {
         }
         assert_eq!(
             AbnormalWeatherLocation::from_var(17),
-            Err(LocationOutOfRange(17))
+            Err(AbnormalWeatherError::LocationOutOfRange(17))
         );
         assert_eq!(
             AbnormalWeatherLocation::from_var(u16::MAX),
-            Err(LocationOutOfRange(u16::MAX))
+            Err(AbnormalWeatherError::LocationOutOfRange(u16::MAX))
         );
     }
 }

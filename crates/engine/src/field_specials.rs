@@ -5,7 +5,9 @@
 
 mod abnormal_weather;
 
-pub use abnormal_weather::{step_expiry, AbnormalWeatherLocation, ExpiryStep, LocationOutOfRange};
+pub use abnormal_weather::{
+    step_expiry, AbnormalWeatherError, AbnormalWeatherLocation, ExpiryStep,
+};
 
 /// Friendship category returned by upstream's `GetLeadMonFriendshipScore`
 /// (`src/field_specials.c:949-966`).
