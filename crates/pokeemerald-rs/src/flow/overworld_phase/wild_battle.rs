@@ -125,7 +125,7 @@ impl OverworldPhase {
             });
         };
         self.complete_wild_battle(end, reserves, unplayable_member_remains);
-        self.reinit_field_tileset_animations();
+        self.return_to_field_after_battle();
         None
     }
 
