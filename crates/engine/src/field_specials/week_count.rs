@@ -17,11 +17,10 @@ pub const fn week_count(days: i16) -> u16 {
         clippy::cast_sign_loss,
         reason = "upstream stores the signed quotient in a u16, so a negative one wraps"
     )]
-    let weeks = (days / 7) as u16;
-    if weeks > MAX_WEEK_COUNT {
-        MAX_WEEK_COUNT
-    } else {
-        weeks
+    let wrapped_weeks = (days / 7) as u16;
+    match wrapped_weeks {
+        0..=MAX_WEEK_COUNT => wrapped_weeks,
+        _ => MAX_WEEK_COUNT,
     }
 }
 
