@@ -370,6 +370,9 @@ impl ObjectEventCollection {
                 type_func_id: 0,
                 delay: 0,
                 scheduled: entry.state.movement_type(),
+                sequence_index: 0,
+                range_x: 0,
+                range_y: 0,
             };
         }
     }
@@ -809,6 +812,7 @@ mod tests {
                     frozen: false,
                     player_dashing: false,
                     terrain: terrain.runtime(),
+                    connected_maps: &crate::overworld::NoConnectedMaps,
                     player_previous_position: player,
                     player_elevation: crate::overworld::object_event_harness::FLOOR_ELEVATION,
                 },
@@ -1032,6 +1036,17 @@ mod tests {
             frame(&mut carried, (5, 26));
             assert!(carried.find(Some(DEPARTED), 1).is_none());
             assert_eq!(carried.iter().count(), 1);
+        }
+
+        #[test]
+        fn a_removal_finds_nothing_when_only_a_carried_entry_holds_the_local_id() {
+            let mut rig = Rig::new(vec![fixed(1, 5, 6)], (5, 5));
+            rig.tick(1);
+            let mut crossed = cross(&rig.collection, vec![fixed(2, 5, 25)]);
+            frame(&mut crossed, (5, 24));
+
+            assert!(!crossed.remove_by_local_id(1));
+            assert!(crossed.find(Some(DEPARTED), 1).unwrap().is_active());
         }
 
         #[test]
