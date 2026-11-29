@@ -285,49 +285,60 @@ fn write_pack_does_not_follow_a_preplanted_symlink() {
     assert!(written == bytes, "fixture bytes differ");
 }
 
+fn panic_message(outcome: std::thread::Result<std::path::PathBuf>) -> String {
+    *outcome
+        .expect_err("the writer must panic")
+        .downcast::<String>()
+        .unwrap()
+}
+
 #[test]
 fn write_pack_skips_a_name_that_answers_access_denied() {
-    const REFUSED_NAMES: u32 = 2;
+    const REFUSED_NAMES: usize = 2;
     let hint = "access-denied-skip";
-    let mut tried = Vec::new();
+    let scratch = std::env::temp_dir().join(format!(
+        "pokeemerald-rs-assets-pack-test-{hint}-scratch-{}",
+        std::process::id()
+    ));
     let bytes = synthetic_pack();
+    let mut asked = Vec::new();
     let path = write_pack_with(hint, &bytes, |path| {
-        tried.push(path.to_path_buf());
-        if tried.len() <= REFUSED_NAMES as usize {
+        asked.push(path.to_path_buf());
+        if asked.len() <= REFUSED_NAMES {
             Err(std::io::ErrorKind::PermissionDenied.into())
         } else {
-            std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(path)
+            std::fs::File::create(&scratch)
         }
     });
 
-    let written = std::fs::read(&path).unwrap();
-    let refused_left_nothing = tried[..REFUSED_NAMES as usize]
-        .iter()
-        .all(|refused| !refused.exists());
-    let _ = std::fs::remove_file(&path);
+    let written = std::fs::read(&scratch).unwrap();
+    let _ = std::fs::remove_file(&scratch);
 
-    assert_eq!(path, super::shared::pack_fixture_path(hint, REFUSED_NAMES));
+    assert_eq!(asked.len(), REFUSED_NAMES + 1, "names asked: {asked:?}");
+    assert_eq!(Some(&path), asked.last(), "returned a name not accepted");
+    assert!(
+        asked.windows(2).all(|pair| pair[0] != pair[1]),
+        "a refused name was asked again: {asked:?}"
+    );
     assert!(written == bytes, "fixture bytes differ");
-    assert!(refused_left_nothing, "a refused name was created");
 }
 
 #[test]
 fn write_pack_gives_up_on_a_persistent_access_denied_naming_the_path() {
-    let hint = "access-denied-persistent";
-    let outcome = std::panic::catch_unwind(|| {
-        write_pack_with(hint, &[], |_| {
+    let mut asked = Vec::new();
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        write_pack_with("access-denied-persistent", &[], |path| {
+            asked.push(path.to_path_buf());
             Err(std::io::ErrorKind::PermissionDenied.into())
         })
-    });
+    }));
 
-    let message = *outcome
-        .expect_err("a persistent refusal must panic")
-        .downcast::<String>()
-        .unwrap();
-    let last = super::shared::pack_fixture_path(hint, 63);
+    let message = panic_message(outcome);
+    let last = asked.last().expect("the writer asked for no name");
+    let mut distinct = asked.clone();
+    distinct.sort();
+    distinct.dedup();
+    assert_eq!(distinct.len(), asked.len(), "a name was asked twice");
     assert!(
         message.contains(&last.display().to_string()),
         "panic does not name the last path: {message}"
@@ -335,13 +346,21 @@ fn write_pack_gives_up_on_a_persistent_access_denied_naming_the_path() {
 }
 
 #[test]
-fn write_pack_panics_on_an_error_that_is_not_a_taken_name() {
-    let outcome = std::panic::catch_unwind(|| {
-        write_pack_with("other-error", &[], |_| {
+fn write_pack_panics_at_once_on_an_error_that_is_not_a_taken_name() {
+    let mut asked = Vec::new();
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        write_pack_with("other-error", &[], |path| {
+            asked.push(path.to_path_buf());
             Err(std::io::ErrorKind::NotFound.into())
         })
-    });
-    assert!(outcome.is_err());
+    }));
+
+    let message = panic_message(outcome);
+    assert_eq!(asked.len(), 1, "names asked: {asked:?}");
+    assert!(
+        message.contains(&asked[0].display().to_string()),
+        "panic does not name the path: {message}"
+    );
 }
 
 #[test]
