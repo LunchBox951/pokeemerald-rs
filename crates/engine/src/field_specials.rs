@@ -1,7 +1,12 @@
-//! Field-script specials that read party state.
+//! Field-script specials, as pure functions of the values they read.
 //!
-//! Only the friendship classifier is modelled here. Choosing the lead Pokemon,
-//! dispatching the special and branching on its result belong to callers.
+//! Modelled here are the friendship classifier and the week count
+//! ([`week_count()`]). Choosing the lead Pokemon, reading the clock,
+//! dispatching a special and branching on its result belong to callers.
+
+mod week_count;
+
+pub use week_count::{week_count, MAX_WEEK_COUNT};
 
 /// Friendship category returned by upstream's `GetLeadMonFriendshipScore`
 /// (`src/field_specials.c:949-966`).
