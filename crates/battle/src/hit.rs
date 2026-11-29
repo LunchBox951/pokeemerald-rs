@@ -7,7 +7,7 @@
 //! immunity on a landed roll still consumes the damage and effect-chance
 //! draws. Struggle skips the trailing effect-chance draw.
 
-use assets::{AbilityId, Effectiveness, MoveEffect, MoveId, Type};
+use assets::{AbilityId, Effectiveness, MoveData, MoveEffect, MoveId, Type};
 
 use crate::ability::{
     burn_halves_damage, pinch_boosts_power, plus_minus_special_attack, suppresses_critical_hits,
@@ -110,6 +110,17 @@ pub fn is_ordinary_hit_effect(effect: MoveEffect) -> bool {
     ORDINARY_HIT_EFFECTS.contains(&effect)
 }
 
+fn ensure_damaging_hit(dex: &Dex, move_id: MoveId) -> Result<&MoveData, BattleError> {
+    let move_data = dex.move_data(move_id)?;
+    if move_data.power == 0 {
+        return Err(BattleError::NonDamagingMove(move_id));
+    }
+    if move_data.move_type.battle_type().is_none() {
+        return Err(BattleError::UnsupportedMoveType(move_id));
+    }
+    Ok(move_data)
+}
+
 /// Validates that `move_id` can use [`resolve_hit`].
 ///
 /// Validation completes before any state or RNG is touched.
@@ -121,13 +132,7 @@ pub fn is_ordinary_hit_effect(effect: MoveEffect) -> bool {
 /// [`BattleError::UnsupportedMoveEffect`] for the corresponding unsupported
 /// move property.
 pub fn ensure_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> {
-    let move_data = dex.move_data(move_id)?;
-    if move_data.power == 0 {
-        return Err(BattleError::NonDamagingMove(move_id));
-    }
-    if move_data.move_type.battle_type().is_none() {
-        return Err(BattleError::UnsupportedMoveType(move_id));
-    }
+    let move_data = ensure_damaging_hit(dex, move_id)?;
     // `EFFECT_POISON_HIT`, `EFFECT_CONFUSE_HIT`, `EFFECT_SPEED_DOWN_HIT`,
     // `EFFECT_ACCURACY_DOWN_HIT`, `EFFECT_ATTACK_DOWN_HIT`,
     // `EFFECT_SPECIAL_ATTACK_DOWN_HIT`, `EFFECT_THAW_HIT` and the two flinch wrappers
@@ -614,7 +619,59 @@ pub fn resolve_hit(
     rng: &mut impl BattleRng,
 ) -> Result<HitResolution, BattleError> {
     ensure_resolvable(dex, move_id)?;
+    let power = u32::from(dex.move_data(move_id)?.power);
+    resolve_admitted_hit(
+        dex,
+        move_id,
+        power,
+        attacker,
+        defender,
+        critical_hits_suppressed,
+        rng,
+    )
+}
 
+/// [`resolve_hit`] for a move whose script reaches the ordinary hit with a
+/// base power of its own (`gDynamicBasePower`), whatever its effect.
+///
+/// The caller has already admitted the move's effect. Only the checks every
+/// damaging hit shares run here, before any draw.
+///
+/// # Errors
+///
+/// Returns [`BattleError::UnknownMove`], [`BattleError::NonDamagingMove`],
+/// or [`BattleError::UnsupportedMoveType`] before drawing, and otherwise the
+/// errors of [`resolve_hit`].
+pub(crate) fn resolve_hit_at_power(
+    dex: &Dex,
+    move_id: MoveId,
+    power: u32,
+    attacker: &BattlePokemon,
+    defender: &BattlePokemon,
+    critical_hits_suppressed: bool,
+    rng: &mut impl BattleRng,
+) -> Result<HitResolution, BattleError> {
+    ensure_damaging_hit(dex, move_id)?;
+    resolve_admitted_hit(
+        dex,
+        move_id,
+        power,
+        attacker,
+        defender,
+        critical_hits_suppressed,
+        rng,
+    )
+}
+
+fn resolve_admitted_hit(
+    dex: &Dex,
+    move_id: MoveId,
+    power: u32,
+    attacker: &BattlePokemon,
+    defender: &BattlePokemon,
+    critical_hits_suppressed: bool,
+    rng: &mut impl BattleRng,
+) -> Result<HitResolution, BattleError> {
     if !accuracy_roll(dex, move_id, attacker, defender, rng)? {
         return Ok(HitResolution {
             outcome: classify_accuracy_failure(dex, move_id, defender)?,
@@ -622,9 +679,10 @@ pub fn resolve_hit(
         });
     }
 
-    let outcome = damage_core(
+    let outcome = damage_core_with_power(
         dex,
         move_id,
+        power,
         attacker,
         defender,
         critical_hits_suppressed,

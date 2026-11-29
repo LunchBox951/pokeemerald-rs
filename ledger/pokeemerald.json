@@ -164,6 +164,12 @@
           "spec": "S-6",
           "status": "stubbed"
         },
+        "BattleScript_EffectFlail": {
+          "reason": "data/battle_scripts_1.s:1345-1347 (remaininghptopower, then goto BattleScript_EffectHit). Battle::execute_flail_move reads the power through ledger src/battle_script_commands.c#Cmd_remaininghptopower and resolves the ordinary hit at it (hit::resolve_hit_at_power), then shares the ordinary hit's damage, reporting, secondary-effect and faint tail (Battle::apply_hit_resolution) with BattleScript_EffectHit, including its draw order: accuracy, critical, variance and the discarded effect-chance draw for a landed hit, accuracy alone for a miss. Flail and Reversal share the effect. NOT modelled: the animation and string instructions, and the limitations recorded under ledger data/battle_scripts_1.s#BattleScript_EffectHit and src/battle_script_commands.c#Cmd_damagecalc. The trainer AI does not score EFFECT_FLAIL (AI_CBM_HighRiskForDamage, data/battle_ai_scripts.s:160; AI_CV_Flail, :1817-:1838), so a scoring trainer holding either move is still refused while a flagless one may use it.",
+          "rust_target": "crates/battle/src/battle/execute/flail.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
         "BattleScript_EffectFlinchHit": {
           "reason": "data/battle_scripts_1.s:668-670. setmoveeffect MOVE_EFFECT_FLINCH then goto BattleScript_EffectHit: EFFECT_FLINCH_HIT (Headbutt, Bite) shares the ordinary damage script and reaches secondary::spend_effect_chance_draw's trailing chance draw exactly like EFFECT_POISON_HIT. A landed roll returns SecondaryApplication::Flinch unless Shield Dust or Inner Focus silently refuses it (battle_script_commands.c:2253-2255, :2547-2559); crate::battle::execute then sets Volatiles::flinched only if the target survived the hit and has not yet acted this turn (:2261-2264, :2561-2565), with no draw and no event, and CANCELER_FLINCH spends the target's action later (ledger src/battle_util.c#AtkCanceler_UnableToUseMove). The chance draw is spent on every path. Some other moves sharing the effect carry a 10% chance (e.g. Bone Club, Hyper Fang); the chance is read from the move. NOT modelled: Serene Grace's chance doubling, which secondary::ensure_admissible refuses wherever the flinch could land, and the effect-shared Fake Out first-turn and Twister airborne rules (their own scripts).",
           "rust_target": "crates/battle/src/secondary.rs",
@@ -29214,6 +29220,14 @@
       "status": "pending"
     },
     "src/battle_interface.c": {
+      "artifacts": {
+        "GetScaledHPFraction": {
+          "reason": "src/battle_interface.c:2517-2525. flail::scaled_hp_fraction models the formula at the scale Cmd_remaininghptopower passes (48): hp * scale / maxhp truncated, raised to 1 when it truncates to 0 with HP remaining. NOT modelled: the health-bar callers that pass other scales, and the u8 truncation of the result, which cannot occur while HP is at most maximum HP.",
+          "rust_target": "crates/battle/src/flail.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
@@ -29512,7 +29526,7 @@
           "status": "stubbed"
         },
         "Cmd_damagecalc": {
-          "reason": "battle_script_commands.c:1290-:1303. Modelled (hit::damage_before_roll): the CalculateBaseDamage call, the gCritMultiplier x2 multiply at :1296, and -- since issue #321 gave the engine Charge -- the STATUS3_CHARGED_UP Electric doubling at :1298-:1299, applied after the crit multiply and before typecalc, reading crate::volatile::Volatiles::charge_timer. NOT modelled: gBattleScripting.dmgMultiplier (doubles/spread moves), gBattleStruct->dynamicMoveType (no move this engine executes sets it), and every gDynamicBasePower producer but Cmd_rolloutdamagecalculation's (hit::damage_before_roll_with_power takes that command's power in place of the move's static one), and Helping Hand's x1.5 at :1301-:1302 (a double-battle move). None of the unmodelled terms draws.",
+          "reason": "battle_script_commands.c:1290-:1303. Modelled (hit::damage_before_roll): the CalculateBaseDamage call, the gCritMultiplier x2 multiply at :1296, and -- since issue #321 gave the engine Charge -- the STATUS3_CHARGED_UP Electric doubling at :1298-:1299, applied after the crit multiply and before typecalc, reading crate::volatile::Volatiles::charge_timer. gDynamicBasePower is modelled for two of its producers (hit::damage_before_roll_with_power takes Cmd_rolloutdamagecalculation's or Cmd_remaininghptopower's power in place of the move's static one). NOT modelled: gBattleScripting.dmgMultiplier (doubles/spread moves), gBattleStruct->dynamicMoveType (no move this engine executes sets it), every other gDynamicBasePower producer, and Helping Hand's x1.5 at :1301-:1302 (a double-battle move). None of the unmodelled terms draws.",
           "rust_target": "crates/battle/src/hit.rs",
           "spec": "S-6",
           "status": "stubbed"
@@ -29580,6 +29594,12 @@
         "Cmd_psywavedamageeffect": {
           "reason": "battle_script_commands.c:7932-:7941, whole body: redraws Random() % 16 until the value is at most 10, then gBattleMoveDamage = level * (10 * sample + 50) / 100 in integer arithmetic, rewritten as fixed_damage::FixedDamage::LevelScaledRandom. Every rejected sample consumes a draw, the loop has no iteration cap, and a level-1 attacker's samples 0 through 4 truncate to 0 damage with no floor of 1 on this path. No stat, stage, critical, STAB or type multiplier enters, and the command runs whether or not the target is later found immune, so fixed_damage::resolve_fixed_damage_move spends the sample draws after accuracy and before the trailing effect-chance draw even for an immune or Wonder Guard target. The attacker's level is read directly, as in Cmd_dmgtolevel.",
           "rust_target": "crates/battle/src/fixed_damage.rs",
+          "spec": "S-6",
+          "status": "rewritten"
+        },
+        "Cmd_remaininghptopower": {
+          "reason": "src/battle_script_commands.c:8303-8316. flail::flail_power takes the first sFlailHpScaleToPowerTable row whose bound is at or above the attacker's GetScaledHPFraction(hp, maxHP, 48) (ledger src/battle_interface.c#GetScaledHPFraction), and Battle::execute_flail_move feeds that power to hit::resolve_hit_at_power in place of the move's table power, which is gDynamicBasePower. The HP is read when the move executes. Spends no Random(). The index loop is rewritten as a lookup: a fraction above 48, reachable only with HP above maximum HP, takes the last row where upstream would read past the table.",
+          "rust_target": "crates/battle/src/flail.rs",
           "spec": "S-6",
           "status": "rewritten"
         },
@@ -29725,6 +29745,12 @@
           "reason": "sBattlePalaceNatureToFlavorTextId (src/battle_script_commands.c:886-913) ported as a typed 25-entry table of B_MSG_* flavor-text ids with a checked lookup by Gen III nature id. The flavor strings and the VARIOUS_PALACE_FLAVOR_TEXT command are not ported, and the rest of src/battle_script_commands.c is not claimed here.",
           "rust_target": "crates/assets/src/battle_palace.rs",
           "spec": "S-4",
+          "status": "ported"
+        },
+        "sFlailHpScaleToPowerTable": {
+          "reason": "src/battle_script_commands.c:749-757. All six (fraction bound, power) rows are carried as flail::POWER_TABLE in upstream order: 1/200, 4/150, 9/100, 16/80, 32/40, 48/20.",
+          "rust_target": "crates/battle/src/flail.rs",
+          "spec": "S-6",
           "status": "ported"
         },
         "sPickupItems": {

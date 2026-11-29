@@ -16,7 +16,8 @@ use crate::drain::is_drain_effect;
 use crate::error::BattleError;
 use crate::fixed_damage::is_fixed_damage_effect;
 use crate::flag_move::is_flag_move_effect;
-use crate::hit::{resolve_hit, HitOutcome};
+use crate::flail::is_flail_effect;
+use crate::hit::{resolve_hit, HitOutcome, HitResolution};
 use crate::leech_seed::{is_leech_seed_effect, resolve_leech_seed_move, LeechSeedOutcome};
 use crate::multi_hit::is_multi_hit_effect;
 use crate::paralyze::{
@@ -42,6 +43,7 @@ mod burn;
 mod color_change;
 mod cute_charm;
 mod effect_spore;
+mod flail;
 mod pipelines;
 mod restore_hp;
 mod rollout;
@@ -98,6 +100,7 @@ pub(super) enum MovePipeline {
     Confuse,
     LeechSeed,
     Rollout,
+    Flail,
     Attract,
     Yawn,
     RestoreHp,
@@ -148,6 +151,8 @@ impl MovePipeline {
             (Self::LeechSeed, crate::leech_seed::ensure_resolvable)
         } else if is_rollout_effect(effect) {
             (Self::Rollout, crate::rollout::ensure_resolvable)
+        } else if is_flail_effect(effect) {
+            (Self::Flail, crate::flail::ensure_resolvable)
         } else if is_attract_effect(effect) {
             (Self::Attract, crate::attract::ensure_resolvable)
         } else if yawn::is_yawn_effect(effect) {
@@ -480,6 +485,9 @@ impl Battle {
             MovePipeline::Rollout => {
                 self.execute_rollout_move(attacker_is_player, move_id, rng, events)
             }
+            MovePipeline::Flail => {
+                self.execute_flail_move(attacker_is_player, move_id, rng, events)
+            }
             MovePipeline::Attract => {
                 self.execute_attract_move(attacker_is_player, move_id, rng, events)
             }
@@ -553,7 +561,17 @@ impl Battle {
                 rng,
             )?
         };
+        self.apply_hit_resolution(attacker_is_player, move_id, resolution, rng, events)
+    }
 
+    fn apply_hit_resolution(
+        &mut self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        resolution: HitResolution,
+        rng: &mut impl BattleRng,
+        events: &mut Vec<BattleEvent>,
+    ) -> Result<(), BattleError> {
         match resolution.outcome {
             HitOutcome::Miss
             | HitOutcome::NoEffect
@@ -1288,6 +1306,7 @@ mod pipeline_agreement_tests {
         (&[49], MovePipeline::Confuse),
         (&[84], MovePipeline::LeechSeed),
         (&[117], MovePipeline::Rollout),
+        (&[99], MovePipeline::Flail),
         (&[120], MovePipeline::Attract),
         (&[187], MovePipeline::Yawn),
         (&[32], MovePipeline::RestoreHp),
@@ -1328,6 +1347,7 @@ mod pipeline_agreement_tests {
                     || crate::confuse::ensure_resolvable(dex, move_id).is_ok()
                     || crate::leech_seed::ensure_resolvable(dex, move_id).is_ok()
                     || crate::rollout::ensure_resolvable(dex, move_id).is_ok()
+                    || crate::flail::ensure_resolvable(dex, move_id).is_ok()
                     || crate::attract::ensure_resolvable(dex, move_id).is_ok()
                     || move_id == MoveId::YAWN
                     || matches!(move_id, MoveId::RECOVER | MoveId::SLACK_OFF);
