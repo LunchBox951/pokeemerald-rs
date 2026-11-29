@@ -634,8 +634,8 @@ fn dispatch(cmd: &Command) -> Result<(), XtaskError> {
                 );
             }
             println!(
-                "{} root(s): {} pinned by a unique signature, {} needing a struct or \
-                 pointer resolution, {} picked arbitrarily among identical copies; \
+                "{} root(s): {} pinned by a unique signature, {} placed by a struct or \
+                 pointer, {} picked arbitrarily among identical copies; \
                  written to {}",
                 report.root_count(),
                 report.root_count() - report.resolved_count(),

@@ -33,8 +33,8 @@ fn provenance_paragraph(lines: &[ReportLine]) -> String {
                 .to_owned()
         } else {
             "//! No root was chosen arbitrarily among identical copies. Roots were settled by a\n\
-             //! unique byte signature, or, where bytes repeat, by a struct field or an\n\
-             //! adjacent root that picked the copy, or by a pointer inside an\n\
+             //! unique byte signature, or by structure: a struct field, an offset in a\n\
+             //! located table, an adjacent root, or a pointer inside an\n\
              //! already-located struct.\n"
                 .to_owned()
         };
@@ -930,7 +930,7 @@ mod tests {
         let text = provenance_paragraph(&lines);
         assert!(!text.contains("bytes repeat at identical"), "{text}");
         assert!(!text.contains("No root's bytes repeat"), "{text}");
-        assert!(text.contains("where bytes repeat"), "{text}");
+        assert!(text.contains("by structure"), "{text}");
     }
 
     #[test]

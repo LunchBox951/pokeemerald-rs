@@ -120,9 +120,19 @@ fn every_family_is_located_with_its_own_encoding() {
             .collect();
         assert_eq!(tilemaps, [(TILEMAP_ID, 0x0814_0000, Encoding::Lz77, 4096)]);
         assert_eq!(report.len(), 24);
-        assert!(report
-            .iter()
-            .all(|line| line.resolution == Resolution::UniqueSignature));
+        let table: Vec<String> = healthbox_table_ids();
+        for line in &report {
+            let expected = if table.contains(&line.id) {
+                Resolution::StructDerived
+            } else {
+                Resolution::UniqueSignature
+            };
+            assert_eq!(line.resolution, expected, "{}", line.id);
+            if table.contains(&line.id) {
+                let note = line.note.as_deref().unwrap_or_default();
+                assert!(note.contains("gHealthboxElementsGfxTable"), "{}", line.id);
+            }
+        }
     });
 }
 
