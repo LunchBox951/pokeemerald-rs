@@ -16,6 +16,7 @@ use std::fmt;
 /// The number of positions on the Reel Time strip (`REELTIME_SYMBOLS`).
 pub const REEL_TIME_POSITIONS: usize = 6;
 
+/// Why a Reel Time strip position or number was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReelTimeError {
     /// The position is not below [`REEL_TIME_POSITIONS`].
@@ -61,6 +62,7 @@ impl ReelTimeNumber {
         }
     }
 
+    /// The number, always below [`REEL_TIME_POSITIONS`].
     #[must_use]
     pub const fn value(self) -> u8 {
         self.0
