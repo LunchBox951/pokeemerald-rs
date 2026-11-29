@@ -32838,6 +32838,20 @@
       "status": "pending"
     },
     "src/field_weather_effect.c": {
+      "artifacts": {
+        "sWeatherCycleRoute119": {
+          "reason": "src/field_weather_effect.c:2579-2594 sWeatherCycleRoute119, transcribed as its four stages (Sunny, Rain, RainThunderstorm, Rain) behind weather_cycles::weather_cycle_stage, which refuses a stage outside the four rather than wrapping or clamping it. Pinned by unit tests and by an ignored test that re-parses the source. NOT modelled: the weatherCycleStage save field, UpdateWeatherPerDay's stage advance, TranslateWeatherNum (read at :2616), and weather rendering.",
+          "rust_target": "crates/assets/src/weather_cycles.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sWeatherCycleRoute123": {
+          "reason": "src/field_weather_effect.c:2579-2594 sWeatherCycleRoute123, transcribed as its four stages (Sunny, Sunny, Rain, Sunny) behind weather_cycles::weather_cycle_stage, which refuses a stage outside the four rather than wrapping or clamping it. Pinned by unit tests and by an ignored test that re-parses the source. NOT modelled: the weatherCycleStage save field, UpdateWeatherPerDay's stage advance, TranslateWeatherNum (read at :2617), and weather rendering.",
+          "rust_target": "crates/assets/src/weather_cycles.rs",
+          "spec": "S-4",
+          "status": "ported"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"

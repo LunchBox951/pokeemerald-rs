@@ -34,7 +34,8 @@
 //! and trainer-class lookups (see [`facility_classes`]), the four NPC trade
 //! offers with their mail messages (see [`ingame_trades`]), and the Lilycove
 //! Lady quiz, favor, and contest data (see [`lilycove_lady`]), and the Frontier
-//! Brain appearance thresholds (see [`frontier_brain_thresholds`]); more data
+//! Brain appearance thresholds (see [`frontier_brain_thresholds`]), and the
+//! Route 119 and Route 123 weather cycles (see [`weather_cycles`]); more data
 //! follows as the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
@@ -112,6 +113,7 @@ pub mod trainer_hill_prizes;
 pub mod trainers;
 pub mod tutor_learnsets;
 pub mod type_chart;
+pub mod weather_cycles;
 pub mod wild_encounters;
 
 pub use abilities::{Abilities, AbilityData, ABILITIES_COUNT};
@@ -265,6 +267,9 @@ pub use trainers::{
 };
 pub use tutor_learnsets::{TutorLearnsets, TutorSlot};
 pub use type_chart::{Effectiveness, Type, TypeChart};
+pub use weather_cycles::{
+    weather_cycle_stage, WeatherCycle, WeatherCycleError, WEATHER_CYCLE_LENGTH,
+};
 pub use wild_encounters::{
     FishingEncounters, FishingRod, LandEncounters, MapId, RockSmashEncounters, WaterEncounters,
     WildEncounterHeader, WildEncounterTable, WildPokemon, FISHING_SLOTS, LAND_SLOTS,
