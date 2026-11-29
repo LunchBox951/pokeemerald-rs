@@ -18,7 +18,6 @@ use crate::map_headers::Weather;
 /// The number of stages in each weather cycle (`WEATHER_CYCLE_LENGTH`).
 pub const WEATHER_CYCLE_LENGTH: usize = 4;
 
-/// A route whose weather steps through a cycle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WeatherCycle {
     /// Route 119 (`sWeatherCycleRoute119`).
@@ -27,7 +26,6 @@ pub enum WeatherCycle {
     Route123,
 }
 
-/// A failed lookup in a weather cycle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WeatherCycleError {
     /// The stage is not below [`WEATHER_CYCLE_LENGTH`].
@@ -48,7 +46,6 @@ impl fmt::Display for WeatherCycleError {
 
 impl Error for WeatherCycleError {}
 
-/// Route 119's stages, in cycle order.
 const ROUTE_119: [Weather; WEATHER_CYCLE_LENGTH] = [
     Weather::Sunny,
     Weather::Rain,
@@ -56,7 +53,6 @@ const ROUTE_119: [Weather; WEATHER_CYCLE_LENGTH] = [
     Weather::Rain,
 ];
 
-/// Route 123's stages, in cycle order.
 const ROUTE_123: [Weather; WEATHER_CYCLE_LENGTH] = [
     Weather::Sunny,
     Weather::Sunny,
@@ -142,7 +138,6 @@ mod tests {
         );
     }
 
-    /// Reads a file of the pinned upstream checkout.
     fn upstream_file(relative: &str) -> String {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
@@ -154,7 +149,6 @@ mod tests {
         })
     }
 
-    /// The `WEATHER_*` ids, by name, from the upstream header.
     fn weather_ids() -> std::collections::HashMap<String, u8> {
         upstream_file("include/constants/weather.h")
             .lines()
