@@ -463,11 +463,17 @@ fn a_song_header_naming_another_voicegroup_than_the_pack_is_refused() {
 #[test]
 fn two_songs_sharing_one_table_entry_are_refused() {
     let mut world = World::new();
-    // `MUS_OTHER` now names the title's entry, whose header is the title's.
+    // `MUS_OTHER` now names the title's entry, and the pack's `mus_other`
+    // matches that header, so only the index comparison can refuse it.
     world.songs_h = "#define MUS_TITLE 1\n#define MUS_OTHER 1\n".to_owned();
+    world.pack.insert(
+        "audio/song/mus_other".to_owned(),
+        song_payload("title", 0, 0, None, 1),
+    );
     let err = world.locate("multi-same-index").unwrap_err();
     assert!(
-        matches!(&err, GenRomProfileError::StructMismatch { id, .. } if id == "audio/song/mus_other"),
+        matches!(&err, GenRomProfileError::StructMismatch { id, reason }
+            if id == "audio/song/mus_title" && reason.contains("the same gSongTable index")),
         "{err:?}"
     );
 }
