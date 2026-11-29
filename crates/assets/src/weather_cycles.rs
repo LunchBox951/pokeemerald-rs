@@ -18,6 +18,8 @@ use crate::map_headers::Weather;
 /// The number of stages in each weather cycle (`WEATHER_CYCLE_LENGTH`).
 pub const WEATHER_CYCLE_LENGTH: usize = 4;
 
+/// A route whose weather follows a fixed cycle of [`WEATHER_CYCLE_LENGTH`]
+/// stages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WeatherCycle {
     /// Route 119 (`sWeatherCycleRoute119`).
@@ -26,6 +28,7 @@ pub enum WeatherCycle {
     Route123,
 }
 
+/// Why [`weather_cycle_stage`] refused a lookup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WeatherCycleError {
     /// The stage is not below [`WEATHER_CYCLE_LENGTH`].
