@@ -1,7 +1,13 @@
-//! Field-script specials that read party state.
+//! Field-script specials.
 //!
-//! Only the friendship classifier is modelled here. Choosing the lead Pokemon,
-//! dispatching the special and branching on its result belong to callers.
+//! The friendship classifier and the abnormal-weather expiry step are modelled here. Choosing the lead
+//! Pokemon, dispatching a special and branching on its result belong to callers.
+
+mod abnormal_weather;
+
+pub use abnormal_weather::{
+    step_expiry, AbnormalWeatherError, AbnormalWeatherLocation, ExpiryStep,
+};
 
 /// Friendship category returned by upstream's `GetLeadMonFriendshipScore`
 /// (`src/field_specials.c:949-966`).
