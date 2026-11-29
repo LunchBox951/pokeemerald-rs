@@ -86,7 +86,7 @@ fn only_active_entries_are_saved_with_their_live_state() {
 }
 
 #[test]
-fn saved_objects_follow_sprite_slot_order() {
+fn saved_objects_follow_object_slot_order() {
     let mut rig = Rig::new(
         vec![
             template(1, 20, 18, MovementType::FaceUp, HIDDEN_FLAG),
@@ -329,5 +329,35 @@ fn a_restored_look_around_object_keeps_its_facing_through_its_next_frames() {
     assert_eq!(
         resumed.collection.get(1).unwrap().state().facing(),
         Direction::West
+    );
+}
+
+#[test]
+fn restored_objects_take_object_slots_in_saved_order_with_their_admission_range() {
+    let mut rig = Rig::new(
+        vec![
+            template(1, 20, 18, MovementType::WalkUpAndDown, HIDDEN_FLAG),
+            template(2, 22, 20, MovementType::FaceUp, NEVER_HIDDEN),
+        ],
+        PLAYER,
+    );
+    rig.event_data = hide_flag_set();
+    rig.tick(1);
+    // The patrol is admitted after the second template, into the higher object slot.
+    rig.event_data = EventData::new();
+    rig.player = (20, 21);
+    rig.tick(1);
+    let saved = rig.collection.saved_objects();
+
+    let mut resumed = reloaded(&rig);
+    assert_eq!(resumed.restore_saved(&saved, PLAYER, no_carried), 2);
+
+    assert_eq!(resumed.get(2).unwrap().object_slot(), Some(1));
+    let patrol = resumed.get(1).unwrap();
+    assert_eq!(patrol.object_slot(), Some(2));
+    assert_eq!(
+        patrol.lifecycle,
+        rig.collection.get(1).unwrap().lifecycle,
+        "the slots and the zero authored range raised to one, as admission left them"
     );
 }

@@ -24,16 +24,23 @@ pub struct SavedLiveObject {
 }
 
 impl ObjectEventCollection {
-    /// The active entries, in sprite-slot order -- the order they run, and so draw from the
-    /// shared `Random()` stream, in -- as [`Self::restore_saved`] takes them back. An entry
+    /// The active entries, in object-slot order -- their `gObjectEvents` order, which a return
+    /// to the field also creates their sprites, and so runs them, in
+    /// ([`Self::recreate_sprites_on_return_to_field`]) -- as [`Self::restore_saved`] takes them
+    /// back. An entry
     /// carried in from another map is included with its origin: upstream's `SaveObjectEvents`
     /// copies every active object (`load_save.c:180-186`), wherever its template came from.
     #[must_use]
     pub fn saved_objects(&self) -> Vec<SavedLiveObject> {
-        self.active_indices_in_sprite_slot_order()
+        let mut by_object_slot: Vec<(usize, &LiveObjectEvent)> = self
+            .entries
+            .iter()
+            .filter_map(|entry| Some((entry.lifecycle.object_slot()?, entry)))
+            .collect();
+        by_object_slot.sort_unstable_by_key(|&(object_slot, _)| object_slot);
+        by_object_slot
             .into_iter()
-            .map(|index| &self.entries[index])
-            .filter_map(|entry| {
+            .filter_map(|(_, entry)| {
                 let Lifecycle::Active { initial, .. } = entry.lifecycle else {
                     return None;
                 };
@@ -62,11 +69,15 @@ impl ObjectEventCollection {
     /// map's own, whose template `carried_template` names (`None` if the origin's events have
     /// no such object): the shape [`Self::carry_across_connection`] leaves, so a later crossing
     /// finds it by `(carried_from, local_id)`. A saved object naming no template, or repeating
-    /// one already restored, is skipped.
+    /// one already restored, is skipped, as is one that finds the object pool full.
     ///
-    /// Each takes the lowest free sprite slot in turn, so the relative order the scheduler runs
-    /// them in is the one they were saved in. Its callback restarts at step 0 with no delay, as
-    /// a recreated sprite's data is cleared (`event_object_movement.c:4895-4901`). The player
+    /// Each takes the lowest free object slot and the lowest free sprite slot in turn, so the
+    /// objects keep the relative `gObjectEvents` order they were saved in and their sprites
+    /// follow it, as a return to the field creates them
+    /// ([`Self::recreate_sprites_on_return_to_field`]). Its callback restarts at step 0 with no
+    /// delay, as a recreated sprite's data is cleared (`event_object_movement.c:4895-4901`).
+    /// Its range is its template's, as admission leaves it; the save does not record
+    /// `directionSequenceIndex`, so a patrol resumes on its outbound leg. The player
     /// tile is taken as the one the spawn window was last reconciled at, so no map-load
     /// admission follows: an entry not restored stays unadmitted until the player moves.
     pub fn restore_saved(
@@ -77,13 +88,20 @@ impl ObjectEventCollection {
     ) -> usize {
         let mut restored = 0;
         for object in saved {
+            let Some(object_slot) = self.lowest_free_object_slot() else {
+                continue;
+            };
             let sprite_slot = self.lowest_free_sprite_slot();
-            let lifecycle = Lifecycle::Active {
+            let lifecycle = |(range_x, range_y): (u8, u8)| Lifecycle::Active {
+                object_slot,
                 sprite_slot,
                 initial: object.state.initial,
                 type_func_id: 0,
                 delay: 0,
                 scheduled: object.state.movement_type,
+                sequence_index: 0,
+                range_x,
+                range_y,
             };
             let Some(origin) = object.origin else {
                 let Some(index) = self.entries.iter().position(|entry| {
@@ -95,7 +113,7 @@ impl ObjectEventCollection {
                 };
                 let entry: &mut LiveObjectEvent = &mut self.entries[index];
                 entry.state.restore_live(&object.state);
-                entry.lifecycle = lifecycle;
+                entry.lifecycle = lifecycle(entry.admission_range());
                 restored += 1;
                 continue;
             };
@@ -110,13 +128,15 @@ impl ObjectEventCollection {
             state.rebase_template_position(object.state.initial);
             let id = self.next_id;
             self.next_id = self.next_id.saturating_add(1);
-            self.entries.push(LiveObjectEvent {
+            let mut entry = LiveObjectEvent {
                 template,
                 state,
-                lifecycle,
+                lifecycle: Lifecycle::Unadmitted,
                 carried_from: Some(origin),
                 id,
-            });
+            };
+            entry.lifecycle = lifecycle(entry.admission_range());
+            self.entries.push(entry);
             restored += 1;
         }
         self.reconciled_at = Some(player_position);

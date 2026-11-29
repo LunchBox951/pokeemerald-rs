@@ -516,7 +516,7 @@ pub(super) fn grass_step_draws(
 ) -> bool {
     let header = assets::WildEncounterTable::new().get_by_map(MapId("MAP_ROUTE101"));
     let before = rng.state();
-    state.check_standard_wild_encounter(MB_TALL_GRASS, header, rng);
+    state.check_standard_wild_encounter(MB_TALL_GRASS, header, None, rng);
     rng.state() != before
 }
 
@@ -593,6 +593,11 @@ impl OverworldPhase {
     pub(in crate::flow) fn clear_lead_for_test(&mut self) {
         self.lead = None;
         self.undecodable_lead_retained = false;
+    }
+
+    /// The record the loaded lead owns, as last merged or edited.
+    pub(in crate::flow) fn lead_record_for_test(&self) -> Option<&engine::save::Pokemon> {
+        self.lead.as_ref().map(crate::party::LoadedLead::record)
     }
 
     /// The saved slot backing the lead, if one is loaded.

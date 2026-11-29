@@ -42,9 +42,11 @@ impl OverworldPhase {
         self.pending_turn = None;
     }
 
-    /// Composes the finished frame with no palette stage.
+    /// Composes the finished frame with no palette stage, or the stage of the
+    /// bag trip that owns it.
     pub(in crate::flow) fn compose_frame(&self) -> Box<Frame> {
-        self.compose_frame_staged(PaletteStage::default())
+        self.compose_bag_trip_frame()
+            .unwrap_or_else(|| self.compose_frame_staged(PaletteStage::default()))
     }
 
     /// Composes the finished frame under `palette`: the scene for the current
@@ -70,7 +72,7 @@ impl OverworldPhase {
                 *fb = dialog.compose_over(std::mem::take(fb));
             });
         }
-        if self.is_first_battle_active() {
+        if self.is_first_battle_active() || self.is_wild_battle_active() {
             stage_overlay(&mut composed, palette.bg, |fb| self.draw_battle_text(fb));
         }
         let composed = match self.start_menu() {
