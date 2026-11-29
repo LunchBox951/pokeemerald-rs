@@ -29587,7 +29587,7 @@
     "src/battle_pyramid.c": {
       "artifacts": {
         "PyramidWildMon": {
-          "reason": "src/battle_pyramid.c:45-51 struct PyramidWildMon and :102 ABILITY_RANDOM (2), modelled as PyramidWildMon with a species, a mode-tagged PyramidWildLevel, a PyramidAbilitySelector and four MoveIds. Only this record shape and selector constant are modelled; the rest of the file (GenerateBattlePyramidWildMon at :1344-1401, floors, items, trainers) stays pending under the parent row.",
+          "reason": "src/battle_pyramid.c:45-51 struct PyramidWildMon and :102 ABILITY_RANDOM (2), modelled as PyramidWildMon with a species, a mode-tagged PyramidWildLevel, a PyramidAbilitySelector and four MoveIds. Only this record shape and selector constant are modelled here; the item pickup tables have their own sPickup* rows, and the rest of the file (GenerateBattlePyramidWildMon at :1344-1401, floors, item placement, trainers) stays pending under the parent row.",
           "rust_target": "crates/assets/src/battle_pyramid_wild_mons.rs",
           "spec": "S-4",
           "status": "ported"
