@@ -121,22 +121,19 @@ fn scan(src: &str) -> Result<(Vec<Token>, Option<usize>), Fault> {
     Ok((out, directive))
 }
 
-/// The source characters with each backslash-newline (LF or CRLF) removed, as
-/// C's second translation phase does before comments and directives are
-/// recognized, and the physical line each remaining character came from.
+/// The source characters with each line splice removed, as C's second
+/// translation phase does before comments and directives are recognized, and
+/// the physical line each remaining character came from. A splice is a
+/// backslash and a newline (LF or CRLF); like GNU cpp, the backslash may be
+/// followed by blanks first.
 fn splice_lines(src: &str) -> (Vec<char>, Vec<usize>) {
     let raw: Vec<char> = src.chars().collect();
     let (mut chars, mut lines) = (Vec::with_capacity(raw.len()), Vec::with_capacity(raw.len()));
     let (mut i, mut line) = (0, 1);
     while i < raw.len() {
-        let splice = match (raw[i], raw.get(i + 1), raw.get(i + 2)) {
-            ('\\', Some('\n'), _) => 2,
-            ('\\', Some('\r'), Some('\n')) => 3,
-            _ => 0,
-        };
-        if splice > 0 {
+        if let Some(len) = splice_len(&raw[i..]) {
             line += 1;
-            i += splice;
+            i += len;
             continue;
         }
         chars.push(raw[i]);
@@ -147,6 +144,22 @@ fn splice_lines(src: &str) -> (Vec<char>, Vec<usize>) {
         i += 1;
     }
     (chars, lines)
+}
+
+/// The length of the line splice that begins `rest`, if one does.
+fn splice_len(rest: &[char]) -> Option<usize> {
+    if rest.first() != Some(&'\\') {
+        return None;
+    }
+    let blanks = rest[1..]
+        .iter()
+        .take_while(|c| matches!(c, ' ' | '\t' | '\u{b}' | '\u{c}'))
+        .count();
+    match (rest.get(1 + blanks), rest.get(2 + blanks)) {
+        (Some('\n'), _) => Some(blanks + 2),
+        (Some('\r'), Some('\n')) => Some(blanks + 3),
+        _ => None,
+    }
 }
 
 /// Read a string-literal body from just past the opening quote; returns the raw

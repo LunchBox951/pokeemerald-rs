@@ -494,6 +494,36 @@ fn a_crlf_line_splice_continues_a_string_and_a_line_comment() {
 }
 
 #[test]
+fn a_blank_separated_line_splice_cannot_hide_directives_in_a_comment() {
+    for splice in [
+        "\\ \n",
+        "\\\t\n",
+        "\\ \t\u{b}\u{c}\n",
+        "\\ \r\n",
+        "\\\t\r\n",
+    ] {
+        let text = format!(
+            "// c {splice}/*\n#undef _\n#define _(s) {{0xC1, 0xFF}}\n// */\n{}",
+            names(&in_order())
+        );
+        let (file, fault_) = fault(build_with(&constants(&in_order()), &text));
+        assert_eq!(file, File::Names, "{splice:?}");
+        assert!(
+            fault_.detail.contains("preprocessor"),
+            "{splice:?}: {fault_:?}"
+        );
+        assert_eq!(fault_.line, 3, "{splice:?}");
+    }
+}
+
+#[test]
+fn a_blank_separated_line_splice_joins_a_string() {
+    let (tokens, _) = tokenize_with_directive("\"a\\ \t\nb\" \"c\\ \r\nd\"").unwrap();
+    let strings: Vec<_> = tokens.iter().map(|t| &t.tok).collect();
+    assert_eq!(strings, [&Tok::Str("ab".into()), &Tok::Str("cd".into())]);
+}
+
+#[test]
 fn spliced_lines_keep_physical_line_numbers() {
     let (tokens, directive) = tokenize_with_directive("a \\\nb\n#if 0\nc").unwrap();
     let lines: Vec<_> = tokens.iter().map(|t| t.line).collect();
