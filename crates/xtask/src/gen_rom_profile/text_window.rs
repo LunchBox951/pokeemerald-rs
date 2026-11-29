@@ -3,10 +3,9 @@
 //! The 20 frame tile sheets and 24 of 25 palettes are unique. The message box
 //! palette is stored twice, as `gMessageBox_Pal` and as bank 0 of
 //! `sTextWindowPalettes`, with identical bytes. The message box tiles may
-//! repeat as well; the copy with a palette immediately before it is the one
-//! recorded, and that palette is the copy recorded for the palette.
-//! `sTextWindowPalettes` is derived from `text_pal1` and must hold all four
-//! banks in order.
+//! repeat as well; the one copy with the palette immediately before it is
+//! recorded for both. `sTextWindowPalettes` is derived from `text_pal1` and
+//! must hold all four banks in order.
 
 use rom_import::Encoding;
 

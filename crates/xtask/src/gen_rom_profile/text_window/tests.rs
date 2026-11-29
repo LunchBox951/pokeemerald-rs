@@ -362,7 +362,6 @@ fn a_short_message_box_bank_is_refused() {
     }
 }
 
-/// Plants the message box's tiles at `at`, with its palette in the 32 bytes before when asked.
 fn plant_twin(rom: &mut [u8], at: usize, with_palette: bool) {
     rom[at..at + 64].copy_from_slice(&tile_bytes(50));
     if with_palette {
