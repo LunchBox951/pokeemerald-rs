@@ -594,9 +594,9 @@ impl Battle {
                 self.push_type_effectiveness(attacker_is_player, move_id, events);
                 // `seteffectwithchance` precedes `tryfaintmon`
                 // (`data/battle_scripts_1.s:265`-`:266`), but `SetMoveEffect`
-                // leads with an `hp == 0` guard
-                // (`battle_script_commands.c:2261`-`:2264`), shared by every
-                // arm the trampoline can reach.
+                // leads with an `hp == 0` guard on the effect's battler
+                // (`battle_script_commands.c:2261`-`:2264`), the target for
+                // every arm applied below.
                 let poisoned_synchronize_holder = self.apply_hit_secondary_effect(
                     attacker_is_player,
                     move_id,
@@ -604,12 +604,15 @@ impl Battle {
                     rng,
                     events,
                 );
-                // Struggle's certain `MOVE_EFFECT_RECOIL_25` fires from the
-                // same `seteffectwithchance` step, still ahead of the
-                // target's own `tryfaintmon` (`data/battle_scripts_1.s:265`-
-                // `:266`), so the attacker's faint is settled first.
-                if move_id == STRUGGLE {
-                    self.apply_struggle_recoil(attacker_is_player, hp_lost, events);
+                // The certain `MOVE_EFFECT_RECOIL_25` fires from the same
+                // `seteffectwithchance` step, still ahead of the target's own
+                // `tryfaintmon` (`data/battle_scripts_1.s:265`-`:266`), so the
+                // attacker's faint is settled first. It acts on the attacker,
+                // so a target the hit just knocked out does not suppress it.
+                if move_id == STRUGGLE
+                    || resolution.secondary_effect == SecondaryApplication::Recoil
+                {
+                    self.apply_recoil(attacker_is_player, move_id, hp_lost, events);
                 }
                 self.settle_faint(!attacker_is_player, events);
                 self.defrost_target_of_fire_move(attacker_is_player, move_id, hp_lost, events)?;
@@ -625,8 +628,8 @@ impl Battle {
 
     /// The secondary effect of a landed hit, applied to a target that survived
     /// it. `SetMoveEffect` leads with an `hp == 0` guard
-    /// (`battle_script_commands.c:2261`-`:2264`), shared by every arm the
-    /// trampoline can reach. Returns whether a Synchronize holder was poisoned,
+    /// (`battle_script_commands.c:2261`-`:2264`), shared by every target-side
+    /// arm. Returns whether a Synchronize holder was poisoned,
     /// which [`Self::reflect_synchronize_poison`] settles after the target's
     /// own faint check.
     fn apply_hit_secondary_effect(
@@ -639,7 +642,8 @@ impl Battle {
     ) -> bool {
         let mut poisoned_synchronize_holder = false;
         match secondary_effect {
-            SecondaryApplication::None => {}
+            // Recoil acts on the attacker, so `execute_hit_move` applies it.
+            SecondaryApplication::None | SecondaryApplication::Recoil => {}
             SecondaryApplication::Poison => {
                 let defender = if attacker_is_player {
                     &mut self.enemy
@@ -759,28 +763,32 @@ impl Battle {
         hp_lost
     }
 
-    /// Struggle's quarter-HP recoil: a quarter of the HP just dealt, floored
-    /// to one, applied to its own user and capped at the user's remaining HP
-    /// (`MOVE_EFFECT_RECOIL_25`, `battle_script_commands.c:2636`-`:2642`;
-    /// `data/battle_scripts_1.s:3938`-`:3949` bypasses Rock Head for
-    /// Struggle specifically).
-    fn apply_struggle_recoil(
+    /// `MOVE_EFFECT_RECOIL_25`: a quarter of the HP just dealt, floored to
+    /// one, applied to the user and capped at its remaining HP
+    /// (`battle_script_commands.c:2636`-`:2642`). The user's current Rock Head
+    /// prevents it unless the move is Struggle
+    /// (`data/battle_scripts_1.s:3938`-`:3940`).
+    fn apply_recoil(
         &mut self,
         attacker_is_player: bool,
+        move_id: MoveId,
         target_hp_lost: u32,
         events: &mut Vec<BattleEvent>,
     ) {
-        let recoil_damage = (target_hp_lost / 4).max(1);
         let attacker = if attacker_is_player {
             &mut self.player
         } else {
             &mut self.enemy
         };
+        if move_id != STRUGGLE && attacker.ability() == AbilityId::ROCK_HEAD {
+            return;
+        }
+        let recoil_damage = (target_hp_lost / 4).max(1);
         let hp_lost = recoil_damage.min(attacker.current_hp());
         attacker.apply_damage(hp_lost);
         events.push(BattleEvent::Recoil {
             by_player: attacker_is_player,
-            move_id: STRUGGLE,
+            move_id,
             damage: hp_lost,
         });
         self.settle_faint(attacker_is_player, events);
@@ -1293,8 +1301,8 @@ mod pipeline_agreement_tests {
         (&[32], MovePipeline::RestoreHp),
         (
             &[
-                0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 55, 56, 61, 63, 64, 68, 70, 71, 73, 74, 76,
-                78, 96, 101, 103, 110, 125, 131, 141, 150, 163,
+                0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 70, 71, 73, 74,
+                76, 78, 96, 101, 103, 110, 125, 131, 141, 150, 163,
             ],
             MovePipeline::OrdinaryHit,
         ),
