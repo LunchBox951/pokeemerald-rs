@@ -36,12 +36,14 @@
 //! # What is not modelled
 //!
 //! - **Two approaching trainers.** `gNoOfApproachingTrainers` /
-//!   `TryPrepareSecondApproachingTrainer` (`trainer_see.c:666-687`) exist to
-//!   run this whole sequence a second time for a double battle's partner.
-//!   Route 103's only paired trainers are Amy & Liv, whose shared
-//!   `TRAINER_AMY_AND_LIV_1` is refused before any approach starts
-//!   ([`super::sight_trainer_trigger`]'s own `trainer_data_wants_double_battle`),
-//!   so a second approacher is unreachable here.
+//!   `TryPrepareSecondApproachingTrainer` (`trainer_see.c:666-687`) run this whole sequence a
+//!   second time for the second trainer of a two-trainer battle. That pair is reachable on
+//!   Route 103: with two usable party members, Rhett and Marcos both see `(67, 7)`, and
+//!   `CheckForTrainersWantingBattle` keeps scanning past the first trainer
+//!   (`trainer_see.c:197-217`). The battle crate has no doubles, so
+//!   [`super::sight_trainer_trigger`] refuses that encounter before any approach starts; the
+//!   sequence here therefore only ever runs for a lone trainer. With one usable member the
+//!   scan stops at the first trainer, who approaches and fights alone as upstream does.
 //! - **The disguise/buried reveal stages** (`TRSEE_REVEAL_DISGUISE`,
 //!   `TRSEE_REVEAL_BURIED`), for the same reason the trigger module gives:
 //!   only `TRAINER_TYPE_NORMAL` object events exist in this port's bundled

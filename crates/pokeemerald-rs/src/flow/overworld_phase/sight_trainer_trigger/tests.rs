@@ -171,6 +171,97 @@ fn a_double_battle_cone_is_reported_as_reached_but_never_selected() {
     );
 }
 
+/// Rhett `(67, 5)` and Marcos `(67, 9)` both cover `(67, 7)`: the scan selects the first in
+/// slot order and reports the other as the second eligible trainer, which the caller screens
+/// against the party's usable count.
+#[test]
+fn a_second_cone_on_the_player_is_reported_beside_the_selected_trainer() {
+    let map_id = assets::MapId("MAP_ROUTE103");
+    let scene = crate::overworld::test_support::synthetic_scene(80, 16).in_room_for_test(map_id);
+    let runtime = scene.runtime();
+    let player = PlayerState::new((67, 7), 3, engine::overworld::Direction::North);
+    let objects = admitted_objects(scene.map_events().object_events, &player, &EventData::new());
+
+    let scan = find_sight_trainer(&objects, &runtime, &player, &EventData::new());
+    let (_, first) = scan.selected.expect("the two cones cover (67, 7)");
+    let second = scan.second.expect("the other cone is the second trainer");
+    let ids = [first.id, second.id];
+    assert!(
+        ids.contains(&TrainerId(703)) && ids.contains(&TrainerId(702)),
+        "Rhett and Marcos, got {ids:?}"
+    );
+    assert_ne!(first.id, second.id);
+
+    let mut one_defeated = EventData::new();
+    one_defeated.flag_set(TRAINER_FLAGS_START + 702).unwrap();
+    let scan = find_sight_trainer(&objects, &runtime, &player, &one_defeated);
+    assert_eq!(
+        scan.selected.map(|(_, entry)| entry.id),
+        Some(TrainerId(703))
+    );
+    assert!(scan.second.is_none(), "a defeated trainer is not eligible");
+}
+
+/// A double-battle trainer scanned after the selected single is the second trainer too:
+/// upstream pairs them (`CheckTrainer` returns two for a double script, `trainer_see.c:
+/// 279-286`). Daisy is moved beside Liv so that she holds the lower slot.
+#[test]
+fn a_double_battle_cone_after_the_selected_trainer_is_the_second_trainer() {
+    use engine::overworld::Direction;
+    let map_id = assets::MapId("MAP_ROUTE103");
+    let scene = crate::overworld::test_support::synthetic_scene(80, 16).in_room_for_test(map_id);
+    let runtime = scene.runtime();
+    let player = PlayerState::new((65, 13), 3, Direction::North);
+    let mut objects =
+        admitted_objects(scene.map_events().object_events, &player, &EventData::new());
+    let daisy = objects
+        .entries()
+        .find(|live| {
+            live.template().script == Some(assets::ScriptRef::new("Route103_EventScript_Daisy"))
+        })
+        .expect("Daisy is admitted")
+        .template()
+        .local_id;
+    let state = objects.get_mut(daisy).unwrap().state_mut();
+    for _ in 0..6 {
+        state.walk(Direction::West);
+    }
+    for _ in 0..3 {
+        state.walk(Direction::South);
+    }
+    state.face(Direction::North);
+
+    let scan = find_sight_trainer(&objects, &runtime, &player, &EventData::new());
+    assert_eq!(
+        scan.selected.map(|(_, entry)| entry.id),
+        Some(TrainerId(36))
+    );
+    assert_eq!(scan.second.map(|entry| entry.id), Some(TrainerId(481)));
+}
+
+/// `GetMonsStateToDoubles_2`'s count (`pokemon.c:4527-4544`): eggs, fainted members and empty
+/// slots are not usable.
+#[test]
+fn usable_members_exclude_eggs_fainted_members_and_empty_slots() {
+    use crate::flow::overworld_phase::trainer_party_tests::{healthy_reserve, into_egg, saved};
+    let mut fainted = healthy_reserve();
+    fainted.apply_damage(u32::MAX);
+    let healthy = saved(&healthy_reserve());
+    let empty = engine::save::Pokemon::default();
+    assert_eq!(crate::party::usable_member_count(&[]), 0);
+    assert_eq!(crate::party::usable_member_count(&[healthy]), 1);
+    assert_eq!(crate::party::usable_member_count(&[healthy, healthy]), 2);
+    assert_eq!(crate::party::usable_member_count(&[healthy, empty]), 1);
+    assert_eq!(
+        crate::party::usable_member_count(&[healthy, saved(&fainted)]),
+        1
+    );
+    assert_eq!(
+        crate::party::usable_member_count(&[healthy, into_egg(healthy)]),
+        1
+    );
+}
+
 /// `InitTrainerApproachTask`'s own `approachDistance - 1`
 /// ([`approach_walk_tiles`]): an adjacent trainer walks nothing, and
 /// each further tile of cone adds one step -- on either axis, in either
