@@ -505,7 +505,6 @@ fn render_summary_lines(
         .collect()
 }
 
-/// A glyph run's width: the sum of its advances.
 fn advance_of(glyphs: &[RevealedGlyph]) -> i32 {
     glyphs
         .iter()

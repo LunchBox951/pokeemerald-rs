@@ -33,7 +33,6 @@ const MINUTES_DIGITS: u8 = 2;
 const MALE_TEXT: Rgb888 = Bgr555::from_channels(4, 16, 31).to_rgb888();
 const FEMALE_TEXT: Rgb888 = Bgr555::from_channels(31, 3, 21).to_rgb888();
 
-/// Where a line starts horizontally.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum LineX {
     /// The string's left edge sits at this window-local x.
@@ -43,7 +42,6 @@ pub(super) enum LineX {
     RightEdge(i32),
 }
 
-/// One string the summary prints.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct SummaryLine {
     pub(super) x: LineX,
@@ -61,7 +59,6 @@ pub(crate) struct SaveSummary {
 }
 
 impl SaveSummary {
-    /// Reads the summary from the recovered save blocks.
     pub(crate) fn from_save(block1: &SaveBlock1, block2: &SaveBlock2) -> Self {
         let mut name = engine::text::decode(&block2.player_name).unwrap_or_else(|err| {
             // A checksummed save can carry bytes no glyph names; show no name
