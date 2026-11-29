@@ -193,7 +193,7 @@ impl HoldEffect {
     pub const BUG_POWER: HoldEffect = HoldEffect(31);
     /// Doubles the prize money from a trainer battle (Amulet Coin).
     pub const DOUBLE_PRIZE: HoldEffect = HoldEffect(32);
-    /// Lowers the wild encounter rate while the holder leads the party (Cleanse Tag).
+    /// Effect upstream assigns to Cleanse Tag; the encounter-rate cut tests the held item id (`src/wild_encounter.c:965`), and no upstream code reads this effect.
     pub const REPEL: HoldEffect = HoldEffect(33);
     /// Boosts Special Attack and Special Defense of Latias and Latios (Soul Dew).
     pub const SOUL_DEW: HoldEffect = HoldEffect(34);
@@ -215,7 +215,7 @@ impl HoldEffect {
     pub const STEEL_POWER: HoldEffect = HoldEffect(42);
     /// Restores a little HP to the holder at the end of each turn (Leftovers).
     pub const LEFTOVERS: HoldEffect = HoldEffect(43);
-    /// Evolves Seadra into Kingdra when traded (Dragon Scale).
+    /// Effect upstream assigns to Dragon Scale; the Seadra trade evolution tests the item id (`src/data/pokemon/evolution.h:71`), and no upstream code reads this effect.
     pub const DRAGON_SCALE: HoldEffect = HoldEffect(44);
     /// Doubles the Special Attack of Pikachu (Light Ball).
     pub const LIGHT_BALL: HoldEffect = HoldEffect(45);
@@ -249,7 +249,7 @@ impl HoldEffect {
     pub const DRAGON_POWER: HoldEffect = HoldEffect(59);
     /// Boosts the holder's Normal-type moves (Silk Scarf).
     pub const NORMAL_POWER: HoldEffect = HoldEffect(60);
-    /// Evolves Porygon into Porygon2 when traded (Up-Grade).
+    /// Effect upstream assigns to Up-Grade; the Porygon trade evolution tests the item id (`src/data/pokemon/evolution.h:81`), and no upstream code reads this effect.
     pub const UP_GRADE: HoldEffect = HoldEffect(61);
     /// Restores HP to the holder based on the damage it deals (Shell Bell).
     pub const SHELL_BELL: HoldEffect = HoldEffect(62);
