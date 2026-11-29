@@ -198,6 +198,9 @@ pub(super) struct WildTableScreen {
     pub(super) map: assets::MapId,
     fightable: bool,
     trappers: Vec<BattlePokemon>,
+    /// The holder last logged, so the diagnostic prints once per trapper rather than once
+    /// per step.
+    pub(super) reported_holder: Option<assets::SpeciesId>,
 }
 
 impl WildTableScreen {
@@ -221,32 +224,27 @@ impl WildTableScreen {
                         map.name(),
                         wild_slot.species,
                     );
-                    return Self {
-                        map,
-                        fightable: false,
-                        trappers: Vec::new(),
-                    };
+                    return Self::with_verdict(map, false);
                 }
             }
-            trappers.extend(trapping_opponents(&dex, wild_slot));
+            trappers.extend(trapping_opponents(&dex, *wild_slot));
         }
         Self::fightable_with(map, trappers)
     }
 
     fn fightable_with(map: assets::MapId, trappers: Vec<BattlePokemon>) -> Self {
         Self {
-            map,
-            fightable: true,
             trappers,
+            ..Self::with_verdict(map, true)
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn with_verdict(map: assets::MapId, fightable: bool) -> Self {
+    pub(super) const fn with_verdict(map: assets::MapId, fightable: bool) -> Self {
         Self {
             map,
             fightable,
             trappers: Vec::new(),
+            reported_holder: None,
         }
     }
 
@@ -276,7 +274,7 @@ impl WildTableScreen {
 /// One opponent per ability slot of `wild_slot`'s species that carries a trap ability.
 /// The ability slot follows the personality's low bit, and neither it nor the typing
 /// depends on level; the caller has already screened every level of the slot.
-fn trapping_opponents(dex: &Dex, wild_slot: &assets::WildPokemon) -> Vec<BattlePokemon> {
+fn trapping_opponents(dex: &Dex, wild_slot: assets::WildPokemon) -> Vec<BattlePokemon> {
     const ABILITY_SLOT_PERSONALITIES: [u32; 2] = [0, 1];
     ABILITY_SLOT_PERSONALITIES
         .into_iter()

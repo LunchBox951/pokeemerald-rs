@@ -592,7 +592,7 @@ mod trapped_reserve {
     const RATTATA: u16 = 19;
     const ZIGZAGOON: u16 = assets::SpeciesId::ZIGZAGOON.0;
 
-    fn mirage_tower_phase(lead: BattlePokemon, reserve: BattlePokemon) -> OverworldPhase {
+    fn mirage_tower_phase(lead: BattlePokemon, reserve: &BattlePokemon) -> OverworldPhase {
         let mut phase = OverworldPhase::for_test(
             crate::overworld::test_support::synthetic_scene_with_special_tiles(10, 10, &[]),
             assets::MapId("MAP_MIRAGE_TOWER_1F"),
@@ -601,7 +601,7 @@ mod trapped_reserve {
         )
         .with_private_object_event_rng();
         phase.save1.player_party[0] = saved(&lead);
-        phase.save1.player_party[1] = saved(&reserve);
+        phase.save1.player_party[1] = saved(reserve);
         phase.save1.player_party_count = 2;
         phase.set_backed_lead_for_test(0, phase.save1.player_party[0], lead);
         phase
@@ -619,19 +619,19 @@ mod trapped_reserve {
             Ok(()),
             "setup: the lead alone is not held"
         );
-        let mut phase = mirage_tower_phase(lead, mon(ZIGZAGOON));
+        let mut phase = mirage_tower_phase(lead, &mon(ZIGZAGOON));
         assert!(!phase.wild_table_fightable());
     }
 
     #[test]
     fn a_reserve_the_trap_cannot_hold_leaves_the_screen_open() {
-        let mut escaping = mirage_tower_phase(mon(PIDGEY), mon(RATTATA));
+        let mut escaping = mirage_tower_phase(mon(PIDGEY), &mon(RATTATA));
         assert!(
             escaping.wild_table_fightable(),
             "a Run Away reserve escapes"
         );
 
-        let mut fainted_reserve = mirage_tower_phase(mon(PIDGEY), fainted(mon(ZIGZAGOON)));
+        let mut fainted_reserve = mirage_tower_phase(mon(PIDGEY), &fainted(mon(ZIGZAGOON)));
         assert!(
             fainted_reserve.wild_table_fightable(),
             "a fainted member never enters"
@@ -640,7 +640,7 @@ mod trapped_reserve {
 
     #[test]
     fn a_run_away_lead_escapes_before_any_reserve_could_enter() {
-        let mut phase = mirage_tower_phase(mon(RATTATA), mon(ZIGZAGOON));
+        let mut phase = mirage_tower_phase(mon(RATTATA), &mon(ZIGZAGOON));
         assert!(phase.wild_table_fightable());
     }
 }

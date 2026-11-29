@@ -62,21 +62,23 @@ impl OverworldPhase {
             .as_ref()
             .expect("the screen was just filled for this map");
         if !screen.fightable() {
-            self.wild_trap_refusal = None;
             return false;
         }
-        let holder = self
-            .trapper_holding_party(screen)
-            .map(|species| (self.map_id, species));
-        if let Some((map, species)) = holder {
-            if self.wild_trap_refusal != holder {
+        let holder = self.trapper_holding_party(screen);
+        let map = self.map_id;
+        let screen = self
+            .wild_table_screen
+            .as_mut()
+            .expect("the screen was just filled for this map");
+        if let Some(species) = holder {
+            if screen.reported_holder != holder {
                 eprintln!(
                     "wild encounters: disabled on {} while the lead can't escape {species:?}'s trap",
                     map.name()
                 );
             }
         }
-        self.wild_trap_refusal = holder;
+        screen.reported_holder = holder;
         holder.is_none()
     }
 
