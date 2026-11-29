@@ -1,7 +1,14 @@
-//! Field-script specials that read party state.
+//! Field-script specials that read party and Fan Club state.
 //!
-//! Only the friendship classifier is modelled here. Choosing the lead Pokemon,
-//! dispatching the special and branching on its result belong to callers.
+//! The friendship classifier and the read side of the Trainer Fan Club word
+//! are modelled here. Choosing the lead Pokemon, dispatching a special and
+//! branching on its result belong to callers.
+
+mod fan_club;
+
+pub use fan_club::{
+    did_player_get_first_fans, fan_counter, is_fan_of_player, num_fans_of_player, FanClubMember,
+};
 
 /// Friendship category returned by upstream's `GetLeadMonFriendshipScore`
 /// (`src/field_specials.c:949-966`).
