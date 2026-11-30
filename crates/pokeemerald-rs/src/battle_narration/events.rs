@@ -120,6 +120,9 @@ pub(super) fn requests(
     if let Some(requests) = status_results(narrator, event) {
         return Ok(requests);
     }
+    if let Some(requests) = target_cure_results(narrator, event) {
+        return Ok(requests);
+    }
     if let Some(requests) = flame_body_results(narrator, event) {
         return Ok(requests);
     }
@@ -551,6 +554,21 @@ fn flame_body_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Na
     Some(vec![request])
 }
 
+/// A move curing its surviving target: the defender is the battler named
+/// (`STRINGID_PKMNWASDEFROSTED`, `STRINGID_PKMNHEALEDPARALYSIS`).
+fn target_cure_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
+    let base = narrator.context();
+    let (template, by_player) = match *event {
+        BattleEvent::TargetDefrosted { by_player, .. } => (id::PKMNWASDEFROSTED, by_player),
+        BattleEvent::TargetParalysisCured { by_player, .. } => (id::PKMNHEALEDPARALYSIS, by_player),
+        _ => return None,
+    };
+    Some(vec![table(
+        template,
+        base.user_vs_target(Side::user(by_player)),
+    )])
+}
+
 /// Status moves and the abilities that pass a status on.
 fn status_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
     let base = narrator.context();
@@ -569,10 +587,6 @@ fn status_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narrat
         ),
         BattleEvent::Burned { by_player, .. } => table(
             id::PKMNWASBURNED,
-            base.user_vs_target(Side::user(by_player)),
-        ),
-        BattleEvent::TargetDefrosted { by_player, .. } => table(
-            id::PKMNWASDEFROSTED,
             base.user_vs_target(Side::user(by_player)),
         ),
         BattleEvent::ConfusionInflicted { by_player, .. } => table(

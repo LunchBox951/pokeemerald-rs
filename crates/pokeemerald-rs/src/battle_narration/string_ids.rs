@@ -36,6 +36,9 @@ pub(super) const PKMNWASPARALYZED: u16 = 55;
 pub(super) const PKMNWASPARALYZEDBY: u16 = 56;
 pub(super) const PKMNISPARALYZED: u16 = 57;
 pub(super) const PKMNISALREADYPARALYZED: u16 = 58;
+/// `STRINGID_PKMNHEALEDPARALYSIS`, which names the defender
+/// (`src/battle_message.c:108`).
+pub(super) const PKMNHEALEDPARALYSIS: u16 = 59;
 pub(super) const STATSWONTINCREASE: u16 = 61;
 pub(super) const STATSWONTDECREASE: u16 = 62;
 /// `STRINGID_STATSWONTDECREASE2`: the defender's stats cannot fall further, the

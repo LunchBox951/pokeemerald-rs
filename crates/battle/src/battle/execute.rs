@@ -46,6 +46,7 @@ mod pipelines;
 mod refresh;
 mod restore_hp;
 mod rollout;
+mod smellingsalt;
 mod tickle;
 mod yawn;
 use pipelines::hit_failure_event;
@@ -105,6 +106,7 @@ pub(super) enum MovePipeline {
     Yawn,
     RestoreHp,
     Refresh,
+    Smellingsalt,
     OrdinaryHit,
 }
 
@@ -162,6 +164,8 @@ impl MovePipeline {
             (Self::RestoreHp, restore_hp::ensure_resolvable)
         } else if refresh::is_refresh_effect(effect) {
             (Self::Refresh, refresh::ensure_resolvable)
+        } else if smellingsalt::is_smellingsalt_effect(effect) {
+            (Self::Smellingsalt, smellingsalt::ensure_resolvable)
         } else {
             (Self::OrdinaryHit, crate::hit::ensure_resolvable)
         }
@@ -513,6 +517,9 @@ impl Battle {
             MovePipeline::Refresh => {
                 self.execute_refresh_move(attacker_is_player, move_id, events);
                 Ok(())
+            }
+            MovePipeline::Smellingsalt => {
+                self.execute_smellingsalt_move(attacker_is_player, move_id, rng, events)
             }
             MovePipeline::OrdinaryHit => {
                 self.execute_hit_move(attacker_is_player, move_id, rng, events)
@@ -1316,6 +1323,7 @@ mod pipeline_agreement_tests {
         (&[187], MovePipeline::Yawn),
         (&[32], MovePipeline::RestoreHp),
         (&[193], MovePipeline::Refresh),
+        (&[171], MovePipeline::Smellingsalt),
         (
             &[
                 0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 55, 56, 61, 63, 64, 68, 70, 71, 73, 74, 76,
@@ -1359,7 +1367,8 @@ mod pipeline_agreement_tests {
                     || matches!(
                         move_id,
                         MoveId::RECOVER | MoveId::SLACK_OFF | MoveId::REFRESH
-                    );
+                    )
+                    || move_id == MoveId::SMELLING_SALT;
                 if accepted {
                     Ok(())
                 } else {

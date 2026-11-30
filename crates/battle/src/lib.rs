@@ -47,6 +47,7 @@
 //! | `battle::execute::yawn` | `BattleScript_EffectYawn` |
 //! | `battle::execute::restore_hp` | `BattleScript_EffectRestoreHp` |
 //! | `battle::execute::refresh` | `BattleScript_EffectRefresh` |
+//! | `battle::execute::smellingsalt` | `BattleScript_EffectSmellingsalt` |
 //!
 //! The screen is guarded at a two-sided boundary. [`battle::Battle::new`]
 //! rejects a battle whose **opposing** mon knows anything else (its
