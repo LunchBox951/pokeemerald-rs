@@ -33040,6 +33040,12 @@
           "spec": "S-5",
           "status": "rewritten"
         },
+        "IsStarterInParty": {
+          "reason": "field_specials.c:1437-1448. engine::field_specials::is_starter_in_party: the membership check inside IsStarterInParty. Given the already-resolved starter species and the party's MON_DATA_SPECIES_OR_EGG values, returns whether any entry equals it. It matches on that value alone, so an evolved starter, an unrelated species, an empty-slot value of 0 and an Egg do not match; an empty slice is false. Read-only, no RNG. Not modelled, left to callers: the GetStarterPokemon(VarGet(VAR_STARTER_MON)) starter resolution (starter_choose.c:351-356), CalculatePlayerPartyCount and the decoding of gPlayerParty into species-or-Egg values, the specialvar dispatch (crate::script::specials lists IsStarterInParty by name only), and the scripts that branch on VAR_RESULT.",
+          "rust_target": "crates/engine/src/field_specials.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
         "SetPacifidlogTMReceivedDay": {
           "reason": "field_specials.c:1566-1570. EventData::set_pacifidlog_tm_received_day stores the caller-supplied s16 local day in VAR_PACIFIDLOG_TM_RECEIVED_DAY (vars.h:214) and returns the stored value, both as the u16 two's-complement image upstream's s16-to-u16 VarSet and return conversions produce (-1 gives 0xFFFF, i16::MIN gives 0x8000), unnormalised. The variable is an ordinary saved var, so it round-trips through SaveBlock1 and no RNG draw is made. Not modelled: where gLocalTime.days comes from (the real-time clock policy, issue #2396), the SetPacifidlogTMReceivedDay special's dispatch (crate::script::specials lists it by name only), and the TM gift choice, text and map wiring in PacifidlogTown_House2's scripts.",
           "rust_target": "crates/engine/src/event_data.rs",
