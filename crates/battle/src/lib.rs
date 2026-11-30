@@ -43,6 +43,7 @@
 //! | [`confuse`] | `BattleScript_EffectConfuse` ([`confuse::is_confuse_effect`]) |
 //! | [`leech_seed`] | `BattleScript_EffectLeechSeed` ([`leech_seed::is_leech_seed_effect`]) |
 //! | [`rollout`] | `BattleScript_EffectRollout` ([`rollout::is_rollout_effect`]) |
+//! | `battle::execute::tickle` | `BattleScript_EffectTickle` |
 //! | `battle::execute::yawn` | `BattleScript_EffectYawn` |
 //! | `battle::execute::restore_hp` | `BattleScript_EffectRestoreHp` |
 //! | `battle::execute::refresh` | `BattleScript_EffectRefresh` |

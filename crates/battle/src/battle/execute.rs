@@ -46,6 +46,7 @@ mod pipelines;
 mod refresh;
 mod restore_hp;
 mod rollout;
+mod tickle;
 mod yawn;
 use pipelines::hit_failure_event;
 
@@ -90,6 +91,7 @@ type MoveValidator = fn(&Dex, MoveId) -> Result<(), BattleError>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum MovePipeline {
     StatChange,
+    Tickle,
     Drain,
     FixedDamage,
     MultiHit,
@@ -132,6 +134,8 @@ impl MovePipeline {
     fn candidate_for_effect(effect: MoveEffect) -> (Self, MoveValidator) {
         if is_stat_change_effect(effect) {
             (Self::StatChange, crate::stat_change::ensure_resolvable)
+        } else if tickle::is_tickle_effect(effect) {
+            (Self::Tickle, tickle::ensure_resolvable)
         } else if is_drain_effect(effect) {
             (Self::Drain, crate::drain::ensure_resolvable)
         } else if is_fixed_damage_effect(effect) {
@@ -177,6 +181,10 @@ impl Battle {
         let pipeline = MovePipeline::for_move(&self.dex, move_id)?;
         let target_hp_before = self.battlers(attacker_is_player).1.current_hp();
         let events_before = events.len();
+        // Tickle's silent stat floors never reach the event stream, so the
+        // no-effect result they set must be read before the stages move.
+        let silent_floor = pipeline == MovePipeline::Tickle
+            && self.tickle_has_unprotected_floor(attacker_is_player);
         self.execute_move_pipeline(pipeline, attacker_is_player, move_id, rng, events)?;
         // Multi-hit moves run their contact abilities after each hit instead
         // (`data/battle_scripts_1.s:637`), inside their own loop.
@@ -185,7 +193,11 @@ impl Battle {
         if pipeline != MovePipeline::MultiHit && target_was_damaged {
             self.apply_contact_abilities(attacker_is_player, move_id, rng, events)?;
         }
-        let landed = last_landed_from(&events[events_before..], move_id);
+        let landed = if silent_floor {
+            LastLandedMove::Unavailable
+        } else {
+            last_landed_from(&events[events_before..], move_id)
+        };
         self.record_move_end(attacker_is_player, move_id, landed)
     }
 
@@ -458,6 +470,9 @@ impl Battle {
         match pipeline {
             MovePipeline::StatChange => {
                 self.execute_stat_change_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::Tickle => {
+                self.execute_tickle_move(attacker_is_player, move_id, rng, events)
             }
             MovePipeline::Drain => {
                 self.execute_drain_move(attacker_is_player, move_id, rng, events)
@@ -1287,6 +1302,7 @@ mod pipeline_agreement_tests {
             ],
             MovePipeline::StatChange,
         ),
+        (&[205], MovePipeline::Tickle),
         (&[3], MovePipeline::Drain),
         (&[41, 87, 88, 130], MovePipeline::FixedDamage),
         (&[29], MovePipeline::MultiHit),
@@ -1338,6 +1354,7 @@ mod pipeline_agreement_tests {
                     || crate::leech_seed::ensure_resolvable(dex, move_id).is_ok()
                     || crate::rollout::ensure_resolvable(dex, move_id).is_ok()
                     || crate::attract::ensure_resolvable(dex, move_id).is_ok()
+                    || move_id == MoveId::TICKLE
                     || move_id == MoveId::YAWN
                     || matches!(
                         move_id,

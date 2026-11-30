@@ -8,7 +8,7 @@
 //! (`SetMoveEffect`'s synchronize and contact cases) names its holder as the
 //! scripting battler and the afflicted battler as the effect battler.
 
-use assets::{AbilityId, Effectiveness};
+use assets::{AbilityId, Effectiveness, MoveId};
 use battle::{BattleEvent, ChangedStat, LoafMessage, Status1};
 
 use super::attract;
@@ -231,6 +231,21 @@ fn disobedience_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<
     }
 }
 
+/// The line for a failed move: Tickle's both-stats-at-minimum failure names
+/// the target's stats (`BattleScript_CantLowerMultipleStats`,
+/// `data/battle_scripts_1.s:2679`-`:2684`), every other failure is the generic
+/// line.
+fn failure(base: NarrationContext, by_player: bool, move_id: MoveId) -> NarrationRequest {
+    if move_id == MoveId::TICKLE {
+        table(
+            id::STATSWONTDECREASE2,
+            base.user_vs_target(Side::user(by_player)),
+        )
+    } else {
+        table(id::BUTITFAILED, base)
+    }
+}
+
 /// Announcements and failures printed in the user's own name.
 fn announcements(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
     let base = narrator.context();
@@ -287,7 +302,7 @@ fn announcements(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narrati
         ),
         BattleEvent::LiquidOoze { .. } => table(id::ITSUCKEDLIQUIDOOZE, base),
         BattleEvent::NothingHappened { .. } => table(id::BUTNOTHINGHAPPENED, base),
-        BattleEvent::ButItFailed { .. } => table(id::BUTITFAILED, base),
+        BattleEvent::ButItFailed { by_player, move_id } => failure(base, by_player, move_id),
         BattleEvent::MadeDrowsy { by_player, .. } => table(
             id::PKMNWASMADEDROWSY,
             base.user_vs_target(Side::user(by_player)),

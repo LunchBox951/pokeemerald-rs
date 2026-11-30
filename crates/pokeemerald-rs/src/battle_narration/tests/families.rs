@@ -273,6 +273,32 @@ fn a_stat_change_expands_its_nested_stat_and_degree_buffers() {
 }
 
 #[test]
+fn tickles_failure_names_the_target_while_every_other_failure_stays_generic() {
+    let failed = |by_player, move_id| BattleEvent::ButItFailed { by_player, move_id };
+
+    for (by_player, target) in [(true, "Wild RATTATA"), (false, "TORCHIC")] {
+        let mut narrator = narrator(BattleKind::Wild);
+
+        assert_eq!(
+            lines(&narrate(
+                &mut narrator,
+                &[failed(by_player, MoveId::TICKLE)]
+            )),
+            [format!("{target}'s stats won't\ngo any lower!")],
+            "player={by_player}"
+        );
+        assert_eq!(
+            lines(&narrate(
+                &mut narrator,
+                &[failed(by_player, MoveId::ATTRACT)]
+            )),
+            ["But it failed!"],
+            "player={by_player}"
+        );
+    }
+}
+
+#[test]
 fn a_critical_hit_prints_but_a_plain_hit_prints_nothing() {
     let mut narrator = narrator(BattleKind::Wild);
     let hit = |is_critical| BattleEvent::Hit {

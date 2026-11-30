@@ -102,6 +102,8 @@ mod static_contact;
 mod status_ability_matrix;
 #[path = "turn_engine/thaw_hit.rs"]
 mod thaw_hit;
+#[path = "turn_engine/tickle.rs"]
+mod tickle;
 #[path = "turn_engine/trace.rs"]
 mod trace;
 #[path = "turn_engine/traded_recipient_exp.rs"]
