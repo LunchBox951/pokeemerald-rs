@@ -16,13 +16,22 @@ pub(super) fn flat_runtime(
     height: u16,
     collision_at: impl Fn(u16, u16) -> u8,
 ) -> (Vec<u8>, MapHeader, MapEvents) {
+    cell_runtime(width, height, collision_at, |_, _| 3)
+}
+
+fn cell_runtime(
+    width: u16,
+    height: u16,
+    collision_at: impl Fn(u16, u16) -> u8,
+    elevation_at: impl Fn(u16, u16) -> u8,
+) -> (Vec<u8>, MapHeader, MapEvents) {
     let mut bytes = Vec::with_capacity(usize::from(width) * usize::from(height) * 2);
     for y in 0..height {
         for x in 0..width {
             let raw = MetatileCell {
                 metatile_id: 1,
                 collision: collision_at(x, y),
-                elevation: 3,
+                elevation: elevation_at(x, y),
             }
             .pack();
             bytes.extend_from_slice(&raw.to_le_bytes());
@@ -65,7 +74,26 @@ pub(super) fn flat_map_runtime(
     height: u16,
     collision_at: impl Fn(u16, u16) -> u8,
 ) -> MapRuntime<'static> {
-    let (bytes, header, events) = flat_runtime(width, height, collision_at);
+    leaked_map_runtime(width, height, collision_at, |_, _| 3)
+}
+
+/// A `width` x `height` map of passable ground whose only variation is the
+/// elevation `elevation_at` assigns per cell.
+pub(super) fn elevation_map_runtime(
+    width: u16,
+    height: u16,
+    elevation_at: impl Fn(u16, u16) -> u8,
+) -> MapRuntime<'static> {
+    leaked_map_runtime(width, height, |_, _| 0, elevation_at)
+}
+
+fn leaked_map_runtime(
+    width: u16,
+    height: u16,
+    collision_at: impl Fn(u16, u16) -> u8,
+    elevation_at: impl Fn(u16, u16) -> u8,
+) -> MapRuntime<'static> {
+    let (bytes, header, events) = cell_runtime(width, height, collision_at, elevation_at);
     let layout = assets::MapLayout {
         id: assets::LayoutId("MAP_TEST"),
         name: "MapTest",
