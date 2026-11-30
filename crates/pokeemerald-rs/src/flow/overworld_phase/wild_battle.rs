@@ -123,13 +123,11 @@ impl OverworldPhase {
     /// out, and so selects its Run. `Battle::pass_turn` replaces a fainted member before the
     /// end-turn effects as well as after them (`HandleAction_TryFinish`,
     /// `pokeemerald/src/battle_util.c:638-645`; `BattleTurnPassed`,
-    /// `pokeemerald/src/battle_main.c:3957-3968`), so a replacement sent out for a lead that
-    /// fainted to a failed escape takes poison, toxic or burn damage first
-    /// (`ENDTURN_POISON`, `ENDTURN_BAD_POISON` and `ENDTURN_BURN`,
-    /// `pokeemerald/src/battle_util.c:1525-1559`) and faints if that is lethal. The only
-    /// end-turn effects a fresh arrival can feel are those: its Oran Berry, which the
-    /// battler's pass reaches before its status damage, and that damage
-    /// (`ENDTURN_ITEMS1`, `pokeemerald/src/battle_util.c:1498-1502`, `:3331-3346`).
+    /// `pokeemerald/src/battle_main.c:3957-3968`), so a replacement for a lead that fainted
+    /// to a failed escape still feels that turn's end. Upstream reaches the battler's held
+    /// item before its status damage (`ENDTURN_ITEMS1`,
+    /// `pokeemerald/src/battle_util.c:1498-1502`, `:3331-3346`; `ENDTURN_POISON`,
+    /// `ENDTURN_BAD_POISON` and `ENDTURN_BURN`, `pokeemerald/src/battle_util.c:1525-1559`).
     fn run_away_reserve_reaches_its_run(reserve: &battle::BattlePokemon) -> bool {
         let max_hp = reserve.stats().max_hp;
         let mut hp = reserve.current_hp();
