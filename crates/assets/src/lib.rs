@@ -33,10 +33,11 @@
 //! Events word group (see [`easy_chat_events`]), the facility-class portrait
 //! and trainer-class lookups (see [`facility_classes`]), the four NPC trade
 //! offers with their mail messages (see [`ingame_trades`]), and the Lilycove
-//! Lady quiz, favor, and contest data (see [`lilycove_lady`]), and the Frontier
-//! Brain appearance thresholds (see [`frontier_brain_thresholds`]), and the
-//! Route 119 and Route 123 weather cycles (see [`weather_cycles`]); more data
-//! follows as the crate fills out.
+//! Lady quiz, favor, and contest data (see [`lilycove_lady`]), the Frontier
+//! Brain appearance thresholds (see [`frontier_brain_thresholds`]), the
+//! Battle Pyramid wild Pokémon rosters (see [`battle_pyramid_wild_mons`]), and
+//! the Route 119 and Route 123 weather cycles (see [`weather_cycles`]); more
+//! data follows as the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
 //! audio-extraction backends emit into (S-4) live in [`audio`].
@@ -68,6 +69,7 @@ pub mod battle_palace;
 pub mod battle_pike_rooms;
 pub mod battle_pike_wild_mons;
 pub mod battle_pyramid_items;
+pub mod battle_pyramid_wild_mons;
 pub mod berries;
 pub mod bundled_overworld;
 pub mod credits;
@@ -151,6 +153,11 @@ pub use battle_pyramid_items::{
     pyramid_round_items, FloorItemRow, PyramidItemError, PyramidItemMode,
     FLOOR_ITEM_ROWS_PER_FLOOR, FLOOR_ITEM_ROW_COUNT, PICKUP_ITEMS_PER_ROUND, PYRAMID_FLOORS,
     PYRAMID_ROUNDS,
+};
+pub use battle_pyramid_wild_mons::{
+    pyramid_round, pyramid_wild_mon, PyramidAbilitySelector, PyramidLevelMode, PyramidLevelOffset,
+    PyramidMonLevel, PyramidRosterPosition, PyramidWildLevel, PyramidWildMon, PyramidWildMonError,
+    PYRAMID_WILD_MON_MOVES, PYRAMID_WILD_MON_SLOTS,
 };
 pub use easy_chat::{
     EasyChatError, GreetingsGroup, GreetingsWord, GreetingsWordIndex, TrainerGroup, TrainerWord,
