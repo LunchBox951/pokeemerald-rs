@@ -80,8 +80,7 @@ const fn grid(local_x: u8, local_y: u8) -> SwitchCoords {
 }
 
 /// `sMauvilleGymSwitchCoords`, in upstream order.
-const SWITCHES: [SwitchCoords; SWITCH_COUNT] =
-    [grid(0, 15), grid(4, 12), grid(3, 9), grid(8, 9)];
+const SWITCHES: [SwitchCoords; SWITCH_COUNT] = [grid(0, 15), grid(4, 12), grid(3, 9), grid(8, 9)];
 
 /// Returns every switch position in upstream order, in map-grid space.
 #[must_use]
