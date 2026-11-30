@@ -306,8 +306,6 @@ fn write_pack_skips_a_name_that_answers_access_denied() {
     const REFUSED_NAMES: usize = 2;
     let bytes = synthetic_pack();
     let mut asked = Vec::new();
-    // The accepted name is created by the writer's own exclusive call, so the
-    // test makes no file of its own that a planted entry could redirect.
     let path = write_pack_with("access-denied-skip", &bytes, |path| {
         asked.push(path.to_path_buf());
         if asked.len() <= REFUSED_NAMES {
@@ -334,7 +332,6 @@ fn write_pack_tries_exactly_sixty_four_names_before_giving_up() {
     const LIMIT: usize = 64;
     let bytes = synthetic_pack();
 
-    // Refusing every name but the last still succeeds, so the limit is not below 64.
     let mut asked = Vec::new();
     let path = write_pack_with("access-denied-limit-reached", &bytes, |path| {
         asked.push(path.to_path_buf());
@@ -350,7 +347,6 @@ fn write_pack_tries_exactly_sixty_four_names_before_giving_up() {
     assert_eq!(Some(&path), asked.last(), "returned a name not accepted");
     assert!(written == bytes, "fixture bytes differ");
 
-    // Refusing every name stops at 64 asks, so the limit is not above 64.
     let mut asked = Vec::new();
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         write_pack_with("access-denied-limit-exceeded", &[], |path| {
