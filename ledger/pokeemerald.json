@@ -33021,6 +33021,12 @@
           "rust_target": "crates/engine/src/event_data.rs",
           "spec": "S-5",
           "status": "rewritten"
+        },
+        "sMauvilleGymSwitchCoords": {
+          "reason": "src/field_specials.c:611-617 sMauvilleGymSwitchCoords, transcribed as the four switch positions in upstream order, (0,15), (4,12), (3,9) and (8,9) plus MAP_OFFSET (7) on both axes, kept in map-grid space as upstream stores them and read the same way by MauvilleGymPressSwitch (src/field_specials.c:620-629). Exposed behind switch_coords, which refuses an out-of-range switch index, and switch_coords_table. Pinned for all four pairs, their order and the offset by unit tests and an ignored test that re-parses src/field_specials.c and include/fieldmap.h. Data only: pressing and raising switches, the barrier metatiles, scripts and graphics are NOT modelled. The parent file stays pending.",
+          "rust_target": "crates/assets/src/mauville_gym_switches.rs",
+          "spec": "S-4",
+          "status": "ported"
         }
       },
       "category": "code.source",
