@@ -1,7 +1,7 @@
 //! Pins packed-song conversion (`load_song_from_pack`): CGB fixed-rate
 //! tags, `DirectSound` logical-length narrowing, header priority and reverb,
 //! key-split eviction, and, against the real extracted pack, `mus_title`'s
-//! reverb level and continuous playback.
+//! reverb level, audible start, and finite length.
 
 use assets::{
     AssetPack, DirectSoundMode, DirectSoundSample, DirectSoundVoice, KeySplitVoice, NoiseVoice,
@@ -331,13 +331,13 @@ fn empty_and_nested_key_split_children_do_not_evict_an_occupied_voice() {
 
 /// The real-pack counterpart to the synthetic conversion tests above: proves
 /// `load_song_from_pack` also resolves the actual extracted `mus_title` song
-/// with its real header reverb level, and that the converted song plays
-/// continuously via its own jump commands.
+/// with its real header reverb level, and that the converted song is audible
+/// from the first frames. Song length is pinned by the test below.
 #[test]
 #[ignore = "needs a local pack: run `cargo xtask extract` first"]
-fn mus_title_resolves_and_plays_continuously_with_its_real_reverb_level() {
+fn mus_title_resolves_with_its_real_reverb_level_and_sounds_at_the_start() {
     const TITLE_REVERB_LEVEL: u8 = 50;
-    const PLAYBACK_PROBE_FRAMES: usize = 300;
+    const AUDIBLE_PROBE_FRAMES: usize = 300;
 
     let pack = assets::AssetPack::load_repo().expect("run `cargo xtask extract` first");
     let song = load_song_from_pack(&pack, "mus_title").expect("mus_title must resolve cleanly");
@@ -347,17 +347,77 @@ fn mus_title_resolves_and_plays_continuously_with_its_real_reverb_level() {
     let mut seq = Sequencer::new(song);
     let mut buffer = vec![0.0_f32; Sequencer::FRAME_SAMPLES];
     let mut any_audible = false;
-    for _ in 0..PLAYBACK_PROBE_FRAMES {
+    for _ in 0..AUDIBLE_PROBE_FRAMES {
         seq.render_frame(&mut buffer);
         if buffer.iter().any(|&s| s != 0.0) {
             any_audible = true;
+            break;
         }
-        assert!(
-            !seq.is_finished(),
-            "mus_title must keep looping via its own jump commands, never reach Fine"
-        );
     }
     assert!(any_audible, "mus_title must actually produce sound");
+}
+
+/// A song truncated to a short prefix that ends on `Fine` would still pass the
+/// completion test below, so the title song must still be playing after its
+/// first 300 frames.
+#[test]
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn mus_title_is_still_playing_after_its_first_300_frames() {
+    const PLAYING_FRAMES: usize = 300;
+
+    let pack = assets::AssetPack::load_repo().expect("run `cargo xtask extract` first");
+    let song = load_song_from_pack(&pack, "mus_title").expect("mus_title must resolve cleanly");
+
+    let mut seq = Sequencer::new(song);
+    let mut buffer = vec![0.0_f32; Sequencer::FRAME_SAMPLES];
+    for frame in 0..PLAYING_FRAMES {
+        seq.render_frame(&mut buffer);
+        assert!(
+            !seq.is_finished(),
+            "mus_title must still be playing at frame {frame}"
+        );
+    }
+}
+
+/// `mus_title.mid` has no loop markers and ends on `Fine`, so the song
+/// finishes on its own; upstream leaves the title screen for the copyright
+/// screen once the BGM player's status reads zero (`src/title_screen.c:816-819`).
+/// Every converted track must end on `Fine` with no `Goto`, so completion
+/// cannot come from a truncated track or the sequencer's stuck-loop cutoff.
+#[test]
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn mus_title_finishes_on_its_own_within_a_bounded_length() {
+    const FRAMES_PER_SECOND: usize = 60;
+    const BOUND_FRAMES: usize = 600 * FRAMES_PER_SECOND;
+
+    let pack = assets::AssetPack::load_repo().expect("run `cargo xtask extract` first");
+    let song = load_song_from_pack(&pack, "mus_title").expect("mus_title must resolve cleanly");
+
+    for (index, track) in song.tracks().iter().enumerate() {
+        assert_eq!(
+            track.last(),
+            Some(&audio::Event::Fine),
+            "mus_title track {index} must end on Fine"
+        );
+        assert!(
+            !track
+                .iter()
+                .any(|event| matches!(event, audio::Event::Goto(_))),
+            "mus_title track {index} must have no loop jump"
+        );
+    }
+
+    let mut seq = Sequencer::new(song);
+    let mut buffer = vec![0.0_f32; Sequencer::FRAME_SAMPLES];
+    let mut frames = 0;
+    while !seq.is_finished() && frames < BOUND_FRAMES {
+        seq.render_frame(&mut buffer);
+        frames += 1;
+    }
+    assert!(
+        seq.is_finished(),
+        "mus_title must reach Fine within {BOUND_FRAMES} frames, as upstream's copyright-screen handoff expects"
+    );
 }
 
 /// `mus_title.mid` plays key 33 on program 48, the strings key split, with
