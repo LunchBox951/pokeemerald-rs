@@ -357,6 +357,28 @@ fn mus_title_resolves_with_its_real_reverb_level_and_sounds_at_the_start() {
     assert!(any_audible, "mus_title must actually produce sound");
 }
 
+/// A song truncated to a short prefix that ends on `Fine` would still pass the
+/// completion test below, so the title song must still be playing after its
+/// first 300 frames.
+#[test]
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn mus_title_is_still_playing_after_its_first_300_frames() {
+    const PLAYING_FRAMES: usize = 300;
+
+    let pack = assets::AssetPack::load_repo().expect("run `cargo xtask extract` first");
+    let song = load_song_from_pack(&pack, "mus_title").expect("mus_title must resolve cleanly");
+
+    let mut seq = Sequencer::new(song);
+    let mut buffer = vec![0.0_f32; Sequencer::FRAME_SAMPLES];
+    for frame in 0..PLAYING_FRAMES {
+        seq.render_frame(&mut buffer);
+        assert!(
+            !seq.is_finished(),
+            "mus_title must still be playing at frame {frame}"
+        );
+    }
+}
+
 /// `mus_title.mid` has no loop markers and ends on `Fine`, so the song
 /// finishes on its own; upstream leaves the title screen for the copyright
 /// screen once the BGM player's status reads zero (`src/title_screen.c:816-819`).
