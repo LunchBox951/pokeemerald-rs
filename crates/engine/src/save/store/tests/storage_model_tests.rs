@@ -124,6 +124,14 @@ fn deposit_and_withdraw_survive_save_and_reload() {
         )
         .unwrap();
     assert_eq!(block1.player_party[5], record);
+    store.save_with_storage(&block1, &block2, &storage);
+    let reloaded = store.load();
+    assert_eq!(reloaded.status, SaveStatus::Ok);
+    assert_eq!(reloaded.storage, storage);
+    assert_eq!(reloaded.storage.count_in_box(7), 0);
+    assert_eq!(reloaded.block1.player_party, block1.player_party);
+    assert_eq!(reloaded.block1.player_party[5], record);
+    assert_eq!(reloaded.block1.player_party_count, 6);
     assert_eq!(
         storage.deposit_party_mon(&mut block1, 9, 0),
         Err(StorageError::SlotOutOfRange)
