@@ -293,6 +293,10 @@ fn announcements(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narrati
             id::PKMNGETTINGPUMPED,
             base.user_vs_target(Side::user(by_player)),
         ),
+        BattleEvent::StatusNormal { by_player, .. } => table(
+            id::PKMNSTATUSNORMAL,
+            base.user_vs_target(Side::user(by_player)),
+        ),
         BattleEvent::ChargingPower { by_player, .. } => table(
             id::PKMNCHARGINGPOWER,
             base.user_vs_target(Side::user(by_player)),
