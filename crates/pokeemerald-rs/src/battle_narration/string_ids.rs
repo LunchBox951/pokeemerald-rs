@@ -78,6 +78,8 @@ pub(super) const CRITICALHIT: u16 = 217;
 pub(super) const NOTVERYEFFECTIVE: u16 = 221;
 pub(super) const SUPEREFFECTIVE: u16 = 222;
 pub(super) const PKMNCHARGINGPOWER: u16 = 165;
+/// `STRINGID_PKMNSTATUSNORMAL`: the user's status returned to normal.
+pub(super) const PKMNSTATUSNORMAL: u16 = 167;
 pub(super) const POOF123: u16 = 219;
 pub(super) const ANDELLIPSIS: u16 = 220;
 pub(super) const GOTAWAYSAFELY: u16 = 223;
