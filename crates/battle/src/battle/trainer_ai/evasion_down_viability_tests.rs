@@ -238,7 +238,7 @@ fn check_viability_admits_sweet_scent_but_not_first_turn_setup_or_other_stat_eff
         );
     }
     for move_id in [
-        MoveId::SAND_ATTACK,
+        MoveId::SCREECH,
         MoveId::DOUBLE_TEAM,
         MoveId::MINIMIZE,
         MoveId::HARDEN,
@@ -264,7 +264,7 @@ fn the_two_stage_evasion_drop_row_shares_the_branch_admission() {
             "{effect:?}"
         );
     }
-    assert!(!ScoreableEffect::from_raw(MoveEffect::ACCURACY_DOWN_2)
+    assert!(!ScoreableEffect::from_raw(MoveEffect::ACCURACY_UP_2)
         .unwrap()
         .supported_by(flags));
 }
