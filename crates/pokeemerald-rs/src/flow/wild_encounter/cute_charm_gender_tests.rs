@@ -5,8 +5,8 @@
 //! refused at admission, so the party-slot-0 effect reaches construction as the
 //! `cute_charm_gender` argument, as it does from a fainted slot 0.
 
-use super::start_wild_battle_with_lead_effects;
 use super::test_support::{player_mon, TEST_PLAYER_TRAINER_ID, WURMPLE};
+use super::{start_wild_battle_with_lead_effects, WildLeadEffects};
 use assets::{GenderRatio, MoveId, SpeciesId};
 use battle::{Battle, Dex, Gender};
 use engine::overworld::wild_encounter::WildEncounter;
@@ -71,8 +71,10 @@ fn build_with_cute_charm(
     start_wild_battle_with_lead_effects(
         lead,
         Vec::new(),
-        None,
-        cute_charm_gender,
+        WildLeadEffects {
+            cute_charm_gender,
+            ..WildLeadEffects::default()
+        },
         encounter,
         TEST_PLAYER_TRAINER_ID,
         &mut Rng::new(seed),

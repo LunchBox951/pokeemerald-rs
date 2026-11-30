@@ -1174,6 +1174,8 @@ mod bedroom_collision_tests;
 #[cfg(test)]
 mod birth_island_rock_tests;
 #[cfg(test)]
+mod compound_eyes_slot_zero_tests;
+#[cfg(test)]
 mod connection_live_objects_tests;
 #[cfg(test)]
 mod connections_tests;

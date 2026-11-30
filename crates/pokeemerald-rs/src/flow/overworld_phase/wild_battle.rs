@@ -366,17 +366,24 @@ impl OverworldPhase {
         // fainted; an unsaved party (count 0) has the live lead as its whole party.
         let stored = usize::from(self.save1.player_party_count).min(self.save1.player_party.len());
         let dex = Dex::new();
-        let (synchronize_nature, cute_charm_gender) = if stored == 0 {
-            (
-                (lead.ability() == assets::AbilityId::SYNCHRONIZE).then(|| lead.nature()),
-                crate::party::live_lead_cute_charm_wild_gender(&dex, &lead),
-            )
+        let lead_effects = if stored == 0 {
+            wild_encounter::WildLeadEffects {
+                synchronize_nature: (lead.ability() == assets::AbilityId::SYNCHRONIZE)
+                    .then(|| lead.nature()),
+                cute_charm_gender: crate::party::live_lead_cute_charm_wild_gender(&dex, &lead),
+                compound_eyes: lead.ability() == assets::AbilityId::COMPOUND_EYES,
+            }
         } else {
             let saved_party = &self.save1.player_party[..stored];
-            (
-                crate::party::slot_zero_synchronize_nature(&dex, saved_party),
-                crate::party::slot_zero_cute_charm_wild_gender(&dex, saved_party),
-            )
+            wild_encounter::WildLeadEffects {
+                synchronize_nature: crate::party::slot_zero_synchronize_nature(&dex, saved_party),
+                cute_charm_gender: crate::party::slot_zero_cute_charm_wild_gender(
+                    &dex,
+                    saved_party,
+                ),
+                compound_eyes: crate::party::slot_zero_wild_level_ability(&dex, saved_party)
+                    == Some(assets::AbilityId::COMPOUND_EYES),
+            }
         };
         let (mut reserves, unplayable_member_remains) = self.wild_reserve_owners(&dex);
         // Each reserve is classified against the save owner like the lead (`IsTradedMon`,
@@ -393,8 +400,7 @@ impl OverworldPhase {
         match wild_encounter::start_wild_battle_with_lead_effects(
             lead.clone(),
             player_reserves,
-            synchronize_nature,
-            cute_charm_gender,
+            lead_effects,
             encounter,
             player_trainer_id,
             &mut self.rng,
