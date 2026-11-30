@@ -39,6 +39,10 @@ const STRING_SHOT_MISS: u16 = 95;
 
 const MIN: i8 = -6;
 
+/// Initial Attack and Defense stages, Tickle's events after `UsedMove`, the
+/// final stages, and the draws Tickle takes after the turn's seed draws.
+type Case = (i8, i8, Vec<BattleEvent>, (i8, i8), &'static [u16]);
+
 fn stage(value: i8) -> StatStage {
     StatStage::new(value).unwrap()
 }
@@ -197,7 +201,7 @@ fn the_four_minimum_cases_resolve_each_stat_on_its_own_with_either_side_attackin
     for user_is_player in [true, false] {
         let u = user_is_player;
         // (initial attack, initial defense, events, final, tickle draws)
-        let cases: [(i8, i8, Vec<BattleEvent>, (i8, i8), &[u16]); 4] = [
+        let cases: [Case; 4] = [
             (MIN, MIN, vec![failed(u)], (MIN, MIN), &[]),
             (
                 MIN,
