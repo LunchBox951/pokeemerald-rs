@@ -294,15 +294,14 @@ fn walking_on_ordinary_ground_never_rolls_an_encounter() {
 /// moves gain support this flips, and the map gate widens with it.
 #[test]
 fn route_101s_table_is_fightable_and_route_102s_is_not_yet() {
-    assert!(super::map_wild_table_fightable(ROUTE_101));
-    assert!(!super::map_wild_table_fightable(assets::MapId(
-        "MAP_ROUTE102"
-    )));
+    assert!(super::WildTableScreen::of(ROUTE_101).fightable());
+    assert!(!super::WildTableScreen::of(assets::MapId("MAP_ROUTE102")).fightable());
     // A map with no wild header at all is trivially fightable: nothing can
     // roll there, so nothing needs screening.
-    assert!(super::map_wild_table_fightable(assets::MapId(
-        "MAP_LITTLEROOT_TOWN_BRENDANS_HOUSE_2F"
-    )));
+    assert!(
+        super::WildTableScreen::of(assets::MapId("MAP_LITTLEROOT_TOWN_BRENDANS_HOUSE_2F"))
+            .fightable()
+    );
 }
 
 /// Route 102's real Lotad slots (levels 3 and 4,
@@ -355,15 +354,44 @@ fn route_102s_real_lotad_slots_pass_the_battle_preflight_and_start() {
     }
 }
 
-/// Mirage Tower 1F rolls Trapinch (Arena Trap), whose trap refuses the
-/// driver's standing Run; Bite made its moveset fightable, so the screen
-/// itself now refuses the table
-/// ([`no_fightable_land_table_can_roll_a_trapping_opponent`]).
+/// Mirage Tower 1F rolls Trapinch (Arena Trap), whose trap refuses the driver's standing
+/// Run for a grounded runner without Run Away: the table stays fightable, and the trap is
+/// judged against the lead.
 #[test]
-fn a_table_that_can_roll_a_trapping_opponent_is_not_fightable() {
-    assert!(!super::map_wild_table_fightable(assets::MapId(
-        "MAP_MIRAGE_TOWER_1F"
-    )));
+fn a_trapping_table_refuses_only_a_lead_the_trap_holds() {
+    let screen = super::WildTableScreen::of(assets::MapId("MAP_MIRAGE_TOWER_1F"));
+    assert!(screen.fightable());
+    assert!(!screen.trappers().is_empty());
+    let grounded = player_mon(SpeciesId::ZIGZAGOON.0, 50, vec![MoveId::TACKLE]);
+    assert_ne!(grounded.ability(), assets::AbilityId::RUN_AWAY);
+    assert_eq!(screen.trapper_holding(&grounded), Some(SpeciesId(332)));
+    let run_away = player_mon(19, 50, vec![MoveId::TACKLE]);
+    assert_eq!(screen.trapper_holding(&run_away), None);
+}
+
+/// A party change on the same map changes the answer: the memo holds the table, never the
+/// lead.
+#[test]
+fn a_lead_change_on_a_trapping_map_changes_the_verdict_without_a_map_change() {
+    let mut phase = OverworldPhase::for_test(
+        crate::overworld::test_support::synthetic_scene_with_special_tiles(10, 10, &[]),
+        assets::MapId("MAP_MIRAGE_TOWER_1F"),
+        PlayerState::new((2, 5), 3, Direction::East),
+        None,
+    )
+    .with_private_object_event_rng();
+    phase.set_fresh_lead_for_test(player_mon(SpeciesId::ZIGZAGOON.0, 50, vec![MoveId::TACKLE]));
+    assert!(
+        !phase.wild_table_fightable(),
+        "Arena Trap holds a grounded lead"
+    );
+    phase.set_fresh_lead_for_test(player_mon(19, 50, vec![MoveId::TACKLE]));
+    assert!(phase.wild_table_fightable(), "Run Away escapes it");
+    phase.set_fresh_lead_for_test(player_mon(SpeciesId::ZIGZAGOON.0, 50, vec![MoveId::TACKLE]));
+    assert!(
+        !phase.wild_table_fightable(),
+        "and the way back is held again"
+    );
 }
 
 /// On a map whose table fails the screen, a grass step must draw **nothing
@@ -552,10 +580,10 @@ fn walking_route_101s_real_grass_produces_an_encounter_from_its_own_table() {
     );
 }
 
-/// Every ability slot a fightable land table can roll admits
-/// [`advance_wild_battle`]'s standing Run against every possible lead.
+/// The screen admits a lead exactly when [`advance_wild_battle`]'s standing Run is admitted
+/// against every ability slot the table can roll, for every possible lead.
 #[test]
-fn no_fightable_land_table_can_roll_a_trapping_opponent() {
+fn the_screen_admits_a_lead_exactly_when_no_rollable_opponent_traps_it() {
     const ABILITY_SLOT_PERSONALITIES: [u32; 2] = [0, 1];
     let dex = Dex::new();
     let species_count =
@@ -586,31 +614,30 @@ fn no_fightable_land_table_can_roll_a_trapping_opponent() {
         })
         .collect();
 
-    for header in assets::WildEncounterTable::new()
-        .iter()
-        .filter(|header| super::map_wild_table_fightable(header.map))
-    {
+    for header in assets::WildEncounterTable::new().iter() {
+        let screen = super::WildTableScreen::of(header.map);
+        if !screen.fightable() {
+            continue;
+        }
         let Some(land) = &header.land else {
             continue;
         };
-        for slot in &land.mons {
-            for personality in ABILITY_SLOT_PERSONALITIES {
-                let opponent = ability_slot_mon(slot.species, slot.min_level, personality)
-                    .expect("a screened table only names buildable species");
-                for lead in &leads {
-                    assert_eq!(
-                        battle::escape::ensure_admissible(lead, &opponent),
-                        Ok(()),
-                        "{} passes the fightability screen yet can roll {:?} with {:?}, \
-                         whose trap refuses the driver's Run for a {:?} lead with {:?}",
-                        header.map.name(),
-                        slot.species,
-                        opponent.ability(),
-                        lead.species(),
-                        lead.ability(),
-                    );
-                }
-            }
+        for lead in &leads {
+            let held = land.mons.iter().any(|slot| {
+                ABILITY_SLOT_PERSONALITIES.iter().any(|&personality| {
+                    let opponent = ability_slot_mon(slot.species, slot.min_level, personality)
+                        .expect("a screened table only names buildable species");
+                    battle::escape::ensure_admissible(lead, &opponent).is_err()
+                })
+            });
+            assert_eq!(
+                screen.trapper_holding(lead).is_some(),
+                held,
+                "{} screens a {:?} lead with {:?} against the driver's Run",
+                header.map.name(),
+                lead.species(),
+                lead.ability(),
+            );
         }
     }
 }
@@ -901,4 +928,58 @@ fn a_lead_without_synchronize_spends_no_coin_draw() {
     let nature = u32::from(probe.next_u16()) % 25;
     let expected = matching_personality(&mut probe, nature);
     assert_eq!(battle.enemy().personality(), expected);
+}
+
+/// On Mirage Tower 1F the only obstacle is the trap, and a
+/// Run Away lead escapes every trap, so its encounters must not be disabled.
+#[test]
+fn run_away_lead_still_rolls_on_a_trap_only_table() {
+    let map = assets::MapId("MAP_MIRAGE_TOWER_1F");
+    let dex = Dex::new();
+    let land = assets::WildEncounterTable::new()
+        .get_by_map(map)
+        .and_then(|header| header.land)
+        .expect("Mirage Tower 1F land table");
+    let lead = player_mon(19, 50, vec![MoveId::TACKLE]); // Rattata, slot-0 Run Away
+    assert_eq!(lead.ability(), assets::AbilityId::RUN_AWAY);
+    for slot in &land.mons {
+        for level in slot.min_level..=slot.max_level {
+            assert_eq!(
+                battle::ensure_wild_startable(&dex, slot.species, level),
+                Ok(())
+            );
+            for personality in [0u32, 1] {
+                let opponent = BattlePokemon::new(
+                    &dex,
+                    slot.species,
+                    level,
+                    Ivs {
+                        hp: MAX_IV,
+                        attack: MAX_IV,
+                        defense: MAX_IV,
+                        speed: MAX_IV,
+                        sp_attack: MAX_IV,
+                        sp_defense: MAX_IV,
+                    },
+                    personality,
+                    vec![MoveId::TACKLE],
+                )
+                .unwrap();
+                assert_eq!(battle::escape::ensure_admissible(&lead, &opponent), Ok(()));
+            }
+        }
+    }
+    let mut phase = OverworldPhase::for_test(
+        crate::overworld::test_support::synthetic_scene_with_special_tiles(10, 10, &[]),
+        map,
+        PlayerState::new((2, 5), 3, Direction::East),
+        None,
+    )
+    .with_private_object_event_rng();
+    phase.set_fresh_lead_for_test(lead);
+    assert!(phase.wild_lead_admissible());
+    assert!(
+        phase.wild_table_fightable(),
+        "a Run Away lead can always escape, yet the map-wide trap screen disables the roll"
+    );
 }
