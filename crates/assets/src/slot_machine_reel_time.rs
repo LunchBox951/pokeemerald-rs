@@ -50,6 +50,8 @@ impl Error for ReelTimeError {}
 pub struct ReelTimeNumber(u8);
 
 impl ReelTimeNumber {
+    /// The strip number whose raw `sReelTimeSymbols` byte is `value`.
+    ///
     /// # Errors
     ///
     /// Returns [`ReelTimeError::UnknownNumber`] when `value` is not below
@@ -85,6 +87,9 @@ pub const fn reel_time_strip() -> &'static [ReelTimeNumber; REEL_TIME_POSITIONS]
     &REEL_TIME_STRIP
 }
 
+/// The number at `position`, counted from `0` in `sReelTimeSymbols` order,
+/// without the wrapping `GetReelTimeSymbol` applies.
+///
 /// # Errors
 ///
 /// Returns [`ReelTimeError::InvalidPosition`] when `position` is not below
