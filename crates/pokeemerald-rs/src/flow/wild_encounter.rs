@@ -6,7 +6,7 @@
 //! encounter selection (including the level coin party slot 0's Hustle, Vital Spirit or
 //! Pressure draws), opponent construction, battle initialization, and turns on one
 //! stream. [`start_wild_battle`] consumes those construction draws in order, including the
-//! held-item draw whose result is not modelled.
+//! held-item draw that selects the opponent's item.
 //! Only the frame-free draw order matches upstream: `VBlankCB_Battle`
 //! (`battle_main.c:2085-2089`) advances the generator once per battle vblank, while this
 //! headless driver has no battle-vblank interleaving. The callback remains pending in the
@@ -237,13 +237,6 @@ pub(super) fn map_wild_table_fightable(map: assets::MapId) -> bool {
     true
 }
 
-fn consume_unmodelled_wild_held_item_draw(rng: &mut Rng) {
-    // Upstream selects the wild mon's held item between opponent construction and battle
-    // initialization (`SetWildMonHeldItem`, `pokemon.c:6678`). Held items are not modelled,
-    // but consuming its draw preserves the frame-free shared RNG sequence.
-    let _ = rng.next_u16();
-}
-
 #[cfg(test)]
 /// [`start_wild_battle_with_lead_effects`] for a party that is only `player_lead`, whose
 /// slot is 0.
@@ -260,12 +253,26 @@ pub(super) fn start_wild_battle(
     start_wild_battle_with_lead_effects(
         player_lead,
         Vec::new(),
-        synchronize_nature,
-        cute_charm_gender,
+        WildLeadEffects {
+            synchronize_nature,
+            cute_charm_gender,
+            compound_eyes: false,
+        },
         encounter,
         player_trainer_id,
         rng,
     )
+}
+
+/// What party slot 0 (not necessarily the battle lead) does to the wild Pokémon built for it.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct WildLeadEffects {
+    /// Slot 0's nature when it is a non-egg Synchronize holder.
+    pub(super) synchronize_nature: Option<Nature>,
+    /// The gender slot 0 hands the wild Pokémon when it is a non-egg Cute Charm holder.
+    pub(super) cute_charm_gender: Option<Gender>,
+    /// Whether slot 0 is a non-egg Compound Eyes holder, which widens the held-item bands.
+    pub(super) compound_eyes: bool,
 }
 
 /// `player_trainer_id` is the save owner's id, not the party lead's --
@@ -273,19 +280,20 @@ pub(super) fn start_wild_battle(
 /// `CreateMon(..., OT_ID_PLAYER_ID, 0)` (`pokemon.c:2305`) stores
 /// `gSaveBlock2Ptr->playerTrainerId`. An inadmissible lead is refused before any draw.
 ///
-/// `synchronize_nature` is party slot 0's nature when it is a non-egg Synchronize
-/// holder (`PickWildMonNature` reads `gPlayerParty[0]`, `wild_encounter.c:367-376`), and
-/// `cute_charm_gender` is the gender slot 0 hands the wild mon when it is a non-egg
-/// Cute Charm holder (`CreateWildMon`, `wild_encounter.c:395-412`). Slot 0 need not be
-/// the battle lead `player_lead` when it is fainted.
+/// `lead_effects` carries what party slot 0 does to the wild mon
+/// (`PickWildMonNature` reads `gPlayerParty[0]`, `wild_encounter.c:367-376`;
+/// `CreateWildMon`, `wild_encounter.c:395-412`; `SetWildMonHeldItem`, `pokemon.c:6686-6691`).
+/// Slot 0 need not be the battle lead `player_lead` when it is fainted.
+///
+/// The opponent's held item is chosen by the draw between its construction and battle
+/// initialization ([`held_item::select_wild_held_item`]).
 ///
 /// `player_reserves` are the other saved party members that may be sent out, in slot
 /// order ([`Battle::new_with_player_reserves`]).
 pub(super) fn start_wild_battle_with_lead_effects(
     player_lead: BattlePokemon,
     player_reserves: Vec<BattlePokemon>,
-    synchronize_nature: Option<Nature>,
-    cute_charm_gender: Option<Gender>,
+    lead_effects: WildLeadEffects,
     encounter: WildEncounter,
     player_trainer_id: u32,
     rng: &mut Rng,
@@ -299,12 +307,18 @@ pub(super) fn start_wild_battle_with_lead_effects(
         encounter.species,
         encounter.level,
         wild_moves,
-        synchronize_nature,
-        cute_charm_gender,
+        lead_effects.synchronize_nature,
+        lead_effects.cute_charm_gender,
         &mut SharedRng::new(rng),
     )?
     .with_original_trainer_id(player_trainer_id);
-    consume_unmodelled_wild_held_item_draw(rng);
+    let (common, rare) = held_item::possible_held_items(&dex, encounter.species)?;
+    let wild_opponent = wild_opponent.with_held_item(held_item::select_wild_held_item(
+        rng.next_u16(),
+        common,
+        rare,
+        lead_effects.compound_eyes,
+    ));
 
     let is_scripted_first_battle = false;
     Battle::new_with_player_reserves(
@@ -344,6 +358,8 @@ pub(super) fn advance_wild_battle(
     finalize_party_battle_turn(battle_slot, turn_failed)
 }
 
+mod held_item;
+
 #[cfg(test)]
 mod battle_write_back_tests;
 #[cfg(test)]
@@ -358,6 +374,8 @@ mod encounter_roll_tests;
 mod first_battle_recovery_tests;
 #[cfg(test)]
 mod full_party_tests;
+#[cfg(test)]
+mod held_item_tests;
 #[cfg(test)]
 mod repel_tests;
 #[cfg(test)]
