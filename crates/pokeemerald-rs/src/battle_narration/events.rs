@@ -114,6 +114,9 @@ pub(super) fn requests(
     if let Some(requests) = restore_hp_results(narrator, event) {
         return Ok(requests);
     }
+    if let Some(requests) = refresh_results(narrator, event) {
+        return Ok(requests);
+    }
     if let Some(requests) = status_results(narrator, event) {
         return Ok(requests);
     }
@@ -492,6 +495,19 @@ fn restore_hp_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Na
     let mut context = narrator.context();
     context.defender = Some(Side::user(by_player));
     Some(vec![table(string, context)])
+}
+
+/// `BattleScript_EffectRefresh`'s cure (`data/battle_scripts_1.s:2520`-
+/// `:2530`): one table string naming the user. Its failure is the generic
+/// `BattleScript_ButItFailed` line.
+fn refresh_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
+    let BattleEvent::StatusNormal { by_player, .. } = *event else {
+        return None;
+    };
+    Some(vec![table(
+        id::PKMNSTATUSNORMAL,
+        narrator.context().user_vs_target(Side::user(by_player)),
+    )])
 }
 
 /// Flame Body's contact burn and its Synchronize reflection

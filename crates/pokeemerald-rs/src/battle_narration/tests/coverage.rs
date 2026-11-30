@@ -145,6 +145,7 @@ fn ability_and_status_events() -> Vec<BattleEvent> {
         },
         BattleEvent::HpAlreadyFull { by_player, move_id },
         BattleEvent::MadeDrowsy { by_player, move_id },
+        BattleEvent::StatusNormal { by_player, move_id },
         BattleEvent::YawnAbilityProtected {
             by_player,
             move_id,
@@ -271,7 +272,7 @@ fn party_events() -> Vec<BattleEvent> {
 }
 
 /// How many variants `BattleEvent` has.
-const VARIANTS: usize = 99;
+const VARIANTS: usize = 100;
 
 /// A variant's position in `BattleEvent`. The match has no wildcard, so a new
 /// variant stops this file compiling until it is listed here and in the
@@ -378,6 +379,7 @@ const fn variant(event: &BattleEvent) -> usize {
         BattleEvent::AttackerSynchronizeFireTypeProtected { .. } => 96,
         BattleEvent::RegainedHealth { .. } => 97,
         BattleEvent::HpAlreadyFull { .. } => 98,
+        BattleEvent::StatusNormal { .. } => 99,
     }
 }
 
@@ -474,4 +476,36 @@ fn restore_hp_outcomes_print_the_regained_and_full_hp_strings() {
     assert_eq!(regained[0].template, TemplateId::Table(75));
     assert_eq!(full.len(), 1);
     assert_eq!(full[0].template, TemplateId::Table(76));
+}
+
+/// Refresh's cure prints `STRINGID_PKMNSTATUSNORMAL` naming the user, and its
+/// failure prints the generic `STRINGID_BUTITFAILED`.
+#[test]
+fn refresh_outcomes_print_the_status_normal_and_failure_strings() {
+    let mut narrator = narrator(BattleKind::Wild);
+    let move_id = MoveId::REFRESH;
+
+    let cured = narrator
+        .requests(
+            &AssetNames,
+            &BattleEvent::StatusNormal {
+                by_player: false,
+                move_id,
+            },
+        )
+        .unwrap();
+    let failed = narrator
+        .requests(
+            &AssetNames,
+            &BattleEvent::ButItFailed {
+                by_player: false,
+                move_id,
+            },
+        )
+        .unwrap();
+
+    assert_eq!(cured.len(), 1);
+    assert_eq!(cured[0].template, TemplateId::Table(167));
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].template, TemplateId::Table(229));
 }

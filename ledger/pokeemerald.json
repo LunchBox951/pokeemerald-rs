@@ -206,6 +206,12 @@
           "spec": "S-6",
           "status": "stubbed"
         },
+        "BattleScript_EffectRefresh": {
+          "reason": "data/battle_scripts_1.s:2520-2530. Runs the selective user status cure or failure after shared action cancellation, announcement and PP spending, with no accuracy check and no randomness; success and failure map to message ids 167 and 229 in the narration crate. Missing presentation: the move animation, the message waits and the status-icon update. Snatch redirection is outside the battle model.",
+          "rust_target": "crates/battle/src/battle/execute/refresh.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
         "BattleScript_EffectRestoreHp": {
           "reason": "data/battle_scripts_1.s:672-684, dispatched from EFFECT_RESTORE_HP (32; Recover and Slack Off). Modelled by crate::battle::execute::Battle::execute_restore_hp_move after the shared attackcanceler, attackstring and ppreduce steps (see src/battle_script_commands.c#Cmd_attackcanceler and #Cmd_ppreduce): UsedMove precedes the outcome, the move spends one PP even against a Pressure holder because it targets the user, and neither path draws from the RNG, since the script has no accuracycheck despite Slack Off's accuracy of 100. src/battle_script_commands.c#Cmd_tryhealhalfhealth either jumps to BattleScript_AlreadyAtFullHp (HpAlreadyFull) or the user regains half its maximum HP, capped at maximum HP (RegainedHealth, STRINGID_PKMNREGAINEDHEALTH). The user's primary status is untouched on both paths. NOT modelled: attackanimation and waitanimation, the healthbarupdate and datahpupdate presentation, the HITMARKER_IGNORE_SUBSTITUTE write (no Substitute in this battle model), the waitmessage delay, and the Snatch steal at Cmd_attackcanceler (battle_script_commands.c:970-980, FLAG_SNATCH_AFFECTED). The battle_narration layer in crates/pokeemerald-rs maps the two events to their strings but plays no animation or health bar.",
           "rust_target": "crates/battle/src/battle/execute/restore_hp.rs",
@@ -29704,6 +29710,12 @@
           "rust_target": "crates/battle/src/critical.rs",
           "spec": "S-6",
           "status": "stubbed"
+        },
+        "Cmd_cureifburnedparalyzedorpoisoned": {
+          "reason": "src/battle_script_commands.c:9119-9133. Clears the user primary status for burn, paralysis, poison or bad poison, including the stored and live toxic counters; any other status stays and the move reports failure. The command consumes no randomness.",
+          "rust_target": "crates/battle/src/battle/execute/refresh.rs",
+          "spec": "S-6",
+          "status": "rewritten"
         },
         "Cmd_damagecalc": {
           "reason": "battle_script_commands.c:1290-:1303. Modelled (hit::damage_before_roll): the CalculateBaseDamage call, the gCritMultiplier x2 multiply at :1296, and -- since issue #321 gave the engine Charge -- the STATUS3_CHARGED_UP Electric doubling at :1298-:1299, applied after the crit multiply and before typecalc, reading crate::volatile::Volatiles::charge_timer. NOT modelled: gBattleScripting.dmgMultiplier (doubles/spread moves), gBattleStruct->dynamicMoveType (no move this engine executes sets it), and every gDynamicBasePower producer but Cmd_rolloutdamagecalculation's (hit::damage_before_roll_with_power takes that command's power in place of the move's static one), and Helping Hand's x1.5 at :1301-:1302 (a double-battle move). None of the unmodelled terms draws.",
