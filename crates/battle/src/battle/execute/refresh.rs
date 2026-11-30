@@ -31,10 +31,7 @@ pub(super) fn ensure_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), Battle
 const fn is_curable(status: Status1) -> bool {
     matches!(
         status,
-        Status1::Burned
-            | Status1::Paralysed
-            | Status1::Poisoned
-            | Status1::BadPoisoned { .. }
+        Status1::Burned | Status1::Paralysed | Status1::Poisoned | Status1::BadPoisoned { .. }
     )
 }
 

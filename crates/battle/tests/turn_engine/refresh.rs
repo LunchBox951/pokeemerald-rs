@@ -105,7 +105,11 @@ fn each_curable_status_is_cleared_and_the_cure_spends_pp_and_no_draw() {
         assert_eq!(events[..2], [used(), cured(true)], "{status:?}");
         assert_eq!(battle.player().status1(), Status1::Healthy, "{status:?}");
         assert_eq!(battle.player().moves()[0].pp, pp - 1, "{status:?}");
-        assert_eq!(battle.player().current_hp(), MAX_HP, "{status:?}: no residual");
+        assert_eq!(
+            battle.player().current_hp(),
+            MAX_HP,
+            "{status:?}: no residual"
+        );
         rng.assert_exhausted();
     }
 }
