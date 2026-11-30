@@ -1,6 +1,7 @@
 //! Starter-chooser locator tests over a synthetic ROM and pack.
 
-use pack_format::{image_entry_from_tiles, palette_entry, raw_entry, PackEntry};
+use assets::AssetPack;
+use pack_format::{image_entry_from_tiles, palette_entry, raw_entry, PackEntry, PackWriter};
 use rom_import::fixture::RomFixture;
 use rom_import::Encoding;
 
@@ -11,7 +12,7 @@ use crate::extract::scope::starter_chooser_ids;
 use crate::gen_rom_profile::error::GenRomProfileError;
 use crate::gen_rom_profile::plan::{Resolution, SymbolExpectation};
 use crate::gen_rom_profile::tests::{
-    cross_check_ld_map, distinctive_tiles, lz77_literals, with_context,
+    cross_check_ld_map, distinctive_tiles, lz77_literals, scratch, with_context,
 };
 
 fn palette_bytes(seed: u16, colors: u16) -> (Vec<u16>, Vec<u8>) {
@@ -20,13 +21,33 @@ fn palette_bytes(seed: u16, colors: u16) -> (Vec<u16>, Vec<u8>) {
     (colors, bytes)
 }
 
-fn sheet(id: &str, tiles: &[u8]) -> PackEntry {
-    image_entry_from_tiles(id.to_owned(), tiles, 4, 16, 16, None).expect("sheet entry")
+/// Pixel dimensions of the three chooser sheets, 4bpp, as the typed consumer
+/// requires them (`assets` `starter_chooser.rs`).
+const TILES_SHAPE: (u32, u32) = (128, 128);
+const POKEBALL_SHAPE: (u32, u32) = (32, 128);
+const CIRCLE_SHAPE: (u32, u32) = (64, 64);
+/// Byte lengths of the bag (32x20) and grass (32x32) tilemaps, 2 bytes an entry.
+const BAG_MAP_BYTES: usize = 32 * 20 * 2;
+const GRASS_MAP_BYTES: usize = 32 * 32 * 2;
+
+/// Distinct 4bpp tile data filling a `shape` sheet, unique per `xor`.
+fn sheet_art((width, height): (u32, u32), xor: u8) -> Vec<u8> {
+    let tiles = usize::try_from(width * height / 64).expect("small");
+    distinctive_tiles(tiles).iter().map(|b| b ^ xor).collect()
 }
 
-fn tilemap(seed: u8) -> Vec<u8> {
-    (0..64u8)
-        .map(|n| n.wrapping_mul(7).wrapping_add(seed))
+fn sheet(id: &str, tiles: &[u8], (width, height): (u32, u32)) -> PackEntry {
+    image_entry_from_tiles(id.to_owned(), tiles, 4, width, height, None).expect("sheet entry")
+}
+
+fn tilemap(seed: u8, len: usize) -> Vec<u8> {
+    (0..len)
+        .map(|n| {
+            u8::try_from(n % 251)
+                .expect("modulo 251 fits in u8")
+                .wrapping_mul(7)
+                .wrapping_add(seed)
+        })
         .collect()
 }
 
@@ -47,31 +68,35 @@ fn sheet_record(data: u32, size: u16, tag: u16) -> Vec<u8> {
     row
 }
 
-/// A ROM and pack holding all eight chooser roots, one distinct copy each,
-/// and the records upstream names the two sprite sheets by.
+const TILES_ART_XOR: u8 = 0;
+const POKEBALL_ART_XOR: u8 = 0x11;
+const CIRCLE_ART_XOR: u8 = 0x22;
+const BAG_SEED: u8 = 3;
+const GRASS_SEED: u8 = 9;
+
+/// A ROM and pack holding all eight chooser roots, one distinct copy each at
+/// the shapes the typed consumer accepts, and the records upstream names the
+/// two sprite sheets by.
 fn fixture() -> (Vec<u8>, Vec<PackEntry>) {
-    let tiles = [
-        distinctive_tiles(4),
-        distinctive_tiles(4).iter().map(|b| b ^ 0x11).collect(),
-        distinctive_tiles(4)
-            .iter()
-            .map(|b| b ^ 0x22)
-            .collect::<Vec<u8>>(),
-    ];
-    let (tiles_colors, tiles_bytes) = palette_bytes(0x1111, 32);
-    let (ball_colors, ball_bytes) = palette_bytes(0x2222, 16);
-    let (circle_colors, circle_bytes) = palette_bytes(0x3333, 16);
-    let (bag_map, grass_map) = (tilemap(3), tilemap(9));
+    let tiles = sheet_art(TILES_SHAPE, TILES_ART_XOR);
+    let ball = sheet_art(POKEBALL_SHAPE, POKEBALL_ART_XOR);
+    let circle = sheet_art(CIRCLE_SHAPE, CIRCLE_ART_XOR);
+    let (_, tiles_bytes) = palette_bytes(0x1111, 32);
+    let (_, ball_bytes) = palette_bytes(0x2222, 16);
+    let (_, circle_bytes) = palette_bytes(0x3333, 16);
     let rom = RomFixture::new()
         .emerald_header()
-        .write(0x10_0000, &lz77_literals(&tiles[0]))
-        .write(0x11_0000, &lz77_literals(&tiles[1]))
-        .write(0x12_0000, &lz77_literals(&tiles[2]))
+        .write(0x10_0000, &lz77_literals(&tiles))
+        .write(0x11_0000, &lz77_literals(&ball))
+        .write(0x12_0000, &lz77_literals(&circle))
         .write(0x13_0000, &tiles_bytes)
         .write(0x14_0000, &ball_bytes)
         .write(0x15_0000, &circle_bytes)
-        .write(0x16_0000, &lz77_literals(&bag_map))
-        .write(0x17_0000, &lz77_literals(&grass_map))
+        .write(0x16_0000, &lz77_literals(&tilemap(BAG_SEED, BAG_MAP_BYTES)))
+        .write(
+            0x17_0000,
+            &lz77_literals(&tilemap(GRASS_SEED, GRASS_MAP_BYTES)),
+        )
         .write(
             POKEBALL_RECORD,
             &sheet_record(POKEBALL_ADDR, SHEET_SIZE, POKEBALL_SELECT_TAG),
@@ -81,10 +106,30 @@ fn fixture() -> (Vec<u8>, Vec<PackEntry>) {
             &sheet_record(CIRCLE_ADDR, SHEET_SIZE, STARTER_CIRCLE_TAG),
         )
         .finish();
-    let entries = vec![
-        sheet("starter-chooser/image/tiles", &tiles[0]),
-        sheet("starter-chooser/image/pokeball_selection", &tiles[1]),
-        sheet("starter-chooser/image/starter_circle", &tiles[2]),
+    (rom, fixture_entries())
+}
+
+/// The eight pack entries [`fixture`] pairs with its ROM.
+fn fixture_entries() -> Vec<PackEntry> {
+    let (tiles_colors, _) = palette_bytes(0x1111, 32);
+    let (ball_colors, _) = palette_bytes(0x2222, 16);
+    let (circle_colors, _) = palette_bytes(0x3333, 16);
+    vec![
+        sheet(
+            "starter-chooser/image/tiles",
+            &sheet_art(TILES_SHAPE, TILES_ART_XOR),
+            TILES_SHAPE,
+        ),
+        sheet(
+            POKEBALL_SHEET,
+            &sheet_art(POKEBALL_SHAPE, POKEBALL_ART_XOR),
+            POKEBALL_SHAPE,
+        ),
+        sheet(
+            CIRCLE_SHEET,
+            &sheet_art(CIRCLE_SHAPE, CIRCLE_ART_XOR),
+            CIRCLE_SHAPE,
+        ),
         palette_entry("starter-chooser/palette/tiles".into(), &tiles_colors).expect("palette"),
         palette_entry(
             "starter-chooser/palette/pokeball_selection".into(),
@@ -96,10 +141,48 @@ fn fixture() -> (Vec<u8>, Vec<PackEntry>) {
             &circle_colors,
         )
         .expect("palette"),
-        raw_entry("starter-chooser/raw/birch_bag".into(), bag_map),
-        raw_entry("starter-chooser/raw/birch_grass".into(), grass_map),
-    ];
-    (rom, entries)
+        raw_entry(
+            "starter-chooser/raw/birch_bag".into(),
+            tilemap(BAG_SEED, BAG_MAP_BYTES),
+        ),
+        raw_entry(
+            "starter-chooser/raw/birch_grass".into(),
+            tilemap(GRASS_SEED, GRASS_MAP_BYTES),
+        ),
+    ]
+}
+
+/// The typed consumer's own gate: it loads the fixture's pack and validates
+/// every chooser shape, so a located root is one the scene can draw.
+#[test]
+fn the_fixture_pack_is_accepted_by_the_typed_consumer() {
+    let dir = scratch("chooser-consumer");
+    let path = dir.join("test.pack");
+    let mut writer = PackWriter::new();
+    for entry in fixture_entries() {
+        writer.push(entry);
+    }
+    std::fs::write(&path, writer.finish().expect("pack")).expect("write pack");
+    let pack = AssetPack::load(&path).expect("load pack");
+    let chooser = pack.starter_chooser().expect("the consumer accepts it");
+    let dims = |p: &assets::PalettedImage<'_>| (p.image.width, p.image.height, p.image.bit_depth);
+    assert_eq!(dims(&chooser.tiles), (128, 128, 4));
+    assert_eq!(dims(&chooser.pokeball_selection), (32, 128, 4));
+    assert_eq!(dims(&chooser.starter_circle), (64, 64, 4));
+    assert_eq!(chooser.tiles.palette.color_count, 32);
+    assert_eq!(chooser.pokeball_selection.palette.color_count, 16);
+    assert_eq!(chooser.starter_circle.palette.color_count, 16);
+    assert_eq!(chooser.bag_tilemap.len(), BAG_MAP_BYTES);
+    assert_eq!(chooser.grass_tilemap.len(), GRASS_MAP_BYTES);
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_dir(&dir);
+}
+
+#[test]
+fn the_sheet_records_describe_sheets_of_the_size_they_declare() {
+    let declared = usize::from(SHEET_SIZE);
+    assert_eq!(sheet_art(POKEBALL_SHAPE, 0).len(), declared);
+    assert_eq!(sheet_art(CIRCLE_SHAPE, 0).len(), declared);
 }
 
 #[test]
@@ -197,13 +280,13 @@ fn every_chooser_family_is_located_with_its_own_encoding() {
                     "starter-chooser/raw/birch_bag",
                     0x0816_0000,
                     Encoding::Lz77,
-                    64
+                    u32::try_from(BAG_MAP_BYTES).expect("small")
                 ),
                 (
                     "starter-chooser/raw/birch_grass",
                     0x0817_0000,
                     Encoding::Lz77,
-                    64
+                    u32::try_from(GRASS_MAP_BYTES).expect("small")
                 ),
             ]
         );
@@ -233,7 +316,7 @@ fn a_compressed_palette_is_not_a_raw_chooser_palette() {
 fn a_tilemap_present_twice_is_ambiguous() {
     let (rom, entries) = fixture();
     let mut rom = rom;
-    let packed = lz77_literals(&tilemap(3));
+    let packed = lz77_literals(&tilemap(BAG_SEED, BAG_MAP_BYTES));
     rom[0x18_0000..0x18_0000 + packed.len()].copy_from_slice(&packed);
     with_context("chooser-tilemap-twice", &rom, entries, |ctx| {
         let err = locate(ctx, &mut Vec::new()).unwrap_err();
@@ -354,8 +437,11 @@ fn a_global_chooser_root_still_needs_its_map_symbol() {
 /// lower file offset than the copy the record names.
 fn with_stray(id: &str, stray: usize) -> (Vec<u8>, Vec<PackEntry>) {
     let (mut rom, entries) = fixture();
-    let xor = if id == POKEBALL_SHEET { 0x11 } else { 0x22 };
-    let art: Vec<u8> = distinctive_tiles(4).iter().map(|b| b ^ xor).collect();
+    let art = if id == POKEBALL_SHEET {
+        sheet_art(POKEBALL_SHAPE, POKEBALL_ART_XOR)
+    } else {
+        sheet_art(CIRCLE_SHAPE, CIRCLE_ART_XOR)
+    };
     let packed = lz77_literals(&art);
     rom[stray..stray + packed.len()].copy_from_slice(&packed);
     (rom, entries)
@@ -369,7 +455,7 @@ fn image_addr(plan: &super::StarterChooserPlan, id: &str) -> u32 {
 fn a_lower_identical_stray_does_not_displace_the_sheet_record_copy() {
     let (rom, entries) = fixture();
     let mut rom = rom;
-    let ball: Vec<u8> = distinctive_tiles(4).iter().map(|b| b ^ 0x11).collect();
+    let ball = sheet_art(POKEBALL_SHAPE, POKEBALL_ART_XOR);
     let packed = lz77_literals(&ball);
     rom[0x0F_0000..0x0F_0000 + packed.len()].copy_from_slice(&packed);
     // `sSpriteSheet_PokeballSelect[0]` (`starter_choose.c:284-292`).
