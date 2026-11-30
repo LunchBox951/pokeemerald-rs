@@ -285,6 +285,15 @@ fn write_pack_does_not_follow_a_preplanted_symlink() {
     assert!(written == bytes, "fixture bytes differ");
 }
 
+/// Exclusive creation of an accepted candidate name. A leftover entry from an
+/// earlier run with this process id is unlinked first (`remove_file` never
+/// follows a symlink), so the expected name is free; the creation itself stays
+/// exclusive, so an entry planted after the unlink is refused, not written through.
+fn create_after_clearing_leftover(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    let _ = std::fs::remove_file(path);
+    super::shared::create_exclusive(path)
+}
+
 fn panic_message(outcome: std::thread::Result<std::path::PathBuf>) -> String {
     *outcome
         .expect_err("the writer must panic")
@@ -295,24 +304,21 @@ fn panic_message(outcome: std::thread::Result<std::path::PathBuf>) -> String {
 #[test]
 fn write_pack_skips_a_name_that_answers_access_denied() {
     const REFUSED_NAMES: usize = 2;
-    let hint = "access-denied-skip";
-    let scratch = std::env::temp_dir().join(format!(
-        "pokeemerald-rs-assets-pack-test-{hint}-scratch-{}",
-        std::process::id()
-    ));
     let bytes = synthetic_pack();
     let mut asked = Vec::new();
-    let path = write_pack_with(hint, &bytes, |path| {
+    // The accepted name is created by the writer's own exclusive call, so the
+    // test makes no file of its own that a planted entry could redirect.
+    let path = write_pack_with("access-denied-skip", &bytes, |path| {
         asked.push(path.to_path_buf());
         if asked.len() <= REFUSED_NAMES {
             Err(std::io::ErrorKind::PermissionDenied.into())
         } else {
-            std::fs::File::create(&scratch)
+            create_after_clearing_leftover(path)
         }
     });
 
-    let written = std::fs::read(&scratch).unwrap();
-    let _ = std::fs::remove_file(&scratch);
+    let written = std::fs::read(&path).unwrap();
+    let _ = std::fs::remove_file(&path);
 
     assert_eq!(asked.len(), REFUSED_NAMES + 1, "names asked: {asked:?}");
     assert_eq!(Some(&path), asked.last(), "returned a name not accepted");
@@ -321,6 +327,43 @@ fn write_pack_skips_a_name_that_answers_access_denied() {
         "a refused name was asked again: {asked:?}"
     );
     assert!(written == bytes, "fixture bytes differ");
+}
+
+#[test]
+fn write_pack_tries_exactly_sixty_four_names_before_giving_up() {
+    const LIMIT: usize = 64;
+    let bytes = synthetic_pack();
+
+    // Refusing every name but the last still succeeds, so the limit is not below 64.
+    let mut asked = Vec::new();
+    let path = write_pack_with("access-denied-limit-reached", &bytes, |path| {
+        asked.push(path.to_path_buf());
+        if asked.len() < LIMIT {
+            Err(std::io::ErrorKind::PermissionDenied.into())
+        } else {
+            create_after_clearing_leftover(path)
+        }
+    });
+    let written = std::fs::read(&path).unwrap();
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(asked.len(), LIMIT, "names asked: {asked:?}");
+    assert_eq!(Some(&path), asked.last(), "returned a name not accepted");
+    assert!(written == bytes, "fixture bytes differ");
+
+    // Refusing every name stops at 64 asks, so the limit is not above 64.
+    let mut asked = Vec::new();
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        write_pack_with("access-denied-limit-exceeded", &[], |path| {
+            asked.push(path.to_path_buf());
+            Err(std::io::ErrorKind::PermissionDenied.into())
+        })
+    }));
+    let message = panic_message(outcome);
+    assert_eq!(asked.len(), LIMIT, "names asked: {asked:?}");
+    assert!(
+        message.contains(&asked[LIMIT - 1].display().to_string()),
+        "panic does not name the last path: {message}"
+    );
 }
 
 #[test]

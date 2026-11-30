@@ -385,7 +385,7 @@ pub(super) fn write_pack(dir_hint: &str, bytes: &[u8]) -> std::path::PathBuf {
     write_pack_with(dir_hint, bytes, create_exclusive)
 }
 
-fn create_exclusive(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+pub(super) fn create_exclusive(path: &std::path::Path) -> std::io::Result<std::fs::File> {
     std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
