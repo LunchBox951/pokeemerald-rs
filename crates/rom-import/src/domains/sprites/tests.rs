@@ -7,6 +7,8 @@
 //! there. The field-effect sheet and palette, which the table does not
 //! name, are written without consulting it.
 
+use std::sync::OnceLock;
+
 use pack_format::{parse_directory, DirectoryEntry, EntryKind, PackWriter};
 
 use super::{write, RECORD_BYTES};
@@ -135,16 +137,23 @@ fn field_sheet_tiles() -> Vec<u8> {
     tiles
 }
 
-fn rom() -> Rom {
+/// The fixture ROM, built and hashed once per process: it is immutable and
+/// every case reads the same image.
+fn rom() -> &'static Rom {
+    static ROM: OnceLock<Rom> = OnceLock::new();
+    ROM.get_or_init(build_rom)
+}
+
+fn build_rom() -> Rom {
     let mut table = record(NAMED_AT, 0x1103);
     // The retail terminator: an all-zero record.
     table.extend([0u8; RECORD_BYTES]);
     // Live records all the way to the end of the image.
-    let mut unterminated = Vec::new();
-    while unterminated.len() < crate::rom::ROM_SIZE - UNTERMINATED {
-        unterminated.extend(record(NAMED_AT, 0x1103));
+    let live = record(NAMED_AT, 0x1103);
+    let mut unterminated = vec![0u8; crate::rom::ROM_SIZE - UNTERMINATED];
+    for chunk in unterminated.chunks_mut(live.len()) {
+        chunk.copy_from_slice(&live[..chunk.len()]);
     }
-    unterminated.truncate(crate::rom::ROM_SIZE - UNTERMINATED);
     let bytes = RomFixture::new()
         .emerald_header()
         .write(TABLE, &table)
@@ -184,9 +193,8 @@ fn field_effect_roots(table: GbaPtr, palettes: &'static [PaletteRoot]) -> Roots 
 
 /// Run the domain and hand back the finished pack.
 fn run_pack(roots: &Roots) -> Result<Vec<u8>, ImportError> {
-    let rom = rom();
     let mut writer = PackWriter::new();
-    write(&rom, roots, &mut writer)?;
+    write(rom(), roots, &mut writer)?;
     Ok(writer.finish()?)
 }
 
