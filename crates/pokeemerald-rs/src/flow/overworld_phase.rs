@@ -262,11 +262,11 @@ pub(crate) struct OverworldPhase {
     /// (`field_control_avatar.c:38-39`). Restarted on every map
     /// transition ([`Self::warp_to`], [`Self::cross_connection`]).
     pub(super) wild: WildEncounterState,
-    /// [`Self::wild_table_fightable`]'s memo: the last map screened and
-    /// its verdict, keyed on the map itself so the map change is the
-    /// invalidation rather than a call site having to remember to
-    /// re-screen.
-    pub(super) wild_table_screen: Option<(assets::MapId, bool)>,
+    /// [`Self::wild_table_fightable`]'s memo: the last map screened, keyed on
+    /// the map itself so the map change is the invalidation rather than a
+    /// call site having to remember to re-screen. It holds nothing about the
+    /// party.
+    pub(super) wild_table_screen: Option<super::wild_encounter::WildTableScreen>,
     /// The refusal [`Self::wild_lead_admissible`] last reported, so the
     /// diagnostic prints once per refusal rather than once per step.
     pub(super) wild_lead_refusal: Option<battle::BattleError>,
