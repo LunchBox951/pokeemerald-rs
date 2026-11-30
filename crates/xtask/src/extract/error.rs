@@ -152,6 +152,17 @@ pub enum ExtractError {
         /// Decoded bit depth.
         bit_depth: u8,
     },
+    /// A text-printer down-arrow sheet violates its 8x48 four-bit contract.
+    DownArrowSheetWrongShape {
+        /// Source path.
+        path: PathBuf,
+        /// Decoded width in pixels.
+        width: u32,
+        /// Decoded height in pixels.
+        height: u32,
+        /// Decoded bit depth.
+        bit_depth: u8,
+    },
     /// A text-window image does not match its required dimensions.
     TextWindowImageWrongDimensions {
         /// Source path.
@@ -528,6 +539,17 @@ impl fmt::Display for ExtractError {
                 f,
                 "keypad-icon sheet `{}` is {width}x{height} at {bit_depth}bpp: expected exactly \
                  128x32 at 4bpp",
+                path.display()
+            ),
+            Self::DownArrowSheetWrongShape {
+                path,
+                width,
+                height,
+                bit_depth,
+            } => write!(
+                f,
+                "text-printer down-arrow sheet `{}` is {width}x{height} at {bit_depth}bpp: \
+                 expected exactly 8x48 at 4bpp",
                 path.display()
             ),
             Self::TextWindowImageWrongDimensions {
