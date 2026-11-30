@@ -384,6 +384,16 @@ pub enum BattleEvent {
         /// The move that failed to heal.
         move_id: MoveId,
     },
+    /// Refresh cleared its user's burn, paralysis, poison or bad poison
+    /// (`STRINGID_PKMNSTATUSNORMAL`, `BattleScript_EffectRefresh`,
+    /// `data/battle_scripts_1.s:2520`-`:2530`). Any other primary status fails
+    /// with [`BattleEvent::ButItFailed`] instead.
+    StatusNormal {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that cured the status.
+        move_id: MoveId,
+    },
     /// The target's Insomnia or Vital Spirit made Yawn ineffective
     /// (`STRINGID_PKMNSXMADEITINEFFECTIVE`,
     /// `BattleScript_PrintBankAbilityMadeIneffective`,
