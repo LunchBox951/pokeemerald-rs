@@ -33021,6 +33021,18 @@
           "rust_target": "crates/engine/src/event_data.rs",
           "spec": "S-5",
           "status": "rewritten"
+        },
+        "sPetalburgGymSlidingDoorMetatiles": {
+          "reason": "src/field_specials.c:786-792 sPetalburgGymSlidingDoorMetatiles, transcribed as the metatile id of each of the five sliding-door frames (0x218 to 0x21C, from METATILE_PetalburgGym_SlidingDoor_Frame0 to Frame4 in include/constants/metatile_labels.h:400-404), index-aligned with the delay in one DoorFrame, behind door_frames/door_frame, which refuses an out-of-range frame. Pinned for all five frames by unit tests and an ignored test that re-parses src/field_specials.c and include/constants/metatile_labels.h. Data only: the task (Task_PetalburgGymSlideOpenRoomDoors), room-door coordinates, map edits, sound and script resumption are NOT modelled.",
+          "rust_target": "crates/assets/src/petalburg_gym_door_frames.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sSlidingDoorNextFrameDelay": {
+          "reason": "src/field_specials.c:784 sSlidingDoorNextFrameDelay, transcribed as the delay value (0, 1, 1, 1, 1) of each of the five sliding-door frames, index-aligned with the frame metatile in one DoorFrame, behind door_frames/door_frame, which refuses an out-of-range frame. Pinned for all five frames by unit tests and an ignored test that re-parses src/field_specials.c. Data only: only the stored value is pinned; how the task consumes it, and the rest of the animation, are NOT modelled.",
+          "rust_target": "crates/assets/src/petalburg_gym_door_frames.rs",
+          "spec": "S-4",
+          "status": "ported"
         }
       },
       "category": "code.source",
