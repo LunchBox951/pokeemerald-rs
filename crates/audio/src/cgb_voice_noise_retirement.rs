@@ -147,9 +147,18 @@ fn mix_hard_left_replacement(adsr: CgbAdsr) -> (crate::mixer::Mixer, Vec<f32>) {
     );
     predecessor.begin_frame(false);
     let mut acc = [(0i32, 0i32); 1];
-    while predecessor.noise_output_latch() == Some(0) {
+    for _ in 0..MAX_SAMPLES_TO_LATCH_HIGH {
+        if predecessor.noise_output_latch() != Some(0) {
+            break;
+        }
         predecessor.render(&mut acc, &[]);
     }
+    assert!(
+        predecessor
+            .noise_output_latch()
+            .is_some_and(|level| level > 0),
+        "noise latch never rose"
+    );
     let mut mixer = crate::mixer::Mixer::default();
     assert!(mixer.add_cgb_voice(predecessor));
     let replacement = noise_voice(adsr, WIDE_NOISE, routed_note(0, FULL_TRACK_VOLUME));
