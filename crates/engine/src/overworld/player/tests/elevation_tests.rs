@@ -77,69 +77,11 @@ fn directional_impassability_outranks_the_elevation_mismatch() {
 
 #[test]
 fn transition_tile_lets_the_next_step_cross_between_elevations() {
-    let width = 5u16;
-    let height = 5u16;
-    let mut bytes = Vec::with_capacity(usize::from(width) * usize::from(height) * 2);
-    for y in 0..height {
-        for x in 0..width {
-            let elevation = match (x, y) {
-                (2, 2) => 0,
-                (2, 3) => 5,
-                _ => 3,
-            };
-            let raw = MetatileCell {
-                metatile_id: 1,
-                collision: 0,
-                elevation,
-            }
-            .pack();
-            bytes.extend_from_slice(&raw.to_le_bytes());
-        }
-    }
-    let layout = assets::MapLayout {
-        id: assets::LayoutId("MAP_TEST"),
-        name: "MapTest",
-        width,
-        height,
-        primary_tileset: "gTileset_General",
-        secondary_tileset: "gTileset_General",
-    };
-    let grid = layout.grid(&bytes).unwrap();
-    let header = MapHeader {
-        id: assets::MapId("MAP_TEST"),
-        group: 0,
-        num: 0,
-        name: "MapTest",
-        layout: assets::LayoutId("MAP_TEST"),
-        music: assets::MusicId(0),
-        region_map_section: RegionMapSectionId("MAPSEC_NONE"),
-        requires_flash: false,
-        weather: Weather::None,
-        map_type: MapType::Route,
-        allow_bike: true,
-        allow_escape: true,
-        allow_run: true,
-        show_name: false,
-        battle_scene: BattleScene::Normal,
-        map_scripts: None,
-        connections: &[] as &'static [MapConnection],
-    };
-    let events = MapEvents {
-        id: assets::MapId("MAP_TEST"),
-        shared_events_map: None,
-        object_events: &[],
-        warp_events: &[],
-        coord_events: &[],
-        bg_events: &[],
-    };
-    let runtime = MapRuntime::new(
-        assets::MapId("MAP_TEST"),
-        &header,
-        &events,
-        grid,
-        MetatileAttributeTable::new(&[]),
-        MetatileAttributeTable::new(&[]),
-    );
+    let runtime = elevation_map_runtime(5, 5, |x, y| match (x, y) {
+        (2, 2) => 0,
+        (2, 3) => 5,
+        _ => 3,
+    });
 
     let mut player = PlayerState::new((2, 1), 3, Direction::South);
     assert_eq!(
@@ -184,69 +126,11 @@ fn previous_elevation_survives_a_raised_tile_flanked_by_transitions_on_both_side
         }
     }
 
-    let width = 5u16;
-    let height = 6u16;
-    let mut bytes = Vec::with_capacity(usize::from(width) * usize::from(height) * 2);
-    for y in 0..height {
-        for x in 0..width {
-            let elevation = match (x, y) {
-                (2, 2 | 4) => 0,
-                (2, 3) => 4,
-                _ => 3,
-            };
-            let raw = MetatileCell {
-                metatile_id: 1,
-                collision: 0,
-                elevation,
-            }
-            .pack();
-            bytes.extend_from_slice(&raw.to_le_bytes());
-        }
-    }
-    let layout = assets::MapLayout {
-        id: assets::LayoutId("MAP_TEST"),
-        name: "MapTest",
-        width,
-        height,
-        primary_tileset: "gTileset_General",
-        secondary_tileset: "gTileset_General",
-    };
-    let grid = layout.grid(&bytes).unwrap();
-    let header = MapHeader {
-        id: assets::MapId("MAP_TEST"),
-        group: 0,
-        num: 0,
-        name: "MapTest",
-        layout: assets::LayoutId("MAP_TEST"),
-        music: assets::MusicId(0),
-        region_map_section: RegionMapSectionId("MAPSEC_NONE"),
-        requires_flash: false,
-        weather: Weather::None,
-        map_type: MapType::Route,
-        allow_bike: true,
-        allow_escape: true,
-        allow_run: true,
-        show_name: false,
-        battle_scene: BattleScene::Normal,
-        map_scripts: None,
-        connections: &[] as &'static [MapConnection],
-    };
-    let events = MapEvents {
-        id: assets::MapId("MAP_TEST"),
-        shared_events_map: None,
-        object_events: &[],
-        warp_events: &[],
-        coord_events: &[],
-        bg_events: &[],
-    };
-    let runtime = MapRuntime::new(
-        assets::MapId("MAP_TEST"),
-        &header,
-        &events,
-        grid,
-        MetatileAttributeTable::new(&[]),
-        MetatileAttributeTable::new(&[]),
-    );
+    let runtime = elevation_map_runtime(5, 6, |x, y| match (x, y) {
+        (2, 2 | 4) => 0,
+        (2, 3) => 4,
+        _ => 3,
+    });
 
     let mut player = PlayerState::new((2, 1), 3, Direction::South);
 
@@ -270,69 +154,13 @@ fn previous_elevation_survives_a_raised_tile_flanked_by_transitions_on_both_side
 
 #[test]
 fn a_multi_level_origin_defers_the_elevation_update_to_the_finished_step() {
-    let width = 5u16;
-    let height = 5u16;
-    let mut bytes = Vec::with_capacity(usize::from(width) * usize::from(height) * 2);
-    for y in 0..height {
-        for x in 0..width {
-            let elevation = if (x, y) == (2, 2) {
-                super::super::collision::ELEVATION_MULTI_LEVEL
-            } else {
-                7
-            };
-            let raw = MetatileCell {
-                metatile_id: 1,
-                collision: 0,
-                elevation,
-            }
-            .pack();
-            bytes.extend_from_slice(&raw.to_le_bytes());
+    let runtime = elevation_map_runtime(5, 5, |x, y| {
+        if (x, y) == (2, 2) {
+            super::super::collision::ELEVATION_MULTI_LEVEL
+        } else {
+            7
         }
-    }
-    let layout = assets::MapLayout {
-        id: assets::LayoutId("MAP_TEST"),
-        name: "MapTest",
-        width,
-        height,
-        primary_tileset: "gTileset_General",
-        secondary_tileset: "gTileset_General",
-    };
-    let grid = layout.grid(&bytes).unwrap();
-    let header = MapHeader {
-        id: assets::MapId("MAP_TEST"),
-        group: 0,
-        num: 0,
-        name: "MapTest",
-        layout: assets::LayoutId("MAP_TEST"),
-        music: assets::MusicId(0),
-        region_map_section: RegionMapSectionId("MAPSEC_NONE"),
-        requires_flash: false,
-        weather: Weather::None,
-        map_type: MapType::Route,
-        allow_bike: true,
-        allow_escape: true,
-        allow_run: true,
-        show_name: false,
-        battle_scene: BattleScene::Normal,
-        map_scripts: None,
-        connections: &[] as &'static [MapConnection],
-    };
-    let events = MapEvents {
-        id: assets::MapId("MAP_TEST"),
-        shared_events_map: None,
-        object_events: &[],
-        warp_events: &[],
-        coord_events: &[],
-        bg_events: &[],
-    };
-    let runtime = MapRuntime::new(
-        assets::MapId("MAP_TEST"),
-        &header,
-        &events,
-        grid,
-        MetatileAttributeTable::new(&[]),
-        MetatileAttributeTable::new(&[]),
-    );
+    });
 
     let mut player = PlayerState::new((2, 2), 0, Direction::South);
     let outcome = player.step(Some(Direction::South), &runtime, &no_connections, &NO_FLAGS);
@@ -364,42 +192,12 @@ fn a_multi_level_origin_defers_the_elevation_update_to_the_finished_step() {
 #[test]
 fn settled_elevation_follows_the_landing_cell_after_crossing_multi_level() {
     // Column x=2: y=1 elev 3, y=2 elev 0, y=3 elev 15, y=4 elev 7.
-    let (_, header, events) = flat_runtime(5, 6, |_, _| 0);
-    let mut bytes = Vec::new();
-    for y in 0..6u16 {
-        for x in 0..5u16 {
-            let elevation = match (x, y) {
-                (2, 2) => 0,
-                (2, 3) => super::super::collision::ELEVATION_MULTI_LEVEL,
-                (2, 4) => 7,
-                _ => 3,
-            };
-            let raw = MetatileCell {
-                metatile_id: 1,
-                collision: 0,
-                elevation,
-            }
-            .pack();
-            bytes.extend_from_slice(&raw.to_le_bytes());
-        }
-    }
-    let layout = assets::MapLayout {
-        id: assets::LayoutId("MAP_TEST"),
-        name: "MapTest",
-        width: 5,
-        height: 6,
-        primary_tileset: "gTileset_General",
-        secondary_tileset: "gTileset_General",
-    };
-    let grid = layout.grid(&bytes).unwrap();
-    let runtime = MapRuntime::new(
-        assets::MapId("MAP_TEST"),
-        &header,
-        &events,
-        grid,
-        MetatileAttributeTable::new(&[]),
-        MetatileAttributeTable::new(&[]),
-    );
+    let runtime = elevation_map_runtime(5, 6, |x, y| match (x, y) {
+        (2, 2) => 0,
+        (2, 3) => super::super::collision::ELEVATION_MULTI_LEVEL,
+        (2, 4) => 7,
+        _ => 3,
+    });
     let mut player = PlayerState::new((2, 1), 3, Direction::South);
     let mut settled = Vec::new();
     for _ in 0..3 {
