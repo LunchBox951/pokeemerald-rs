@@ -83,10 +83,11 @@ impl OverworldPhase {
     }
 
     /// The species of a trapper `screen` finds holding the lead, or a reserve the battle
-    /// would send out in its place. A Run Away holder escapes before any reply, so it never
-    /// hands over to the member behind it; any other member may faint on a failed escape,
-    /// and the next reserve in party order, which the battle sends out, could not then run
-    /// if the trap holds it.
+    /// would send out in its place. A Run Away lead escapes on its first selection, before
+    /// any reply, so it never hands over to a reserve. Any other member may faint on a
+    /// failed escape, and the next reserve in party order, which the battle sends out,
+    /// could not then run if the trap holds it. That reserve ends the scan only when it is
+    /// certain to reach its own Run ([`Self::run_away_reserve_reaches_its_run`]).
     fn trapper_holding_party(
         &self,
         screen: &wild_encounter::WildTableScreen,
@@ -99,15 +100,59 @@ impl OverworldPhase {
             return None;
         }
         let (reserves, _) = self.saved_reserve_owners(&Dex::new());
+        // Set once the reserve ahead fainted to its end-turn status, which hands over to
+        // this one only after the end-turn effects.
+        let mut enters_after_end_turn = false;
         for reserve in reserves.iter().map(LoadedLead::battler) {
             if let Some(species) = screen.trapper_holding(reserve) {
                 return Some(species);
             }
             if reserve.ability() == assets::AbilityId::RUN_AWAY {
-                break;
+                if enters_after_end_turn || Self::run_away_reserve_reaches_its_run(reserve) {
+                    break;
+                }
+                enters_after_end_turn = true;
+            } else {
+                enters_after_end_turn = false;
             }
         }
         None
+    }
+
+    /// Whether a Run Away `reserve` survives the end-turn effects of the turn that sends it
+    /// out, and so selects its Run. `Battle::pass_turn` replaces a fainted member before the
+    /// end-turn effects as well as after them (`HandleAction_TryFinish`,
+    /// `pokeemerald/src/battle_util.c:638-645`; `BattleTurnPassed`,
+    /// `pokeemerald/src/battle_main.c:3957-3968`), so a replacement sent out for a lead that
+    /// fainted to a failed escape takes poison, toxic or burn damage first
+    /// (`ENDTURN_POISON`, `ENDTURN_BAD_POISON` and `ENDTURN_BURN`,
+    /// `pokeemerald/src/battle_util.c:1525-1559`) and faints if that is lethal. The only
+    /// end-turn effects a fresh arrival can feel are those: its Oran Berry, which the
+    /// battler's pass reaches before its status damage, and that damage
+    /// (`ENDTURN_ITEMS1`, `pokeemerald/src/battle_util.c:1498-1502`, `:3331-3346`).
+    fn run_away_reserve_reaches_its_run(reserve: &battle::BattlePokemon) -> bool {
+        let max_hp = reserve.stats().max_hp;
+        let mut hp = reserve.current_hp();
+        if reserve.held_item() == assets::items::ItemId::ORAN_BERRY && hp <= max_hp / 2 {
+            let restored = assets::items::ItemTable::new()
+                .get(reserve.held_item())
+                .map_or(0, |item| u32::from(item.hold_effect_param));
+            hp += restored.min(max_hp - hp);
+        }
+        let status = reserve.status1();
+        let damage = if status.is_burned() {
+            battle::status1::burn_residual_damage(max_hp)
+        } else if status.is_poisoned() {
+            battle::status1::poison_residual_damage(max_hp)
+        } else if let battle::Status1::BadPoisoned { counter } = status {
+            let counter = counter
+                .saturating_add(1)
+                .min(battle::status1::TOXIC_COUNTER_MAX);
+            battle::status1::bad_poison_residual_damage(max_hp, counter)
+        } else {
+            0
+        };
+        hp > damage
     }
 
     /// Gates the encounter roll, since `Battle::new` refuses a fainted or inadmissible lead, or one
