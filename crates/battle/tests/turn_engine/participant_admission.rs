@@ -205,171 +205,203 @@ fn trainer_constructor_refuses_a_later_player_reserve_before_drawing() {
     }
 }
 
-const EFFECT_SPORE_HOLDERS: [SpeciesId; 4] = [
-    SpeciesId::PARAS,
-    SpeciesId::PARASECT,
-    SpeciesId::SHROOMISH,
-    SpeciesId::BRELOOM,
-];
-
-/// Truant's whole species line: its loafing alternation is modelled, so both
-/// are admitted wherever they stand.
-const TRUANT_HOLDERS: [SpeciesId; 2] = [SpeciesId::SLAKOTH, SpeciesId::SLAKING];
-
 /// The constructor script for `player` against `enemy`: the order tiebreak is
 /// drawn only when their turn-order Speeds tie.
 fn admission_script_for(player: &BattlePokemon, enemy: &BattlePokemon) -> Vec<u16> {
     admission_script(player.speed_for_turn_order() == enemy.speed_for_turn_order())
 }
 
-#[test]
-fn effect_spore_holders_are_admitted_on_every_participant_path() {
-    for species in EFFECT_SPORE_HOLDERS {
-        for status in [Status1::Healthy, Status1::Paralysed, Status1::Poisoned] {
-            let holder = || {
-                let holder = mon(species, 0, status);
-                assert_eq!(holder.ability(), AbilityId::EFFECT_SPORE);
-                holder
-            };
-            let opponent = || healthy(SpeciesId::ZIGZAGOON);
-            let lead = || healthy(SpeciesId::MUDKIP);
+#[derive(Clone, Copy, Debug)]
+enum Path {
+    WildPlayerLead,
+    WildEnemy,
+    WildPlayerReserve,
+    TrainerPlayerLead,
+    TrainerEnemy,
+    TrainerEnemyBench,
+    TrainerPlayerReserve,
+}
 
-            let mut rng = SequenceRng::new(admission_script_for(&holder(), &opponent()));
-            wild(holder(), vec![], opponent(), false, &mut rng).unwrap();
-            rng.assert_exhausted();
+impl Path {
+    const ALL: [Path; 7] = [
+        Path::WildPlayerLead,
+        Path::WildEnemy,
+        Path::WildPlayerReserve,
+        Path::TrainerPlayerLead,
+        Path::TrainerEnemy,
+        Path::TrainerEnemyBench,
+        Path::TrainerPlayerReserve,
+    ];
 
-            let mut rng = SequenceRng::new(admission_script_for(&opponent(), &holder()));
-            wild(opponent(), vec![], holder(), false, &mut rng).unwrap();
-            rng.assert_exhausted();
+    fn is_wild(self) -> bool {
+        matches!(
+            self,
+            Path::WildPlayerLead | Path::WildEnemy | Path::WildPlayerReserve
+        )
+    }
 
-            let mut rng = SequenceRng::new(admission_script_for(&lead(), &opponent()));
-            wild(lead(), vec![holder()], opponent(), false, &mut rng).unwrap();
-            rng.assert_exhausted();
+    fn is_scored_by_trainer_ai(self) -> bool {
+        matches!(self, Path::TrainerPlayerLead | Path::TrainerPlayerReserve)
+    }
+}
 
-            let mut rng = SequenceRng::new(admission_script_for(&holder(), &opponent()));
-            trainer(holder(), vec![], vec![opponent()], &mut rng).unwrap();
-            rng.assert_exhausted();
+struct Holder {
+    species: SpeciesId,
+    slot: u8,
+    two_ability: bool,
+}
 
-            let mut rng = SequenceRng::new(admission_script_for(&lead(), &holder()));
-            trainer(lead(), vec![], vec![holder()], &mut rng).unwrap();
-            rng.assert_exhausted();
+const fn holder(species: SpeciesId) -> Holder {
+    Holder {
+        species,
+        slot: 0,
+        two_ability: false,
+    }
+}
 
-            let mut rng = SequenceRng::new(admission_script_for(&lead(), &opponent()));
-            trainer(
-                lead(),
-                vec![],
-                vec![opponent(), opponent(), holder()],
-                &mut rng,
-            )
-            .unwrap();
-            rng.assert_exhausted();
+/// A species whose other ability slot the trainer AI cannot tell apart from
+/// the selected one, so it is refused wherever the AI scores the player's
+/// side, an unrelated refusal that stays.
+const fn two_ability(species: SpeciesId, slot: u8) -> Holder {
+    Holder {
+        species,
+        slot,
+        two_ability: true,
+    }
+}
 
-            let mut rng = SequenceRng::new(admission_script_for(&lead(), &opponent()));
-            trainer(lead(), vec![holder()], vec![opponent()], &mut rng).unwrap();
-            rng.assert_exhausted();
+/// `support` stands beside a holder that is not the player lead, and
+/// `bench_prefix` opponents precede a holder on the trainer's bench.
+struct Admitted {
+    ability: AbilityId,
+    holders: &'static [Holder],
+    support: SpeciesId,
+    bench_prefix: usize,
+}
+
+const ADMITTED: [Admitted; 6] = [
+    Admitted {
+        ability: AbilityId::EFFECT_SPORE,
+        holders: &[
+            holder(SpeciesId::PARAS),
+            holder(SpeciesId::PARASECT),
+            holder(SpeciesId::SHROOMISH),
+            holder(SpeciesId::BRELOOM),
+        ],
+        support: SpeciesId::MUDKIP,
+        bench_prefix: 2,
+    },
+    // Cute Charm's whole species pool: its contact infatuation is modelled
+    // (`battle_util.c:2851`-`:2870`).
+    Admitted {
+        ability: AbilityId::CUTE_CHARM,
+        holders: &[
+            holder(SpeciesId::CLEFAIRY),
+            holder(SpeciesId::SKITTY),
+            holder(SpeciesId::DELCATTY),
+        ],
+        support: SpeciesId::MUDKIP,
+        bench_prefix: 2,
+    },
+    // Truant's whole species line: its loafing alternation is modelled.
+    Admitted {
+        ability: AbilityId::TRUANT,
+        holders: &[holder(SpeciesId::SLAKOTH), holder(SpeciesId::SLAKING)],
+        support: SpeciesId::MUDKIP,
+        bench_prefix: 2,
+    },
+    // Its end-turn stage and first-turn counter live in `Battle`.
+    Admitted {
+        ability: AbilityId::SPEED_BOOST,
+        holders: &[holder(SpeciesId::NINJASK), two_ability(SpeciesId::YANMA, 0)],
+        support: SpeciesId::ZIGZAGOON,
+        bench_prefix: 1,
+    },
+    // Its type change lives in the on-damage seam and the battle-only typing.
+    Admitted {
+        ability: AbilityId::COLOR_CHANGE,
+        holders: &[holder(SpeciesId::KECLEON)],
+        support: SpeciesId::ZIGZAGOON,
+        bench_prefix: 1,
+    },
+    // Its contact burn lives in the on-damage seam.
+    Admitted {
+        ability: AbilityId::FLAME_BODY,
+        holders: &[holder(SpeciesId::MAGMAR), two_ability(SpeciesId::SLUGMA, 1)],
+        support: SpeciesId::ZIGZAGOON,
+        bench_prefix: 1,
+    },
+];
+
+/// Returns the player lead, the player's reserves, and the enemy side with its
+/// active mon first.
+fn participants(
+    path: Path,
+    holder: impl Fn() -> BattlePokemon,
+    admitted: &Admitted,
+) -> (BattlePokemon, Vec<BattlePokemon>, Vec<BattlePokemon>) {
+    let opponent = || healthy(SpeciesId::ZIGZAGOON);
+    let lead = || healthy(admitted.support);
+    match path {
+        Path::WildPlayerLead | Path::TrainerPlayerLead => (holder(), vec![], vec![opponent()]),
+        Path::WildEnemy => (opponent(), vec![], vec![holder()]),
+        Path::WildPlayerReserve | Path::TrainerPlayerReserve => {
+            (lead(), vec![holder()], vec![opponent()])
+        }
+        Path::TrainerEnemy => (lead(), vec![], vec![holder()]),
+        Path::TrainerEnemyBench => {
+            let mut party: Vec<_> = (0..admitted.bench_prefix).map(|_| opponent()).collect();
+            party.push(holder());
+            (lead(), vec![], party)
         }
     }
 }
 
-/// Cute Charm's whole species pool: its contact infatuation is modelled
-/// (`battle_util.c:2851`-`:2870`), so every holder is admitted wherever it stands.
-const CUTE_CHARM_HOLDERS: [SpeciesId; 3] =
-    [SpeciesId::CLEFAIRY, SpeciesId::SKITTY, SpeciesId::DELCATTY];
-
 #[test]
-fn cute_charm_holders_are_admitted_on_every_participant_path() {
-    for species in CUTE_CHARM_HOLDERS {
-        for status in [Status1::Healthy, Status1::Paralysed, Status1::Poisoned] {
-            let holder = || {
-                let holder = mon(species, 0, status);
-                assert_eq!(holder.ability(), AbilityId::CUTE_CHARM);
-                holder
-            };
-            let opponent = || healthy(SpeciesId::ZIGZAGOON);
-            let lead = || healthy(SpeciesId::MUDKIP);
-
-            let mut rng = SequenceRng::new(admission_script_for(&holder(), &opponent()));
-            wild(holder(), vec![], opponent(), false, &mut rng).unwrap();
-            rng.assert_exhausted();
-
-            let mut rng = SequenceRng::new(admission_script_for(&opponent(), &holder()));
-            wild(opponent(), vec![], holder(), false, &mut rng).unwrap();
-            rng.assert_exhausted();
-
-            let mut rng = SequenceRng::new(admission_script_for(&lead(), &opponent()));
-            wild(lead(), vec![holder()], opponent(), false, &mut rng).unwrap();
-            rng.assert_exhausted();
-
-            let mut rng = SequenceRng::new(admission_script_for(&holder(), &opponent()));
-            trainer(holder(), vec![], vec![opponent()], &mut rng).unwrap();
-            rng.assert_exhausted();
-
-            let mut rng = SequenceRng::new(admission_script_for(&lead(), &holder()));
-            trainer(lead(), vec![], vec![holder()], &mut rng).unwrap();
-            rng.assert_exhausted();
-
-            let mut rng = SequenceRng::new(admission_script_for(&lead(), &opponent()));
-            trainer(
-                lead(),
-                vec![],
-                vec![opponent(), opponent(), holder()],
-                &mut rng,
-            )
-            .unwrap();
-            rng.assert_exhausted();
-
-            let mut rng = SequenceRng::new(admission_script_for(&lead(), &opponent()));
-            trainer(lead(), vec![holder()], vec![opponent()], &mut rng).unwrap();
-            rng.assert_exhausted();
-        }
-    }
-}
-
-#[test]
-fn truant_holders_are_admitted_on_every_participant_path() {
-    for species in TRUANT_HOLDERS {
-        for status in [Status1::Healthy, Status1::Paralysed, Status1::Poisoned] {
-            let holder = || {
-                let holder = mon(species, 0, status);
-                assert_eq!(holder.ability(), AbilityId::TRUANT);
-                holder
-            };
-            let opponent = || healthy(SpeciesId::ZIGZAGOON);
-            let lead = || healthy(SpeciesId::MUDKIP);
-
-            let mut rng = SequenceRng::new(admission_script_for(&holder(), &opponent()));
-            wild(holder(), vec![], opponent(), false, &mut rng).unwrap();
-            rng.assert_exhausted();
-
-            let mut rng = SequenceRng::new(admission_script_for(&opponent(), &holder()));
-            wild(opponent(), vec![], holder(), false, &mut rng).unwrap();
-            rng.assert_exhausted();
-
-            let mut rng = SequenceRng::new(admission_script_for(&lead(), &opponent()));
-            wild(lead(), vec![holder()], opponent(), false, &mut rng).unwrap();
-            rng.assert_exhausted();
-
-            let mut rng = SequenceRng::new(admission_script_for(&holder(), &opponent()));
-            trainer(holder(), vec![], vec![opponent()], &mut rng).unwrap();
-            rng.assert_exhausted();
-
-            let mut rng = SequenceRng::new(admission_script_for(&lead(), &holder()));
-            trainer(lead(), vec![], vec![holder()], &mut rng).unwrap();
-            rng.assert_exhausted();
-
-            let mut rng = SequenceRng::new(admission_script_for(&lead(), &opponent()));
-            trainer(
-                lead(),
-                vec![],
-                vec![opponent(), opponent(), holder()],
-                &mut rng,
-            )
-            .unwrap();
-            rng.assert_exhausted();
-
-            let mut rng = SequenceRng::new(admission_script_for(&lead(), &opponent()));
-            trainer(lead(), vec![holder()], vec![opponent()], &mut rng).unwrap();
-            rng.assert_exhausted();
+fn admitted_abilities_are_admitted_on_every_participant_path() {
+    for admitted in &ADMITTED {
+        for entry in admitted.holders {
+            for status in [Status1::Healthy, Status1::Paralysed, Status1::Poisoned] {
+                let make = || {
+                    let holder = mon(entry.species, entry.slot, status);
+                    assert_eq!(holder.ability(), admitted.ability);
+                    holder
+                };
+                for path in Path::ALL {
+                    let context = format!(
+                        "{:?} holder {:?} slot {} {status:?} on {path:?}",
+                        admitted.ability, entry.species, entry.slot
+                    );
+                    let (player, reserves, mut enemies) = participants(path, make, admitted);
+                    let refused = entry.two_ability && path.is_scored_by_trainer_ai();
+                    let script = if refused {
+                        vec![]
+                    } else {
+                        admission_script_for(&player, &enemies[0])
+                    };
+                    let mut rng = SequenceRng::new(script);
+                    let result = if path.is_wild() {
+                        let enemy = enemies.remove(0);
+                        wild(player, reserves, enemy, false, &mut rng)
+                    } else {
+                        trainer(player, reserves, enemies, &mut rng)
+                    };
+                    if refused {
+                        assert!(
+                            matches!(
+                                result,
+                                Err(BattleError::AmbiguousPlayerAbility(found))
+                                    if found == entry.species
+                            ),
+                            "{context}"
+                        );
+                        assert_eq!(rng.draws(), 0, "{context}");
+                    } else {
+                        let _battle = result.unwrap_or_else(|error| panic!("{context}: {error:?}"));
+                        rng.assert_exhausted();
+                    }
+                }
+            }
         }
     }
 }
@@ -497,45 +529,6 @@ fn the_selected_ability_slot_decides_not_the_species_pool() {
     rng.assert_exhausted();
 }
 
-/// Speed Boost is modelled: its end-turn stage and first-turn counter live in
-/// `Battle`, so every side and bench slot admits it while unrelated refusals stay.
-#[test]
-fn speed_boost_holders_are_admitted_on_every_side_and_slot() {
-    let tie_script = |player: &BattlePokemon, enemy: &BattlePokemon| {
-        SequenceRng::new(admission_script(
-            player.speed_for_turn_order() == enemy.speed_for_turn_order(),
-        ))
-    };
-    for species in [SpeciesId::NINJASK, SpeciesId::YANMA] {
-        let holder = || healthy(species);
-        assert_eq!(holder().ability(), AbilityId::SPEED_BOOST);
-        let foe = || healthy(SpeciesId::ZIGZAGOON);
-
-        let mut rng = tie_script(&holder(), &foe());
-        wild(holder(), vec![], foe(), false, &mut rng).unwrap();
-        rng.assert_exhausted();
-        let mut rng = tie_script(&foe(), &holder());
-        wild(foe(), vec![], holder(), false, &mut rng).unwrap();
-        rng.assert_exhausted();
-        let mut rng = tie_script(&foe(), &foe());
-        wild(foe(), vec![holder()], foe(), false, &mut rng).unwrap();
-        rng.assert_exhausted();
-        // The trainer AI cannot score against a two-ability player (Yanma) it
-        // cannot tell apart, an unrelated refusal that stays.
-        if species == SpeciesId::NINJASK {
-            let mut rng = tie_script(&foe(), &foe());
-            trainer(foe(), vec![holder()], vec![foe()], &mut rng).unwrap();
-            rng.assert_exhausted();
-        }
-        let mut rng = tie_script(&foe(), &foe());
-        trainer(foe(), vec![], vec![foe(), holder()], &mut rng).unwrap();
-        rng.assert_exhausted();
-        let mut rng = tie_script(&foe(), &holder());
-        trainer(foe(), vec![], vec![holder()], &mut rng).unwrap();
-        rng.assert_exhausted();
-    }
-}
-
 #[test]
 fn a_speed_boost_holder_does_not_excuse_an_unrelated_refusal() {
     let holder = || healthy(SpeciesId::NINJASK);
@@ -556,84 +549,6 @@ fn a_speed_boost_holder_does_not_excuse_an_unrelated_refusal() {
         &mut rng,
     );
     assert_refused_without_draws(&result, AbilityId::DRIZZLE, &rng);
-}
-
-/// Color Change is modelled: its type change lives in the on-damage seam and the
-/// battle-only typing, so every side and bench slot admits it, whatever the
-/// holder's status, while unrelated refusals stay.
-#[test]
-fn color_change_holders_are_admitted_on_every_side_and_slot() {
-    let tie_script = |player: &BattlePokemon, enemy: &BattlePokemon| {
-        SequenceRng::new(admission_script(
-            player.speed_for_turn_order() == enemy.speed_for_turn_order(),
-        ))
-    };
-    for status in [Status1::Healthy, Status1::Paralysed, Status1::Poisoned] {
-        let holder = || mon(SpeciesId::KECLEON, 0, status);
-        assert_eq!(holder().ability(), AbilityId::COLOR_CHANGE);
-        let foe = || healthy(SpeciesId::ZIGZAGOON);
-
-        let mut rng = tie_script(&holder(), &foe());
-        wild(holder(), vec![], foe(), false, &mut rng).unwrap();
-        rng.assert_exhausted();
-        let mut rng = tie_script(&foe(), &holder());
-        wild(foe(), vec![], holder(), false, &mut rng).unwrap();
-        rng.assert_exhausted();
-        let mut rng = tie_script(&foe(), &foe());
-        wild(foe(), vec![holder()], foe(), false, &mut rng).unwrap();
-        rng.assert_exhausted();
-        let mut rng = tie_script(&foe(), &foe());
-        trainer(foe(), vec![holder()], vec![foe()], &mut rng).unwrap();
-        rng.assert_exhausted();
-        let mut rng = tie_script(&foe(), &foe());
-        trainer(foe(), vec![], vec![foe(), holder()], &mut rng).unwrap();
-        rng.assert_exhausted();
-        let mut rng = tie_script(&foe(), &holder());
-        trainer(foe(), vec![], vec![holder()], &mut rng).unwrap();
-        rng.assert_exhausted();
-    }
-}
-
-/// Flame Body is modelled: its contact burn lives in the on-damage seam, so
-/// every side and bench slot admits it, whatever the holder's status, while
-/// unrelated refusals stay.
-#[test]
-fn flame_body_holders_are_admitted_on_every_side_and_slot() {
-    let tie_script = |player: &BattlePokemon, enemy: &BattlePokemon| {
-        SequenceRng::new(admission_script(
-            player.speed_for_turn_order() == enemy.speed_for_turn_order(),
-        ))
-    };
-    for (species, slot) in [(SpeciesId::MAGMAR, 0), (SpeciesId::SLUGMA, 1)] {
-        for status in [Status1::Healthy, Status1::Paralysed, Status1::Poisoned] {
-            let holder = || mon(species, slot, status);
-            assert_eq!(holder().ability(), AbilityId::FLAME_BODY);
-            let foe = || healthy(SpeciesId::ZIGZAGOON);
-
-            let mut rng = tie_script(&holder(), &foe());
-            wild(holder(), vec![], foe(), false, &mut rng).unwrap();
-            rng.assert_exhausted();
-            let mut rng = tie_script(&foe(), &holder());
-            wild(foe(), vec![], holder(), false, &mut rng).unwrap();
-            rng.assert_exhausted();
-            let mut rng = tie_script(&foe(), &foe());
-            wild(foe(), vec![holder()], foe(), false, &mut rng).unwrap();
-            rng.assert_exhausted();
-            // The trainer AI cannot score against a two-ability player
-            // (Slugma) it cannot tell apart, an unrelated refusal that stays.
-            if species == SpeciesId::MAGMAR {
-                let mut rng = tie_script(&foe(), &foe());
-                trainer(foe(), vec![holder()], vec![foe()], &mut rng).unwrap();
-                rng.assert_exhausted();
-            }
-            let mut rng = tie_script(&foe(), &foe());
-            trainer(foe(), vec![], vec![foe(), holder()], &mut rng).unwrap();
-            rng.assert_exhausted();
-            let mut rng = tie_script(&foe(), &holder());
-            trainer(foe(), vec![], vec![holder()], &mut rng).unwrap();
-            rng.assert_exhausted();
-        }
-    }
 }
 
 /// Admitting Flame Body weakens no other refusal: a Flame Body holder beside
