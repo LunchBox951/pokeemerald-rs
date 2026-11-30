@@ -8,7 +8,7 @@
 //! (`SetMoveEffect`'s synchronize and contact cases) names its holder as the
 //! scripting battler and the afflicted battler as the effect battler.
 
-use assets::{AbilityId, Effectiveness};
+use assets::{AbilityId, Effectiveness, MoveId};
 use battle::{BattleEvent, ChangedStat, LoafMessage, Status1};
 
 use super::attract;
@@ -284,6 +284,13 @@ fn announcements(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narrati
         ),
         BattleEvent::LiquidOoze { .. } => table(id::ITSUCKEDLIQUIDOOZE, base),
         BattleEvent::NothingHappened { .. } => table(id::BUTNOTHINGHAPPENED, base),
+        BattleEvent::ButItFailed {
+            by_player,
+            move_id: MoveId::TICKLE,
+        } => table(
+            id::STATSWONTDECREASE2,
+            base.user_vs_target(Side::user(by_player)),
+        ),
         BattleEvent::ButItFailed { .. } => table(id::BUTITFAILED, base),
         BattleEvent::MadeDrowsy { by_player, .. } => table(
             id::PKMNWASMADEDROWSY,
