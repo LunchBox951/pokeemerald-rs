@@ -35,8 +35,9 @@
 //! offers with their mail messages (see [`ingame_trades`]), and the Lilycove
 //! Lady quiz, favor, and contest data (see [`lilycove_lady`]), the Frontier
 //! Brain appearance thresholds (see [`frontier_brain_thresholds`]), and the
-//! Battle Pyramid wild Pokémon rosters (see [`battle_pyramid_wild_mons`]); more
-//! data follows as the crate fills out.
+//! Battle Pyramid wild Pokémon rosters (see [`battle_pyramid_wild_mons`]), and
+//! the Mauville Gym floor-switch grid coordinates (see
+//! [`mauville_gym_switches`]); more data follows as the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
 //! audio-extraction backends emit into (S-4) live in [`audio`].
@@ -94,6 +95,7 @@ pub mod lilycove_lady;
 pub mod map_events;
 pub mod map_headers;
 pub mod map_layouts;
+pub mod mauville_gym_switches;
 pub mod metatile_attributes;
 pub mod move_names;
 pub mod new_game_flags;
@@ -205,6 +207,10 @@ pub use map_headers::{
 pub use map_layouts::{
     BorderGrid, LayoutGrid, LayoutId, LayoutTable, MapLayout, MetatileCell, BORDER_CELLS,
     BORDER_HEIGHT, BORDER_WIDTH, LAYOUT_COUNT,
+};
+pub use mauville_gym_switches::{
+    switch_coords, switch_coords_table, MauvilleGymSwitchError, SwitchCoords, MAP_OFFSET,
+    SWITCH_COUNT,
 };
 pub use metatile_attributes::{MetatileAttribute, MetatileAttributeTable, MetatileLayerType};
 pub use new_game_flags::{
