@@ -559,6 +559,19 @@ pub enum BattleEvent {
         /// The Fire move that thawed the target.
         move_id: MoveId,
     },
+    /// `SmellingSalt` cured a paralysed target that survived the hit
+    /// (`MOVE_EFFECT_REMOVE_PARALYSIS`, `battle_script_commands.c:2822`-`:2838`;
+    /// `BattleScript_TargetPRLZHeal`, `data/battle_scripts_1.s:3863`-`:3867`,
+    /// `STRINGID_PKMNHEALEDPARALYSIS`). It follows the move's
+    /// [`BattleEvent::Hit`] and any [`BattleEvent::TypeEffectiveness`], precedes
+    /// the target's faint check, and consumes no RNG.
+    TargetParalysisCured {
+        /// Whether the player used `SmellingSalt`; the cured battler is its
+        /// target.
+        by_player: bool,
+        /// The move that cured the target.
+        move_id: MoveId,
+    },
     /// A [`BattleEvent::Poisoned`] target's Synchronize reflected the status
     /// back onto the original attacker after the target's own faint settlement
     /// (`MOVEEND_SYNCHRONIZE_TARGET`, `battle_util.c:2971`-`:2986`;

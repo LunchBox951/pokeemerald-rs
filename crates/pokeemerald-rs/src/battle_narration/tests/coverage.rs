@@ -160,6 +160,7 @@ fn ability_and_status_events() -> Vec<BattleEvent> {
         BattleEvent::Poisoned { by_player, move_id },
         BattleEvent::PoisonedBySynchronize { by_player, move_id },
         BattleEvent::ParalyzedByStatic { by_player, move_id },
+        BattleEvent::TargetParalysisCured { by_player, move_id },
         BattleEvent::RoughSkinDamage {
             by_player,
             move_id,
@@ -271,7 +272,7 @@ fn party_events() -> Vec<BattleEvent> {
 }
 
 /// How many variants `BattleEvent` has.
-const VARIANTS: usize = 99;
+const VARIANTS: usize = 100;
 
 /// A variant's position in `BattleEvent`. The match has no wildcard, so a new
 /// variant stops this file compiling until it is listed here and in the
@@ -378,6 +379,7 @@ const fn variant(event: &BattleEvent) -> usize {
         BattleEvent::AttackerSynchronizeFireTypeProtected { .. } => 96,
         BattleEvent::RegainedHealth { .. } => 97,
         BattleEvent::HpAlreadyFull { .. } => 98,
+        BattleEvent::TargetParalysisCured { .. } => 99,
     }
 }
 

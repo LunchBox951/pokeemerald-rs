@@ -45,6 +45,7 @@ mod effect_spore;
 mod pipelines;
 mod restore_hp;
 mod rollout;
+mod smellingsalt;
 mod yawn;
 use pipelines::hit_failure_event;
 
@@ -101,6 +102,7 @@ pub(super) enum MovePipeline {
     Attract,
     Yawn,
     RestoreHp,
+    Smellingsalt,
     OrdinaryHit,
 }
 
@@ -154,6 +156,8 @@ impl MovePipeline {
             (Self::Yawn, yawn::ensure_resolvable)
         } else if restore_hp::is_restore_hp_effect(effect) {
             (Self::RestoreHp, restore_hp::ensure_resolvable)
+        } else if smellingsalt::is_smellingsalt_effect(effect) {
+            (Self::Smellingsalt, smellingsalt::ensure_resolvable)
         } else {
             (Self::OrdinaryHit, crate::hit::ensure_resolvable)
         }
@@ -490,6 +494,9 @@ impl Battle {
             MovePipeline::RestoreHp => {
                 self.execute_restore_hp_move(attacker_is_player, move_id, events);
                 Ok(())
+            }
+            MovePipeline::Smellingsalt => {
+                self.execute_smellingsalt_move(attacker_is_player, move_id, rng, events)
             }
             MovePipeline::OrdinaryHit => {
                 self.execute_hit_move(attacker_is_player, move_id, rng, events)
@@ -1291,6 +1298,7 @@ mod pipeline_agreement_tests {
         (&[120], MovePipeline::Attract),
         (&[187], MovePipeline::Yawn),
         (&[32], MovePipeline::RestoreHp),
+        (&[171], MovePipeline::Smellingsalt),
         (
             &[
                 0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 55, 56, 61, 63, 64, 68, 70, 71, 73, 74, 76,
@@ -1330,7 +1338,8 @@ mod pipeline_agreement_tests {
                     || crate::rollout::ensure_resolvable(dex, move_id).is_ok()
                     || crate::attract::ensure_resolvable(dex, move_id).is_ok()
                     || move_id == MoveId::YAWN
-                    || matches!(move_id, MoveId::RECOVER | MoveId::SLACK_OFF);
+                    || matches!(move_id, MoveId::RECOVER | MoveId::SLACK_OFF)
+                    || move_id == MoveId::SMELLING_SALT;
                 if accepted {
                     Ok(())
                 } else {
