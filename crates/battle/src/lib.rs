@@ -43,8 +43,11 @@
 //! | [`confuse`] | `BattleScript_EffectConfuse` ([`confuse::is_confuse_effect`]) |
 //! | [`leech_seed`] | `BattleScript_EffectLeechSeed` ([`leech_seed::is_leech_seed_effect`]) |
 //! | [`rollout`] | `BattleScript_EffectRollout` ([`rollout::is_rollout_effect`]) |
+//! | `battle::execute::tickle` | `BattleScript_EffectTickle` |
 //! | `battle::execute::yawn` | `BattleScript_EffectYawn` |
 //! | `battle::execute::restore_hp` | `BattleScript_EffectRestoreHp` |
+//! | `battle::execute::refresh` | `BattleScript_EffectRefresh` |
+//! | `battle::execute::smellingsalt` | `BattleScript_EffectSmellingsalt` |
 //!
 //! The screen is guarded at a two-sided boundary. [`battle::Battle::new`]
 //! rejects a battle whose **opposing** mon knows anything else (its
@@ -266,9 +269,10 @@
 //! [`secondary::EFFECT_POISON_HIT`], [`secondary::EFFECT_CONFUSE_HIT`],
 //! [`secondary::EFFECT_SPEED_DOWN_HIT`], [`secondary::EFFECT_ACCURACY_DOWN_HIT`],
 //! [`secondary::EFFECT_ATTACK_DOWN_HIT`],
-//! [`secondary::EFFECT_SPECIAL_ATTACK_DOWN_HIT`] and
-//! [`secondary::EFFECT_THAW_HIT`] and the two non-Minimized flinch wrappers
-//! ([`secondary::is_flinch_hit_effect`]) are the nine resolved; the other 22
+//! [`secondary::EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
+//! [`secondary::EFFECT_DEFENSE_DOWN_HIT`] and [`secondary::EFFECT_THAW_HIT`]
+//! and the two non-Minimized flinch wrappers
+//! ([`secondary::is_flinch_hit_effect`]) are the ten resolved; the other 21
 //! are not, including
 //! [`paralyze::EFFECT_PARALYZE`]'s on-hit sibling `EFFECT_PARALYZE_HIT`),
 //! `EFFECT_RECOIL` for any move but Struggle (Take Down and
@@ -365,7 +369,7 @@ pub use rollout::{
 };
 pub use secondary::{
     is_accuracy_down_hit_effect, is_attack_down_hit_effect, is_confuse_hit_effect,
-    is_flinch_hit_effect, is_poison_hit_effect, is_secondary_effect,
+    is_defense_down_hit_effect, is_flinch_hit_effect, is_poison_hit_effect, is_secondary_effect,
     is_special_attack_down_hit_effect, is_speed_down_hit_effect, is_thaw_hit_effect,
     spend_effect_chance_draw, SecondaryApplication, Trampoline, EFFECT_CONFUSE_HIT,
     EFFECT_POISON_HIT,
