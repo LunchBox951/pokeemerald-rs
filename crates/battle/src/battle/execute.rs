@@ -711,6 +711,7 @@ impl Battle {
             }
             SecondaryApplication::AttackDown
             | SecondaryApplication::SpecialAttackDown
+            | SecondaryApplication::DefenseDown
             | SecondaryApplication::SpeedDown
             | SecondaryApplication::AccuracyDown => {
                 if let Some(stat) = secondary_effect.dropped_stat() {
@@ -725,9 +726,10 @@ impl Battle {
         poisoned_synchronize_holder
     }
 
-    /// `MOVE_EFFECT_ATK_MINUS_1`, `MOVE_EFFECT_SP_ATK_MINUS_1`,
-    /// `MOVE_EFFECT_SPD_MINUS_1` and `MOVE_EFFECT_ACC_MINUS_1` as secondary
-    /// effects: one `stat` stage off a target that survived the hit.
+    /// `MOVE_EFFECT_ATK_MINUS_1`, `MOVE_EFFECT_DEF_MINUS_1`,
+    /// `MOVE_EFFECT_SP_ATK_MINUS_1`, `MOVE_EFFECT_SPD_MINUS_1` and
+    /// `MOVE_EFFECT_ACC_MINUS_1` as secondary effects: one `stat` stage off a
+    /// target that survived the hit.
     /// `SetMoveEffect` leads with an `hp == 0` guard
     /// (`battle_script_commands.c:2261`-`:2264`), and a target already at the
     /// minimum stage is left alone with no message because `ChangeStatBuffs`
@@ -1326,8 +1328,8 @@ mod pipeline_agreement_tests {
         (&[171], MovePipeline::Smellingsalt),
         (
             &[
-                0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 55, 56, 61, 63, 64, 68, 70, 71, 73, 74, 76,
-                78, 96, 101, 103, 110, 125, 131, 141, 150, 163,
+                0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 55, 56, 61, 63, 64, 68, 69, 70, 71, 73, 74,
+                76, 78, 96, 101, 103, 110, 125, 131, 141, 150, 163,
             ],
             MovePipeline::OrdinaryHit,
         ),

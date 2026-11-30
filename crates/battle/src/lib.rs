@@ -269,9 +269,10 @@
 //! [`secondary::EFFECT_POISON_HIT`], [`secondary::EFFECT_CONFUSE_HIT`],
 //! [`secondary::EFFECT_SPEED_DOWN_HIT`], [`secondary::EFFECT_ACCURACY_DOWN_HIT`],
 //! [`secondary::EFFECT_ATTACK_DOWN_HIT`],
-//! [`secondary::EFFECT_SPECIAL_ATTACK_DOWN_HIT`] and
-//! [`secondary::EFFECT_THAW_HIT`] and the two non-Minimized flinch wrappers
-//! ([`secondary::is_flinch_hit_effect`]) are the nine resolved; the other 22
+//! [`secondary::EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
+//! [`secondary::EFFECT_DEFENSE_DOWN_HIT`] and [`secondary::EFFECT_THAW_HIT`]
+//! and the two non-Minimized flinch wrappers
+//! ([`secondary::is_flinch_hit_effect`]) are the ten resolved; the other 21
 //! are not, including
 //! [`paralyze::EFFECT_PARALYZE`]'s on-hit sibling `EFFECT_PARALYZE_HIT`),
 //! `EFFECT_RECOIL` for any move but Struggle (Take Down and
@@ -368,7 +369,7 @@ pub use rollout::{
 };
 pub use secondary::{
     is_accuracy_down_hit_effect, is_attack_down_hit_effect, is_confuse_hit_effect,
-    is_flinch_hit_effect, is_poison_hit_effect, is_secondary_effect,
+    is_defense_down_hit_effect, is_flinch_hit_effect, is_poison_hit_effect, is_secondary_effect,
     is_special_attack_down_hit_effect, is_speed_down_hit_effect, is_thaw_hit_effect,
     spend_effect_chance_draw, SecondaryApplication, Trampoline, EFFECT_CONFUSE_HIT,
     EFFECT_POISON_HIT,
