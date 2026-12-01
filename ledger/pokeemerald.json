@@ -30296,6 +30296,14 @@
       "status": "pending"
     },
     "src/contest.c": {
+      "artifacts": {
+        "sContestExcitementTable": {
+          "reason": "src/contest.c:957-994 sContestExcitementTable, transcribed as the 5x5 signed excitement matrix (rows the contest's category, columns the move's, each in CONTEST_CATEGORY_COOL to TOUGH order), behind excitement_matrix/move_excitement and the raw-value move_excitement_from_raw, which refuses a category outside CONTEST_CATEGORY_* on either axis. The category identity is lilycove_lady::ContestCategory, not a second type. Pinned for all 25 entries by unit tests and an ignored test that re-parses src/contest.c and include/constants/global.h, including the src/contest.c:4748-4751 Contest_GetMoveExcitement row/column order. Data only: which category a move belongs to (gContestMoves), Contest_GetMoveExcitement's use of gSpecialVar_ContestCategory, Contest execution and AI, applause accumulation, animations and text are NOT modelled.",
+          "rust_target": "crates/assets/src/contest_excitement.rs",
+          "spec": "S-4",
+          "status": "ported"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"

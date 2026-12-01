@@ -36,7 +36,8 @@
 //! Lady quiz, favor, and contest data (see [`lilycove_lady`]), the Frontier
 //! Brain appearance thresholds (see [`frontier_brain_thresholds`]), and the
 //! Battle Pyramid wild Pokémon rosters (see [`battle_pyramid_wild_mons`]), and the Petalburg Gym
-//! sliding-door frame metatiles and delays (see [`petalburg_gym_door_frames`]);
+//! sliding-door frame metatiles and delays (see [`petalburg_gym_door_frames`]),
+//! and the Contest excitement matrix (see [`contest_excitement`]);
 //! more data follows as the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
@@ -72,6 +73,7 @@ pub mod battle_pyramid_items;
 pub mod battle_pyramid_wild_mons;
 pub mod berries;
 pub mod bundled_overworld;
+pub mod contest_excitement;
 pub mod credits;
 pub mod decorations;
 pub mod easy_chat;
@@ -158,6 +160,9 @@ pub use battle_pyramid_wild_mons::{
     pyramid_round, pyramid_wild_mon, PyramidAbilitySelector, PyramidLevelMode, PyramidLevelOffset,
     PyramidMonLevel, PyramidRosterPosition, PyramidWildLevel, PyramidWildMon, PyramidWildMonError,
     PYRAMID_WILD_MON_MOVES, PYRAMID_WILD_MON_SLOTS,
+};
+pub use contest_excitement::{
+    excitement_matrix, move_excitement, move_excitement_from_raw, ContestExcitementError,
 };
 pub use easy_chat::{
     EasyChatError, GreetingsGroup, GreetingsWord, GreetingsWordIndex, TrainerGroup, TrainerWord,
