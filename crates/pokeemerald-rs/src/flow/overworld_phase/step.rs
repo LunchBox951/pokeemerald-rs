@@ -448,10 +448,6 @@ impl OverworldPhase {
         let direction = held_direction(buttons);
         let stepped_onto = self.take_stepped_onto();
         self.count_took_step(stepped_onto);
-        // Ahead of `runtime`'s scene borrow: the memoised screen needs
-        // `&mut self`; a memo hit is a map-id comparison.
-        let wild_table_fightable = self.wild_table_fightable();
-        let wild_lead_admissible = self.wild_lead_admissible();
         // The scene's own room: its header and load-time events, so Oldale
         // Town's flag-chosen placement holds for the visit and matches the
         // object events the scene draws.
@@ -503,6 +499,11 @@ impl OverworldPhase {
             self.sync_saved_position();
             return;
         }
+        // After the poison drain, which a nonlethal tick leaves in the party: the screen
+        // judges the members as the roll finds them. It needs `&mut self`, so it runs ahead
+        // of `runtime`'s scene borrow; a memo hit is a map-id comparison.
+        let wild_table_fightable = self.wild_table_fightable();
+        let wild_lead_admissible = self.wild_lead_admissible();
         let runtime = self.scene.runtime().with_object_events(&self.object_events);
         // The roll happens only on a completed step the door-shaped warp
         // has not already claimed (`roll_eligible_landing`), only on a

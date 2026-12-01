@@ -50,6 +50,72 @@ pub(super) fn admitted_objects(
     objects
 }
 
+// Outside every map's authored local ids, so it never collides with a kept object.
+const PARKED_NPC_LOCAL_ID: u8 = 250;
+
+/// The state of the private stream the scheduler draws from, which `phase` must have been given
+/// by [`park_an_npc_mid_delay`] or `with_private_object_event_rng`.
+pub(super) fn object_event_stream_state(phase: &OverworldPhase) -> u32 {
+    phase
+        .object_event_rng
+        .as_ref()
+        .expect("the phase has a private object-event stream")
+        .state()
+}
+
+/// Replaces `phase`'s object events with the ones `keep` names and one `LookAround` NPC near
+/// the player, and runs a frame, leaving its first movement delay drawn and pending.
+pub(super) fn park_an_npc_mid_delay(phase: &mut OverworldPhase, keep: &[u8]) {
+    let (x, y) = phase.player.position();
+    let mut templates: Vec<assets::ObjectEvent> = keep
+        .iter()
+        .map(|id| {
+            *phase
+                .object_events
+                .get(*id)
+                .expect("a kept object exists")
+                .template()
+        })
+        .collect();
+    templates.push(assets::ObjectEvent {
+        local_id: PARKED_NPC_LOCAL_ID,
+        graphics_id: "OBJ_EVENT_GFX_BOY_1",
+        x: i16::try_from(x + 3).unwrap(),
+        y: i16::try_from(y + 2).unwrap(),
+        elevation: 3,
+        movement_type: assets::MovementType::LookAround,
+        movement_range_x: 1,
+        movement_range_y: 1,
+        trainer_type: assets::TrainerType::None,
+        trainer_sight_or_berry_tree_id: "0",
+        script: None,
+        flag: "0",
+    });
+    let templates: &'static [assets::ObjectEvent] = Box::leak(templates.into_boxed_slice());
+    phase.object_events =
+        engine::overworld::object_event::ObjectEventCollection::from_templates(templates);
+    phase.object_event_rng = Some(Rng::new(0));
+    let before = object_event_stream_state(phase);
+    phase.step(ButtonState::new());
+    assert_ne!(
+        object_event_stream_state(phase),
+        before,
+        "setup: the NPC draws its first delay"
+    );
+}
+
+/// Runs the frame after a battle's return and checks that the parked NPC drew a new delay; a
+/// resumed one is at least 32 frames long and draws nothing.
+pub(super) fn assert_the_npc_redraws_its_delay(phase: &mut OverworldPhase) {
+    let before = object_event_stream_state(phase);
+    phase.step(ButtonState::new());
+    assert_ne!(
+        object_event_stream_state(phase),
+        before,
+        "the battle's return must give the NPC a new sprite, which draws its delay again"
+    );
+}
+
 /// A map resolver under which no map is connected.
 pub(super) fn no_connections(_: MapId) -> Option<(u16, u16)> {
     None
@@ -593,6 +659,11 @@ impl OverworldPhase {
     pub(in crate::flow) fn clear_lead_for_test(&mut self) {
         self.lead = None;
         self.undecodable_lead_retained = false;
+    }
+
+    /// The record the loaded lead owns, as last merged or edited.
+    pub(in crate::flow) fn lead_record_for_test(&self) -> Option<&engine::save::Pokemon> {
+        self.lead.as_ref().map(crate::party::LoadedLead::record)
     }
 
     /// The saved slot backing the lead, if one is loaded.

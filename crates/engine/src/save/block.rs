@@ -41,6 +41,8 @@
 use super::bag::{Bag, BAG_LEN};
 use super::coins::Coins;
 use super::game_stats::GameStats;
+use super::mail::{Mail, MAIL_COUNT};
+use super::npc_objects::SavedNpcObjects;
 use super::pokemon::{Pokemon, POKEMON_LEN};
 use crate::event_data::{self, EventData};
 use crate::overworld::ELEVATION_MULTI_LEVEL;
@@ -100,9 +102,13 @@ const FLAGS_OFFSET: usize = 0x1270;
 const VARS_OFFSET: usize = 0x139C;
 // `SaveBlock1::gameStats` (`pokeemerald/include/global.h:1022`).
 const GAME_STATS_OFFSET: usize = 0x159C;
-const OBJECT_EVENTS_OFFSET: usize = 0xA30;
-const OBJECT_EVENT_LEN: usize = 0x24;
-const OBJECT_EVENT_DIRECTIONS_OFFSET: usize = 0x18;
+/// `SaveBlock1::mail` (`pokeemerald/include/global.h:1053`); the array ends
+/// where `unlockedTrendySayings` begins, at `0x2E20` (`:1054`).
+const MAIL_OFFSET: usize = 0x2BE0;
+const _: () = assert!(MAIL_OFFSET + MAIL_COUNT * Mail::LEN == 0x2E20);
+pub(super) const OBJECT_EVENTS_OFFSET: usize = 0xA30;
+pub(super) const OBJECT_EVENT_LEN: usize = 0x24;
+pub(super) const OBJECT_EVENT_DIRECTIONS_OFFSET: usize = 0x18;
 // Reset clears every slot, then local initialization spawns the player before
 // map objects; first-inactive allocation therefore assigns slot 0
 // (event_object_movement.c:1199-1204,1358-1375; overworld.c:2163-2177).
@@ -112,7 +118,7 @@ const PLAYER_OBJECT_EVENT_DIRECTIONS_OFFSET: usize = OBJECT_EVENTS_OFFSET
     + OBJECT_EVENT_DIRECTIONS_OFFSET;
 // `ObjectEvent`'s packed `currentElevation:4` / `previousElevation:4` byte
 // (include/global.fieldmap.h:232-233).
-const OBJECT_EVENT_ELEVATIONS_OFFSET: usize = 0x0B;
+pub(super) const OBJECT_EVENT_ELEVATIONS_OFFSET: usize = 0x0B;
 const PLAYER_OBJECT_EVENT_ELEVATIONS_OFFSET: usize = OBJECT_EVENTS_OFFSET
     + PLAYER_OBJECT_EVENT_INDEX * OBJECT_EVENT_LEN
     + OBJECT_EVENT_ELEVATIONS_OFFSET;
@@ -120,7 +126,7 @@ const PLAYER_OBJECT_EVENT_ELEVATIONS_OFFSET: usize = OBJECT_EVENTS_OFFSET
 // (include/global.fieldmap.h:196).
 const PLAYER_OBJECT_EVENT_ACTIVE_OFFSET: usize =
     OBJECT_EVENTS_OFFSET + PLAYER_OBJECT_EVENT_INDEX * OBJECT_EVENT_LEN;
-const OBJECT_EVENT_ACTIVE_BIT: u8 = 0x01;
+pub(super) const OBJECT_EVENT_ACTIVE_BIT: u8 = 0x01;
 // The top bit of `ObjectEvent`'s third bitfield byte, inside the
 // `u32 padding:4` upstream leaves unused (include/global.fieldmap.h:224).
 // Only this port's writer sets it. Set, it is the strong signal that the
@@ -128,7 +134,7 @@ const OBJECT_EVENT_ACTIVE_BIT: u8 = 0x01;
 // only by the pristine-upstream rule ([`pristine_upstream_player_object`]).
 const PLAYER_OBJECT_EVENT_MARKER_OFFSET: usize =
     OBJECT_EVENTS_OFFSET + PLAYER_OBJECT_EVENT_INDEX * OBJECT_EVENT_LEN + 0x03;
-const OBJECT_EVENT_MARKER_BIT: u8 = 0x80;
+pub(super) const OBJECT_EVENT_MARKER_BIT: u8 = 0x80;
 // The whole `u32 padding:4` field: the high nibble of the third bitfield byte
 // (include/global.fieldmap.h:224). Upstream never writes it, so a real
 // upstream record reads zero here.
@@ -138,26 +144,26 @@ const OBJECT_EVENT_PADDING_MASK: u8 = 0xF0;
 // `InitPlayerAvatar` (field_player_avatar.c:1401).
 const PLAYER_OBJECT_EVENT_IS_PLAYER_OFFSET: usize =
     OBJECT_EVENTS_OFFSET + PLAYER_OBJECT_EVENT_INDEX * OBJECT_EVENT_LEN + 0x02;
-const OBJECT_EVENT_IS_PLAYER_BIT: u8 = 0x01;
+pub(super) const OBJECT_EVENT_IS_PLAYER_BIT: u8 = 0x01;
 // `ObjectEvent::currentCoords` (include/global.fieldmap.h:235), map-local plus
 // `MAP_OFFSET` (include/fieldmap.h:18), as upstream keeps it against
 // `SaveBlock1::pos`. Written from `pos` with the elevation pair, so a writer
 // that moves `pos` but preserves the entry leaves the two disagreeing.
-const OBJECT_EVENT_CURRENT_COORDS_OFFSET: usize = 0x10;
+pub(super) const OBJECT_EVENT_CURRENT_COORDS_OFFSET: usize = 0x10;
 const PLAYER_OBJECT_EVENT_COORDS_OFFSET: usize = OBJECT_EVENTS_OFFSET
     + PLAYER_OBJECT_EVENT_INDEX * OBJECT_EVENT_LEN
     + OBJECT_EVENT_CURRENT_COORDS_OFFSET;
-const MAP_OFFSET: i16 = 7;
+pub(super) const MAP_OFFSET: i16 = 7;
 // `ObjectEvent::initialCoords` (include/global.fieldmap.h:234): four bytes
 // the model never reads and an earlier port writer never touched, reused to hold
 // the save counter of the write that stored the pair. Every writer advances
 // the counter, so a save by a build that does not stamp it leaves a stale one.
-const OBJECT_EVENT_INITIAL_COORDS_OFFSET: usize = 0x0C;
+pub(super) const OBJECT_EVENT_INITIAL_COORDS_OFFSET: usize = 0x0C;
 const PLAYER_OBJECT_EVENT_GENERATION_OFFSET: usize = OBJECT_EVENTS_OFFSET
     + PLAYER_OBJECT_EVENT_INDEX * OBJECT_EVENT_LEN
     + OBJECT_EVENT_INITIAL_COORDS_OFFSET;
-const DIRECTION_NIBBLE_MASK: u8 = 0x0F;
-const MOVEMENT_DIRECTION_SHIFT: u32 = 4;
+pub(super) const DIRECTION_NIBBLE_MASK: u8 = 0x0F;
+pub(super) const MOVEMENT_DIRECTION_SHIFT: u32 = 4;
 const SERIALIZED_U16_LEN: usize = std::mem::size_of::<u16>();
 const SERIALIZED_U32_LEN: usize = std::mem::size_of::<u32>();
 const SAVE_BLOCK1_FULL_SECTOR_COUNT: usize = 3;
@@ -222,9 +228,9 @@ fn object_event_coords(pos: Coords16) -> Coords16 {
 impl Coords16 {
     const X_OFFSET: usize = 0;
     const Y_OFFSET: usize = Self::X_OFFSET + SERIALIZED_U16_LEN;
-    const LEN: usize = Self::Y_OFFSET + SERIALIZED_U16_LEN;
+    pub(super) const LEN: usize = Self::Y_OFFSET + SERIALIZED_U16_LEN;
 
-    fn to_bytes(self) -> [u8; Self::LEN] {
+    pub(super) fn to_bytes(self) -> [u8; Self::LEN] {
         let mut out = [0u8; Self::LEN];
         out[Self::X_OFFSET..Self::X_OFFSET + SERIALIZED_U16_LEN]
             .copy_from_slice(&self.x.to_le_bytes());
@@ -688,8 +694,14 @@ pub struct SaveBlock1 {
     pub event_data: EventData,
     /// Saved directions from the player object entry.
     pub player_object_event: SavedObjectEvent,
+    /// The active non-player objects saved in `objectEvents` slots 1 to 15
+    /// ([`SavedNpcObjects`]); `None` when the save holds no snapshot of this port's
+    /// (a legacy or foreign write), so the map's templates are seeded instead.
+    pub npc_objects: Option<SavedNpcObjects>,
     /// Plaintext `gameStats` counters.
     pub game_stats: GameStats,
+    /// `mail`: six party slots, then the PC mailbox's ten (see [`super::mail`]).
+    pub mail: [Mail; MAIL_COUNT],
 }
 
 impl Default for SaveBlock1 {
@@ -707,7 +719,9 @@ impl Default for SaveBlock1 {
             bag: Bag::default(),
             event_data: EventData::default(),
             player_object_event: SavedObjectEvent::default(),
+            npc_objects: None,
             game_stats: GameStats::default(),
+            mail: [Mail::default(); MAIL_COUNT],
         }
     }
 }
@@ -720,6 +734,7 @@ impl SaveBlock1 {
             bytes[PLAYER_OBJECT_EVENT_GENERATION_OFFSET..][..SERIALIZED_U32_LEN]
                 .copy_from_slice(&counter.to_le_bytes());
         }
+        SavedNpcObjects::stamp(self.npc_objects.as_ref(), bytes, counter);
     }
 
     /// Withdraws trust in a marked saved elevation pair unless the stamp in
@@ -733,6 +748,9 @@ impl SaveBlock1 {
         let marked = bytes[PLAYER_OBJECT_EVENT_MARKER_OFFSET] & OBJECT_EVENT_MARKER_BIT != 0;
         if marked && read_u32(bytes, PLAYER_OBJECT_EVENT_GENERATION_OFFSET) != counter {
             self.player_object_event.active = false;
+        }
+        if SavedNpcObjects::is_stale(bytes, counter) {
+            self.npc_objects = None;
         }
     }
 
@@ -780,6 +798,10 @@ impl SaveBlock1 {
         }
         base[GAME_STATS_OFFSET..GAME_STATS_OFFSET + GameStats::LEN]
             .copy_from_slice(&self.game_stats.to_bytes(encryption_key));
+        for (index, mail) in self.mail.iter().enumerate() {
+            let offset = MAIL_OFFSET + index * Mail::LEN;
+            base[offset..offset + Mail::LEN].copy_from_slice(&mail.to_bytes());
+        }
         base[PLAYER_OBJECT_EVENT_DIRECTIONS_OFFSET] = self.player_object_event.to_direction_byte();
         base[PLAYER_OBJECT_EVENT_ELEVATIONS_OFFSET] = self.player_object_event.to_elevation_byte();
         // Only bit 0 is modeled; the byte's other bitfields stay as loaded.
@@ -793,6 +815,7 @@ impl SaveBlock1 {
             base[PLAYER_OBJECT_EVENT_COORDS_OFFSET..][..Coords16::LEN]
                 .copy_from_slice(&object_event_coords(self.pos).to_bytes());
         }
+        SavedNpcObjects::patch(self.npc_objects.as_ref(), base);
     }
 
     /// Decodes modeled fields and decrypts money, coins and bag quantities.
@@ -820,6 +843,12 @@ impl SaveBlock1 {
             *value = read_u16(bytes, VARS_OFFSET + index * SERIALIZED_U16_LEN);
         }
 
+        let mail = std::array::from_fn(|index| {
+            let offset = MAIL_OFFSET + index * Mail::LEN;
+            let mut raw = [0u8; Mail::LEN];
+            raw.copy_from_slice(&bytes[offset..offset + Mail::LEN]);
+            Mail::from_bytes(&raw)
+        });
         let pos = Coords16::from_bytes(&bytes[POSITION_OFFSET..POSITION_OFFSET + Coords16::LEN]);
         Ok(Self {
             pos,
@@ -848,6 +877,8 @@ impl SaveBlock1 {
             )
             .with_elevation_byte(bytes[PLAYER_OBJECT_EVENT_ELEVATIONS_OFFSET])
             .with_active(trusted_player_object(bytes, pos)),
+            npc_objects: SavedNpcObjects::from_bytes(bytes),
+            mail,
         })
     }
 }
@@ -911,7 +942,7 @@ fn write_warp(out: &mut [u8], offset: usize, warp: WarpData) {
         .copy_from_slice(&bytes[WarpData::Y_OFFSET..WarpData::Y_OFFSET + SERIALIZED_U16_LEN]);
 }
 
-fn read_i16(bytes: &[u8], offset: usize) -> i16 {
+pub(super) fn read_i16(bytes: &[u8], offset: usize) -> i16 {
     i16::from_le_bytes([bytes[offset], bytes[offset + 1]])
 }
 
@@ -927,7 +958,7 @@ fn read_u16(bytes: &[u8], offset: usize) -> u16 {
     u16::from_le_bytes([bytes[offset], bytes[offset + 1]])
 }
 
-fn read_u32(bytes: &[u8], offset: usize) -> u32 {
+pub(super) fn read_u32(bytes: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes([
         bytes[offset],
         bytes[offset + 1],
@@ -1444,9 +1475,12 @@ mod tests {
                 block.patch_bytes(base, key);
             },
             // The player object's first byte shares `active` (bit 0) with
-            // unmodeled bitfields, which patching preserves.
+            // unmodeled bitfields, which patching preserves. The first non-player
+            // object's third bitfield byte likewise shares the snapshot marker
+            // (`npc_objects`' tests check it, and its sibling bits, at bit level).
             &[
                 PLAYER_OBJECT_EVENT_ACTIVE_OFFSET,
+                PLAYER_OBJECT_EVENT_ACTIVE_OFFSET + OBJECT_EVENT_LEN + 0x03,
                 PLAYER_OBJECT_EVENT_MARKER_OFFSET,
                 PLAYER_OBJECT_EVENT_COORDS_OFFSET,
                 PLAYER_OBJECT_EVENT_COORDS_OFFSET + 1,
@@ -1658,9 +1692,13 @@ mod tests {
             .event_data
             .var_set(event_data::VARS_END, 0xBEEF)
             .unwrap();
+        block.mail[0] = sample_mail(1);
+        block.mail[MAIL_COUNT - 1] = sample_mail(2);
 
         let bytes = block.to_bytes(key);
         assert_eq!(bytes.len(), 0x3D88);
+        assert_eq!(&bytes[0x2BE0..0x2BE0 + 0x24], &sample_mail(1).to_bytes());
+        assert_eq!(&bytes[0x2E20 - 0x24..0x2E20], &sample_mail(2).to_bytes());
         assert_eq!(&bytes[0x00..0x04], &block.pos.to_bytes());
         assert_eq!(&bytes[0x04..0x0C], &block.location.to_bytes());
         assert_eq!(&bytes[0x0C..0x14], &block.continue_game_warp.to_bytes());
@@ -1707,6 +1745,47 @@ mod tests {
             Ok(0xBEEF)
         );
         assert_eq!(restored.player_object_event, block.player_object_event);
+        assert_eq!(restored.mail, block.mail);
+    }
+
+    fn sample_mail(seed: u8) -> Mail {
+        Mail {
+            words: [u16::from(seed) << 8 | 0x34; 9],
+            player_name: [seed; 8],
+            trainer_id: [seed + 1; 4],
+            species: 0x0100 + u16::from(seed),
+            item_id: ItemId::ORANGE_MAIL,
+            padding: [seed + 2, seed + 3],
+        }
+    }
+
+    #[test]
+    fn patching_the_mail_array_leaves_its_neighbours_alone() {
+        let key = 0xA1B2_C3D4;
+        let mut block = SaveBlock1::default();
+        block.mail[3] = sample_mail(7);
+        let mut base = [0x5A_u8; SaveBlock1::PAYLOAD_LEN];
+        block.patch_bytes(&mut base, key);
+        assert_eq!(base[0x2BDF], 0x5A, "easyChatBattleLost's last byte");
+        assert_eq!(base[0x2E20], 0x5A, "unlockedTrendySayings");
+        assert_eq!(
+            &base[0x2BE0 + 3 * 0x24..0x2BE0 + 4 * 0x24],
+            &sample_mail(7).to_bytes()
+        );
+        assert_eq!(
+            SaveBlock1::from_bytes(&base, key).unwrap().mail[3],
+            sample_mail(7)
+        );
+    }
+
+    #[test]
+    fn a_zeroed_mail_region_loads_as_sixteen_empty_slots() {
+        let block = SaveBlock1::from_bytes(&[0; SaveBlock1::PAYLOAD_LEN], 0).unwrap();
+        assert!(block.mail.iter().all(Mail::is_empty));
+        assert_eq!(
+            block.mail[0].words, [0; 9],
+            "loaded zeros are not rewritten"
+        );
     }
 
     #[test]
