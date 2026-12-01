@@ -540,12 +540,13 @@ fn retained_cadence(
         .map(|&(sample, _)| sample)
 }
 
-/// Whether a usable callback ended inside the submitted advance `(from, to]`
-/// that a `usable_through` mark describes: only a mark within the span proves
-/// it. A mark past `to` belongs to a callback still in flight, whose frames
-/// have not landed, so it says nothing about the callbacks already submitted.
-fn usable_callback_in_span(from: u64, to: u64, usable_through: u64) -> bool {
-    from < usable_through && usable_through <= to
+/// Whether a usable callback ended inside the submitted advance from `from`
+/// to a snapshot's `submitted_frames`: a `usable_through` mark above `from`
+/// proves it. A snapshot comes from one completed callback, so the mark never
+/// exceeds the submitted total (see `PlaybackProgress::usable_through_frames`)
+/// and the advance's end needs no check.
+fn usable_callback_in_span(from: u64, usable_through: u64) -> bool {
+    from < usable_through
 }
 
 /// Wait, within `policy`, for the device's measured playback position (see
@@ -564,12 +565,13 @@ fn usable_callback_in_span(from: u64, to: u64, usable_through: u64) -> bool {
 ///   advance discards the evidence before it; the frames after its mark count.
 /// - Live callbacks: stale evidence spanning `derived_tail / 4` (or, before any
 ///   stall, one advance covering that much), and the latest advance within the
-///   longest recent cadence sample (see [`CADENCE_WINDOW`]) plus two polls. A sample is `gap.max(played)`, except a stall, which
-///   samples only `played`, restarts the evidence, and restarts the tail.
-/// - Tail finish: only while callbacks are live, once the tail has elapsed, the
-///   latest due across usable readings (see [`reading_due`]) has passed, and no
-///   callback is in flight. Past `policy.max_wait` it finishes only if it was
-///   due by the deadline, else times out.
+///   longest recent cadence sample (see [`CADENCE_WINDOW`]) plus two polls. A
+///   sample is `gap.max(played)`, except a stall, which samples only `played`,
+///   restarts the evidence, and restarts the tail.
+/// - Tail finish: only while callbacks are live, once the tail has elapsed and
+///   the latest due across usable readings (see [`reading_due`]) has passed.
+///   Past `policy.max_wait` it finishes only if it was due by the deadline,
+///   else times out.
 /// - Overshoot: the deadline is checked after each `sleep` returns, so the hold
 ///   can exceed `max_wait` by one sleep's actual duration, which
 ///   `std::thread::sleep` only bounds from below.
@@ -768,20 +770,16 @@ impl MeasuredTail {
             return Some(self.target_reached(sounded, usable_reading, current));
         }
         self.note_reading(usable_reading);
-        // A mark past the submitted total is a callback in flight, proving
-        // nothing about the frames submitted; once they land it discards the
-        // pending stale evidence.
-        let in_flight = usable_through > submitted;
         if self
             .last_submitted
-            .is_some_and(|prev| usable_callback_in_span(prev, submitted, usable_through))
+            .is_some_and(|prev| usable_callback_in_span(prev, usable_through))
         {
             self.stale.clear();
         }
-        let pause_sample = self.note_advance(submitted, usable_through, in_flight, current);
+        let pause_sample = self.note_advance(submitted, usable_through, current);
         self.polls.record(current);
         self.last_submitted = Some(submitted);
-        self.decide(sounded, in_flight, pause_sample, current)
+        self.decide(sounded, pause_sample, current)
     }
 
     /// The outcome of a poll that sees the target sounded. A poll past the
@@ -830,7 +828,6 @@ impl MeasuredTail {
         &mut self,
         submitted: u64,
         usable_through: u64,
-        in_flight: bool,
         current: Instant,
     ) -> Option<Duration> {
         let previous = self.last_submitted.filter(|&last| submitted > last)?;
@@ -892,7 +889,7 @@ impl MeasuredTail {
         // from callbacks after the last usable one: stale evidence, even
         // when one late poll folds a usable callback in ahead of them.
         let stale_frames = submitted.saturating_sub(previous.max(usable_through));
-        if stale_frames > 0 && !in_flight {
+        if stale_frames > 0 {
             self.stale.record(at, frames_duration(stale_frames, rate));
         }
         pause_sample
@@ -902,7 +899,6 @@ impl MeasuredTail {
     fn decide(
         &self,
         sounded: u64,
-        in_flight: bool,
         pause_sample: Option<Duration>,
         current: Instant,
     ) -> Option<Result<(), DrainError>> {
@@ -916,9 +912,9 @@ impl MeasuredTail {
         // The tail runs from `started` or from the resumption after a stall;
         // a usable reading does not restart it, so a valid-then-stale device
         // keeps its budget, but the finish waits for the latest playback any
-        // usable reading still owed. A callback in flight vetoes the finish.
+        // usable reading still owed.
         let tail_due = (self.tail_started + self.derived_tail).max(self.measured_due);
-        let stale_tail_elapsed = !in_flight && callbacks_alive && current >= tail_due;
+        let stale_tail_elapsed = callbacks_alive && current >= tail_due;
         if current >= self.deadline {
             // The first poll at or past the deadline is the last: the tail may
             // finish it only if it could have elapsed within the budget.

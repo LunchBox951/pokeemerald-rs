@@ -94,6 +94,11 @@ fn progress_started(
     observed_at: Instant,
     startup_delay_frames: u64,
 ) -> PlaybackProgress {
+    assert!(
+        usable_through_frames <= submitted_frames,
+        "`PlaybackProgress` never publishes a usable mark ({usable_through_frames}) past the \
+         submitted frames ({submitted_frames}): see `usable_through_frames`"
+    );
     PlaybackProgress {
         submitted_frames,
         sounded_frames,
