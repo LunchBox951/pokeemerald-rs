@@ -1,5 +1,6 @@
 //! Parser for `sound/cry_tables.inc`: the normal and reverse `cry` record lists.
 
+use super::super::sample_definitions::code_of;
 use super::LineError;
 
 const NORMAL_LABEL: &str = "gCryTable";
@@ -18,11 +19,6 @@ pub(super) struct RawCryTables {
 enum Table {
     Normal,
     Reverse,
-}
-
-/// Strips a trailing `@` comment and surrounding whitespace.
-pub(super) fn code_of(line: &str) -> &str {
-    line.split('@').next().unwrap_or_default().trim()
 }
 
 /// Whether `symbol` is a plain `Cry_*` identifier.

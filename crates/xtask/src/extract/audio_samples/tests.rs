@@ -370,6 +370,26 @@ fn a_definition_outside_the_sample_directory_fails_closed() {
     ));
 }
 
+#[test]
+fn a_malformed_definition_in_either_file_is_refused_at_its_line() {
+    for (name, file) in [
+        ("unquoted-direct", "sound/direct_sound_data.inc"),
+        ("unquoted-wave", "sound/programmable_wave_data.inc"),
+    ] {
+        let root = scratch_checkout(name, &[], &[]);
+        std::fs::write(root.join(file), "A::\n\t.incbin x.bin\n").unwrap();
+        let result = extract_audio_samples(&root, &ids(&[]), &mut PackWriter::new());
+        std::fs::remove_dir_all(&root).unwrap();
+
+        let Err(ExtractError::SampleDefinitions { path, line, detail }) = result else {
+            panic!("{file}: not a sample definitions error");
+        };
+        assert_eq!(path, root.join(file));
+        assert_eq!(line, 2);
+        assert_eq!(detail, "`.incbin` takes one quoted path");
+    }
+}
+
 /// The expected bytes are literals, so these tests pin the extracted
 /// payload bytes independently of `assets`' encoder.
 #[test]
