@@ -2,6 +2,7 @@ use super::{
     encode_direct_sound, encode_programmable_wave, extract_audio_samples, read_file, wav,
     ExtractError, SampleSource, WavSample, PROGRAMMABLE_WAVE_SIZE,
 };
+use crate::extract::owned_fixture::OwnedDir;
 use assets::{AudioError, DirectSoundSample, ProgrammableWave, Sample};
 use pack_format::PackWriter;
 use std::collections::BTreeSet;
@@ -90,17 +91,24 @@ fn ids(list: &[&str]) -> BTreeSet<String> {
 }
 
 /// A checkout whose `direct_sound_data.inc` and `programmable_wave_data.inc` hold the given
-/// `(label, incbin path)` pairs and nothing else.
+/// `(label, incbin path)` pairs and nothing else. The directory is claimed exclusively under
+/// the system temp directory and removed, with only what it holds, when the returned guard drops.
 fn scratch_checkout(
     name: &str,
     direct_sound: &[(&str, &str)],
     programmable_wave: &[(&str, &str)],
-) -> std::path::PathBuf {
-    let root = std::env::temp_dir().join(format!(
-        "pokeemerald-rs-audio-samples-{name}-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&root);
+) -> OwnedDir {
+    scratch_checkout_in(&std::env::temp_dir(), name, direct_sound, programmable_wave)
+}
+
+fn scratch_checkout_in(
+    base: &std::path::Path,
+    name: &str,
+    direct_sound: &[(&str, &str)],
+    programmable_wave: &[(&str, &str)],
+) -> OwnedDir {
+    let owned = OwnedDir::create_in(base, &format!("pokeemerald-rs-audio-samples-{name}")).unwrap();
+    let root = owned.path();
     std::fs::create_dir_all(root.join("sound/direct_sound_samples")).unwrap();
     std::fs::create_dir_all(root.join("sound/programmable_wave_samples")).unwrap();
     let definitions = |entries: &[(&str, &str)]| {
@@ -120,7 +128,39 @@ fn scratch_checkout(
         definitions(programmable_wave),
     )
     .unwrap();
-    root
+    owned
+}
+
+#[test]
+fn a_scratch_checkout_claims_its_own_name_and_removes_only_what_it_made() {
+    let base = OwnedDir::create("pokeemerald-rs-audio-samples-base").unwrap();
+    // Someone else's populated directory sits at the label-and-PID name.
+    let planted = base.path().join(format!(
+        "pokeemerald-rs-audio-samples-occupied-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir(&planted).unwrap();
+    std::fs::write(planted.join("sentinel"), b"someone else's file").unwrap();
+
+    let first = scratch_checkout_in(base.path(), "occupied", &[], &[]);
+    let first_path = first.path().to_path_buf();
+    assert_ne!(first_path, planted);
+    let marker = first_path.join("marker");
+    std::fs::write(&marker, b"first fixture").unwrap();
+
+    // A second claim of the same label finds the first fixture's name taken.
+    let second = scratch_checkout_in(base.path(), "occupied", &[], &[]);
+    assert_ne!(second.path(), first_path);
+    drop(second);
+    assert_eq!(std::fs::read(&marker).unwrap(), b"first fixture");
+    assert!(first_path.join("sound/direct_sound_data.inc").is_file());
+
+    drop(first);
+    assert!(!first_path.exists(), "the fixture left its own tree behind");
+    assert_eq!(
+        std::fs::read(planted.join("sentinel")).unwrap(),
+        b"someone else's file"
+    );
 }
 
 #[test]
@@ -216,7 +256,7 @@ const WAVE_07: (&str, &str) = (
 
 #[test]
 fn extraction_emits_exactly_the_requested_samples() {
-    let root = scratch_checkout(
+    let owned = scratch_checkout(
         "exact",
         &[],
         &[
@@ -227,6 +267,7 @@ fn extraction_emits_exactly_the_requested_samples() {
             ),
         ],
     );
+    let root = owned.path();
     for file in ["07", "08"] {
         std::fs::write(
             root.join(format!("sound/programmable_wave_samples/{file}.pcm")),
@@ -236,8 +277,7 @@ fn extraction_emits_exactly_the_requested_samples() {
     }
     let mut writer = PackWriter::new();
     let requested = ids(&["audio/sample/programmable-wave/07"]);
-    let result = extract_audio_samples(&root, &requested, &mut writer);
-    std::fs::remove_dir_all(&root).unwrap();
+    let result = extract_audio_samples(root, &requested, &mut writer);
 
     result.unwrap();
     assert_eq!(writer.len(), 1);
@@ -245,7 +285,7 @@ fn extraction_emits_exactly_the_requested_samples() {
 
 #[test]
 fn a_symbol_reads_the_source_its_definition_binds_not_one_named_for_it() {
-    let root = scratch_checkout(
+    let owned = scratch_checkout(
         "bound",
         &[(
             "DirectSoundWaveData_unknown_1",
@@ -253,12 +293,12 @@ fn a_symbol_reads_the_source_its_definition_binds_not_one_named_for_it() {
         )],
         &[],
     );
+    let root = owned.path();
     let result = extract_audio_samples(
-        &root,
+        root,
         &ids(&["audio/sample/direct-sound/unknown_1"]),
         &mut PackWriter::new(),
     );
-    std::fs::remove_dir_all(&root).unwrap();
 
     let Err(ExtractError::ReadFailed(path, _)) = result else {
         panic!("expected an unreadable source, got {result:?}");
@@ -271,7 +311,7 @@ fn a_symbol_reads_the_source_its_definition_binds_not_one_named_for_it() {
 
 #[test]
 fn a_missing_requested_sample_source_or_definition_fails_closed() {
-    let root = scratch_checkout(
+    let owned = scratch_checkout(
         "missing",
         &[(
             "DirectSoundWaveData_ghost",
@@ -279,23 +319,23 @@ fn a_missing_requested_sample_source_or_definition_fails_closed() {
         )],
         &[WAVE_07],
     );
+    let root = owned.path();
     let mut writer = PackWriter::new();
     let direct = extract_audio_samples(
-        &root,
+        root,
         &ids(&["audio/sample/direct-sound/ghost"]),
         &mut writer,
     );
     let wave = extract_audio_samples(
-        &root,
+        root,
         &ids(&["audio/sample/programmable-wave/07"]),
         &mut writer,
     );
     let undefined = extract_audio_samples(
-        &root,
+        root,
         &ids(&["audio/sample/programmable-wave/09"]),
         &mut writer,
     );
-    std::fs::remove_dir_all(&root).unwrap();
 
     assert!(matches!(direct, Err(ExtractError::ReadFailed(..))));
     assert!(matches!(wave, Err(ExtractError::ReadFailed(..))));
@@ -307,7 +347,7 @@ fn a_missing_requested_sample_source_or_definition_fails_closed() {
 
 #[test]
 fn an_invalid_requested_wave_or_id_fails_closed() {
-    let root = scratch_checkout(
+    let owned = scratch_checkout(
         "invalid",
         &[(
             "DirectSoundWaveData_junk",
@@ -318,6 +358,7 @@ fn an_invalid_requested_wave_or_id_fails_closed() {
             "sound/programmable_wave_samples/04.pcm",
         )],
     );
+    let root = owned.path();
     std::fs::write(
         root.join("sound/programmable_wave_samples/04.pcm"),
         [0u8; 15],
@@ -330,17 +371,13 @@ fn an_invalid_requested_wave_or_id_fails_closed() {
     .unwrap();
     let mut writer = PackWriter::new();
     let short_wave = extract_audio_samples(
-        &root,
+        root,
         &ids(&["audio/sample/programmable-wave/04"]),
         &mut writer,
     );
-    let junk_wav = extract_audio_samples(
-        &root,
-        &ids(&["audio/sample/direct-sound/junk"]),
-        &mut writer,
-    );
-    let bad_id = extract_audio_samples(&root, &ids(&["audio/sample/other/x"]), &mut writer);
-    std::fs::remove_dir_all(&root).unwrap();
+    let junk_wav =
+        extract_audio_samples(root, &ids(&["audio/sample/direct-sound/junk"]), &mut writer);
+    let bad_id = extract_audio_samples(root, &ids(&["audio/sample/other/x"]), &mut writer);
 
     assert!(matches!(
         short_wave,
@@ -352,17 +389,17 @@ fn an_invalid_requested_wave_or_id_fails_closed() {
 
 #[test]
 fn a_definition_outside_the_sample_directory_fails_closed() {
-    let root = scratch_checkout(
+    let owned = scratch_checkout(
         "escape",
         &[("DirectSoundWaveData_out", "sound/elsewhere/out.bin")],
         &[],
     );
+    let root = owned.path();
     let result = extract_audio_samples(
-        &root,
+        root,
         &ids(&["audio/sample/direct-sound/out"]),
         &mut PackWriter::new(),
     );
-    std::fs::remove_dir_all(&root).unwrap();
 
     assert!(matches!(
         result,
