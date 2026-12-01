@@ -30,7 +30,7 @@ use crate::secondary::{
 };
 use crate::stat_change::{
     is_stat_change_effect, resolve_stat_change_move, set_stage, stage_of, ChangedStat,
-    StatChangeDirection, StatChangeOutcome,
+    StatChangeDirection, StatChangeEffect, StatChangeOutcome,
 };
 use crate::stat_stage::StatStage;
 use crate::status1::Status1;
@@ -624,9 +624,10 @@ impl Battle {
                 self.push_type_effectiveness(attacker_is_player, move_id, events);
                 // `seteffectwithchance` precedes `tryfaintmon`
                 // (`data/battle_scripts_1.s:265`-`:266`), but `SetMoveEffect`
-                // leads with an `hp == 0` guard
-                // (`battle_script_commands.c:2261`-`:2264`), shared by every
-                // arm the trampoline can reach.
+                // leads with an `hp == 0` guard on the effect battler
+                // (`battle_script_commands.c:2261`-`:2264`): the target for
+                // every arm but a user-side stat change, which reads the
+                // attacker and so still lands on a knockout.
                 let poisoned_synchronize_holder = self.apply_hit_secondary_effect(
                     attacker_is_player,
                     move_id,
@@ -654,9 +655,9 @@ impl Battle {
     }
 
     /// The secondary effect of a landed hit, applied to a target that survived
-    /// it. `SetMoveEffect` leads with an `hp == 0` guard
-    /// (`battle_script_commands.c:2261`-`:2264`), shared by every arm the
-    /// trampoline can reach. Returns whether a Synchronize holder was poisoned,
+    /// it, or to the surviving attacker for a user-side stat change.
+    /// `SetMoveEffect` leads with an `hp == 0` guard on the effect battler
+    /// (`battle_script_commands.c:2261`-`:2264`). Returns whether a Synchronize holder was poisoned,
     /// which [`Self::reflect_synchronize_poison`] settles after the target's
     /// own faint check.
     fn apply_hit_secondary_effect(
@@ -718,6 +719,9 @@ impl Battle {
                     self.apply_secondary_stat_drop(attacker_is_player, move_id, stat, events);
                 }
             }
+            SecondaryApplication::UserStatChange(change) => {
+                self.apply_secondary_user_stat_change(attacker_is_player, move_id, change, events);
+            }
             SecondaryApplication::Burn => {
                 self.apply_secondary_burn(attacker_is_player, move_id, events);
             }
@@ -760,6 +764,50 @@ impl Battle {
             stat,
             new_stage,
             magnitude: 1,
+        });
+    }
+
+    /// `MOVE_EFFECT_*_PLUS_1 | MOVE_EFFECT_AFFECTS_USER` as a secondary effect:
+    /// `change` applied to the *attacker*, the effect battler
+    /// (`battle_script_commands.c:2240-2251,2644-2664`).
+    ///
+    /// The `hp == 0` guard (`:2261-2264`) reads that user, not the target, so
+    /// a hit that knocks the target out still raises the user; the target's
+    /// stages, abilities and faint state are never read. A stage already at
+    /// the cap is left alone with no message, because `ChangeStatBuffs` runs
+    /// with `flags == 0` and returns before `BattleScript_StatUp`
+    /// (`:2651-2663,7062-7095`).
+    ///
+    /// Only a raise is reported (as [`BattleEvent::StatRose`]); the
+    /// [`crate::secondary`] table holds no self-lowering row, since a
+    /// self-lowering effect is certain and has its own guards and event.
+    fn apply_secondary_user_stat_change(
+        &mut self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        change: StatChangeEffect,
+        events: &mut Vec<BattleEvent>,
+    ) {
+        if change.direction != StatChangeDirection::Raise {
+            return;
+        }
+        let user = if attacker_is_player {
+            &mut self.player
+        } else {
+            &mut self.enemy
+        };
+        let current_stage = stage_of(user, change.stat);
+        if user.is_fainted() || current_stage == change.cap() {
+            return;
+        }
+        let new_stage = current_stage.saturating_add(change.delta());
+        set_stage(user, change.stat, new_stage);
+        events.push(BattleEvent::StatRose {
+            by_player: attacker_is_player,
+            move_id,
+            stat: change.stat,
+            new_stage,
+            magnitude: change.magnitude.get(),
         });
     }
 
@@ -1329,7 +1377,7 @@ mod pipeline_agreement_tests {
         (
             &[
                 0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 55, 56, 61, 63, 64, 68, 69, 70, 71, 73, 74,
-                76, 78, 96, 101, 103, 110, 125, 131, 141, 150, 163,
+                76, 78, 96, 101, 103, 110, 125, 131, 138, 141, 150, 163,
             ],
             MovePipeline::OrdinaryHit,
         ),

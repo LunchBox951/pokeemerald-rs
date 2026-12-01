@@ -20,8 +20,9 @@
 //! `STATUS1_BURN` case, `:2341-2379`), [`EFFECT_ATTACK_DOWN_HIT`] (its
 //! `MOVE_EFFECT_ATK_MINUS_1` sibling), [`EFFECT_SPECIAL_ATTACK_DOWN_HIT`]
 //! (its `MOVE_EFFECT_SP_ATK_MINUS_1` sibling), [`EFFECT_DEFENSE_DOWN_HIT`]
-//! (its `MOVE_EFFECT_DEF_MINUS_1` sibling) and the two flinch wrappers are
-//! the ported trampolines.
+//! (its `MOVE_EFFECT_DEF_MINUS_1` sibling), [`EFFECT_DEFENSE_UP_HIT`] (the
+//! user-side `MOVE_EFFECT_DEF_PLUS_1 | MOVE_EFFECT_AFFECTS_USER` case,
+//! `:2644-2664`) and the two flinch wrappers are the ported trampolines.
 
 use assets::{AbilityId, Effectiveness, MoveEffect, MoveId, Type};
 
@@ -30,7 +31,7 @@ use crate::dex::Dex;
 use crate::error::BattleError;
 use crate::leech_seed::is_leech_seed_effect;
 use crate::pokemon::BattlePokemon;
-use crate::stat_change::ChangedStat;
+use crate::stat_change::{ChangedStat, StatChangeDirection, StatChangeEffect, StatChangeMagnitude};
 
 /// Move effect shared by Poison Sting, Smog, Sludge, and Sludge Bomb.
 pub const EFFECT_POISON_HIT: MoveEffect = MoveEffect::POISON_HIT;
@@ -42,6 +43,8 @@ pub const EFFECT_ATTACK_DOWN_HIT: MoveEffect = MoveEffect::ATTACK_DOWN_HIT;
 pub const EFFECT_SPECIAL_ATTACK_DOWN_HIT: MoveEffect = MoveEffect::SPECIAL_ATTACK_DOWN_HIT;
 /// Move effect shared by Acid, Iron Tail, Rock Smash and Crush Claw.
 pub const EFFECT_DEFENSE_DOWN_HIT: MoveEffect = MoveEffect::DEFENSE_DOWN_HIT;
+/// Move effect of Steel Wing: a chance to raise the *user's* Defense.
+pub const EFFECT_DEFENSE_UP_HIT: MoveEffect = MoveEffect::DEFENSE_UP_HIT;
 /// Move effect shared by Mud-Slap and Octazooka.
 pub const EFFECT_ACCURACY_DOWN_HIT: MoveEffect = MoveEffect::ACCURACY_DOWN_HIT;
 /// Move effect shared by Confusion and Psybeam.
@@ -209,6 +212,40 @@ const STAT_DROP_HITS: [StatDropHit; 5] = [
 
 fn stat_drop_hit(effect: MoveEffect) -> Option<&'static StatDropHit> {
     STAT_DROP_HITS.iter().find(|row| row.effect == effect)
+}
+
+/// One [`SECONDARY_TRAMPOLINES`] entry whose secondary raises a stat of the
+/// *user* (`MOVE_EFFECT_AFFECTS_USER | MOVE_EFFECT_*_PLUS_1`,
+/// `battle_script_commands.c:2240-2251,2644-2664`).
+///
+/// Kept apart from the target-side [`STAT_DROP_HITS`]: their guards read the
+/// defender inside `ChangeStatBuffs`'s decrease branch (`:6987-7037`) and
+/// never apply to a rise on the user. Every row must raise, because
+/// `Battle::apply_hit_secondary_effect` reports it as `BattleEvent::StatRose`.
+pub(crate) struct UserStatHit {
+    pub(crate) effect: MoveEffect,
+    pub(crate) change: StatChangeEffect,
+}
+
+pub(crate) const USER_STAT_HITS: [UserStatHit; 1] = [UserStatHit {
+    effect: EFFECT_DEFENSE_UP_HIT,
+    change: StatChangeEffect {
+        stat: ChangedStat::Defense,
+        magnitude: StatChangeMagnitude::One,
+        direction: StatChangeDirection::Raise,
+    },
+}];
+
+fn user_stat_hit(effect: MoveEffect) -> Option<&'static UserStatHit> {
+    USER_STAT_HITS.iter().find(|row| row.effect == effect)
+}
+
+/// Returns whether `effect` is [`EFFECT_DEFENSE_UP_HIT`], the
+/// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves as a
+/// raise of the user's Defense.
+#[must_use]
+pub fn is_defense_up_hit_effect(effect: MoveEffect) -> bool {
+    effect == EFFECT_DEFENSE_UP_HIT
 }
 
 /// Returns whether `effect` is [`EFFECT_ATTACK_DOWN_HIT`], a
@@ -559,6 +596,10 @@ pub fn ensure_admissible(
         stat_drop_can_land(row.stat, defender)
     } else if is_confuse_hit_effect(mv.effect) {
         confuse_hit_could_ever_land(defender)
+    } else if user_stat_hit(mv.effect).is_some() {
+        // A user-side rise reads no defender ability, so it can always land;
+        // only the doubled chance is unported.
+        true
     } else if is_flinch_hit_effect(mv.effect) {
         // The defender's current ability is read, so a Trace copy of Shield
         // Dust or Inner Focus counts and the Trace projection screen covers
@@ -677,6 +718,13 @@ pub enum SecondaryApplication {
     /// Accuracy only, so neither stops this drop
     /// (`battle_script_commands.c:6987-7037`).
     DefenseDown,
+    /// The caller must apply the stat change to the *user*, not the defender:
+    /// the effect battler of `MOVE_EFFECT_AFFECTS_USER`
+    /// (`battle_script_commands.c:2240-2251`). The target's abilities,
+    /// Substitute and faint state are irrelevant; the user's own `hp == 0`
+    /// guard (`:2261-2264`) and the stage cap (a capped rise is silent,
+    /// `:2651-2663,7062-7095`) are the caller's checks.
+    UserStatChange(StatChangeEffect),
 }
 
 impl SecondaryApplication {
@@ -704,8 +752,8 @@ impl SecondaryApplication {
 /// trampoline effect other than [`EFFECT_POISON_HIT`], [`EFFECT_CONFUSE_HIT`],
 /// [`EFFECT_SPEED_DOWN_HIT`], [`EFFECT_ACCURACY_DOWN_HIT`],
 /// [`EFFECT_ATTACK_DOWN_HIT`], [`EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
-/// [`EFFECT_DEFENSE_DOWN_HIT`], [`EFFECT_THAW_HIT`], [`MoveEffect::FLINCH_HIT`]
-/// or [`MoveEffect::FLINCH_MINIMIZE_HIT`], or
+/// [`EFFECT_DEFENSE_DOWN_HIT`], [`EFFECT_DEFENSE_UP_HIT`], [`EFFECT_THAW_HIT`],
+/// [`MoveEffect::FLINCH_HIT`] or [`MoveEffect::FLINCH_MINIMIZE_HIT`], or
 /// Struggle's certain recoil effect, would apply,
 /// or [`BattleError::UnsupportedMoveType`] for an [`EFFECT_POISON_HIT`] move
 /// whose type cannot participate in battle calculations; either way, any
@@ -760,6 +808,12 @@ pub fn spend_effect_chance_draw(
         } else {
             SecondaryApplication::None
         });
+    }
+
+    // The effect battler is the user: no defender ability is consulted, and
+    // the user's HP and stage cap are checked where the change is applied.
+    if let Some(row) = user_stat_hit(mv.effect) {
+        return Ok(SecondaryApplication::UserStatChange(row.change));
     }
 
     if is_flinch_hit_effect(mv.effect) {
@@ -841,3 +895,7 @@ mod special_attack_down_tests;
 #[cfg(test)]
 #[path = "secondary/defense_down_tests.rs"]
 mod defense_down_tests;
+
+#[cfg(test)]
+#[path = "secondary/defense_up_tests.rs"]
+mod defense_up_tests;
