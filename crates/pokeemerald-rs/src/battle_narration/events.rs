@@ -8,7 +8,7 @@
 //! (`SetMoveEffect`'s synchronize and contact cases) names its holder as the
 //! scripting battler and the afflicted battler as the effect battler.
 
-use assets::{AbilityId, Effectiveness};
+use assets::{AbilityId, Effectiveness, MoveId};
 use battle::{BattleEvent, ChangedStat, LoafMessage, Status1};
 
 use super::attract;
@@ -114,7 +114,13 @@ pub(super) fn requests(
     if let Some(requests) = restore_hp_results(narrator, event) {
         return Ok(requests);
     }
+    if let Some(requests) = refresh_results(narrator, event) {
+        return Ok(requests);
+    }
     if let Some(requests) = status_results(narrator, event) {
+        return Ok(requests);
+    }
+    if let Some(requests) = target_cure_results(narrator, event) {
         return Ok(requests);
     }
     if let Some(requests) = flame_body_results(narrator, event) {
@@ -228,6 +234,21 @@ fn disobedience_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<
     }
 }
 
+/// The line for a failed move: Tickle's both-stats-at-minimum failure names
+/// the target's stats (`BattleScript_CantLowerMultipleStats`,
+/// `data/battle_scripts_1.s:2679`-`:2684`), every other failure is the generic
+/// line.
+fn failure(base: NarrationContext, by_player: bool, move_id: MoveId) -> NarrationRequest {
+    if move_id == MoveId::TICKLE {
+        table(
+            id::STATSWONTDECREASE2,
+            base.user_vs_target(Side::user(by_player)),
+        )
+    } else {
+        table(id::BUTITFAILED, base)
+    }
+}
+
 /// Announcements and failures printed in the user's own name.
 fn announcements(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
     let base = narrator.context();
@@ -284,7 +305,7 @@ fn announcements(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narrati
         ),
         BattleEvent::LiquidOoze { .. } => table(id::ITSUCKEDLIQUIDOOZE, base),
         BattleEvent::NothingHappened { .. } => table(id::BUTNOTHINGHAPPENED, base),
-        BattleEvent::ButItFailed { .. } => table(id::BUTITFAILED, base),
+        BattleEvent::ButItFailed { by_player, move_id } => failure(base, by_player, move_id),
         BattleEvent::MadeDrowsy { by_player, .. } => table(
             id::PKMNWASMADEDROWSY,
             base.user_vs_target(Side::user(by_player)),
@@ -494,6 +515,19 @@ fn restore_hp_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Na
     Some(vec![table(string, context)])
 }
 
+/// `BattleScript_EffectRefresh`'s cure (`data/battle_scripts_1.s:2520`-
+/// `:2530`): one table string naming the user. Its failure is the generic
+/// `BattleScript_ButItFailed` line.
+fn refresh_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
+    let BattleEvent::StatusNormal { by_player, .. } = *event else {
+        return None;
+    };
+    Some(vec![table(
+        id::PKMNSTATUSNORMAL,
+        narrator.context().user_vs_target(Side::user(by_player)),
+    )])
+}
+
 /// Flame Body's contact burn and its Synchronize reflection
 /// (`gGotBurnedStringIds[B_MSG_STATUSED_BY_ABILITY]`, `src/battle_message.c:1090`-
 /// `:1094`), whose Fire-type protection shares the poison reflection's
@@ -520,6 +554,21 @@ fn flame_body_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Na
     Some(vec![request])
 }
 
+/// A move curing its surviving target: the defender is the battler named
+/// (`STRINGID_PKMNWASDEFROSTED`, `STRINGID_PKMNHEALEDPARALYSIS`).
+fn target_cure_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
+    let base = narrator.context();
+    let (template, by_player) = match *event {
+        BattleEvent::TargetDefrosted { by_player, .. } => (id::PKMNWASDEFROSTED, by_player),
+        BattleEvent::TargetParalysisCured { by_player, .. } => (id::PKMNHEALEDPARALYSIS, by_player),
+        _ => return None,
+    };
+    Some(vec![table(
+        template,
+        base.user_vs_target(Side::user(by_player)),
+    )])
+}
+
 /// Status moves and the abilities that pass a status on.
 fn status_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
     let base = narrator.context();
@@ -538,10 +587,6 @@ fn status_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narrat
         ),
         BattleEvent::Burned { by_player, .. } => table(
             id::PKMNWASBURNED,
-            base.user_vs_target(Side::user(by_player)),
-        ),
-        BattleEvent::TargetDefrosted { by_player, .. } => table(
-            id::PKMNWASDEFROSTED,
             base.user_vs_target(Side::user(by_player)),
         ),
         BattleEvent::ConfusionInflicted { by_player, .. } => table(
