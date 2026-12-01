@@ -47,6 +47,7 @@ const MINIMUM_DAMAGING_MOVE_POWER: u8 = 2;
 const INITIAL_MOVE_SCORE: i8 = 100;
 const UNUSABLE_MOVE_SCORE: i8 = 0;
 const STRONGLY_DISCOURAGE: i8 = -10;
+const TICKLE_DEFENSE_FLOOR_PENALTY: i8 = -8;
 const REDUNDANT_CONFUSION_PENALTY: i8 = -5;
 const SLIGHTLY_DISCOURAGE: i8 = -1;
 const ABSORBED_MOVE_PENALTY: i8 = -12;
@@ -228,6 +229,10 @@ enum ScoreableEffect {
     Hit,
     AttackDown,
     DefenseDown,
+    /// `AI_CBM_Tickle` (`data/battle_ai_scripts.s:208,571-574`). Viability is
+    /// `AI_CV_DefenseDown` (`:769`) and it is on the first-turn setup list
+    /// (`:2700`).
+    Tickle,
     /// `AI_CBM_Paralyze` (`data/battle_ai_scripts.s:397-403`).
     Paralyze,
     /// `AI_CBM_Confuse` (`data/battle_ai_scripts.s:386-395`). `EFFECT_SWAGGER`
@@ -262,6 +267,8 @@ impl ScoreableEffect {
             Some(Self::AttackDown)
         } else if effect == MoveEffect::DEFENSE_DOWN {
             Some(Self::DefenseDown)
+        } else if effect == MoveEffect::TICKLE {
+            Some(Self::Tickle)
         } else if effect == MoveEffect::PARALYZE {
             Some(Self::Paralyze)
         } else if effect == MoveEffect::CONFUSE {
@@ -295,7 +302,7 @@ impl ScoreableEffect {
     }
 
     const fn is_stat_drop(self) -> bool {
-        matches!(self, Self::AttackDown | Self::DefenseDown)
+        matches!(self, Self::AttackDown | Self::DefenseDown | Self::Tickle)
     }
 
     /// Whether every enabled script has a ported branch for this effect.
@@ -318,7 +325,9 @@ impl ScoreableEffect {
                         || !flags.contains(AiFlags::CHECK_VIABILITY));
             }
             Self::HighRiskForDamage => return flags == AiFlags::CHECK_BAD_MOVE,
-            Self::Hit | Self::AttackDown | Self::DefenseDown | Self::Attract => return true,
+            Self::Hit | Self::AttackDown | Self::DefenseDown | Self::Tickle | Self::Attract => {
+                return true;
+            }
         };
         !(flags.contains(AiFlags::CHECK_VIABILITY) && UNPORTED_VIABILITY_EFFECTS.contains(&effect))
     }
@@ -941,6 +950,7 @@ fn score_bad_move(
                 direction: StatChangeDirection::Lower,
             },
         )?,
+        ScoreableEffect::Tickle => tickle_penalty(target),
         ScoreableEffect::StatLabel(_, label) => stat_label_penalty(user, target, label)?,
         ScoreableEffect::Paralyze => paralyze_penalty(dex, move_id, user, target)?,
         ScoreableEffect::Confuse => confuse_penalty(target)?,
@@ -976,6 +986,19 @@ fn stat_label_penalty(
     let blocked = stat_specific_drop_guard(target, label.stat)?
         || ai_clear_body_or_white_smoke_blocks(ai_get_ability(target)?);
     Ok(blocked.then_some(STRONGLY_DISCOURAGE))
+}
+
+/// `AI_CBM_Tickle` (`data/battle_ai_scripts.s:571-574,616-622`): the first
+/// floor found ends the script, so a target at both floors takes `-10`, not
+/// `-18`. Unlike the stat labels it checks no ability.
+fn tickle_penalty(target: &BattlePokemon) -> Option<i8> {
+    if stage_of(target, ChangedStat::Attack) == StatStage::MIN {
+        Some(STRONGLY_DISCOURAGE)
+    } else if stage_of(target, ChangedStat::Defense) == StatStage::MIN {
+        Some(TICKLE_DEFENSE_FLOOR_PENALTY)
+    } else {
+        None
+    }
 }
 
 /// The guard a drop label runs before `CheckIfAbilityBlocksStatChange`
@@ -1155,7 +1178,7 @@ fn score_viability(
         ScoreableEffect::AttackDown => {
             score_attack_drop_viability(scores, slot, user, target, rng);
         }
-        ScoreableEffect::DefenseDown => {
+        ScoreableEffect::DefenseDown | ScoreableEffect::Tickle => {
             score_defense_drop_viability(scores, slot, user, target, rng);
         }
     }
@@ -2756,5 +2779,7 @@ mod speed_drop_viability_tests;
 mod speed_raise_viability_tests;
 #[cfg(test)]
 mod stat_stage_tests;
+#[cfg(test)]
+mod tickle_tests;
 #[cfg(test)]
 mod vital_throw_viability_tests;
