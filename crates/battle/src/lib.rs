@@ -224,7 +224,8 @@
 //! battle
 //! UI/animations, overworld transition, every ability but Overgrow, Liquid
 //! Ooze, Battle Armor, Shell Armor, Huge Power, Pure Power, Guts, Marvel
-//! Scale, Compound Eyes, Hustle, and Shed Skin (all eleven above), Speed Boost
+//! Scale, Compound Eyes, Hustle, and Shed Skin (all eleven above), Rock Head (the
+//! recoil gate of Take Down and Submission in `Battle::execute_hit_move`), Speed Boost
 //! (its end-turn stage in `Battle::residual_effects`), Color Change (the
 //! on-damage seam, `battle::execute::color_change`), Run
 //! Away, Shadow Tag,
@@ -266,18 +267,18 @@
 //! drain is unmodelled) —
 //! and the move effects the twelve
 //! pipelines still do not cover — the secondary-effect trampolines
-//! ([`secondary::SECONDARY_TRAMPOLINES`] lists all 31, of which
+//! ([`secondary::SECONDARY_TRAMPOLINES`] lists all 32, of which
 //! [`secondary::EFFECT_POISON_HIT`], [`secondary::EFFECT_CONFUSE_HIT`],
 //! [`secondary::EFFECT_SPEED_DOWN_HIT`], [`secondary::EFFECT_ACCURACY_DOWN_HIT`],
 //! [`secondary::EFFECT_ATTACK_DOWN_HIT`],
 //! [`secondary::EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
-//! [`secondary::EFFECT_DEFENSE_DOWN_HIT`] and [`secondary::EFFECT_THAW_HIT`]
-//! and the two non-Minimized flinch wrappers
-//! ([`secondary::is_flinch_hit_effect`]) are the ten resolved; the other 21
+//! [`secondary::EFFECT_DEFENSE_DOWN_HIT`] and [`secondary::EFFECT_THAW_HIT`],
+//! the two non-Minimized flinch wrappers
+//! ([`secondary::is_flinch_hit_effect`]) and `EFFECT_RECOIL`
+//! ([`secondary::is_recoil_effect`]) are the eleven resolved; the other 21
 //! are not, including
 //! [`paralyze::EFFECT_PARALYZE`]'s on-hit sibling `EFFECT_PARALYZE_HIT`),
-//! `EFFECT_RECOIL` for any move but Struggle (Take Down and
-//! Submission stay refused), OHKO, Counter, Bide and the rest of the end-of-turn
+//! Double-Edge's one-third recoil, the jump-kick crash, OHKO, Counter, Bide and the rest of the end-of-turn
 //! residual family, and so on.
 //!
 //! Paralysis reaches past its own pipeline, so read those two owners before
@@ -372,10 +373,10 @@ pub use rollout::{
 };
 pub use secondary::{
     is_accuracy_down_hit_effect, is_attack_down_hit_effect, is_confuse_hit_effect,
-    is_defense_down_hit_effect, is_flinch_hit_effect, is_poison_hit_effect, is_secondary_effect,
-    is_special_attack_down_hit_effect, is_speed_down_hit_effect, is_thaw_hit_effect,
-    spend_effect_chance_draw, SecondaryApplication, Trampoline, EFFECT_CONFUSE_HIT,
-    EFFECT_POISON_HIT,
+    is_defense_down_hit_effect, is_flinch_hit_effect, is_poison_hit_effect, is_recoil_effect,
+    is_secondary_effect, is_special_attack_down_hit_effect, is_speed_down_hit_effect,
+    is_thaw_hit_effect, spend_effect_chance_draw, SecondaryApplication, Trampoline,
+    EFFECT_CONFUSE_HIT, EFFECT_POISON_HIT,
 };
 pub use stat_change::{
     is_stat_change_effect, stat_change_for_effect, ChangedStat, StatChangeDirection,

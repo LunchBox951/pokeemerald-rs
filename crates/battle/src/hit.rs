@@ -5,7 +5,8 @@
 //! suppression omit their respective draws. A failed accuracy roll stops
 //! immediately, classified by [`classify_accuracy_failure`], while a type
 //! immunity on a landed roll still consumes the damage and effect-chance
-//! draws. Struggle skips the trailing effect-chance draw.
+//! draws. Struggle skips the trailing effect-chance draw, and so does a
+//! Take Down or Submission hit that lands: its recoil is a certain effect.
 
 use assets::{AbilityId, Effectiveness, MoveData, MoveEffect, MoveId, Type};
 
@@ -24,7 +25,7 @@ use crate::error::BattleError;
 use crate::pokemon::BattlePokemon;
 use crate::secondary::{
     is_accuracy_down_hit_effect, is_attack_down_hit_effect, is_confuse_hit_effect,
-    is_defense_down_hit_effect, is_flinch_hit_effect, is_poison_hit_effect,
+    is_defense_down_hit_effect, is_flinch_hit_effect, is_poison_hit_effect, is_recoil_effect,
     is_special_attack_down_hit_effect, is_speed_down_hit_effect, is_thaw_hit_effect,
     spend_effect_chance_draw, SecondaryApplication,
 };
@@ -137,9 +138,9 @@ pub fn ensure_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> 
     // `EFFECT_POISON_HIT`, `EFFECT_CONFUSE_HIT`, `EFFECT_SPEED_DOWN_HIT`,
     // `EFFECT_ACCURACY_DOWN_HIT`, `EFFECT_ATTACK_DOWN_HIT`,
     // `EFFECT_SPECIAL_ATTACK_DOWN_HIT`, `EFFECT_DEFENSE_DOWN_HIT`,
-    // `EFFECT_THAW_HIT` and the two flinch wrappers resolve through this same
-    // damage script while keeping their own trampoline dispatch in
-    // `spend_effect_chance_draw`.
+    // `EFFECT_THAW_HIT`, `EFFECT_RECOIL` and the two flinch wrappers resolve
+    // through this same damage script while keeping their own trampoline
+    // dispatch in `spend_effect_chance_draw`.
     if !is_ordinary_hit_effect(move_data.effect)
         && !is_poison_hit_effect(move_data.effect)
         && !is_confuse_hit_effect(move_data.effect)
@@ -150,6 +151,7 @@ pub fn ensure_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> 
         && !is_defense_down_hit_effect(move_data.effect)
         && !is_thaw_hit_effect(move_data.effect)
         && !is_flinch_hit_effect(move_data.effect)
+        && !is_recoil_effect(move_data.effect)
         && move_id != STRUGGLE
     {
         return Err(BattleError::UnsupportedMoveEffect(move_id));
@@ -655,8 +657,9 @@ fn damage_core_scaled(
 pub struct HitResolution {
     /// The damage verdict.
     pub outcome: HitOutcome,
-    /// What the caller should apply to `defender`, subject to the caller's
-    /// own post-damage faint check ([`spend_effect_chance_draw`]).
+    /// What the caller should apply, to `defender` subject to the caller's
+    /// own post-damage faint check, or to the attacker for
+    /// [`SecondaryApplication::Recoil`] ([`spend_effect_chance_draw`]).
     pub secondary_effect: SecondaryApplication,
 }
 
@@ -693,7 +696,8 @@ fn survive_with_one_hp(
 /// A landed ordinary move consumes accuracy, critical-hit, damage-variance,
 /// and effect-chance draws in order, subject to the documented bypasses.
 /// Struggle omits the effect-chance stage because its recoil effect is outside
-/// this function's damage-only contract.
+/// this function's damage-only contract; Take Down and Submission take it, and
+/// a landed hit signals [`SecondaryApplication::Recoil`] without a draw.
 ///
 /// # Errors
 ///

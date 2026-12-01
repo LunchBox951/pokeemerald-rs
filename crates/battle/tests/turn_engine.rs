@@ -80,6 +80,8 @@ mod poison_synchronize;
 mod poison_trainer_aftermath;
 #[path = "turn_engine/pressure.rs"]
 mod pressure;
+#[path = "turn_engine/recoil.rs"]
+mod recoil;
 #[path = "turn_engine/refresh.rs"]
 mod refresh;
 #[path = "turn_engine/restore_hp.rs"]
