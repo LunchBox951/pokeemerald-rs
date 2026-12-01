@@ -23,7 +23,7 @@ fn a_usable_then_stale_transition_keeps_the_capped_budget() {
                 if ms < 300 {
                     u64::try_from(ms / 10).unwrap_or(0)
                 } else {
-                    30
+                    29
                 },
                 submitted.get(),
                 usable.get(),
@@ -96,7 +96,7 @@ fn a_fresh_sounded_estimate_below_target_is_not_overridden_by_the_tail() {
 }
 
 #[test]
-fn a_preempted_sounded_store_is_not_stale_evidence() {
+fn a_usable_callback_with_a_flat_estimate_is_not_stale_evidence() {
     let policy = RetryPolicy {
         interval: std::time::Duration::from_millis(10),
         max_wait: std::time::Duration::from_secs(1),
@@ -106,7 +106,7 @@ fn a_preempted_sounded_store_is_not_stale_evidence() {
     let stamps = FirstSeen::default();
     let submitted = Cell::new(48_000_u64);
     let sounded = Cell::new(48_000_u64 - 19_200);
-    let usable = Cell::new(0_u64);
+    let usable = Cell::new(48_000_u64);
 
     let result = wait_for_measured_tail(
         48_000,
@@ -126,100 +126,86 @@ fn a_preempted_sounded_store_is_not_stale_evidence() {
         |duration| {
             *clock.borrow_mut() += duration;
             let ms = clock.borrow().duration_since(start).as_millis();
+            // A usable callback whose estimate repeats: the mark moves with
+            // the submitted frames while the sounded estimate stays flat.
             if ms == 50 {
                 submitted.set(submitted.get() + 9_600);
                 usable.set(submitted.get());
             }
             if ms == 300 {
                 sounded.set(48_000);
+                submitted.set(submitted.get() + 2_400);
+                usable.set(submitted.get());
             }
         },
     );
     let elapsed = clock.borrow().duration_since(start);
 
     assert!(result.is_ok());
-    assert!(
-        elapsed >= std::time::Duration::from_millis(300),
-        "finished at {elapsed:?}, before the measured target sounded"
-    );
+    assert_eq!(elapsed, std::time::Duration::from_millis(300));
 }
 
-fn torn_snapshot_wait(sounded_lags: bool) -> (Result<(), DrainError>, std::time::Duration) {
+/// A wait whose usable callbacks each complete every 100 ms, advancing
+/// submitted, usable mark, and sounded together, as `PlaybackProgress`
+/// publishes them. A callback observed at `k * 100` ms is visible to a poll
+/// `publish_delay_ms` later: the whole snapshot at once, never one field.
+fn whole_callback_wait(publish_delay_ms: u128) -> (Result<(), DrainError>, std::time::Duration) {
+    use std::time::Duration;
+
     let policy = RetryPolicy {
-        interval: std::time::Duration::from_millis(10),
-        max_wait: std::time::Duration::from_secs(1),
+        interval: Duration::from_millis(10),
+        max_wait: Duration::from_secs(1),
     };
     let start = std::time::Instant::now();
     let clock = Rc::new(RefCell::new(start));
-    let stamps = FirstSeen::default();
-    let submitted = Cell::new(48_000_u64);
-    let sounded = Cell::new(48_000_u64 - 19_200);
-    let usable = Cell::new(0_u64);
-    let initial = if sounded_lags {
-        sounded.get()
-    } else {
-        submitted.get()
+    let callback = |k: u64| {
+        let mark = 48_000 + 4_800 * k;
+        progress_reading(
+            28_800 + 4_800 * k,
+            mark,
+            if k == 0 { 0 } else { mark },
+            start + Duration::from_millis(100 * k),
+        )
     };
-    let lagging = Cell::new((initial, initial));
     let result = wait_for_measured_tail(
         48_000,
-        std::time::Duration::from_millis(250),
+        Duration::from_millis(250),
         48_000,
         &policy,
         || {
-            let (seen, _) = lagging.get();
-            Some(if sounded_lags {
-                stamps.progress(seen, submitted.get(), usable.get(), *clock.borrow())
-            } else {
-                stamps.progress(sounded.get(), seen, usable.get(), *clock.borrow())
-            })
+            let ms = clock.borrow().duration_since(start).as_millis();
+            let completed = ms.saturating_sub(publish_delay_ms) / 100;
+            Some(callback(u64::try_from(completed).unwrap_or(0)))
         },
         || 0,
         || *clock.borrow(),
-        |duration| {
-            *clock.borrow_mut() += duration;
-            let (_, actual) = lagging.get();
-            if clock
-                .borrow()
-                .duration_since(start)
-                .as_millis()
-                .is_multiple_of(100)
-            {
-                submitted.set(submitted.get() + 4_800);
-                sounded.set(sounded.get() + 4_800);
-                usable.set(submitted.get());
-            }
-            let current = if sounded_lags {
-                sounded.get()
-            } else {
-                submitted.get()
-            };
-            lagging.set((actual, current));
-        },
+        |duration| *clock.borrow_mut() += duration,
     );
     let elapsed = clock.borrow().duration_since(start);
     (result, elapsed)
 }
 
 #[test]
-fn a_submitted_advance_seen_before_its_sounded_update_is_not_stale() {
-    let (result, elapsed) = torn_snapshot_wait(true);
+fn completed_usable_callbacks_below_target_are_not_stale_evidence() {
+    let (result, elapsed) = whole_callback_wait(0);
 
     assert!(result.is_ok());
-    assert!(
-        elapsed >= std::time::Duration::from_millis(400),
-        "finished at {elapsed:?}, before the measured target sounded"
+    assert_eq!(
+        elapsed,
+        std::time::Duration::from_millis(400),
+        "finished before the measured target sounded"
     );
 }
 
 #[test]
-fn a_usable_mark_seen_before_its_submitted_advance_is_not_stale() {
-    let (result, elapsed) = torn_snapshot_wait(false);
+fn a_callback_published_late_whole_is_not_stale_evidence() {
+    let (result, elapsed) = whole_callback_wait(10);
 
     assert!(result.is_ok());
-    assert!(
-        elapsed >= std::time::Duration::from_millis(400),
-        "finished at {elapsed:?}, before the measured target sounded"
+    assert_eq!(
+        elapsed,
+        std::time::Duration::from_millis(410),
+        "finished before the measured target sounded"
     );
 }
 
@@ -308,7 +294,7 @@ fn a_usable_mark_published_before_the_first_snapshot_is_not_stale_evidence() {
     let start = std::time::Instant::now();
     let clock = Rc::new(RefCell::new(start));
     let stamps = FirstSeen::default();
-    let submitted = Cell::new(48_000_u64);
+    let submitted = Cell::new(57_600_u64);
     let sounded = Cell::new(28_800_u64);
     let usable = Cell::new(57_600_u64);
 
@@ -330,9 +316,7 @@ fn a_usable_mark_published_before_the_first_snapshot_is_not_stale_evidence() {
         |duration| {
             *clock.borrow_mut() += duration;
             let ms = clock.borrow().duration_since(start).as_millis();
-            if ms == 10 {
-                submitted.set(57_600);
-            } else if ms % 200 == 10 {
+            if ms >= 210 && ms % 200 == 10 {
                 submitted.set(submitted.get() + 9_600);
                 usable.set(submitted.get());
                 sounded.set(sounded.get() + 9_600);
@@ -349,7 +333,7 @@ fn a_usable_mark_published_before_the_first_snapshot_is_not_stale_evidence() {
 }
 
 #[test]
-fn a_usable_mark_seen_before_its_submitted_advance_clears_stale_evidence() {
+fn a_completed_usable_callback_clears_stale_evidence() {
     use std::time::{Duration, Instant};
 
     let policy = RetryPolicy {
@@ -382,8 +366,14 @@ fn a_usable_mark_seen_before_its_submitted_advance_clears_stale_evidence() {
             *clock.borrow_mut() += duration;
             match clock.borrow().duration_since(start).as_millis() {
                 100 | 200 => submitted.set(submitted.get() + 4_800),
-                250 => usable.set(62_400),
-                260 => submitted.set(62_400),
+                250 => {
+                    sounded.set(47_999);
+                    usable.set(62_400);
+                    submitted.set(62_400);
+                }
+                // One stale callback after the usable one: too little
+                // evidence to finish on.
+                260 => submitted.set(62_880),
                 400 => {
                     sounded.set(48_000);
                     usable.set(67_200);
@@ -442,15 +432,16 @@ fn the_stale_suffix_of_a_mixed_aggregate_at_the_deadline_poll_is_evidence() {
 }
 
 #[test]
-fn an_in_flight_mark_does_not_prove_a_usable_callback_in_the_submitted_span() {
-    let snapshot = FirstSeen::default().progress(60, 200, 300, Instant::now());
+fn a_usable_mark_above_the_previous_total_is_a_callback_in_the_submitted_span() {
+    let snapshot = FirstSeen::default().progress(60, 300, 300, Instant::now());
+    assert!(usable_callback_in_span(100, snapshot.usable_through_frames));
+    assert!(usable_callback_in_span(100, 150));
+    assert!(!usable_callback_in_span(100, 100));
     assert!(!usable_callback_in_span(
-        100,
-        snapshot.submitted_frames,
-        snapshot.usable_through_frames,
+        300,
+        snapshot.usable_through_frames
     ));
-    assert!(usable_callback_in_span(100, 300, 300));
-    assert!(!usable_callback_in_span(300, 400, 300));
+    assert!(!usable_callback_in_span(100, 0));
 }
 
 fn late_usable_wait(delay_ms: u64) -> (Result<(), DrainError>, std::time::Duration) {
