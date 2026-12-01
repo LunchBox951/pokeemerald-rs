@@ -82,7 +82,8 @@ pub(super) enum TurnPolicy {
     /// The first move slot the engine accepts: the scripted Route 101 fight.
     FirstUsableMove,
     /// An attempt to run, until the party escapes or is defeated: a wild
-    /// encounter.
+    /// encounter. A turn whose Run selection a trap refuses takes the first
+    /// usable move instead ([`take_run_turn`]), so the battle goes on.
     Run,
 }
 

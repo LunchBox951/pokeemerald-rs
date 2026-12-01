@@ -499,9 +499,8 @@ impl OverworldPhase {
             self.sync_saved_position();
             return;
         }
-        // After the poison drain, which a nonlethal tick leaves in the party: the screen
-        // judges the members as the roll finds them. It needs `&mut self`, so it runs ahead
-        // of `runtime`'s scene borrow; a memo hit is a map-id comparison.
+        // The map screen needs `&mut self`, so it runs ahead of `runtime`'s scene borrow; a
+        // memo hit is a map-id comparison.
         let wild_table_fightable = self.wild_table_fightable();
         let wild_lead_admissible = self.wild_lead_admissible();
         let runtime = self.scene.runtime().with_object_events(&self.object_events);

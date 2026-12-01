@@ -1,0 +1,321 @@
+//! The wild driver's answer to a trap that refuses its Run selection
+//! ([`super::take_run_turn`]): upstream returns the player to its action choice and the
+//! battle goes on (`pokeemerald/src/battle_main.c:4339-4346`), so the driver takes the
+//! lead's first usable move for that turn, or Struggle when none has PP, and the battle
+//! reaches an outcome instead of ending on `RunForbidden`.
+//!
+//! Every opponent here is built with a controlled moveset of Splash, which does nothing,
+//! so a turn's draws and results do not depend on a species' natural learnset (the table
+//! screen's natural-moveset gate is [`super::WildTableScreen`]'s and is tested apart).
+
+use super::test_support::{player_mon, ENCOUNTER_SEED};
+use super::{advance_wild_battle, take_run_turn, SharedRng};
+use assets::{AbilityId, MoveId, SpeciesId};
+use battle::{
+    Battle, BattleError, BattleEvent, BattleOutcome, BattlePokemon, Dex, Ivs, PlayerAction,
+    Status1, MAX_IV,
+};
+use engine::rng::Rng;
+
+const WOBBUFFET: SpeciesId = SpeciesId(202);
+const TRAPINCH: SpeciesId = SpeciesId(332);
+const MAGNEMITE: SpeciesId = SpeciesId(81);
+const ARON: u16 = 382;
+const SHUCKLE: u16 = 213;
+const RATTATA: u16 = 19;
+
+/// The turn RNG seed: its first four draws are `24107, 54858, 56010, 31`.
+const TURN_SEED: u32 = ENCOUNTER_SEED;
+
+/// A trapping opponent and the personality whose ability slot carries the trap.
+const TRAPPERS: [(&str, SpeciesId, u32, AbilityId); 3] = [
+    ("Shadow Tag", WOBBUFFET, 0, AbilityId::SHADOW_TAG),
+    ("Arena Trap", TRAPINCH, 1, AbilityId::ARENA_TRAP),
+    ("Magnet Pull", MAGNEMITE, 0, AbilityId::MAGNET_PULL),
+];
+
+fn max_ivs() -> Ivs {
+    Ivs {
+        hp: MAX_IV,
+        attack: MAX_IV,
+        defense: MAX_IV,
+        speed: MAX_IV,
+        sp_attack: MAX_IV,
+        sp_defense: MAX_IV,
+    }
+}
+
+/// A level-5 wild opponent whose four moves are all Splash.
+fn splasher(species: SpeciesId, personality: u32) -> BattlePokemon {
+    BattlePokemon::new(
+        &Dex::new(),
+        species,
+        5,
+        max_ivs(),
+        personality,
+        vec![MoveId::SPLASH; 4],
+    )
+    .expect("the opponent builds")
+}
+
+/// A level-100 Aron: grounded and Steel, so every trap holds it, and fast enough that no
+/// speed tie exists with the opponents above. Dragon Rage's fixed 40 damage knocks them
+/// out in one hit.
+fn aron() -> BattlePokemon {
+    player_mon(ARON, 100, vec![MoveId::DRAGON_RAGE])
+}
+
+fn battle_against(player: BattlePokemon, enemy: BattlePokemon) -> Battle {
+    let mut rng = Rng::new(1);
+    Battle::new(
+        Dex::new(),
+        player,
+        enemy,
+        false,
+        &mut SharedRng::new(&mut rng),
+    )
+    .expect("a wild battle starts")
+}
+
+fn used_move_by_player(events: &[BattleEvent]) -> Vec<MoveId> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            BattleEvent::UsedMove {
+                by_player: true,
+                move_id,
+            } => Some(*move_id),
+            _ => None,
+        })
+        .collect()
+}
+
+fn attempted_to_run(events: &[BattleEvent]) -> bool {
+    events
+        .iter()
+        .any(|event| matches!(event, BattleEvent::RunAttempt { .. }))
+}
+
+/// The refusal itself: no event, no draw, no change to either side or the run counter.
+#[test]
+fn a_trap_refuses_the_run_selection_before_any_draw_or_state_change() {
+    for (name, species, personality, ability) in TRAPPERS {
+        let mut battle = battle_against(aron(), splasher(species, personality));
+        assert_eq!(battle.enemy().ability(), ability, "{name}");
+        let (player, enemy) = (battle.player().clone(), battle.enemy().clone());
+        let mut rng = Rng::new(TURN_SEED);
+
+        let refusal = battle
+            .take_turn(PlayerAction::Run, &mut SharedRng::new(&mut rng))
+            .expect_err(name);
+
+        assert_eq!(refusal.error(), BattleError::RunForbidden, "{name}");
+        assert!(refusal.events().is_empty(), "{name}");
+        assert_eq!(rng.state(), Rng::new(TURN_SEED).state(), "{name}");
+        assert!(
+            battle.player() == &player && battle.enemy() == &enemy,
+            "{name}"
+        );
+        assert_eq!(battle.run_tries(), 0, "{name}");
+        assert_eq!(battle.outcome(), None, "{name}");
+    }
+}
+
+/// A held lead takes its move instead, with exactly that turn's draws and no escape
+/// attempt, and the battle reaches an outcome.
+#[test]
+fn a_held_lead_fights_and_each_trap_battle_reaches_its_outcome() {
+    for (name, species, personality, _) in TRAPPERS {
+        let mut battle = battle_against(aron(), splasher(species, personality));
+        let mut rng = Rng::new(TURN_SEED);
+
+        let events = take_run_turn(&mut battle, &mut rng).unwrap_or_else(|error| {
+            panic!("{name}: the refused Run must not end the battle: {error:?}")
+        });
+
+        assert_eq!(
+            used_move_by_player(&events),
+            [MoveId::DRAGON_RAGE],
+            "{name}"
+        );
+        assert!(!attempted_to_run(&events), "{name}");
+        assert_eq!(battle.outcome(), Some(BattleOutcome::PlayerWon), "{name}");
+        assert_eq!(battle.run_tries(), 0, "{name}");
+        assert_eq!(battle.enemy().current_hp(), 0, "{name}");
+        assert_eq!(battle.player().current_hp(), battle.player().stats().max_hp);
+        let pp = Dex::new().move_data(MoveId::DRAGON_RAGE).unwrap().pp;
+        assert_eq!(battle.player().moves()[0].pp, pp - 1, "{name}");
+
+        // The move turn's draws, and nothing else: the turn number, the opponent's move
+        // slot, Dragon Rage's accuracy and the trailing effect-chance draw. A refused Run
+        // drew none, and no escape formula or critical hit did either.
+        let mut replay = Rng::new(TURN_SEED);
+        for _ in 0..4 {
+            replay.next_u16();
+        }
+        assert_eq!(rng.state(), replay.state(), "{name}");
+    }
+}
+
+/// The same battle through the driver without text: it ends as a won battle, where a
+/// failed turn would have left no outcome.
+#[test]
+fn the_headless_driver_finishes_a_trapped_battle_with_its_outcome() {
+    for (name, species, personality, _) in TRAPPERS {
+        let mut slot = Some(battle_against(aron(), splasher(species, personality)));
+        let mut rng = Rng::new(TURN_SEED);
+
+        let end = advance_wild_battle(&mut slot, &mut rng)
+            .unwrap_or_else(|| panic!("{name}: the battle ends in one turn"));
+
+        assert_eq!(end.outcome, Some(BattleOutcome::PlayerWon), "{name}");
+        assert_eq!(end.entered, 1, "{name}");
+        assert!(slot.is_none(), "{name}");
+    }
+}
+
+/// The refusal is retried slot by slot: a spent first slot is passed over without a draw,
+/// and the next executes.
+#[test]
+fn a_spent_first_slot_is_skipped_for_the_next_usable_move() {
+    let lead = {
+        let mut lead = player_mon(ARON, 100, vec![MoveId::TACKLE, MoveId::DRAGON_RAGE]);
+        while lead.moves()[0].pp > 0 {
+            lead.deduct_pp(0).unwrap();
+        }
+        lead
+    };
+    let mut battle = battle_against(lead, splasher(WOBBUFFET, 0));
+    let mut rng = Rng::new(TURN_SEED);
+
+    let events = take_run_turn(&mut battle, &mut rng).expect("the second slot executes");
+
+    assert_eq!(used_move_by_player(&events), [MoveId::DRAGON_RAGE]);
+    assert_eq!(battle.player().moves()[0].pp, 0);
+    let mut replay = Rng::new(TURN_SEED);
+    for _ in 0..4 {
+        replay.next_u16();
+    }
+    assert_eq!(rng.state(), replay.state(), "the skipped slot drew nothing");
+}
+
+/// A lead with no PP left at all fights with Struggle, which recoils.
+#[test]
+fn a_lead_with_every_move_spent_struggles() {
+    let mut lead = player_mon(ARON, 100, vec![MoveId::TACKLE]);
+    while lead.moves()[0].pp > 0 {
+        lead.deduct_pp(0).unwrap();
+    }
+    let mut enemy = splasher(WOBBUFFET, 0);
+    enemy.apply_damage(enemy.stats().max_hp - 1);
+    let mut battle = battle_against(lead, enemy);
+    let hp_before = battle.player().current_hp();
+    let mut rng = Rng::new(TURN_SEED);
+
+    let events = take_run_turn(&mut battle, &mut rng).expect("Struggle is always legal");
+
+    assert_eq!(used_move_by_player(&events), [battle::STRUGGLE]);
+    assert!(!attempted_to_run(&events));
+    assert_eq!(battle.outcome(), Some(BattleOutcome::PlayerWon));
+    assert_eq!(
+        battle.player().moves()[0].pp,
+        0,
+        "the spent slot stays spent"
+    );
+    assert!(
+        battle.player().current_hp() < hp_before,
+        "Struggle's recoil"
+    );
+}
+
+/// A lead that faints on the fallback turn hands over to a reserve the trap holds as well;
+/// that reserve is refused its Run in turn and fights, and the battle runs to the end.
+#[test]
+fn a_held_reserve_sent_out_after_a_faint_fights_to_the_outcome() {
+    let mut lead = player_mon(SHUCKLE, 2, vec![MoveId::SPLASH]);
+    lead.apply_damage(lead.stats().max_hp - 1);
+    lead.set_status1(Status1::Burned);
+    let reserve = aron();
+    let reserve_hp = reserve.stats().max_hp;
+    let mut battle = {
+        let mut rng = Rng::new(1);
+        Battle::new_with_player_reserves(
+            Dex::new(),
+            lead,
+            vec![reserve],
+            splasher(WOBBUFFET, 0),
+            false,
+            &mut SharedRng::new(&mut rng),
+        )
+        .expect("a wild battle starts")
+    };
+    let mut rng = Rng::new(TURN_SEED);
+
+    let first = take_run_turn(&mut battle, &mut rng).expect("the lead fights");
+    assert!(!attempted_to_run(&first));
+    assert!(
+        first.iter().any(
+            |event| matches!(event, BattleEvent::PlayerSentOut { species, .. } if species.0 == ARON)
+        ),
+        "the burn faints the lead and the reserve enters: {first:?}"
+    );
+    assert_eq!(battle.outcome(), None, "the party is not defeated");
+    assert_eq!(battle.player().species(), SpeciesId(ARON));
+    assert_eq!(battle.player().current_hp(), reserve_hp);
+
+    let second = take_run_turn(&mut battle, &mut rng).expect("the held reserve fights");
+    assert_eq!(used_move_by_player(&second), [MoveId::DRAGON_RAGE]);
+    assert!(!attempted_to_run(&second));
+    assert_eq!(battle.outcome(), Some(BattleOutcome::PlayerWon));
+}
+
+/// The headless driver plays the same two turns: the first keeps the battle going, the
+/// second ends it, and both members entered.
+#[test]
+fn the_headless_driver_keeps_a_trapped_battle_going_through_a_replacement() {
+    let mut lead = player_mon(SHUCKLE, 2, vec![MoveId::SPLASH]);
+    lead.apply_damage(lead.stats().max_hp - 1);
+    lead.set_status1(Status1::Burned);
+    let mut seed_rng = Rng::new(1);
+    let battle = Battle::new_with_player_reserves(
+        Dex::new(),
+        lead,
+        vec![aron()],
+        splasher(WOBBUFFET, 0),
+        false,
+        &mut SharedRng::new(&mut seed_rng),
+    )
+    .expect("a wild battle starts");
+    let mut slot = Some(battle);
+    let mut rng = Rng::new(TURN_SEED);
+
+    assert!(advance_wild_battle(&mut slot, &mut rng).is_none());
+    assert!(slot.is_some(), "the replacement keeps the battle going");
+    let end = advance_wild_battle(&mut slot, &mut rng).expect("the reserve ends it");
+
+    assert_eq!(end.outcome, Some(BattleOutcome::PlayerWon));
+    assert_eq!(end.entered, 2);
+}
+
+/// A trap does not touch a Run Away lead: admission lets its Run through, so it escapes
+/// without ever taking a move, and the escape draws nothing beyond the turn's own two.
+#[test]
+fn a_run_away_lead_still_runs_from_every_trap() {
+    for (name, species, personality, _) in TRAPPERS {
+        let lead = player_mon(RATTATA, 100, vec![MoveId::DRAGON_RAGE]);
+        assert_eq!(lead.ability(), AbilityId::RUN_AWAY);
+        let mut battle = battle_against(lead, splasher(species, personality));
+        let mut rng = Rng::new(TURN_SEED);
+
+        let events = take_run_turn(&mut battle, &mut rng).expect(name);
+
+        assert!(used_move_by_player(&events).is_empty(), "{name}");
+        assert_eq!(battle.outcome(), Some(BattleOutcome::PlayerRan), "{name}");
+        assert_eq!(battle.run_tries(), 0, "{name}");
+        let mut replay = Rng::new(TURN_SEED);
+        for _ in 0..2 {
+            replay.next_u16();
+        }
+        assert_eq!(rng.state(), replay.state(), "{name}");
+    }
+}

@@ -16,7 +16,10 @@
 //!
 //! With no battle menu, a wild battle attempts to run every turn: [`take_run_turn`], which
 //! the running game plays through `flow::battle_sequence` with the battle's text and
-//! [`advance_wild_battle`] plays with none. Scripted and
+//! [`advance_wild_battle`] plays with none. A trap that refuses the Run selection leaves the
+//! battle going: the same function takes the lead's first usable move for that turn instead,
+//! as upstream re-prompts the player (`pokeemerald/src/battle_main.c:4339-4346`), so no map
+//! or party withholds encounters for it. Scripted and
 //! trainer battles use separate drivers because they require different legal actions. A
 //! rolled encounter without a party lead is logged and dropped before construction, so it
 //! spends no battle-construction draws.
@@ -55,6 +58,7 @@ use engine::rng::Rng;
 use engine::save::{Pokemon, SaveBlock1};
 
 use super::battle_finalize::{finalize_party_battle_turn, PartyBattleEnd};
+use super::first_usable_move::take_first_usable_move_turn;
 use super::lead_screen::ensure_lead_can_battle;
 use super::move_learn::settle_move_learn_prompts;
 use crate::party::{first_repel_qualifying_level, LoadedLead};
@@ -184,23 +188,17 @@ pub(super) const fn field_input_consumed(
     field_event_fired || warp_trigger.is_some()
 }
 
-/// What one map's land table asks of the lead: whether the turn engine can fight every
-/// encounter it can roll, and the trapping opponents that can refuse the driver's Run.
+/// Whether the turn engine can fight every encounter one map's land table can roll.
 ///
 /// Upstream's `CreateWildMon` (`wild_encounter.c:379`) cannot reject an unsupported
 /// moveset. Rejecting one after this port rolled it would consume unmatched RNG draws, so
-/// one unsupported entry disables encounter draws and bookkeeping for the whole map. A trap
-/// is judged against the party instead ([`Self::trapper_holding`]): the driver always selects
-/// Run, and the engine refuses that selection per runner, so a party the trap cannot hold
-/// escapes and the map keeps rolling.
+/// one unsupported entry disables encounter draws and bookkeeping for the whole map. The
+/// party never enters the verdict: a trap that refuses the driver's Run is answered by
+/// [`take_run_turn`] mid-battle.
 #[derive(Debug)]
 pub(super) struct WildTableScreen {
     pub(super) map: assets::MapId,
     fightable: bool,
-    trappers: Vec<BattlePokemon>,
-    /// The holder last logged, so the diagnostic prints once per trapper rather than once
-    /// per step.
-    pub(super) reported_holder: Option<assets::SpeciesId>,
 }
 
 impl WildTableScreen {
@@ -209,11 +207,10 @@ impl WildTableScreen {
             .get_by_map(map)
             .and_then(|header| header.land)
         else {
-            return Self::fightable_with(map, Vec::new());
+            return Self::with_verdict(map, true);
         };
 
         let dex = Dex::new();
-        let mut trappers = Vec::new();
         for wild_slot in &land_encounters.mons {
             for level in wild_slot.min_level..=wild_slot.max_level {
                 if let Err(error) = battle::ensure_wild_startable(&dex, wild_slot.species, level) {
@@ -227,77 +224,17 @@ impl WildTableScreen {
                     return Self::with_verdict(map, false);
                 }
             }
-            trappers.extend(trapping_opponents(&dex, *wild_slot));
         }
-        Self::fightable_with(map, trappers)
-    }
-
-    fn fightable_with(map: assets::MapId, trappers: Vec<BattlePokemon>) -> Self {
-        Self {
-            trappers,
-            ..Self::with_verdict(map, true)
-        }
+        Self::with_verdict(map, true)
     }
 
     pub(super) const fn with_verdict(map: assets::MapId, fightable: bool) -> Self {
-        Self {
-            map,
-            fightable,
-            trappers: Vec::new(),
-            reported_holder: None,
-        }
+        Self { map, fightable }
     }
 
     pub(super) const fn fightable(&self) -> bool {
         self.fightable
     }
-
-    pub(super) const fn can_trap(&self) -> bool {
-        !self.trappers.is_empty()
-    }
-
-    /// The species of the first opponent this table can roll whose trap refuses `lead`'s Run
-    /// (`battle::escape::ensure_admissible`).
-    pub(super) fn trapper_holding(&self, lead: &BattlePokemon) -> Option<assets::SpeciesId> {
-        self.trappers
-            .iter()
-            .find(|trapper| battle::escape::ensure_admissible(lead, trapper).is_err())
-            .map(BattlePokemon::species)
-    }
-
-    #[cfg(test)]
-    pub(super) fn trappers(&self) -> &[BattlePokemon] {
-        &self.trappers
-    }
-}
-
-/// One opponent per ability slot of `wild_slot`'s species that carries a trap ability.
-/// The ability slot follows the personality's low bit, and neither it nor the typing
-/// depends on level; the caller has already screened every level of the slot.
-fn trapping_opponents(dex: &Dex, wild_slot: assets::WildPokemon) -> Vec<BattlePokemon> {
-    const ABILITY_SLOT_PERSONALITIES: [u32; 2] = [0, 1];
-    ABILITY_SLOT_PERSONALITIES
-        .into_iter()
-        .map(|personality| {
-            BattlePokemon::new(
-                dex,
-                wild_slot.species,
-                wild_slot.min_level,
-                battle::Ivs::default(),
-                personality,
-                battle::initial_moveset(wild_slot.species, wild_slot.min_level),
-            )
-            .expect("a table that passed `ensure_wild_startable` builds an opponent")
-        })
-        .filter(|opponent| {
-            matches!(
-                opponent.ability(),
-                assets::AbilityId::SHADOW_TAG
-                    | assets::AbilityId::ARENA_TRAP
-                    | assets::AbilityId::MAGNET_PULL
-            )
-        })
-        .collect()
 }
 
 fn consume_unmodelled_wild_held_item_draw(rng: &mut Rng) {
@@ -380,12 +317,26 @@ pub(super) fn start_wild_battle_with_lead_effects(
     )
 }
 
-/// The wild flow's one player action, an attempt to run, as a single turn of `battle`.
+/// The wild flow's player action: an attempt to run, as a single turn of `battle`.
+///
+/// A trap the opponent carries (Shadow Tag, Arena Trap, Magnet Pull) makes the engine refuse
+/// the Run selection before the turn begins, with no draw and no state change
+/// (`battle::escape::ensure_admissible`). Upstream sends the player back to its action
+/// choice and the battle goes on (`pokeemerald/src/battle_main.c:4339-4346`); with no action
+/// menu the stand-in for that second choice is the lead's first usable move, or Struggle
+/// once none has PP left ([`take_first_usable_move_turn`]). Any other failure is returned
+/// as it came, so only a refused selection is retried.
 pub(super) fn take_run_turn(
     battle: &mut Battle,
     rng: &mut Rng,
 ) -> Result<Vec<BattleEvent>, TurnError> {
-    battle.take_turn(PlayerAction::Run, &mut SharedRng::new(rng))
+    let rng_before = rng.state();
+    match battle.take_turn(PlayerAction::Run, &mut SharedRng::new(rng)) {
+        Err(error) if error.error() == BattleError::RunForbidden && rng.state() == rng_before => {
+            take_first_usable_move_turn(battle, rng)
+        }
+        turn => turn,
+    }
 }
 
 /// Plays one turn of `battle_slot`. A battle that ends, or whose turn fails, leaves the slot
@@ -423,6 +374,8 @@ mod first_battle_recovery_tests;
 mod full_party_tests;
 #[cfg(test)]
 mod repel_tests;
+#[cfg(test)]
+mod run_policy_tests;
 #[cfg(test)]
 mod slot_zero_level_bias_tests;
 #[cfg(test)]

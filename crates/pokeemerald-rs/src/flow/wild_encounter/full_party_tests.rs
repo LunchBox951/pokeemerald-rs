@@ -581,10 +581,11 @@ fn later_grass_steps_after_an_undecodable_reserve_loss_draw_nothing() {
     );
 }
 
-/// Mirage Tower 1F's Trapinch (Arena Trap) holds a grounded runner without Run Away.
-/// A lead it cannot hold may still faint on a failed escape, so the reserve that
-/// replaces it is screened too.
-mod trapped_reserve {
+/// Mirage Tower 1F's Trapinch (Arena Trap) holds a grounded runner without Run Away. The
+/// party's make-up does not matter to whether the map rolls: the battle answers a refused
+/// Run itself ([`super::super::take_run_turn`]), including for a reserve sent out after a
+/// faint.
+mod trapped_party {
     use super::*;
     use crate::flow::wild_encounter::test_support::player_mon;
     use engine::overworld::metatile_behavior::MB_TALL_GRASS;
@@ -595,7 +596,7 @@ mod trapped_reserve {
     const RATTATA: u16 = 19;
     const ZIGZAGOON: u16 = assets::SpeciesId::ZIGZAGOON.0;
 
-    fn mirage_tower_phase(lead: BattlePokemon, reserve: &BattlePokemon) -> OverworldPhase {
+    fn party_of(lead: BattlePokemon, reserves: &[BattlePokemon]) -> OverworldPhase {
         let mut phase = OverworldPhase::for_test(
             crate::overworld::test_support::synthetic_scene_with_special_tiles(
                 10,
@@ -608,9 +609,12 @@ mod trapped_reserve {
         )
         .with_private_object_event_rng();
         phase.save1.player_party[0] = saved(&lead);
-        phase.save1.player_party[1] = saved(reserve);
-        phase.save1.player_party_count = 2;
+        for (index, reserve) in reserves.iter().enumerate() {
+            phase.save1.player_party[index + 1] = saved(reserve);
+        }
+        phase.save1.player_party_count = u8::try_from(reserves.len()).unwrap() + 1;
         phase.set_backed_lead_for_test(0, phase.save1.player_party[0], lead);
+        phase.rng = Rng::new(ENCOUNTER_SEED);
         phase
     }
 
@@ -618,117 +622,69 @@ mod trapped_reserve {
         player_mon(species, 50, vec![MoveId::POUND])
     }
 
+    fn rolls_an_encounter(mut phase: OverworldPhase) -> bool {
+        walk_east_and_land(&mut phase, 5);
+        assert_eq!(phase.player.position(), (7, 5));
+        phase.is_wild_battle_active()
+    }
+
+    /// The party shapes the old screen refused or approved on, every one of which now rolls:
+    /// a held lead, a held reserve behind a flying lead, a Run Away reserve with a held
+    /// member behind it or ahead of it, and status-doomed or berried Run Away reserves.
     #[test]
-    fn a_grounded_reserve_behind_a_flying_lead_keeps_the_trap_screen_closed() {
-        let lead = mon(PIDGEY);
-        assert_eq!(
-            battle::escape::ensure_admissible(&lead, &mon(PIDGEY)),
-            Ok(()),
-            "setup: the lead alone is not held"
-        );
-        let mut phase = mirage_tower_phase(lead, &mon(ZIGZAGOON));
-        assert!(!phase.wild_table_fightable());
-    }
-
-    #[test]
-    fn a_reserve_the_trap_cannot_hold_leaves_the_screen_open() {
-        let mut escaping = mirage_tower_phase(mon(PIDGEY), &mon(RATTATA));
-        assert!(
-            escaping.wild_table_fightable(),
-            "a Run Away reserve escapes"
-        );
-
-        let mut fainted_reserve = mirage_tower_phase(mon(PIDGEY), &fainted(mon(ZIGZAGOON)));
-        assert!(
-            fainted_reserve.wild_table_fightable(),
-            "a fainted member never enters"
-        );
-    }
-
-    #[test]
-    fn a_run_away_reserve_shields_a_grounded_member_behind_it() {
-        let mut phase = mirage_tower_phase(mon(PIDGEY), &mon(RATTATA));
-        phase.save1.player_party[2] = saved(&mon(ZIGZAGOON));
-        phase.save1.player_party_count = 3;
-        assert!(phase.wild_table_fightable());
-    }
-
-    #[test]
-    fn a_grounded_member_ahead_of_a_run_away_reserve_still_closes_the_screen() {
-        let mut phase = mirage_tower_phase(mon(PIDGEY), &mon(ZIGZAGOON));
-        phase.save1.player_party[2] = saved(&mon(RATTATA));
-        phase.save1.player_party_count = 3;
-        assert!(!phase.wild_table_fightable());
-    }
-
-    /// A Run Away Rattata on its last hit point under `status`.
-    fn frail_run_away(status: battle::Status1) -> BattlePokemon {
-        let mut mon = mon(RATTATA);
-        mon.apply_damage(mon.stats().max_hp - 1);
-        mon.set_status1(status);
-        mon
-    }
-
-    fn party_of(lead: BattlePokemon, reserves: &[BattlePokemon]) -> OverworldPhase {
-        let mut phase = mirage_tower_phase(lead, &reserves[0]);
-        for (index, reserve) in reserves.iter().enumerate().skip(1) {
-            phase.save1.player_party[index + 1] = saved(reserve);
-        }
-        phase.save1.player_party_count = u8::try_from(reserves.len()).unwrap() + 1;
-        phase
-    }
-
-    /// `Battle::pass_turn` sends a fainted lead's replacement out before the end-turn
-    /// effects, so a burned or poisoned reserve on its last hit point faints to its
-    /// status before it can select Run, and the member behind it enters after them
-    /// (`HandleAction_TryFinish`, `pokeemerald/src/battle_util.c:638-645`;
-    /// `BattleTurnPassed`, `pokeemerald/src/battle_main.c:3957-3968`; `ENDTURN_BURN`,
-    /// `pokeemerald/src/battle_util.c:1550-1559`).
-    #[test]
-    fn a_status_doomed_run_away_reserve_does_not_shield_the_grounded_member_behind_it() {
-        for status in [
-            battle::Status1::Burned,
-            battle::Status1::Poisoned,
-            battle::Status1::BadPoisoned { counter: 0 },
-        ] {
-            let mut phase = party_of(mon(PIDGEY), &[frail_run_away(status), mon(ZIGZAGOON)]);
-            assert!(!phase.wild_table_fightable(), "{status:?}");
-        }
-    }
-
-    #[test]
-    fn a_run_away_reserve_that_outlives_its_status_still_shields_the_member_behind_it() {
-        let mut healthy_burned = mon(RATTATA);
-        healthy_burned.set_status1(battle::Status1::Burned);
-        let mut phase = party_of(mon(PIDGEY), &[healthy_burned, mon(ZIGZAGOON)]);
-        assert!(phase.wild_table_fightable());
-    }
-
-    /// `ENDTURN_ITEMS1` runs before `ENDTURN_BURN` in a battler's end-turn pass, so an
-    /// Oran Berry lifts a reserve out of reach of the burn (`pokeemerald/src/battle_util.c:
-    /// 1498-1502`, `:1550-1559`).
-    #[test]
-    fn an_oran_berry_lifts_a_burned_run_away_reserve_out_of_the_burns_reach() {
-        // A low level keeps the burn (an eighth of its maximum) under the Berry's ten.
+    fn no_party_make_up_withholds_a_trap_maps_encounters() {
         let mut berried = player_mon(RATTATA, 5, vec![MoveId::POUND])
             .with_held_item(assets::items::ItemId::ORAN_BERRY);
         berried.apply_damage(berried.stats().max_hp - 1);
         berried.set_status1(battle::Status1::Burned);
-        let mut phase = party_of(mon(PIDGEY), &[berried, mon(ZIGZAGOON)]);
-        assert!(phase.wild_table_fightable());
+        let mut doomed = mon(RATTATA);
+        doomed.apply_damage(doomed.stats().max_hp - 1);
+        doomed.set_status1(battle::Status1::Burned);
+
+        let parties: [(&str, BattlePokemon, Vec<BattlePokemon>); 7] = [
+            ("held lead", mon(ZIGZAGOON), vec![]),
+            (
+                "held reserve behind a flyer",
+                mon(PIDGEY),
+                vec![mon(ZIGZAGOON)],
+            ),
+            (
+                "Run Away reserve",
+                mon(PIDGEY),
+                vec![mon(RATTATA), mon(ZIGZAGOON)],
+            ),
+            (
+                "held member ahead of Run Away",
+                mon(PIDGEY),
+                vec![mon(ZIGZAGOON), mon(RATTATA)],
+            ),
+            (
+                "doomed Run Away reserve",
+                mon(PIDGEY),
+                vec![doomed, mon(ZIGZAGOON)],
+            ),
+            (
+                "berried Run Away reserve",
+                mon(PIDGEY),
+                vec![berried, mon(ZIGZAGOON)],
+            ),
+            ("Run Away lead", mon(RATTATA), vec![mon(ZIGZAGOON)]),
+        ];
+        for (name, lead, reserves) in parties {
+            assert!(rolls_an_encounter(party_of(lead, &reserves)), "{name}");
+        }
     }
 
     /// The fifth step, the first the encounter immunity lets roll, is also a field poison
     /// tick (`DoPoisonFieldEffect`, `pokeemerald/src/field_poison.c:120-154`), which a
     /// faint-free tick leaves to the roll (`UpdatePoisonStepCounter`,
-    /// `pokeemerald/src/field_control_avatar.c:637-659`). The poisoned Run Away reserve
-    /// reaches that step on `hp_above_damage` over the poison damage of one end of turn,
-    /// two ticks (the first and fifth steps) later it is that many less; the screen reads
-    /// it after the tick, so the roll does not start an encounter whose reserve then faints
-    /// to poison before its Run.
+    /// `pokeemerald/src/field_control_avatar.c:637-659`). The tick still drains the poisoned
+    /// reserve before the roll, and the roll no longer depends on what is left of it: a
+    /// reserve the poison leaves one hit point above or exactly at the damage of an end of
+    /// turn rolls alike.
     #[test]
-    fn the_field_poison_tick_of_the_landing_is_in_the_screen() {
-        let walk = |hp_above_damage: u32| {
+    fn the_field_poison_tick_of_the_landing_still_precedes_a_roll_that_ignores_it() {
+        for hp_above_damage in [3, 2] {
             let mut reserve = mon(RATTATA);
             let max_hp = reserve.stats().max_hp;
             let damage = battle::status1::poison_residual_damage(max_hp);
@@ -740,37 +696,19 @@ mod trapped_reserve {
                 .event_data
                 .var_set(VAR_POISON_STEP_COUNTER, 3)
                 .unwrap();
-            phase.rng = Rng::new(ENCOUNTER_SEED);
-            walk_east_and_land(&mut phase, 5);
-            assert_eq!(phase.player.position(), (7, 5));
-            phase.is_wild_battle_active()
-        };
-        assert!(walk(3), "one above the damage after both ticks: it escapes");
-        assert!(
-            !walk(2),
-            "exactly the damage after both ticks: it would faint before its Run"
-        );
+            let hp_before = phase.save1.player_party[1].hp;
+
+            assert!(rolls_an_encounter_from(&mut phase), "{hp_above_damage}");
+            assert!(
+                phase.save1.player_party[1].hp < hp_before,
+                "the tick drained the poisoned reserve"
+            );
+        }
     }
 
-    #[test]
-    fn a_run_away_reserve_behind_a_status_doomed_one_still_shields_the_member_behind_it() {
-        let mut phase = party_of(
-            mon(PIDGEY),
-            &[
-                frail_run_away(battle::Status1::Burned),
-                frail_run_away(battle::Status1::Burned),
-                mon(ZIGZAGOON),
-            ],
-        );
-        assert!(
-            phase.wild_table_fightable(),
-            "it enters after the end-turn effects, so it reaches its Run"
-        );
-    }
-
-    #[test]
-    fn a_run_away_lead_escapes_before_any_reserve_could_enter() {
-        let mut phase = mirage_tower_phase(mon(RATTATA), &mon(ZIGZAGOON));
-        assert!(phase.wild_table_fightable());
+    fn rolls_an_encounter_from(phase: &mut OverworldPhase) -> bool {
+        walk_east_and_land(phase, 5);
+        assert_eq!(phase.player.position(), (7, 5));
+        phase.is_wild_battle_active()
     }
 }
