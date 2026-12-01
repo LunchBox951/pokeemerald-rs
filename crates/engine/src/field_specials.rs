@@ -1,9 +1,16 @@
-//! Field-script specials that read party state.
+//! Pure predicates from upstream's `src/field_specials.c`.
 //!
-//! Two pure predicates are modelled here: the friendship classifier and the
-//! starter-in-party membership check. Choosing the lead Pokemon, resolving the
-//! starter, decoding and counting the party, dispatching the special and
-//! branching on its result belong to callers.
+//! Two of them back field-script specials that read party state: the
+//! friendship classifier and the starter-in-party membership check. Choosing
+//! the lead Pokemon, resolving the starter, decoding and counting the party,
+//! dispatching the special and branching on its result belong to callers.
+//!
+//! The third, the current-map Pokemon Center check, is not a field-script
+//! special. Upstream calls `InPokemonCenter` directly from
+//! `DoTimeBasedEvents` (`src/clock.c:28`). Reading the current map from the
+//! save and acting on the answer belong to that caller.
+
+use assets::MapId;
 
 /// Friendship category returned by upstream's `GetLeadMonFriendshipScore`
 /// (`src/field_specials.c:949-966`).
@@ -57,9 +64,141 @@ pub fn is_starter_in_party(starter: u16, party_species_or_egg: &[u16]) -> bool {
     party_species_or_egg.contains(&starter)
 }
 
+/// Whether `map` is one of the maps upstream's `InPokemonCenter`
+/// (`src/field_specials.c:3887-3924`) accepts for the player's current
+/// location: the fifteen town and city Pokemon Centers, the Ever Grande
+/// Pokemon League lobby, the Battle Frontier Pokemon Center, and the four
+/// link rooms (two-player and four-player Colosseum, Trade Center, Record
+/// Corner). The link-room entries are only list members; no link play is
+/// modelled.
+///
+/// This is not the list behind `UsedPokemonCenterWarp`
+/// (`src/field_specials.c:2008-2043`). That one tests the last-used warp and
+/// holds the Union Room instead of the four link rooms, so the Trade Center
+/// is a member here and the Union Room is not.
+///
+/// Upstream stops its scan at a `MAP_UNDEFINED` terminator; the terminator is
+/// not a member, so `MAP_UNDEFINED` and every other map are `false`. The
+/// caller supplies the current map, which upstream reads from the save block.
+#[must_use]
+pub fn in_pokemon_center(map: MapId) -> bool {
+    matches!(
+        map.name(),
+        "MAP_OLDALE_TOWN_POKEMON_CENTER_1F"
+            | "MAP_DEWFORD_TOWN_POKEMON_CENTER_1F"
+            | "MAP_LAVARIDGE_TOWN_POKEMON_CENTER_1F"
+            | "MAP_FALLARBOR_TOWN_POKEMON_CENTER_1F"
+            | "MAP_VERDANTURF_TOWN_POKEMON_CENTER_1F"
+            | "MAP_PACIFIDLOG_TOWN_POKEMON_CENTER_1F"
+            | "MAP_PETALBURG_CITY_POKEMON_CENTER_1F"
+            | "MAP_SLATEPORT_CITY_POKEMON_CENTER_1F"
+            | "MAP_MAUVILLE_CITY_POKEMON_CENTER_1F"
+            | "MAP_RUSTBORO_CITY_POKEMON_CENTER_1F"
+            | "MAP_FORTREE_CITY_POKEMON_CENTER_1F"
+            | "MAP_LILYCOVE_CITY_POKEMON_CENTER_1F"
+            | "MAP_MOSSDEEP_CITY_POKEMON_CENTER_1F"
+            | "MAP_SOOTOPOLIS_CITY_POKEMON_CENTER_1F"
+            | "MAP_EVER_GRANDE_CITY_POKEMON_CENTER_1F"
+            | "MAP_EVER_GRANDE_CITY_POKEMON_LEAGUE_1F"
+            | "MAP_BATTLE_FRONTIER_POKEMON_CENTER_1F"
+            | "MAP_BATTLE_COLOSSEUM_2P"
+            | "MAP_TRADE_CENTER"
+            | "MAP_RECORD_CORNER"
+            | "MAP_BATTLE_COLOSSEUM_4P"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use assets::MapHeaderTable;
+
+    /// `(MAP_GROUP, MAP_NUM)` of each map in upstream's `sPokemonCenters`
+    /// list inside `InPokemonCenter`, in list order and without the
+    /// `MAP_UNDEFINED` terminator. The positions come from
+    /// `data/maps/map_groups.json`, not from the predicate's own names.
+    const LISTED_POSITIONS: [(u8, u8); 21] = [
+        (2, 2),   // MAP_OLDALE_TOWN_POKEMON_CENTER_1F
+        (3, 1),   // MAP_DEWFORD_TOWN_POKEMON_CENTER_1F
+        (4, 5),   // MAP_LAVARIDGE_TOWN_POKEMON_CENTER_1F
+        (5, 4),   // MAP_FALLARBOR_TOWN_POKEMON_CENTER_1F
+        (6, 4),   // MAP_VERDANTURF_TOWN_POKEMON_CENTER_1F
+        (7, 0),   // MAP_PACIFIDLOG_TOWN_POKEMON_CENTER_1F
+        (8, 4),   // MAP_PETALBURG_CITY_POKEMON_CENTER_1F
+        (9, 11),  // MAP_SLATEPORT_CITY_POKEMON_CENTER_1F
+        (10, 5),  // MAP_MAUVILLE_CITY_POKEMON_CENTER_1F
+        (11, 5),  // MAP_RUSTBORO_CITY_POKEMON_CENTER_1F
+        (12, 2),  // MAP_FORTREE_CITY_POKEMON_CENTER_1F
+        (13, 6),  // MAP_LILYCOVE_CITY_POKEMON_CENTER_1F
+        (14, 3),  // MAP_MOSSDEEP_CITY_POKEMON_CENTER_1F
+        (15, 2),  // MAP_SOOTOPOLIS_CITY_POKEMON_CENTER_1F
+        (16, 12), // MAP_EVER_GRANDE_CITY_POKEMON_CENTER_1F
+        (16, 10), // MAP_EVER_GRANDE_CITY_POKEMON_LEAGUE_1F
+        (26, 53), // MAP_BATTLE_FRONTIER_POKEMON_CENTER_1F
+        (25, 24), // MAP_BATTLE_COLOSSEUM_2P
+        (25, 25), // MAP_TRADE_CENTER
+        (25, 26), // MAP_RECORD_CORNER
+        (25, 27), // MAP_BATTLE_COLOSSEUM_4P
+    ];
+
+    #[test]
+    fn every_listed_map_is_a_pokemon_center() {
+        let table = MapHeaderTable::new();
+        for (group, num) in LISTED_POSITIONS {
+            let header = table
+                .get_by_position(group, num)
+                .unwrap_or_else(|| panic!("no map at ({group}, {num})"));
+            assert!(in_pokemon_center(header.id), "{}", header.id.name());
+        }
+    }
+
+    #[test]
+    fn exactly_the_listed_maps_are_pokemon_centers() {
+        let table = MapHeaderTable::new();
+        let mut members = 0;
+        for header in table.iter() {
+            let listed = LISTED_POSITIONS.contains(&(header.group, header.num));
+            assert_eq!(in_pokemon_center(header.id), listed, "{}", header.id.name());
+            members += usize::from(listed);
+        }
+        assert_eq!(members, LISTED_POSITIONS.len());
+    }
+
+    #[test]
+    fn oldale_towns_pokemon_center_is_one_and_oldale_town_is_not() {
+        assert!(in_pokemon_center(MapId(
+            "MAP_OLDALE_TOWN_POKEMON_CENTER_1F"
+        )));
+        assert!(!in_pokemon_center(MapId("MAP_OLDALE_TOWN")));
+    }
+
+    #[test]
+    fn the_upper_floor_of_a_center_is_not_listed() {
+        assert!(!in_pokemon_center(MapId(
+            "MAP_OLDALE_TOWN_POKEMON_CENTER_2F"
+        )));
+        assert!(!in_pokemon_center(MapId(
+            "MAP_BATTLE_FRONTIER_POKEMON_CENTER_2F"
+        )));
+    }
+
+    #[test]
+    fn the_undefined_terminator_is_not_a_member() {
+        assert!(!in_pokemon_center(MapId("MAP_UNDEFINED")));
+    }
+
+    #[test]
+    fn the_list_differs_from_the_used_pokemon_center_warp_list() {
+        // UsedPokemonCenterWarp's list (field_specials.c:2010-2031) ends in
+        // MAP_UNION_ROOM and has none of the four link rooms, so the two
+        // lists disagree on both sides.
+        let table = MapHeaderTable::new();
+        for name in ["MAP_TRADE_CENTER", "MAP_UNION_ROOM"] {
+            assert!(table.get(MapId(name)).is_some(), "{name} is a real map");
+        }
+        assert!(in_pokemon_center(MapId("MAP_TRADE_CENTER")));
+        assert!(!in_pokemon_center(MapId("MAP_UNION_ROOM")));
+    }
 
     const TREECKO: u16 = 277;
     const GROVYLE: u16 = 278;
