@@ -231,19 +231,20 @@ fn aurora_beam_is_a_resolvable_damaging_move() {
     assert_eq!(ensure_resolvable(&Dex::new(), AURORA_BEAM), Ok(()));
 }
 
-/// A sibling whose effect is not ported keeps failing closed after its draw.
+/// A damaging move whose effect is not ported keeps failing closed after its
+/// draw.
 #[test]
-fn an_unported_sibling_stat_drop_effect_stays_refused() {
+fn an_unported_secondary_effect_stays_refused() {
     let dex = Dex::new();
     let defender = mon(&dex, SpeciesId(ZIGZAGOON));
     let mut rng = SequenceRng::new([0]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, MoveId::LUSTER_PURGE, true, &defender, &mut rng),
-        Err(BattleError::UnportedSecondaryEffect(MoveId::LUSTER_PURGE))
+        spend_effect_chance_draw(&dex, MoveId::EMBER, true, &defender, &mut rng),
+        Err(BattleError::UnportedSecondaryEffect(MoveId::EMBER))
     );
     rng.assert_exhausted();
     assert_eq!(
-        ensure_resolvable(&dex, MoveId::LUSTER_PURGE),
-        Err(BattleError::UnsupportedMoveEffect(MoveId::LUSTER_PURGE))
+        ensure_resolvable(&dex, MoveId::EMBER),
+        Err(BattleError::UnsupportedMoveEffect(MoveId::EMBER))
     );
 }
