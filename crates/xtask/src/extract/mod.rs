@@ -121,6 +121,8 @@ mod checkpoint_maps_tests;
 pub(crate) mod cry;
 mod error;
 mod evolution_scene;
+#[cfg(test)]
+mod failed_extraction_tests;
 mod field_effect;
 mod field_message;
 mod fonts;
@@ -211,46 +213,62 @@ fn extract_to(output_path: &Path) -> Result<ExtractReport, ExtractError> {
     if !upstream.join("graphics").is_dir() {
         return Err(ExtractError::MissingUpstreamCheckout(upstream));
     }
+    publish_extraction(output_path, |writer| build_pack(&upstream, writer))
+}
 
-    let mut writer = PackWriter::new();
-
+/// Queues every family's entries from the `upstream` tree into `writer`.
+fn build_pack(upstream: &Path, writer: &mut PackWriter) -> Result<(), ExtractError> {
     for tileset in TILESETS {
-        tilesets::extract_tileset(&upstream, tileset, &mut writer)?;
+        tilesets::extract_tileset(upstream, tileset, writer)?;
     }
-    title::extract_title_screen(&upstream, &mut writer)?;
-    sprites::extract_sprites(&upstream, &mut writer)?;
-    field_effect::extract_field_effects(&upstream, &mut writer)?;
-    trainer_pic::extract_trainer_pics(&upstream, &mut writer)?;
-    trainer_battler::extract_trainer_battlers(&upstream, &mut writer)?;
-    layouts::extract_layouts(&upstream, &mut writer)?;
-    fonts::extract_fonts(&upstream, &mut writer)?;
-    text_window::extract_text_window(&upstream, &mut writer)?;
-    interface::extract_interface_images(&upstream, &mut writer)?;
-    interface::extract_interface_palettes(&upstream, &mut writer)?;
-    starter_chooser::extract_starter_chooser(&upstream, &mut writer)?;
-    opening_scene::extract_opening_scene(&upstream, &mut writer)?;
-    evolution_scene::extract_evolution_scene(&upstream, &mut writer)?;
-    battler::extract_battlers(&upstream, &mut writer)?;
-    bag::extract_bag(&upstream, &mut writer)?;
-    pokedex_graphics::extract_pokedex_graphics(&upstream, &mut writer)?;
-    battle_interface::extract_battle_interface(&upstream, &mut writer)?;
-    battle_interface::extract_healthbox_elements(&upstream, &mut writer)?;
-    let sample_ids = voicegroups::extract_voicegroups(&upstream, &mut writer)?;
-    audio_samples::extract_audio_samples(&upstream, &sample_ids, &mut writer)?;
-    cry::extract_cries(&upstream, &mut writer)?;
-    midi::extract_songs(&upstream, &mut writer)?;
-    battle_message::extract_battle_message(&upstream, &mut writer)?;
-    field_message::extract_field_message(&upstream, &mut writer)?;
-    trainer_defeat_speech::extract_trainer_defeat_speech(&upstream, &mut writer)?;
-    sight_trainer_intro_speech::extract_sight_trainer_intro_speech(&upstream, &mut writer)?;
-    trainer_class_names::extract_trainer_class_names(&upstream, &mut writer)?;
-    let catalog = battle_anim::extract_battle_anim(&upstream, &mut writer)?;
-    battle_effect::extract_battle_effects(&upstream, &catalog, &mut writer)?;
-    battle_interface::extract_healthbox_frames(&upstream, &mut writer)?;
-    naming_screen::extract_naming_screen(&upstream, &mut writer)?;
-    party_menu::extract_party_menu(&upstream, &mut writer)?;
-    poke_ball::extract_poke_ball(&upstream, &mut writer)?;
-    pc_wallpaper::extract_pc_wallpapers(&upstream, &mut writer)?;
+    title::extract_title_screen(upstream, writer)?;
+    sprites::extract_sprites(upstream, writer)?;
+    field_effect::extract_field_effects(upstream, writer)?;
+    trainer_pic::extract_trainer_pics(upstream, writer)?;
+    trainer_battler::extract_trainer_battlers(upstream, writer)?;
+    layouts::extract_layouts(upstream, writer)?;
+    fonts::extract_fonts(upstream, writer)?;
+    text_window::extract_text_window(upstream, writer)?;
+    interface::extract_interface_images(upstream, writer)?;
+    interface::extract_interface_palettes(upstream, writer)?;
+    starter_chooser::extract_starter_chooser(upstream, writer)?;
+    opening_scene::extract_opening_scene(upstream, writer)?;
+    evolution_scene::extract_evolution_scene(upstream, writer)?;
+    battler::extract_battlers(upstream, writer)?;
+    bag::extract_bag(upstream, writer)?;
+    pokedex_graphics::extract_pokedex_graphics(upstream, writer)?;
+    battle_interface::extract_battle_interface(upstream, writer)?;
+    battle_interface::extract_healthbox_elements(upstream, writer)?;
+    let sample_ids = voicegroups::extract_voicegroups(upstream, writer)?;
+    audio_samples::extract_audio_samples(upstream, &sample_ids, writer)?;
+    cry::extract_cries(upstream, writer)?;
+    midi::extract_songs(upstream, writer)?;
+    battle_message::extract_battle_message(upstream, writer)?;
+    field_message::extract_field_message(upstream, writer)?;
+    trainer_defeat_speech::extract_trainer_defeat_speech(upstream, writer)?;
+    sight_trainer_intro_speech::extract_sight_trainer_intro_speech(upstream, writer)?;
+    trainer_class_names::extract_trainer_class_names(upstream, writer)?;
+    let catalog = battle_anim::extract_battle_anim(upstream, writer)?;
+    battle_effect::extract_battle_effects(upstream, &catalog, writer)?;
+    battle_interface::extract_healthbox_frames(upstream, writer)?;
+    naming_screen::extract_naming_screen(upstream, writer)?;
+    party_menu::extract_party_menu(upstream, writer)?;
+    poke_ball::extract_poke_ball(upstream, writer)?;
+    pc_wallpaper::extract_pc_wallpapers(upstream, writer)?;
+    Ok(())
+}
+
+/// Builds the whole pack with `build`, then publishes it at `output_path`.
+///
+/// Nothing touches `output_path` until `build` has succeeded, so a family that
+/// fails leaves a pack already there exactly as it was. `build` is the seam a
+/// test points at a fixture tree.
+fn publish_extraction(
+    output_path: &Path,
+    build: impl FnOnce(&mut PackWriter) -> Result<(), ExtractError>,
+) -> Result<ExtractReport, ExtractError> {
+    let mut writer = PackWriter::new();
+    build(&mut writer)?;
 
     let entry_count = writer.len();
     let bytes = writer.finish()?;
