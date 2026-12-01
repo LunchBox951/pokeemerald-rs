@@ -46,8 +46,8 @@
 //!   and PP text palettes;
 //! - the raw 4bpp tiles of the thirteen `gHealthboxElementsGfxTable` sheets and of
 //!   the battle bar built from `hpbar_anim_unused`, `numbers1`, and `numbers2`;
-//! - every checkpoint song in the song manifest (`midi::manifest`), plus
-//!   `mus_title`'s transitive voicegroup tree and every sample that tree
+//! - every checkpoint song in the song manifest (`midi::manifest`), plus the
+//!   transitive voicegroup closure of those songs and every sample that closure
 //!   references;
 //! - the battle-message token table (`gBattleStringsTable` plus the special
 //!   templates `BufferStringBattle` selects); and
@@ -96,6 +96,9 @@
 //! - `pc-wallpaper/<style>/{tiles,tilemap}` and
 //!   `pc-wallpaper/<style>/palette/{frame,background}`
 //! - `field-message/table`
+//! - `trainer-defeat-speech/table`
+//! - `sight-trainer-intro-speech/table`
+//! - `trainer-class-name/table`
 //! - `naming-screen/{image,palette,raw}/<stem>`
 //! - `party-menu/{image,palette,raw}/<name>`
 //! - `battle-anim/catalog`
@@ -139,6 +142,7 @@ mod pokedex;
 mod pokedex_graphics;
 mod publish;
 pub(crate) mod scope;
+mod sight_trainer_intro_speech;
 mod sprites;
 mod starter_chooser;
 mod text_source;
@@ -146,6 +150,8 @@ mod text_window;
 mod tilesets;
 mod title;
 mod trainer_battler;
+mod trainer_class_names;
+mod trainer_defeat_speech;
 mod trainer_pic;
 pub(crate) mod voicegroups;
 mod wav;
@@ -229,12 +235,15 @@ fn extract_to(output_path: &Path) -> Result<ExtractReport, ExtractError> {
     pokedex_graphics::extract_pokedex_graphics(&upstream, &mut writer)?;
     battle_interface::extract_battle_interface(&upstream, &mut writer)?;
     battle_interface::extract_healthbox_elements(&upstream, &mut writer)?;
-    audio_samples::extract_audio_samples(&upstream, &mut writer)?;
+    let sample_ids = voicegroups::extract_voicegroups(&upstream, &mut writer)?;
+    audio_samples::extract_audio_samples(&upstream, &sample_ids, &mut writer)?;
     cry::extract_cries(&upstream, &mut writer)?;
-    voicegroups::extract_voicegroups(&upstream, &mut writer)?;
     midi::extract_songs(&upstream, &mut writer)?;
     battle_message::extract_battle_message(&upstream, &mut writer)?;
     field_message::extract_field_message(&upstream, &mut writer)?;
+    trainer_defeat_speech::extract_trainer_defeat_speech(&upstream, &mut writer)?;
+    sight_trainer_intro_speech::extract_sight_trainer_intro_speech(&upstream, &mut writer)?;
+    trainer_class_names::extract_trainer_class_names(&upstream, &mut writer)?;
     let catalog = battle_anim::extract_battle_anim(&upstream, &mut writer)?;
     battle_effect::extract_battle_effects(&upstream, &catalog, &mut writer)?;
     battle_interface::extract_healthbox_frames(&upstream, &mut writer)?;
