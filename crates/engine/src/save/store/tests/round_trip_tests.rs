@@ -1,6 +1,7 @@
 //! Full-image geometry, save/load round trips, and sector rotation.
 
 use super::*;
+use crate::save::npc_objects::{SavedNpcObject, SavedNpcObjects};
 
 #[test]
 fn flash_image_keeps_full_physical_geometry() {
@@ -100,6 +101,59 @@ fn an_old_build_save_back_at_the_same_position_leaves_the_pair_untrusted() {
     );
 }
 
+fn sample_npc_snapshot() -> SavedNpcObjects {
+    let tile = Coords16 { x: 16, y: 8 };
+    SavedNpcObjects::new(
+        0,
+        16,
+        vec![SavedNpcObject {
+            object_slot: 2,
+            map_group: 0,
+            map_num: 16,
+            local_id: 1,
+            movement_type: 1,
+            facing_direction: 3,
+            current_elevation: 0,
+            previous_elevation: 4,
+            initial: tile,
+            current: tile,
+            previous: tile,
+            direction_sequence_index: 1,
+        }],
+    )
+    .unwrap()
+}
+
+/// The non-player objects a save holds come back through the real sectors, and a later save
+/// without a snapshot withdraws them rather than leaving stale records to be adopted.
+#[test]
+fn the_npc_snapshot_survives_a_save_and_a_snapshotless_save_withdraws_it() {
+    let mut store = SaveStore::new();
+    let mut block1 = sample_block1();
+    block1.npc_objects = Some(sample_npc_snapshot());
+    store.save(&block1, &sample_block2());
+    assert_eq!(store.load().block1.npc_objects, block1.npc_objects);
+
+    block1.npc_objects = None;
+    store.save(&block1, &sample_block2());
+    assert_eq!(store.load().block1.npc_objects, None);
+}
+
+/// An unstamped writer (this build's predecessor, or any that rewrites the file) advances the
+/// counter and leaves the records in place: the snapshot, which it knows nothing about, is no
+/// longer the state of the game and must not be applied.
+#[test]
+fn an_unstamped_rewrite_withdraws_the_npc_snapshot() {
+    let mut store = SaveStore::new();
+    let mut block1 = sample_block1();
+    block1.npc_objects = Some(sample_npc_snapshot());
+    store.save(&block1, &sample_block2());
+    assert!(store.load().block1.npc_objects.is_some(), "fresh save");
+
+    write_without_a_generation_stamp(&mut store, block1.pos);
+    assert_eq!(store.load().block1.npc_objects, None);
+}
+
 /// An upstream-origin image -- `active` and `isPlayer` set, coordinates
 /// matching `pos`, no marker, no port stamp (its `initialCoords` hold
 /// upstream's own spawn coordinates) -- keeps its `(0, 4)` pair through a
@@ -123,6 +177,26 @@ fn a_pristine_upstream_image_is_adopted_without_a_generation_stamp() {
     let event = store.load().block1.player_object_event;
     assert!(event.active, "an unmarked record carries no stamp to check");
     assert_eq!((event.current_elevation, event.previous_elevation), (0, 4));
+}
+
+#[test]
+fn mail_in_the_party_and_pc_slots_survives_a_save_and_load() {
+    use crate::save::{Mail, MAIL_COUNT};
+    let mut block1 = sample_block1();
+    for slot in [0, 5, 6, MAIL_COUNT - 1] {
+        block1.mail[slot] = Mail {
+            words: [0x0101 * u16::try_from(slot).unwrap() + 1; 9],
+            player_name: [u8::try_from(slot).unwrap() + 1; 8],
+            trainer_id: [9; 4],
+            species: 0x0123,
+            item_id: assets::items::ItemId::SHADOW_MAIL,
+            padding: [0xA5, 0x5A],
+        };
+    }
+    let mut store = SaveStore::new();
+    store.save(&block1, &sample_block2());
+    let reopened = store.load().block1;
+    assert_eq!(reopened.mail, block1.mail);
 }
 
 #[test]

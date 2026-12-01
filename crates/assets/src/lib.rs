@@ -27,15 +27,18 @@
 //! tables (see [`battle_pike_rooms`]), the Battle Pyramid floor-item and Pickup
 //! distributions (see [`battle_pyramid_items`]), the Trainer Hill prize
 //! lists (see [`trainer_hill_prizes`]), the slot-machine reel strips and
-//! starting positions (see [`slot_machine_reels`]), the region-map section
+//! starting positions (see [`slot_machine_reels`]), the Reel Time number
+//! strip (see [`slot_machine_reel_time`]), the region-map section
 //! grid (see [`region_map_layout`]), the Battle Palace per-nature
 //! move-group, target and flavor tables (see [`battle_palace`]), the Easy Chat
 //! Events word group (see [`easy_chat_events`]), the facility-class portrait
 //! and trainer-class lookups (see [`facility_classes`]), the four NPC trade
 //! offers with their mail messages (see [`ingame_trades`]), and the Lilycove
-//! Lady quiz, favor, and contest data (see [`lilycove_lady`]), and the Frontier
-//! Brain appearance thresholds (see [`frontier_brain_thresholds`]); more data
-//! follows as the crate fills out.
+//! Lady quiz, favor, and contest data (see [`lilycove_lady`]), the Frontier
+//! Brain appearance thresholds (see [`frontier_brain_thresholds`]), and the
+//! Battle Pyramid wild Pokémon rosters (see [`battle_pyramid_wild_mons`]), and the Petalburg Gym
+//! sliding-door frame metatiles and delays (see [`petalburg_gym_door_frames`]);
+//! more data follows as the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
 //! audio-extraction backends emit into (S-4) live in [`audio`].
@@ -67,6 +70,7 @@ pub mod battle_palace;
 pub mod battle_pike_rooms;
 pub mod battle_pike_wild_mons;
 pub mod battle_pyramid_items;
+pub mod battle_pyramid_wild_mons;
 pub mod berries;
 pub mod bundled_overworld;
 pub mod credits;
@@ -97,6 +101,7 @@ pub mod move_names;
 pub mod new_game_flags;
 pub mod object_event_flags;
 pub mod pack;
+pub mod petalburg_gym_door_frames;
 pub mod pickup;
 pub mod pokeblock_flavors;
 pub mod pokedex;
@@ -104,6 +109,7 @@ pub mod pokenav_city_maps;
 pub mod region_map_layout;
 pub mod ribbon_descriptions;
 pub mod script_refs;
+pub mod slot_machine_reel_time;
 pub mod slot_machine_reels;
 pub mod species;
 pub mod species_names;
@@ -149,6 +155,11 @@ pub use battle_pyramid_items::{
     pyramid_round_items, FloorItemRow, PyramidItemError, PyramidItemMode,
     FLOOR_ITEM_ROWS_PER_FLOOR, FLOOR_ITEM_ROW_COUNT, PICKUP_ITEMS_PER_ROUND, PYRAMID_FLOORS,
     PYRAMID_ROUNDS,
+};
+pub use battle_pyramid_wild_mons::{
+    pyramid_round, pyramid_wild_mon, PyramidAbilitySelector, PyramidLevelMode, PyramidLevelOffset,
+    PyramidMonLevel, PyramidRosterPosition, PyramidWildLevel, PyramidWildMon, PyramidWildMonError,
+    PYRAMID_WILD_MON_MOVES, PYRAMID_WILD_MON_SLOTS,
 };
 pub use easy_chat::{
     EasyChatError, GreetingsGroup, GreetingsWord, GreetingsWordIndex, TrainerGroup, TrainerWord,
@@ -233,12 +244,21 @@ pub use pack::{
     StarterPreviewHandle, StarterSpecies, TextPrinterDownArrow, TilesetHandle,
     TrainerBattlerHandle, TrainerPicHandle, WallClockHandle,
 };
+pub use pack::{
+    SightTrainerIntroSpeechTable, SIGHT_TRAINER_INTRO_COUNT, SIGHT_TRAINER_INTRO_SCRIPTS,
+};
+pub use petalburg_gym_door_frames::{
+    door_frame, door_frames, DoorFrame, DoorFrameError, DOOR_FRAME_COUNT,
+};
 pub use pokedex::{
     NationalDexNo, PokedexData, PokedexEntry, PokedexError, PokedexOrderKind, PokedexOrders,
     NATIONAL_DEX_COUNT, NATIONAL_DEX_LAST, NATIONAL_DEX_OLD_UNOWN_COUNT,
 };
 pub use ribbon_descriptions::{
     NormalRibbonId, RibbonDescription, RibbonDescriptionTable, RibbonError, NORMAL_RIBBON_COUNT,
+};
+pub use slot_machine_reel_time::{
+    reel_time_number_at, reel_time_strip, ReelTimeError, ReelTimeNumber, REEL_TIME_POSITIONS,
 };
 pub use slot_machine_reels::{
     initial_position, reel_strip, symbol_at, Reel, ReelSymbol, SlotMachineError, StartKind,
