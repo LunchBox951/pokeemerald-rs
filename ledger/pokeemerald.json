@@ -32793,6 +32793,18 @@
           "spec": "S-5",
           "status": "stubbed"
         },
+        "Fishing_CheckMoreDots": {
+          "reason": "field_player_avatar.c:1908-1930 the function-local moreDotsChance table, indexed by rod then by rounds already played (tRoundsPlayed), transcribed as the stored values: Old [0, 0], Good [40, 10], Super [70, 30] (fishing_rounds::extra_round_chance, which refuses a count of 2 or more). Upstream reads the table only while the count is below 2 and the count is already 1 when the check follows the first round, so only the count-1 entries (Good 10, Super 30) are reached by its flow. Modelled: only the table. Not modelled: the Random() % 100 comparison, the round-count branches, the step transitions and AlignFishingAnimationFrames.",
+          "rust_target": "crates/assets/src/fishing_rounds.rs",
+          "spec": "S-4",
+          "status": "stubbed"
+        },
+        "Fishing_GetRodOut": {
+          "reason": "field_player_avatar.c:1754-1769 the function-local minRounds1 and minRounds2 tables, indexed by rod (OLD_ROD, GOOD_ROD, SUPER_ROD, items.h:460-462), transcribed as the (base, modulus) pair of each rod: Old (1, 1), Good (1, 3), Super (1, 6). The second value is the modulus of the Random() draw added to the base, not an inclusive maximum. Modelled: only those two numbers (fishing_rounds::required_rounds). Not modelled: the draw, the round counter, tMinRoundsRequired storage, the player-graphics capture and the held-movement clear.",
+          "rust_target": "crates/assets/src/fishing_rounds.rs",
+          "spec": "S-4",
+          "status": "stubbed"
+        },
         "ForcedMovement_MatJump": {
           "reason": "Dispatched by PlayerState::step ahead of the keypad for a standing armed MB_SECRET_BASE_JUMP_MAT (dispatch_mat), consuming the poll and returning TRUE without a collision test (field_player_avatar.c:555-559): the sequence is the typed PlayerState::forced_mat state, not a tile crossing.",
           "rust_target": "crates/engine/src/overworld/player/mat.rs",
