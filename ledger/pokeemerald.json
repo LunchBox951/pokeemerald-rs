@@ -33034,6 +33034,12 @@
           "spec": "S-5",
           "status": "stubbed"
         },
+        "GetSSTidalLocation": {
+          "reason": "src/field_specials.c:296-350; include/constants/field_specials.h:10-25. Pure calculation from caller-supplied u16 voyage state and cruise step count: the eight fixed states return their location IDs without coordinate writes; states 2 and 7 calculate the Route134/133/132 and Route132/133/134 positions, preserving unsigned step comparisons and signed-16 x conversion; currents results write group 0 and y 20, while unhandled states leave map number and x untouched. Route numbers 47, 48 and 49 follow data/maps/map_groups.json. No voyage-state mutation. Not modelled: reading VAR_SS_TIDAL_STATE and VAR_CRUISE_STEP_COUNT through upstream event-data pointers, applying output writes to live caller state, the porthole warp consumer in field_special_scene.c:281-294,377-384 (TrySetPortholeWarpDestination, reached only from LookThroughPorthole; data/maps/SSTidalCorridor/scripts.inc:143-153; data/specials.inc:289), or the region-map consumer and cursor scaling in region_map.c:979-985,1123-1172. Not a script special; the two direct callers are those two consumers.",
+          "rust_target": "crates/engine/src/overworld/ss_tidal.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
         "IncrementBirthIslandRockStepCount": {
           "reason": "field_specials.c:3377-3387, called from ProcessPlayerFieldInput on tookStep right after IncrementGameStat(GAME_STAT_STEPS) and before TryStartStepBasedScript (field_control_avatar.c:155-160). OverworldPhase::increment_birth_island_rock_step_count, run from count_took_step, advances VAR_DEOXYS_ROCK_STEP_COUNT (vars.h:72, a saved event var) on MAP_BIRTH_ISLAND_EXTERIOR only, as a u16 wrapping increment that stores zero once the result passes 99, so a loaded value of 99 or more resets rather than climbing and 0xFFFF wraps to zero with no panic and no RNG draw. A landing a coord event or door-shaped warp then claims is still counted; the forced landing, the escalator arrival's held walk-off and an unfinished crossing are not (take_stepped_onto), as for GAME_STAT_STEPS. Not modelled: the rock movement and palette (SetDeoxysRockPalette, the Deoxys triangle scripts), the puzzle outcome, the Deoxys encounter and the trip to the island.",
           "rust_target": "crates/pokeemerald-rs/src/flow/overworld_phase/birth_island_rock.rs",

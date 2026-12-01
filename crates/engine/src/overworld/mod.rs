@@ -13,6 +13,7 @@ pub mod object_event;
 #[cfg(test)]
 pub(crate) mod object_event_harness;
 pub mod player;
+pub mod ss_tidal;
 pub mod trainer_sight;
 pub mod warp;
 pub mod wild_encounter;
