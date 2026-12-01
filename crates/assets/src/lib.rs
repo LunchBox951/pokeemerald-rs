@@ -10,7 +10,8 @@
 //! level-up learnsets (see [`level_up_learnsets`]), the per-species
 //! egg-move lists (see [`egg_moves`]), the enemy battler elevation table (see
 //! [`enemy_elevation`]), the Battle Arena per-move mind ratings (see
-//! [`arena_mind_ratings`]), the species/move/ability display text
+//! [`arena_mind_ratings`]), the Battle Frontier held-item index lookup (see
+//! [`frontier_held_items`]), the species/move/ability display text
 //! (see [`species_names`], [`move_names`], [`abilities`]), the Trainer and
 //! Greetings Easy Chat vocabulary groups (see [`easy_chat`]), the experience
 //! growth curves (see [`experience`]), the per-map wild encounter tables (see
@@ -87,6 +88,7 @@ pub mod facility_classes;
 pub mod fonts;
 pub mod frontier_brain_thresholds;
 pub mod frontier_exchange_corner;
+pub mod frontier_held_items;
 pub mod hidden_item_flags;
 pub mod ingame_trades;
 pub mod items;
@@ -185,6 +187,9 @@ pub use fonts::{
 pub use frontier_brain_thresholds::{
     frontier_brain_thresholds, FrontierBrainThresholds, FrontierBrainThresholdsError,
     FRONTIER_FACILITY_COUNT,
+};
+pub use frontier_held_items::{
+    frontier_held_item, FrontierHeldItemError, FrontierItemIndex, FRONTIER_HELD_ITEM_COUNT,
 };
 pub use ingame_trades::{
     InGameTrade, InGameTradeError, InGameTradeId, InGameTradeMail, InGameTradeTable, TradeOtGender,
