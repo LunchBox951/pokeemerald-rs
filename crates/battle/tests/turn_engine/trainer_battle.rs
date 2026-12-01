@@ -102,7 +102,7 @@ const SAND_ATTACK: MoveId = MoveId::SAND_ATTACK;
 const FIRE_SPIN: MoveId = MoveId::FIRE_SPIN;
 const QUICK_ATTACK: MoveId = MoveId::QUICK_ATTACK;
 const SLASH: MoveId = MoveId::SLASH;
-const VITAL_THROW: MoveId = MoveId::VITAL_THROW;
+const SUPERSONIC: MoveId = MoveId::SUPERSONIC;
 /// `MOVE_MEGA_KICK` (`include/constants/moves.h:25`): a plain-hit Normal
 /// move with far more power than Tackle's.
 const MEGA_KICK: MoveId = MoveId::MEGA_KICK;
@@ -1459,9 +1459,9 @@ fn a_healthy_player_reserve_survives_a_trainer_battle_lead_faint_and_is_itself_e
     rng.assert_exhausted();
 }
 
-/// `AI_CheckViability` routes `EFFECT_VITAL_THROW` — an otherwise ordinary
-/// hit script ([`battle::is_ordinary_hit_effect`]) — to `AI_CV_VitalThrow`
-/// (`data/battle_ai_scripts.s:708`), an unmodelled branch that draws RNG;
+/// `AI_CheckViability` routes `EFFECT_CONFUSE`, a move the turn engine
+/// executes ([`battle::is_confuse_effect`]), to `AI_CV_Confuse`
+/// (`data/battle_ai_scripts.s:687`), an unmodelled branch that draws RNG;
 /// admitting it would desynchronise the shared stream rather than merely
 /// mis-score it.
 #[test]
@@ -1469,21 +1469,21 @@ fn an_unscoreable_party_moveset_is_rejected_before_any_draw() {
     let dex = Dex::new();
     let player = max_iv_mon(&dex, MUDKIP, 5, vec![TACKLE]);
     assert!(
-        battle::is_ordinary_hit_effect(dex.move_data(VITAL_THROW).unwrap().effect),
-        "Vital Throw must be executable, or this test proves nothing"
+        battle::is_confuse_effect(dex.move_data(SUPERSONIC).unwrap().effect),
+        "Supersonic must be executable, or this test proves nothing"
     );
-    let party = vec![max_iv_mon(&dex, TORCHIC, 34, vec![SCRATCH, VITAL_THROW])];
+    let party = vec![max_iv_mon(&dex, TORCHIC, 34, vec![SCRATCH, SUPERSONIC])];
 
     let mut rng = SequenceRng::new([]);
     let error =
         Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap_err();
-    assert_eq!(error, BattleError::UnscoreableMoveEffect(VITAL_THROW));
+    assert_eq!(error, BattleError::UnscoreableMoveEffect(SUPERSONIC));
 }
 
 /// `TRAINER_GRUNT_AQUA_HIDEOUT_1` scores with `AI_SCRIPT_CHECK_BAD_MOVE` alone
 /// (`src/data/trainers.h`), so the `AI_CheckBadMove` no-`if_effect` row
-/// `EFFECT_HIGH_CRITICAL` is admitted for it, where the Route 103 rival's
-/// `AI_CheckViability` still refuses it. The prologue draws nothing: the draws
+/// `EFFECT_HIGH_CRITICAL` is admitted for it without the `AI_CV_HighCrit` draws
+/// the Route 103 rival's `AI_CheckViability` spends. The prologue draws nothing: the draws
 /// are the four simulated-damage rolls and the final tie-break, whose nonzero
 /// value picks Slash over its tied Scratch.
 const GRUNT_AQUA_HIDEOUT_1: TrainerId = TrainerId(2);
@@ -1521,14 +1521,14 @@ fn a_check_bad_move_only_trainer_scores_slash_with_four_damage_draws_and_a_tie_b
 }
 
 #[test]
-fn the_same_party_is_refused_for_a_check_viability_trainer_before_any_draw() {
+fn a_confusing_party_is_refused_for_a_check_viability_trainer_before_any_draw() {
     let dex = Dex::new();
     let player = max_iv_mon(&dex, MEOWTH, 50, vec![GROWL]);
-    let enemy = max_iv_mon(&dex, TORCHIC, 34, vec![SCRATCH, VITAL_THROW]);
+    let enemy = max_iv_mon(&dex, TORCHIC, 34, vec![SCRATCH, SUPERSONIC]);
     let mut rng = SequenceRng::new([]);
     let error =
         Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, vec![enemy], &mut rng).unwrap_err();
-    assert_eq!(error, BattleError::UnscoreableMoveEffect(VITAL_THROW));
+    assert_eq!(error, BattleError::UnscoreableMoveEffect(SUPERSONIC));
 }
 
 /// `AI_CV_HighCrit` is ported, so a `CHECK_VIABILITY` trainer admits Slash.

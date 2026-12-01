@@ -3,7 +3,6 @@
 use super::{choose_trainer_action, ensure_scoreable, score_viability, MoveScores};
 use crate::battle::opponent_ai::EnemyAction;
 use crate::dex::Dex;
-use crate::error::BattleError;
 use crate::pokemon::{BattlePokemon, Ivs, MAX_MON_MOVES};
 use crate::script_rng::SequenceRng;
 use assets::trainers::AiFlags;
@@ -132,7 +131,7 @@ fn every_other_effectiveness_class_spends_no_draw_and_keeps_the_score() {
 }
 
 #[test]
-fn check_viability_admits_draining_moves_and_keeps_the_other_refusals() {
+fn check_viability_admits_draining_moves_beside_the_other_ported_rows() {
     let dex = Dex::new();
     let viability_flags = AiFlags::CHECK_BAD_MOVE.union(AiFlags::CHECK_VIABILITY);
     for move_id in [
@@ -148,10 +147,11 @@ fn check_viability_admits_draining_moves_and_keeps_the_other_refusals() {
             "{move_id:?}"
         );
     }
-    for move_id in [MoveId::MUD_SHOT, MoveId::VITAL_THROW] {
+    // `AI_CV_HighCrit`, `AI_CV_SpeedDownFromChance` and `AI_CV_VitalThrow` are ported too.
+    for move_id in [MoveId::SLASH, MoveId::MUD_SHOT, MoveId::VITAL_THROW] {
         assert_eq!(
             ensure_scoreable(&dex, move_id, viability_flags),
-            Err(BattleError::UnscoreableMoveEffect(move_id)),
+            Ok(()),
             "{move_id:?}"
         );
     }

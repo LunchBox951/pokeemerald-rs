@@ -6,7 +6,6 @@
 use super::{choose_trainer_action, ensure_scoreable, score_viability, MoveScores, FIRST_TURN};
 use crate::battle::opponent_ai::EnemyAction;
 use crate::dex::Dex;
-use crate::error::BattleError;
 use crate::pokemon::{BattlePokemon, Ivs, MAX_MON_MOVES};
 use crate::script_rng::SequenceRng;
 use crate::stat_change::{set_stage, ChangedStat};
@@ -264,14 +263,15 @@ fn the_opposite_sides_stages_are_not_read() {
 }
 
 #[test]
-fn check_viability_admits_the_effect_and_keeps_other_refusals() {
+fn check_viability_admits_the_effect_beside_the_other_ported_rows() {
     let dex = Dex::new();
     let viability = AiFlags::CHECK_BAD_MOVE.union(AiFlags::CHECK_VIABILITY);
     assert_eq!(ensure_scoreable(&dex, MoveId::SWIFT, viability), Ok(()));
-    for move_id in [MoveId::MUD_SHOT, MoveId::VITAL_THROW] {
+    // `AI_CV_HighCrit`, `AI_CV_SpeedDownFromChance` and `AI_CV_VitalThrow` are ported too.
+    for move_id in [MoveId::SLASH, MoveId::MUD_SHOT, MoveId::VITAL_THROW] {
         assert_eq!(
             ensure_scoreable(&dex, move_id, viability),
-            Err(BattleError::UnscoreableMoveEffect(move_id)),
+            Ok(()),
             "{move_id:?}"
         );
     }
