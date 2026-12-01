@@ -155,7 +155,9 @@ fn a_door_warp_landing_is_claimed_before_the_counter() {
         PlayerState::new((6, 5), 3, Direction::East),
         None,
     );
-    phase.wild_table_screen = Some((CAVE, false));
+    phase.wild_table_screen = Some(crate::flow::wild_encounter::WildTableScreen::with_verdict(
+        CAVE, false,
+    ));
     for flag in FLAG_BADGE01_GET..FLAG_BADGE01_GET + 5 {
         phase.save1.event_data.flag_set(flag).unwrap();
     }

@@ -1,9 +1,12 @@
 //! On-foot movement, map and object queries, collision, warps, wild encounters, trainer sight, and background-event targets.
 
+pub mod abandoned_ship_keys;
 pub mod background_event;
 pub mod collision;
+pub mod dept_store_floor;
 pub mod direction;
 pub mod interaction;
+pub mod last_warp;
 pub mod map_runtime;
 pub mod metatile_behavior;
 pub mod metatile_interaction;
@@ -24,7 +27,9 @@ pub use collision::{
 };
 pub use direction::Direction;
 pub use interaction::{select_interaction_target, InteractionTarget, ObjectInteraction};
-pub use map_runtime::{ConnectedMapData, ConnectionCrossing, MapRuntime, NUM_METATILES_IN_PRIMARY};
+pub use map_runtime::{
+    ConnectedMapData, ConnectionCrossing, MapRuntime, NoConnectedMaps, NUM_METATILES_IN_PRIMARY,
+};
 pub use metatile_interaction::{classify_metatile_interaction, MetatileInteractionTarget};
 pub use object_event::{
     blocking_object_event_at, facing_object_event, initial_facing_direction,

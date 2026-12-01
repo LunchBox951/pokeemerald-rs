@@ -15,9 +15,21 @@ const BADGES_REQUIRED: usize = 5;
 const STEP_COUNTER_MAX: u16 = 255;
 
 impl OverworldPhase {
+    /// The two step counters a completed step advances ahead of the poison gate, in
+    /// upstream's order: the rematch counter, then the friendship counter
+    /// (`field_control_avatar.c:536-545`).
+    pub(super) fn count_rematch_and_friendship_step(
+        &mut self,
+        landed: Option<TilePos>,
+        door_warp: Option<WarpTrigger>,
+    ) {
+        self.increment_rematch_step_counter(landed, door_warp);
+        self.update_friendship_step_counter(landed, door_warp);
+    }
+
     /// `IncrementRematchStepCounter` (`battle_setup.c:1795-1803`), reached from
     /// `TryStartStepCountScript` (`field_control_avatar.c:536-545`).
-    pub(super) fn increment_rematch_step_counter(
+    fn increment_rematch_step_counter(
         &mut self,
         landed: Option<TilePos>,
         door_warp: Option<WarpTrigger>,
