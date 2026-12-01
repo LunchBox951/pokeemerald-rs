@@ -328,11 +328,9 @@ impl ScoreableEffect {
                         || !flags.contains(AiFlags::CHECK_VIABILITY));
             }
             Self::HighRiskForDamage => return flags == AiFlags::CHECK_BAD_MOVE,
-            Self::Hit
-            | Self::AttackDown
-            | Self::DefenseDown
-            | Self::Attract
-            | Self::Refresh => return true,
+            Self::Hit | Self::AttackDown | Self::DefenseDown | Self::Attract | Self::Refresh => {
+                return true
+            }
         };
         !(flags.contains(AiFlags::CHECK_VIABILITY) && UNPORTED_VIABILITY_EFFECTS.contains(&effect))
     }
