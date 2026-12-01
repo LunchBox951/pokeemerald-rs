@@ -29968,6 +29968,12 @@
           "rust_target": "crates/assets/src/pickup.rs",
           "spec": "S-4",
           "status": "ported"
+        },
+        "sWeightToDamageTable": {
+          "reason": "src/battle_script_commands.c:773-782 sWeightToDamageTable, transcribed as the five (weight limit, base power) rows (100,20), (250,40), (500,60), (1000,80), (2000,100) behind low_kick_rows/low_kick_row, which refuses any index of 5 or more; the 0xFFFF, 0xFFFF terminator is not data and is never returned. The upstream comment calls the first value a minimum weight, but its consumer Cmd_weightdamagecalculation (:9467-9481) stops at the first row whose value is strictly greater than the target's weight in hectograms, so the limit is documented and pinned as an exclusive upper bound. The 120 base power used when no row matches (2000 hectograms or more) belongs to the consumer and is deliberately not a sixth row. Pinned by unit tests and an ignored test that re-parses src/battle_script_commands.c. Data only: species weights, choosing the power in battle, Low Kick execution and AI scoring are NOT modelled.",
+          "rust_target": "crates/assets/src/low_kick_power.rs",
+          "spec": "S-4",
+          "status": "ported"
         }
       },
       "category": "code.source",
