@@ -141,6 +141,7 @@ pub(crate) mod poke_ball;
 mod pokedex;
 mod pokedex_graphics;
 mod publish;
+mod sample_definitions;
 pub(crate) mod scope;
 mod sight_trainer_intro_speech;
 mod sprites;

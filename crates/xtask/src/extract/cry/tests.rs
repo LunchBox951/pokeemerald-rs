@@ -160,6 +160,50 @@ fn sources_bind_a_symbol_to_its_declared_path_only() {
 }
 
 #[test]
+fn cry_parser_refuses_an_unquoted_non_cry_operand_like_the_sample_parser() {
+    // `audio_samples::definitions::parse` refuses this text at line 2
+    // (`malformed_definitions_are_refused_with_their_line`, case "A::\n\t.incbin x.bin\n").
+    let error = parse_cry_sources("A::\n\t.incbin x.bin\n").unwrap_err();
+    assert_eq!(
+        (error.line, error.detail.as_str()),
+        (2, "`.incbin` takes one quoted path")
+    );
+}
+
+#[test]
+fn non_cry_definitions_are_syntax_checked_at_their_own_line() {
+    let other = definition("Other", "sound/direct_sound_samples/o.bin");
+    let cases = [
+        (format!("{other}{other}"), 6, "duplicate label `Other`"),
+        (format!("{other}Other2::\n"), 5, "`Other2` has no `.incbin`"),
+        (
+            format!("{other}Other2::\n{other}"),
+            5,
+            "`Other2` has no `.incbin`",
+        ),
+    ];
+    for (text, line, expected) in cases {
+        let error = parse_cry_sources(&text).unwrap_err();
+        assert_eq!((error.line, error.detail.as_str()), (line, expected));
+    }
+}
+
+#[test]
+fn a_cry_path_fault_is_reported_at_its_file_order_line() {
+    // The first bad path in file order wins, not the first in label order and not a later
+    // syntax fault.
+    let text = "Cry_Z::\n\t.incbin \"bad_z.bin\"\nCry_A::\n\t.incbin \"bad_a.bin\"\n";
+    let error = parse_cry_sources(text).unwrap_err();
+    assert_eq!(error.line, 2);
+    assert!(error.detail.contains("bad_z.bin"), "{}", error.detail);
+
+    let text = "Cry_A::\n\t.incbin \"bad.bin\"\n\t.word 1\n";
+    let error = parse_cry_sources(text).unwrap_err();
+    assert_eq!(error.line, 2);
+    assert!(error.detail.contains("bad.bin"), "{}", error.detail);
+}
+
+#[test]
 fn sources_refuse_duplicate_and_incomplete_definitions() {
     let one = cry_definition("Cry_A", "a");
     let unrelated = definition("Other", "sound/direct_sound_samples/o.bin");
@@ -253,6 +297,18 @@ fn resolution_follows_table_order_and_refuses_unresolved_and_shared_samples() {
 
     let error = resolve_cries("", &sources).unwrap_err().to_string();
     assert!(error.contains(CRY_TABLES_PATH), "{error}");
+}
+
+#[test]
+fn resolution_carries_a_non_cry_syntax_fault_with_the_sources_path_and_line() {
+    let tables = tables_text(&["Cry_A"], &["Cry_A"]);
+    let error = resolve_cries(&tables, "A::\n\t.incbin x.bin\n").unwrap_err();
+    let ExtractError::CrySource { path, line, detail } = error else {
+        panic!("not a cry source error: {error}");
+    };
+    assert_eq!(path, PathBuf::from(CRY_SOURCES_PATH));
+    assert_eq!(line, 2);
+    assert_eq!(detail, "`.incbin` takes one quoted path");
 }
 
 fn wav_bytes(extra: &[(&[u8; 4], Vec<u8>)], data: &[u8]) -> Vec<u8> {

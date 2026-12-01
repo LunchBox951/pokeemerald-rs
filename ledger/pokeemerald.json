@@ -23172,14 +23172,14 @@
     "sound/direct_sound_data.inc": {
       "artifacts": {
         "checkout-cry-samples": {
-          "reason": "sound/direct_sound_data.inc:390-1939. Checkout extraction of the 388 Cry_* definitions: each label's single .incbin of sound/direct_sound_samples/cries/<stem>.bin names the sibling .wav, decoded with the DirectSound sample codec shared with the instrument samples. The path is read from the declaration alone (Cry_HoOh is ho_oh, Cry_Unused265 is unused_265); duplicate labels, a label without an .incbin, and paths outside that directory are refused. The ROM path is the rom-cry-samples sub-artifact.",
+          "reason": "sound/direct_sound_data.inc:390-1939. Checkout extraction of the 388 Cry_* definitions: each label's single .incbin of sound/direct_sound_samples/cries/<stem>.bin names the sibling .wav, decoded with the DirectSound sample codec shared with the instrument samples. The path is read from the declaration alone (Cry_HoOh is ho_oh, Cry_Unused265 is unused_265). The file is parsed by the grammar shared with the instrument samples (extract::sample_definitions), so a duplicate label, a label without an .incbin, and an operand that is not one quoted path are refused under any label, and a Cry_* path outside that directory is refused. The ROM path is the rom-cry-samples sub-artifact.",
           "rust_target": "crates/xtask/src/extract/cry/sources.rs",
           "spec": "S-3",
           "status": "ported"
         },
         "checkout-instrument-samples": {
-          "reason": "Instrument sample bindings: every DirectSoundWaveData_<name> label's .incbin names the converted source of that voicegroup sample symbol (e.g. DirectSoundWaveData_unknown_1 -> unknown_01.bin), parsed by extract::audio_samples::definitions and used to find the .wav the checkpoint voicegroup closure's samples decode from. Only the labels the closure references are read into the pack; the Cry_* labels are the checkout-cry-samples artifact.",
-          "rust_target": "crates/xtask/src/extract/audio_samples/definitions.rs",
+          "reason": "Instrument sample bindings: every DirectSoundWaveData_<name> label's .incbin names the converted source of that voicegroup sample symbol (e.g. DirectSoundWaveData_unknown_1 -> unknown_01.bin). The label/.incbin grammar is parsed once by extract::sample_definitions, shared with the cry extractor; extract::audio_samples::definitions reads each binding's stem and is used to find the .wav the checkpoint voicegroup closure's samples decode from. Only the labels the closure references are read into the pack; the Cry_* labels are the checkout-cry-samples artifact.",
+          "rust_target": "crates/xtask/src/extract/sample_definitions.rs",
           "spec": "S-3",
           "status": "ported"
         },
@@ -24024,8 +24024,8 @@
     "sound/programmable_wave_data.inc": {
       "artifacts": {
         "checkout-wave-samples": {
-          "reason": "Programmable-wave bindings: every ProgrammableWaveData_<n> label's .incbin names that symbol's 16-byte .pcm table, parsed by extract::audio_samples::definitions and used to find the tables the checkpoint voicegroup closure's programmable-wave voices reference. Only the referenced labels are read into the pack.",
-          "rust_target": "crates/xtask/src/extract/audio_samples/definitions.rs",
+          "reason": "Programmable-wave bindings: every ProgrammableWaveData_<n> label's .incbin names that symbol's 16-byte .pcm table. The label/.incbin grammar is parsed by extract::sample_definitions; extract::audio_samples::definitions reads each binding and is used to find the tables the checkpoint voicegroup closure's programmable-wave voices reference. Only the referenced labels are read into the pack.",
+          "rust_target": "crates/xtask/src/extract/sample_definitions.rs",
           "spec": "S-3",
           "status": "ported"
         },

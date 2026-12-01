@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use super::super::sample_definitions::{Definition, Parser};
 use super::super::{read_text, ExtractError};
 
 pub(super) const DIRECT_SOUND_DEFINITIONS_PATH: &str = "sound/direct_sound_data.inc";
@@ -72,51 +73,14 @@ impl Definitions {
     }
 }
 
-fn code_of(line: &str) -> &str {
-    line.split('@').next().unwrap_or_default().trim()
-}
-
-/// Parses every `label::` followed by one `.incbin "<path>"`. A label without an `.incbin`, a
-/// repeated label, an `.incbin` with no label, and any other statement are refused. The error is
-/// the one-based line and what is wrong there.
+/// Collects every `label::` with the `.incbin "<path>"` it binds, through the shared grammar
+/// parser. The error is the one-based line and what is wrong there.
 fn parse(text: &str) -> Result<BTreeMap<String, String>, (usize, String)> {
-    let mut sources = BTreeMap::new();
-    let mut pending: Option<(usize, &str)> = None;
-
-    for (index, line) in text.lines().enumerate() {
-        let number = index + 1;
-        let code = code_of(line);
-        if code.is_empty() || code == ".align 2" {
-            continue;
-        }
-        if let Some(label) = code.strip_suffix("::") {
-            if let Some((at, previous)) = pending {
-                return Err((at, format!("`{previous}` has no `.incbin`")));
-            }
-            if sources.contains_key(label) {
-                return Err((number, format!("duplicate label `{label}`")));
-            }
-            pending = Some((number, label));
-            continue;
-        }
-        let Some(operand) = code.strip_prefix(".incbin") else {
-            return Err((number, format!("unexpected statement `{code}`")));
-        };
-        let Some((_, label)) = pending.take() else {
-            return Err((number, "`.incbin` without a label".to_owned()));
-        };
-        let path = operand
-            .trim()
-            .strip_prefix('"')
-            .and_then(|rest| rest.strip_suffix('"'))
-            .filter(|path| !path.contains('"'))
-            .ok_or((number, "`.incbin` takes one quoted path".to_owned()))?;
-        sources.insert(label.to_owned(), path.to_owned());
-    }
-    if let Some((at, label)) = pending {
-        return Err((at, format!("`{label}` has no `.incbin`")));
-    }
-    Ok(sources)
+    Parser::new(text)
+        .map(|definition| {
+            definition.map(|Definition { label, path, .. }| (label.to_owned(), path.to_owned()))
+        })
+        .collect()
 }
 
 #[cfg(test)]
