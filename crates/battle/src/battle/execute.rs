@@ -1313,7 +1313,7 @@ mod pipeline_agreement_tests {
         ),
         (&[205], MovePipeline::Tickle),
         (&[3], MovePipeline::Drain),
-        (&[41, 87, 88, 130], MovePipeline::FixedDamage),
+        (&[40, 41, 87, 88, 130], MovePipeline::FixedDamage),
         (&[29], MovePipeline::MultiHit),
         (&[47, 85, 174], MovePipeline::Flag),
         (&[156], MovePipeline::DefenseCurl),
