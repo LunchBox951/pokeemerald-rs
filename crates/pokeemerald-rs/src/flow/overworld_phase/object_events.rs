@@ -60,7 +60,7 @@ impl OverworldPhase {
             self.scene
                 .update_object_elevations(&mut self.object_events, &maps);
             self.scene
-                .seed_object_tall_grass(&self.object_events, &self.save1.event_data);
+                .seed_object_tall_grass(&self.object_events, &self.save1.event_data, &maps);
         }
     }
 
@@ -86,7 +86,8 @@ impl OverworldPhase {
         // its camera update admits on that frame, as a crossing's does, gets its pass then.
         let first_frame = self.scene.take_object_admission_pending();
         // The neighbours' rows an object a crossing carried over can stand on. Terrain only: the
-        // scheduler borrows the live set mutably, and the elevation passes read the same band.
+        // scheduler borrows the live set mutably, and the elevation and ground-effect passes read
+        // the same band.
         let maps = MapConnections::terrain_only(
             &self.connection_pack,
             self.pack_source.clone(),
@@ -95,7 +96,7 @@ impl OverworldPhase {
         self.scene
             .update_object_elevations(&mut self.object_events, &maps);
         self.scene
-            .seed_object_tall_grass(&self.object_events, &self.save1.event_data);
+            .seed_object_tall_grass(&self.object_events, &self.save1.event_data, &maps);
         let context = frame_context(
             &self.player,
             &self.save1.event_data,
@@ -124,9 +125,9 @@ impl OverworldPhase {
             .update_object_elevations(&mut self.object_events, &maps);
         if first_frame {
             self.scene
-                .seed_object_tall_grass(&self.object_events, &self.save1.event_data);
+                .seed_object_tall_grass(&self.object_events, &self.save1.event_data, &maps);
         }
         self.scene
-            .object_steps_began(&self.object_events, &self.save1.event_data);
+            .object_steps_began(&self.object_events, &self.save1.event_data, &maps);
     }
 }

@@ -23,8 +23,10 @@ use crate::dex::Dex;
 use crate::error::BattleError;
 use crate::pokemon::BattlePokemon;
 use crate::secondary::{
-    is_accuracy_down_hit_effect, is_confuse_hit_effect, is_flinch_hit_effect, is_poison_hit_effect,
-    is_speed_down_hit_effect, is_thaw_hit_effect, spend_effect_chance_draw, SecondaryApplication,
+    is_accuracy_down_hit_effect, is_attack_down_hit_effect, is_confuse_hit_effect,
+    is_defense_down_hit_effect, is_flinch_hit_effect, is_poison_hit_effect,
+    is_special_attack_down_hit_effect, is_speed_down_hit_effect, is_thaw_hit_effect,
+    spend_effect_chance_draw, SecondaryApplication,
 };
 
 const ORDINARY_HIT_EFFECTS: [MoveEffect; 22] = [
@@ -128,14 +130,19 @@ pub fn ensure_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> 
         return Err(BattleError::UnsupportedMoveType(move_id));
     }
     // `EFFECT_POISON_HIT`, `EFFECT_CONFUSE_HIT`, `EFFECT_SPEED_DOWN_HIT`,
-    // `EFFECT_ACCURACY_DOWN_HIT`, `EFFECT_THAW_HIT` and the two flinch wrappers
-    // resolve through this same damage script while keeping their own
-    // trampoline dispatch in `spend_effect_chance_draw`.
+    // `EFFECT_ACCURACY_DOWN_HIT`, `EFFECT_ATTACK_DOWN_HIT`,
+    // `EFFECT_SPECIAL_ATTACK_DOWN_HIT`, `EFFECT_DEFENSE_DOWN_HIT`,
+    // `EFFECT_THAW_HIT` and the two flinch wrappers resolve through this same
+    // damage script while keeping their own trampoline dispatch in
+    // `spend_effect_chance_draw`.
     if !is_ordinary_hit_effect(move_data.effect)
         && !is_poison_hit_effect(move_data.effect)
         && !is_confuse_hit_effect(move_data.effect)
         && !is_speed_down_hit_effect(move_data.effect)
         && !is_accuracy_down_hit_effect(move_data.effect)
+        && !is_attack_down_hit_effect(move_data.effect)
+        && !is_special_attack_down_hit_effect(move_data.effect)
+        && !is_defense_down_hit_effect(move_data.effect)
         && !is_thaw_hit_effect(move_data.effect)
         && !is_flinch_hit_effect(move_data.effect)
         && move_id != STRUGGLE
@@ -380,6 +387,41 @@ pub(crate) fn damage_before_roll_with_power(
     critical_hits_suppressed: bool,
     rng: &mut impl BattleRng,
 ) -> Result<RawDamage, BattleError> {
+    damage_before_roll_scaled(
+        dex,
+        move_id,
+        ScriptedDamage {
+            power,
+            multiplier: 1,
+        },
+        attacker,
+        defender,
+        critical_hits_suppressed,
+        rng,
+    )
+}
+
+/// The base power and calculated-damage multiplier a move script hands to
+/// `Cmd_damagecalc` (`battle_script_commands.c:1290`-`:1303`).
+#[derive(Debug, Clone, Copy)]
+struct ScriptedDamage {
+    power: u32,
+    multiplier: u32,
+}
+
+/// [`damage_before_roll_with_power`] with the script's calculated-damage
+/// multiplier applied after the critical multiplier, before Charge, STAB and
+/// type effectiveness (`battle_script_commands.c:1296`).
+fn damage_before_roll_scaled(
+    dex: &Dex,
+    move_id: MoveId,
+    scripted: ScriptedDamage,
+    attacker: &BattlePokemon,
+    defender: &BattlePokemon,
+    critical_hits_suppressed: bool,
+    rng: &mut impl BattleRng,
+) -> Result<RawDamage, BattleError> {
+    let ScriptedDamage { power, multiplier } = scripted;
     let move_data = dex.move_data(move_id)?;
     let move_type = move_data
         .move_type
@@ -400,7 +442,7 @@ pub(crate) fn damage_before_roll_with_power(
         base_damage * CRITICAL_DAMAGE_MULTIPLIER
     } else {
         base_damage
-    };
+    } * multiplier;
     let damage_after_charge = if attacker.volatiles().charged_up() && move_type == Type::Electric {
         damage_after_critical * CHARGE_DAMAGE_MULTIPLIER
     } else {
@@ -520,13 +562,65 @@ pub(crate) fn damage_core_with_power(
     critical_hits_suppressed: bool,
     rng: &mut impl BattleRng,
 ) -> Result<HitOutcome, BattleError> {
+    damage_core_scaled(
+        dex,
+        move_id,
+        ScriptedDamage {
+            power,
+            multiplier: 1,
+        },
+        attacker,
+        defender,
+        critical_hits_suppressed,
+        rng,
+    )
+}
+
+/// [`damage_core`] with the move script's calculated-damage multiplier
+/// (`gBattleScripting.dmgMultiplier`) applied to the damage, not to the base
+/// power; see [`damage_before_roll_scaled`] for where it lands.
+///
+/// # Errors
+///
+/// Returns the errors from [`damage_before_roll`] before the damage-variance
+/// draw.
+pub(crate) fn damage_core_with_multiplier(
+    dex: &Dex,
+    move_id: MoveId,
+    multiplier: u32,
+    attacker: &BattlePokemon,
+    defender: &BattlePokemon,
+    critical_hits_suppressed: bool,
+    rng: &mut impl BattleRng,
+) -> Result<HitOutcome, BattleError> {
+    let power = u32::from(dex.move_data(move_id)?.power);
+    damage_core_scaled(
+        dex,
+        move_id,
+        ScriptedDamage { power, multiplier },
+        attacker,
+        defender,
+        critical_hits_suppressed,
+        rng,
+    )
+}
+
+fn damage_core_scaled(
+    dex: &Dex,
+    move_id: MoveId,
+    scripted: ScriptedDamage,
+    attacker: &BattlePokemon,
+    defender: &BattlePokemon,
+    critical_hits_suppressed: bool,
+    rng: &mut impl BattleRng,
+) -> Result<HitOutcome, BattleError> {
     if let Some(absorbed) = absorbing_outcome(dex, move_id, defender)? {
         return Ok(absorbed);
     }
-    let raw_damage = damage_before_roll_with_power(
+    let raw_damage = damage_before_roll_scaled(
         dex,
         move_id,
-        power,
+        scripted,
         attacker,
         defender,
         critical_hits_suppressed,
