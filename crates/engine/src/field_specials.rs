@@ -1,10 +1,14 @@
-//! Field-script specials that read party state.
+//! Pure predicates from upstream's `src/field_specials.c`.
 //!
-//! Three pure predicates are modelled here: the friendship classifier, the
-//! starter-in-party membership check and the current-map Pokemon Center
-//! check. Choosing the lead Pokemon, resolving the starter, decoding and
-//! counting the party, reading the current map from the save, dispatching the
-//! special and branching on its result belong to callers.
+//! Two of them back field-script specials that read party state: the
+//! friendship classifier and the starter-in-party membership check. Choosing
+//! the lead Pokemon, resolving the starter, decoding and counting the party,
+//! dispatching the special and branching on its result belong to callers.
+//!
+//! The third, the current-map Pokemon Center check, is not a field-script
+//! special. Upstream calls `InPokemonCenter` directly from
+//! `DoTimeBasedEvents` (`src/clock.c:28`). Reading the current map from the
+//! save and acting on the answer belong to that caller.
 
 use assets::MapId;
 
