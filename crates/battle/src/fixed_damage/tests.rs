@@ -1,7 +1,7 @@
 use super::{
     ensure_resolvable, fixed_damage_for_effect, is_fixed_damage_effect, resolve_fixed_damage_move,
     FixedDamage, DRAGON_RAGE_DAMAGE, EFFECT_DRAGON_RAGE, EFFECT_LEVEL_DAMAGE, EFFECT_PSYWAVE,
-    EFFECT_SONICBOOM, FIXED_DAMAGE_EFFECTS, SONIC_BOOM_DAMAGE,
+    EFFECT_SONICBOOM, EFFECT_SUPER_FANG, FIXED_DAMAGE_EFFECTS, SONIC_BOOM_DAMAGE,
 };
 use crate::dex::Dex;
 use crate::error::BattleError;
@@ -14,6 +14,8 @@ const BULBASAUR: SpeciesId = SpeciesId(1);
 const SQUIRTLE: SpeciesId = SpeciesId(7);
 const RATTATA: SpeciesId = SpeciesId(19);
 const GASTLY: SpeciesId = SpeciesId(92);
+/// Rock/Ground: resists Normal.
+const GEODUDE: SpeciesId = SpeciesId(74);
 /// Dark: immune to Psychic.
 const POOCHYENA: SpeciesId = SpeciesId::POOCHYENA;
 /// `SPECIES_SHEDINJA`: Wonder Guard in its primary (and only) ability slot.
@@ -25,10 +27,12 @@ const SEISMIC_TOSS: MoveId = MoveId::SEISMIC_TOSS;
 const DRAGON_RAGE: MoveId = MoveId::DRAGON_RAGE;
 const NIGHT_SHADE: MoveId = MoveId::NIGHT_SHADE;
 const PSYWAVE: MoveId = MoveId::PSYWAVE;
+const SUPER_FANG: MoveId = MoveId::SUPER_FANG;
 
 const HARDY_PERSONALITY: u32 = 0;
 const ACCURACY_HIT_DRAW: u16 = 0;
 const SONIC_BOOM_MISS_DRAW: u16 = 90;
+const SUPER_FANG_MISS_DRAW: u16 = 90;
 const SONIC_BOOM_LAST_HIT_DRAW: u16 = 89;
 const DISCARDED_EFFECT_CHANCE_DRAW: u16 = u16::MAX;
 const LANDED_FIXED_DAMAGE_DRAWS: [u16; 2] = [ACCURACY_HIT_DRAW, DISCARDED_EFFECT_CHANCE_DRAW];
@@ -47,7 +51,7 @@ fn mon(dex: &Dex, species: SpeciesId, level: u8, moves: Vec<MoveId>) -> BattlePo
 }
 
 #[test]
-fn five_moves_map_to_the_four_supported_effects() {
+fn six_moves_map_to_the_five_supported_effects() {
     let dex = Dex::new();
     for (move_id, effect) in [
         (SONIC_BOOM, EFFECT_SONICBOOM),
@@ -55,6 +59,7 @@ fn five_moves_map_to_the_four_supported_effects() {
         (SEISMIC_TOSS, EFFECT_LEVEL_DAMAGE),
         (NIGHT_SHADE, EFFECT_LEVEL_DAMAGE),
         (PSYWAVE, EFFECT_PSYWAVE),
+        (SUPER_FANG, EFFECT_SUPER_FANG),
     ] {
         let move_data = dex.move_data(move_id).unwrap();
         assert_eq!(move_data.effect, effect);
@@ -74,6 +79,7 @@ fn effects_select_literal_or_attacker_level_damage() {
     assert_eq!(
         FIXED_DAMAGE_EFFECTS,
         [
+            (EFFECT_SUPER_FANG, FixedDamage::TargetHalfCurrentHp),
             (EFFECT_DRAGON_RAGE, FixedDamage::Literal(DRAGON_RAGE_DAMAGE)),
             (EFFECT_LEVEL_DAMAGE, FixedDamage::AttackerLevel),
             (EFFECT_PSYWAVE, FixedDamage::LevelScaledRandom),
@@ -96,20 +102,25 @@ fn effects_select_literal_or_attacker_level_damage() {
         fixed_damage_for_effect(EFFECT_PSYWAVE),
         Some(FixedDamage::LevelScaledRandom)
     );
+    assert_eq!(
+        fixed_damage_for_effect(EFFECT_SUPER_FANG),
+        Some(FixedDamage::TargetHalfCurrentHp)
+    );
     assert_eq!(fixed_damage_for_effect(crate::drain::EFFECT_ABSORB), None);
 
     let literal_damage = 17;
     let attacker_level = 77;
+    let target_hp = 999;
     let mut rng = SequenceRng::new([]);
     assert_eq!(
-        FixedDamage::Literal(literal_damage).amount(attacker_level, &mut rng),
+        FixedDamage::Literal(literal_damage).amount(attacker_level, target_hp, &mut rng),
         literal_damage
     );
     assert_eq!(
-        FixedDamage::AttackerLevel.amount(attacker_level, &mut rng),
+        FixedDamage::AttackerLevel.amount(attacker_level, target_hp, &mut rng),
         u32::from(attacker_level)
     );
-    assert_eq!(FixedDamage::AttackerLevel.amount(1, &mut rng), 1);
+    assert_eq!(FixedDamage::AttackerLevel.amount(1, target_hp, &mut rng), 1);
     assert_eq!(rng.draws(), 0, "only the random source draws");
 }
 
@@ -581,4 +592,107 @@ fn psywave_against_wonder_guard_still_spends_its_sample_draw() {
 
     assert_eq!(outcome, HitOutcome::WonderGuardBlocked);
     assert_eq!(rng.draws(), script.len());
+}
+
+/// `Cmd_damagetohalftargethp` (`battle_script_commands.c:7577-7584`): half the
+/// target's current HP, rounded down, and never below one.
+#[test]
+fn super_fang_halves_the_targets_current_hp_with_a_floor_of_one() {
+    let attacker_level = 50;
+    let mut rng = SequenceRng::new([]);
+
+    for (target_hp, expected_damage) in [(100, 50), (7, 3), (2, 1), (1, 1)] {
+        assert_eq!(
+            FixedDamage::TargetHalfCurrentHp.amount(attacker_level, target_hp, &mut rng),
+            expected_damage,
+            "target HP {target_hp}"
+        );
+    }
+    assert_eq!(rng.draws(), 0, "halving draws nothing");
+}
+
+fn with_current_hp(mut pokemon: BattlePokemon, hp: u32) -> BattlePokemon {
+    pokemon.apply_damage(pokemon.current_hp() - hp);
+    assert_eq!(pokemon.current_hp(), hp);
+    pokemon
+}
+
+/// A Normal-type user against a Rock/Ground target that resists Normal and
+/// against a neutral target takes the same half-HP figure: neither the type
+/// multiplier nor the same-type bonus enters, and the only draws are
+/// accuracy and the discarded effect-chance draw.
+#[test]
+fn super_fang_ignores_type_effectiveness_and_the_same_type_bonus() {
+    let dex = Dex::new();
+    let attacker = mon(&dex, RATTATA, 50, vec![SUPER_FANG]);
+
+    for species in [SQUIRTLE, GEODUDE] {
+        let defender = with_current_hp(mon(&dex, species, 50, vec![TACKLE]), 100);
+        let mut rng = SequenceRng::new(LANDED_FIXED_DAMAGE_DRAWS);
+
+        let outcome =
+            resolve_fixed_damage_move(&dex, SUPER_FANG, &attacker, &defender, &mut rng).unwrap();
+
+        assert_eq!(
+            outcome,
+            HitOutcome::Hit {
+                damage: 50,
+                is_critical: false,
+            }
+        );
+        assert_eq!(rng.draws(), 2, "accuracy and effect chance only");
+    }
+}
+
+#[test]
+fn super_fang_reads_the_targets_current_hp_not_its_maximum() {
+    let dex = Dex::new();
+    let attacker = mon(&dex, BULBASAUR, 5, vec![SUPER_FANG]);
+
+    for (target_hp, expected_damage) in [(7, 3), (1, 1)] {
+        let defender = with_current_hp(mon(&dex, SQUIRTLE, 50, vec![TACKLE]), target_hp);
+        let mut rng = SequenceRng::new(LANDED_FIXED_DAMAGE_DRAWS);
+
+        let outcome =
+            resolve_fixed_damage_move(&dex, SUPER_FANG, &attacker, &defender, &mut rng).unwrap();
+
+        assert_eq!(
+            outcome,
+            HitOutcome::Hit {
+                damage: expected_damage,
+                is_critical: false,
+            }
+        );
+    }
+}
+
+/// Super Fang is Normal, so a Ghost target is immune; the trailing draw is
+/// still spent.
+#[test]
+fn super_fang_against_a_ghost_target_deals_nothing_and_spends_both_draws() {
+    let dex = Dex::new();
+    let attacker = mon(&dex, BULBASAUR, 50, vec![SUPER_FANG]);
+    let defender = with_current_hp(mon(&dex, GASTLY, 50, vec![TACKLE]), 100);
+    let mut rng = SequenceRng::new(LANDED_FIXED_DAMAGE_DRAWS);
+
+    let outcome =
+        resolve_fixed_damage_move(&dex, SUPER_FANG, &attacker, &defender, &mut rng).unwrap();
+
+    assert_eq!(outcome, HitOutcome::NoEffect);
+    assert_eq!(rng.draws(), 2);
+}
+
+/// 90 accuracy: a roll of 90 yields `90 % 100 + 1 == 91` and misses.
+#[test]
+fn a_super_fang_miss_consumes_only_the_accuracy_draw() {
+    let dex = Dex::new();
+    let attacker = mon(&dex, BULBASAUR, 50, vec![SUPER_FANG]);
+    let defender = with_current_hp(mon(&dex, SQUIRTLE, 50, vec![TACKLE]), 100);
+    let mut rng = SequenceRng::new([SUPER_FANG_MISS_DRAW]);
+
+    let outcome =
+        resolve_fixed_damage_move(&dex, SUPER_FANG, &attacker, &defender, &mut rng).unwrap();
+
+    assert_eq!(outcome, HitOutcome::Miss);
+    assert_eq!(rng.draws(), 1);
 }

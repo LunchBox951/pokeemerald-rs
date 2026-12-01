@@ -21,7 +21,8 @@
 //! `MOVE_EFFECT_ACC_MINUS_1` sibling) and [`EFFECT_THAW_HIT`] (the
 //! `STATUS1_BURN` case, `:2341-2379`), [`EFFECT_ATTACK_DOWN_HIT`] (its
 //! `MOVE_EFFECT_ATK_MINUS_1` sibling), [`EFFECT_SPECIAL_ATTACK_DOWN_HIT`]
-//! (its `MOVE_EFFECT_SP_ATK_MINUS_1` sibling) and the two flinch wrappers are
+//! (its `MOVE_EFFECT_SP_ATK_MINUS_1` sibling), [`EFFECT_DEFENSE_DOWN_HIT`]
+//! (its `MOVE_EFFECT_DEF_MINUS_1` sibling) and the two flinch wrappers are
 //! the ported trampolines.
 
 use assets::{AbilityId, Effectiveness, MoveEffect, MoveId, Type};
@@ -41,6 +42,8 @@ pub const EFFECT_SPEED_DOWN_HIT: MoveEffect = MoveEffect::SPEED_DOWN_HIT;
 pub const EFFECT_ATTACK_DOWN_HIT: MoveEffect = MoveEffect::ATTACK_DOWN_HIT;
 /// Move effect of Mist Ball.
 pub const EFFECT_SPECIAL_ATTACK_DOWN_HIT: MoveEffect = MoveEffect::SPECIAL_ATTACK_DOWN_HIT;
+/// Move effect shared by Acid, Iron Tail, Rock Smash and Crush Claw.
+pub const EFFECT_DEFENSE_DOWN_HIT: MoveEffect = MoveEffect::DEFENSE_DOWN_HIT;
 /// Move effect shared by Mud-Slap and Octazooka.
 pub const EFFECT_ACCURACY_DOWN_HIT: MoveEffect = MoveEffect::ACCURACY_DOWN_HIT;
 /// Move effect shared by Confusion and Psybeam.
@@ -113,7 +116,7 @@ pub const SECONDARY_TRAMPOLINES: [Trampoline; 32] = [
     chance_on_target(MoveEffect::TRAP, "MOVE_EFFECT_WRAP"),
     certain_on_user(MoveEffect::RECOIL, "MOVE_EFFECT_RECOIL_25"),
     chance_on_target(EFFECT_ATTACK_DOWN_HIT, "MOVE_EFFECT_ATK_MINUS_1"),
-    chance_on_target(MoveEffect::DEFENSE_DOWN_HIT, "MOVE_EFFECT_DEF_MINUS_1"),
+    chance_on_target(EFFECT_DEFENSE_DOWN_HIT, "MOVE_EFFECT_DEF_MINUS_1"),
     chance_on_target(EFFECT_SPEED_DOWN_HIT, "MOVE_EFFECT_SPD_MINUS_1"),
     chance_on_target(EFFECT_SPECIAL_ATTACK_DOWN_HIT, "MOVE_EFFECT_SP_ATK_MINUS_1"),
     chance_on_target(
@@ -186,11 +189,16 @@ struct StatDropHit {
     application: SecondaryApplication,
 }
 
-const STAT_DROP_HITS: [StatDropHit; 4] = [
+const STAT_DROP_HITS: [StatDropHit; 5] = [
     StatDropHit {
         effect: EFFECT_ATTACK_DOWN_HIT,
         stat: ChangedStat::Attack,
         application: SecondaryApplication::AttackDown,
+    },
+    StatDropHit {
+        effect: EFFECT_DEFENSE_DOWN_HIT,
+        stat: ChangedStat::Defense,
+        application: SecondaryApplication::DefenseDown,
     },
     StatDropHit {
         effect: EFFECT_SPEED_DOWN_HIT,
@@ -225,6 +233,13 @@ pub fn is_attack_down_hit_effect(effect: MoveEffect) -> bool {
 #[must_use]
 pub fn is_special_attack_down_hit_effect(effect: MoveEffect) -> bool {
     effect == EFFECT_SPECIAL_ATTACK_DOWN_HIT
+}
+
+/// Returns whether `effect` is [`EFFECT_DEFENSE_DOWN_HIT`], a
+/// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves.
+#[must_use]
+pub fn is_defense_down_hit_effect(effect: MoveEffect) -> bool {
+    effect == EFFECT_DEFENSE_DOWN_HIT
 }
 
 /// Returns whether `effect` is [`EFFECT_SPEED_DOWN_HIT`], a
@@ -673,6 +688,13 @@ pub enum SecondaryApplication {
     /// when the target fainted: the attacker, not the target, is the effect's
     /// battler (`battle_script_commands.c:2240`-`:2264`).
     Recoil,
+    /// The caller must lower the defender's Defense stage by one, subject to
+    /// the same post-damage faint check and silent stage floor as
+    /// [`SecondaryApplication::SpeedDown`]. Clear Body, White Smoke and Shield
+    /// Dust never reach this point; Hyper Cutter and Keen Eye guard Attack and
+    /// Accuracy only, so neither stops this drop
+    /// (`battle_script_commands.c:6987-7037`).
+    DefenseDown,
 }
 
 impl SecondaryApplication {
@@ -701,8 +723,9 @@ impl SecondaryApplication {
 /// trampoline effect other than [`EFFECT_POISON_HIT`], [`EFFECT_CONFUSE_HIT`],
 /// [`EFFECT_SPEED_DOWN_HIT`], [`EFFECT_ACCURACY_DOWN_HIT`],
 /// [`EFFECT_ATTACK_DOWN_HIT`], [`EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
-/// [`EFFECT_THAW_HIT`], [`MoveEffect::FLINCH_HIT`], [`MoveEffect::FLINCH_MINIMIZE_HIT`]
-/// or `EFFECT_RECOIL`, or Struggle's certain recoil effect, would apply,
+/// [`EFFECT_DEFENSE_DOWN_HIT`], [`EFFECT_THAW_HIT`], [`MoveEffect::FLINCH_HIT`],
+/// [`MoveEffect::FLINCH_MINIMIZE_HIT`] or `EFFECT_RECOIL`, or
+/// Struggle's certain recoil effect, would apply,
 /// or [`BattleError::UnsupportedMoveType`] for an [`EFFECT_POISON_HIT`] move
 /// whose type cannot participate in battle calculations; either way, any
 /// required chance draw has already been consumed.
@@ -836,3 +859,7 @@ mod attack_down_tests;
 #[cfg(test)]
 #[path = "secondary/special_attack_down_tests.rs"]
 mod special_attack_down_tests;
+
+#[cfg(test)]
+#[path = "secondary/defense_down_tests.rs"]
+mod defense_down_tests;

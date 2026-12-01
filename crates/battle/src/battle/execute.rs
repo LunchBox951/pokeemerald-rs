@@ -16,7 +16,8 @@ use crate::drain::is_drain_effect;
 use crate::error::BattleError;
 use crate::fixed_damage::is_fixed_damage_effect;
 use crate::flag_move::is_flag_move_effect;
-use crate::hit::{resolve_hit, HitOutcome};
+use crate::flail::is_flail_effect;
+use crate::hit::{resolve_hit, HitOutcome, HitResolution};
 use crate::leech_seed::{is_leech_seed_effect, resolve_leech_seed_move, LeechSeedOutcome};
 use crate::multi_hit::is_multi_hit_effect;
 use crate::paralyze::{
@@ -42,9 +43,13 @@ mod burn;
 mod color_change;
 mod cute_charm;
 mod effect_spore;
+mod flail;
 mod pipelines;
+mod refresh;
 mod restore_hp;
 mod rollout;
+mod smellingsalt;
+mod tickle;
 mod yawn;
 use pipelines::hit_failure_event;
 
@@ -89,6 +94,7 @@ type MoveValidator = fn(&Dex, MoveId) -> Result<(), BattleError>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum MovePipeline {
     StatChange,
+    Tickle,
     Drain,
     FixedDamage,
     MultiHit,
@@ -98,9 +104,12 @@ pub(super) enum MovePipeline {
     Confuse,
     LeechSeed,
     Rollout,
+    Flail,
     Attract,
     Yawn,
     RestoreHp,
+    Refresh,
+    Smellingsalt,
     OrdinaryHit,
 }
 
@@ -130,6 +139,8 @@ impl MovePipeline {
     fn candidate_for_effect(effect: MoveEffect) -> (Self, MoveValidator) {
         if is_stat_change_effect(effect) {
             (Self::StatChange, crate::stat_change::ensure_resolvable)
+        } else if tickle::is_tickle_effect(effect) {
+            (Self::Tickle, tickle::ensure_resolvable)
         } else if is_drain_effect(effect) {
             (Self::Drain, crate::drain::ensure_resolvable)
         } else if is_fixed_damage_effect(effect) {
@@ -148,12 +159,18 @@ impl MovePipeline {
             (Self::LeechSeed, crate::leech_seed::ensure_resolvable)
         } else if is_rollout_effect(effect) {
             (Self::Rollout, crate::rollout::ensure_resolvable)
+        } else if is_flail_effect(effect) {
+            (Self::Flail, crate::flail::ensure_resolvable)
         } else if is_attract_effect(effect) {
             (Self::Attract, crate::attract::ensure_resolvable)
         } else if yawn::is_yawn_effect(effect) {
             (Self::Yawn, yawn::ensure_resolvable)
         } else if restore_hp::is_restore_hp_effect(effect) {
             (Self::RestoreHp, restore_hp::ensure_resolvable)
+        } else if refresh::is_refresh_effect(effect) {
+            (Self::Refresh, refresh::ensure_resolvable)
+        } else if smellingsalt::is_smellingsalt_effect(effect) {
+            (Self::Smellingsalt, smellingsalt::ensure_resolvable)
         } else {
             (Self::OrdinaryHit, crate::hit::ensure_resolvable)
         }
@@ -173,6 +190,10 @@ impl Battle {
         let pipeline = MovePipeline::for_move(&self.dex, move_id)?;
         let target_hp_before = self.battlers(attacker_is_player).1.current_hp();
         let events_before = events.len();
+        // Tickle's silent stat floors never reach the event stream, so the
+        // no-effect result they set must be read before the stages move.
+        let silent_floor = pipeline == MovePipeline::Tickle
+            && self.tickle_has_unprotected_floor(attacker_is_player);
         self.execute_move_pipeline(pipeline, attacker_is_player, move_id, rng, events)?;
         // Multi-hit moves run their contact abilities after each hit instead
         // (`data/battle_scripts_1.s:637`), inside their own loop.
@@ -181,7 +202,11 @@ impl Battle {
         if pipeline != MovePipeline::MultiHit && target_was_damaged {
             self.apply_contact_abilities(attacker_is_player, move_id, rng, events)?;
         }
-        let landed = last_landed_from(&events[events_before..], move_id);
+        let landed = if silent_floor {
+            LastLandedMove::Unavailable
+        } else {
+            last_landed_from(&events[events_before..], move_id)
+        };
         self.record_move_end(attacker_is_player, move_id, landed)
     }
 
@@ -455,6 +480,9 @@ impl Battle {
             MovePipeline::StatChange => {
                 self.execute_stat_change_move(attacker_is_player, move_id, rng, events)
             }
+            MovePipeline::Tickle => {
+                self.execute_tickle_move(attacker_is_player, move_id, rng, events)
+            }
             MovePipeline::Drain => {
                 self.execute_drain_move(attacker_is_player, move_id, rng, events)
             }
@@ -480,6 +508,9 @@ impl Battle {
             MovePipeline::Rollout => {
                 self.execute_rollout_move(attacker_is_player, move_id, rng, events)
             }
+            MovePipeline::Flail => {
+                self.execute_flail_move(attacker_is_player, move_id, rng, events)
+            }
             MovePipeline::Attract => {
                 self.execute_attract_move(attacker_is_player, move_id, rng, events)
             }
@@ -490,6 +521,13 @@ impl Battle {
             MovePipeline::RestoreHp => {
                 self.execute_restore_hp_move(attacker_is_player, move_id, events);
                 Ok(())
+            }
+            MovePipeline::Refresh => {
+                self.execute_refresh_move(attacker_is_player, move_id, events);
+                Ok(())
+            }
+            MovePipeline::Smellingsalt => {
+                self.execute_smellingsalt_move(attacker_is_player, move_id, rng, events)
             }
             MovePipeline::OrdinaryHit => {
                 self.execute_hit_move(attacker_is_player, move_id, rng, events)
@@ -553,7 +591,17 @@ impl Battle {
                 rng,
             )?
         };
+        self.apply_hit_resolution(attacker_is_player, move_id, resolution, rng, events)
+    }
 
+    fn apply_hit_resolution(
+        &mut self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        resolution: HitResolution,
+        rng: &mut impl BattleRng,
+        events: &mut Vec<BattleEvent>,
+    ) -> Result<(), BattleError> {
         match resolution.outcome {
             HitOutcome::Miss
             | HitOutcome::NoEffect
@@ -685,6 +733,7 @@ impl Battle {
             }
             SecondaryApplication::AttackDown
             | SecondaryApplication::SpecialAttackDown
+            | SecondaryApplication::DefenseDown
             | SecondaryApplication::SpeedDown
             | SecondaryApplication::AccuracyDown => {
                 if let Some(stat) = secondary_effect.dropped_stat() {
@@ -699,9 +748,10 @@ impl Battle {
         poisoned_synchronize_holder
     }
 
-    /// `MOVE_EFFECT_ATK_MINUS_1`, `MOVE_EFFECT_SP_ATK_MINUS_1`,
-    /// `MOVE_EFFECT_SPD_MINUS_1` and `MOVE_EFFECT_ACC_MINUS_1` as secondary
-    /// effects: one `stat` stage off a target that survived the hit.
+    /// `MOVE_EFFECT_ATK_MINUS_1`, `MOVE_EFFECT_DEF_MINUS_1`,
+    /// `MOVE_EFFECT_SP_ATK_MINUS_1`, `MOVE_EFFECT_SPD_MINUS_1` and
+    /// `MOVE_EFFECT_ACC_MINUS_1` as secondary effects: one `stat` stage off a
+    /// target that survived the hit.
     /// `SetMoveEffect` leads with an `hp == 0` guard
     /// (`battle_script_commands.c:2261`-`:2264`), and a target already at the
     /// minimum stage is left alone with no message because `ChangeStatBuffs`
@@ -1287,8 +1337,9 @@ mod pipeline_agreement_tests {
             ],
             MovePipeline::StatChange,
         ),
+        (&[205], MovePipeline::Tickle),
         (&[3], MovePipeline::Drain),
-        (&[41, 87, 88, 130], MovePipeline::FixedDamage),
+        (&[40, 41, 87, 88, 130], MovePipeline::FixedDamage),
         (&[29], MovePipeline::MultiHit),
         (&[47, 85, 174], MovePipeline::Flag),
         (&[156], MovePipeline::DefenseCurl),
@@ -1296,13 +1347,16 @@ mod pipeline_agreement_tests {
         (&[49], MovePipeline::Confuse),
         (&[84], MovePipeline::LeechSeed),
         (&[117], MovePipeline::Rollout),
+        (&[99], MovePipeline::Flail),
         (&[120], MovePipeline::Attract),
         (&[187], MovePipeline::Yawn),
         (&[32], MovePipeline::RestoreHp),
+        (&[193], MovePipeline::Refresh),
+        (&[171], MovePipeline::Smellingsalt),
         (
             &[
-                0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 70, 71, 73, 74,
-                76, 78, 96, 101, 103, 110, 125, 131, 141, 150, 163,
+                0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 69, 70, 71, 73,
+                74, 76, 78, 96, 101, 103, 110, 125, 131, 141, 150, 163,
             ],
             MovePipeline::OrdinaryHit,
         ),
@@ -1336,9 +1390,15 @@ mod pipeline_agreement_tests {
                     || crate::confuse::ensure_resolvable(dex, move_id).is_ok()
                     || crate::leech_seed::ensure_resolvable(dex, move_id).is_ok()
                     || crate::rollout::ensure_resolvable(dex, move_id).is_ok()
+                    || crate::flail::ensure_resolvable(dex, move_id).is_ok()
                     || crate::attract::ensure_resolvable(dex, move_id).is_ok()
+                    || move_id == MoveId::TICKLE
                     || move_id == MoveId::YAWN
-                    || matches!(move_id, MoveId::RECOVER | MoveId::SLACK_OFF);
+                    || matches!(
+                        move_id,
+                        MoveId::RECOVER | MoveId::SLACK_OFF | MoveId::REFRESH
+                    )
+                    || move_id == MoveId::SMELLING_SALT;
                 if accepted {
                     Ok(())
                 } else {

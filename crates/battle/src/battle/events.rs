@@ -385,6 +385,16 @@ pub enum BattleEvent {
         /// The move that failed to heal.
         move_id: MoveId,
     },
+    /// Refresh cleared its user's burn, paralysis, poison or bad poison
+    /// (`STRINGID_PKMNSTATUSNORMAL`, `BattleScript_EffectRefresh`,
+    /// `data/battle_scripts_1.s:2520`-`:2530`). Any other primary status fails
+    /// with [`BattleEvent::ButItFailed`] instead.
+    StatusNormal {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that cured the status.
+        move_id: MoveId,
+    },
     /// The target's Insomnia or Vital Spirit made Yawn ineffective
     /// (`STRINGID_PKMNSXMADEITINEFFECTIVE`,
     /// `BattleScript_PrintBankAbilityMadeIneffective`,
@@ -558,6 +568,19 @@ pub enum BattleEvent {
         /// target.
         by_player: bool,
         /// The Fire move that thawed the target.
+        move_id: MoveId,
+    },
+    /// `SmellingSalt` cured a paralysed target that survived the hit
+    /// (`MOVE_EFFECT_REMOVE_PARALYSIS`, `battle_script_commands.c:2822`-`:2838`;
+    /// `BattleScript_TargetPRLZHeal`, `data/battle_scripts_1.s:3863`-`:3867`,
+    /// `STRINGID_PKMNHEALEDPARALYSIS`). It follows the move's
+    /// [`BattleEvent::Hit`] and any [`BattleEvent::TypeEffectiveness`], precedes
+    /// the target's faint check, and consumes no RNG.
+    TargetParalysisCured {
+        /// Whether the player used `SmellingSalt`; the cured battler is its
+        /// target.
+        by_player: bool,
+        /// The move that cured the target.
         move_id: MoveId,
     },
     /// A [`BattleEvent::Poisoned`] target's Synchronize reflected the status
