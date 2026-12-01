@@ -582,3 +582,92 @@ fn only_the_five_writer_rotations_of_a_legacy_head_are_intact() {
     }
     assert_eq!(intact, 5);
 }
+
+/// The three shapes whose `SlotScan` an `Ok` slot can have, pinned so the
+/// rotation rule's reach is stated by a test: it gates `legacy` always, and
+/// `Ok` only when the 14 ids are not all checksum-valid.
+///
+/// (a) a coherent head over an erased tail is intact and legacy;
+/// (b) a coherent head over a complete older rotation-zero tail is intact
+///     (by upstream's own all-14-ids rule) and legacy, adopting the head's
+///     counter;
+/// (c) a complete 14-id generation is intact and not legacy.
+#[test]
+fn an_intact_slot_is_legacy_only_when_a_coherent_head_leads_a_stale_tail() {
+    let storage = vec![0x0E; PKMN_STORAGE_PAYLOAD_LEN];
+
+    // (a)
+    let mut store = SaveStore::new();
+    write_legacy_slot(&mut store, 0, &sample_block1(), &sample_block2(), 16);
+    let scan = store.scan_slot(0);
+    assert_eq!(scan.integrity, SlotIntegrity::Ok, "(a)");
+    assert!(scan.legacy, "(a)");
+
+    // (b)
+    let mut store = SaveStore::new();
+    write_full_slot(
+        &mut store,
+        0,
+        &sample_block1(),
+        &sample_block2(),
+        &storage,
+        14,
+    );
+    write_legacy_slot(&mut store, 0, &sample_block1(), &sample_block2(), 16);
+    for id in 0..NUM_SECTORS_PER_SLOT_U16 {
+        let position = store.find_sector_in_slot(0, id);
+        assert!(
+            store
+                .read_physical(0, position)
+                .is_valid(sector_payload_len(id).unwrap()),
+            "(b) id {id} must be checksum-valid"
+        );
+    }
+    let scan = store.scan_slot(0);
+    assert_eq!(scan.integrity, SlotIntegrity::Ok, "(b)");
+    assert!(scan.legacy, "(b): a coherent head leads the older tail");
+    assert_eq!(scan.counter, 16, "(b): the head's counter is adopted");
+
+    // (c)
+    let mut store = SaveStore::new();
+    write_full_slot(
+        &mut store,
+        0,
+        &sample_block1(),
+        &sample_block2(),
+        &storage,
+        14,
+    );
+    let scan = store.scan_slot(0);
+    assert_eq!(scan.integrity, SlotIntegrity::Ok, "(c)");
+    assert!(!scan.legacy, "(c)");
+}
+
+/// The same head with ids 1 and 2 exchanged, over the same complete tail,
+/// stays `Ok` (all 14 ids validate, which is upstream's own rule) but is no
+/// longer classified legacy: the rotation rule removes the head's claim to
+/// be a generation led by its own counter. This is the residual the rule
+/// leaves, pinned as it is rather than left untested.
+#[test]
+fn an_exchanged_id_head_over_a_complete_tail_is_ok_but_not_legacy() {
+    let storage = vec![0x0E; PKMN_STORAGE_PAYLOAD_LEN];
+    let mut store = SaveStore::new();
+    write_full_slot(
+        &mut store,
+        0,
+        &sample_block1(),
+        &sample_block2(),
+        &storage,
+        14,
+    );
+    write_legacy_slot(&mut store, 0, &sample_block1(), &sample_block2(), 16);
+    exchange_save_block1_ids_1_and_2(&mut store, 0, 0);
+
+    let scan = store.scan_slot(0);
+    assert_eq!(scan.integrity, SlotIntegrity::Ok);
+    assert!(!scan.legacy);
+    assert_eq!(
+        scan.counter, 14,
+        "without the legacy claim the head's counter 16 is not adopted"
+    );
+}
