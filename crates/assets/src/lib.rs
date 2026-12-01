@@ -35,8 +35,9 @@
 //! offers with their mail messages (see [`ingame_trades`]), and the Lilycove
 //! Lady quiz, favor, and contest data (see [`lilycove_lady`]), the Frontier
 //! Brain appearance thresholds (see [`frontier_brain_thresholds`]), and the
-//! Battle Pyramid wild Pokémon rosters (see [`battle_pyramid_wild_mons`]); more
-//! data follows as the crate fills out.
+//! Battle Pyramid wild Pokémon rosters (see [`battle_pyramid_wild_mons`]), and the Petalburg Gym
+//! sliding-door frame metatiles and delays (see [`petalburg_gym_door_frames`]);
+//! more data follows as the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
 //! audio-extraction backends emit into (S-4) live in [`audio`].
@@ -99,6 +100,7 @@ pub mod move_names;
 pub mod new_game_flags;
 pub mod object_event_flags;
 pub mod pack;
+pub mod petalburg_gym_door_frames;
 pub mod pickup;
 pub mod pokeblock_flavors;
 pub mod pokedex;
@@ -242,6 +244,9 @@ pub use pack::{
 };
 pub use pack::{
     SightTrainerIntroSpeechTable, SIGHT_TRAINER_INTRO_COUNT, SIGHT_TRAINER_INTRO_SCRIPTS,
+};
+pub use petalburg_gym_door_frames::{
+    door_frame, door_frames, DoorFrame, DoorFrameError, DOOR_FRAME_COUNT,
 };
 pub use pokedex::{
     NationalDexNo, PokedexData, PokedexEntry, PokedexError, PokedexOrderKind, PokedexOrders,
