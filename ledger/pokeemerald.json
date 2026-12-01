@@ -29951,6 +29951,18 @@
           "spec": "S-4",
           "status": "ported"
         },
+        "sEnvironmentToType": {
+          "reason": "src/battle_script_commands.c:826-838 sEnvironmentToType, transcribed as the type Camouflage gives the user in each of the ten BATTLE_ENVIRONMENT_* values (include/constants/battle.h:313-322), behind BattleEnvironment::camouflage_type over the checked BattleEnvironment::new, which refuses 10 and above instead of clamping to Plain. Returns the existing Type identity. Pinned for all ten environments by unit tests and an ignored test that re-parses src/battle_script_commands.c. Data only: its consumer Cmd_settypetoenvironment (:9831-9843), deciding gBattleEnvironment, the type change and its text buffer are NOT modelled.",
+          "rust_target": "crates/assets/src/battle_environment_moves.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sNaturePowerMoves": {
+          "reason": "src/battle_script_commands.c:759-771 sNaturePowerMoves, transcribed as the move Nature Power calls in each of the ten BATTLE_ENVIRONMENT_* values (include/constants/battle.h:313-322), behind BattleEnvironment::nature_power_move over the checked BattleEnvironment::new, which refuses 10 and above instead of clamping to Plain. Returns the existing MoveId identities. Pinned for all ten environments by unit tests and an ignored test that re-parses src/battle_script_commands.c. Data only: its consumer Cmd_callenvironmentattack (:9108-9115), deciding gBattleEnvironment, move targeting and execution are NOT modelled.",
+          "rust_target": "crates/assets/src/battle_environment_moves.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
         "sPickupItems": {
           "reason": "src/battle_script_commands.c:784-803. The 18 normal Pickup items in upstream order, transcribed as pickup::COMMON_ITEMS (ItemId) and exposed by PickupTables::common_items. Cmd_pickup (:9654) reads entry [lvlDivBy10 + j] (:9715) for the first sPickupProbabilities step j whose threshold is strictly greater than the percentile; PickupTables::lookup/lookup_level reproduce that selection for all 10 level tiers by 100 percentiles. Data only: the Cmd_pickup eligibility checks (Pickup ability, empty held item, Random() % 10), the RNG draws, party mutation, the post-battle hook, the Battle Pike skip and the Battle Pyramid distribution (GetBattlePyramidPickupItemId) are NOT modelled; the Cmd_pickup artifact stays unclaimed.",
           "rust_target": "crates/assets/src/pickup.rs",
