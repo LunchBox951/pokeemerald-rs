@@ -32444,7 +32444,7 @@
           "status": "rewritten"
         },
         "ShiftStillObjectEventCoords": {
-          "reason": "ObjectEventState::settle_previous_position (:2162-2164) copies the current tile onto the previous one. ObjectEventState::advance_step runs it on the last frame of a normal-speed action, and the face action and the sight-trainer approach's tile walk run it at their own completion.",
+          "reason": "ObjectEventState::settle_previous_position (:2162-2164) copies the current tile onto the previous one. ObjectEventState::advance_step runs it on the last frame of a normal-speed walk only (UpdateMovementNormal, :5116-5120); a normal-speed walk in place only counts down (MovementAction_WalkInPlace_Step1, :5704-5713) and leaves the previous tile alone, so the tile an interrupted walk left stays held. The face action and the sight-trainer approach's tile walk run it at their own completion.",
           "rust_target": "crates/engine/src/overworld/object_event.rs",
           "spec": "S-5",
           "status": "rewritten"
