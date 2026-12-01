@@ -83,6 +83,7 @@ pub mod event_scripts;
 pub mod evolution;
 pub mod experience;
 pub mod facility_classes;
+pub mod fishing_rounds;
 pub mod fonts;
 pub mod frontier_brain_thresholds;
 pub mod frontier_exchange_corner;
@@ -174,6 +175,10 @@ pub use experience::{experience_for_level, MAX_LEVEL};
 pub use facility_classes::{
     facility_class_to_pic_index, facility_class_to_trainer_class, FacilityClass,
     FacilityClassError, FACILITY_CLASSES_COUNT,
+};
+pub use fishing_rounds::{
+    extra_round_chance, required_rounds, rod_from_raw, FishingRoundsError, RequiredRounds,
+    EXTRA_ROUND_CHANCE_ROUNDS, ROD_COUNT,
 };
 pub use fonts::{
     FontGlyphSheet, FontId, FontImageRef, Glyph, GlyphSource, GlyphSources, OwnedFontGlyphSheet,
