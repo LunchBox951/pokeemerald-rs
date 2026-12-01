@@ -582,7 +582,7 @@ fn later_grass_steps_after_an_undecodable_reserve_loss_draw_nothing() {
 }
 
 /// Mirage Tower 1F's Trapinch (Arena Trap) holds a grounded runner without Run Away. The
-/// party's make-up does not matter to whether the map rolls: the battle answers a refused
+/// party's make-up does not decide whether the trap map rolls: the battle answers a refused
 /// Run itself ([`super::super::take_run_turn`]), including for a reserve sent out after a
 /// faint.
 mod trapped_party {
@@ -632,7 +632,7 @@ mod trapped_party {
     /// a held lead, a held reserve behind a flying lead, a Run Away reserve with a held
     /// member behind it or ahead of it, and status-doomed or berried Run Away reserves.
     #[test]
-    fn no_party_make_up_withholds_a_trap_maps_encounters() {
+    fn a_trap_withholds_no_party_shape_from_its_maps_encounters() {
         let mut berried = player_mon(RATTATA, 5, vec![MoveId::POUND])
             .with_held_item(assets::items::ItemId::ORAN_BERRY);
         berried.apply_damage(berried.stats().max_hp - 1);
@@ -673,6 +673,25 @@ mod trapped_party {
         for (name, lead, reserves) in parties {
             assert!(rolls_an_encounter(party_of(lead, &reserves)), "{name}");
         }
+    }
+
+    /// A reserve whose only move with PP is one the engine cannot execute would have no
+    /// action when the trap refuses its Run, so it is left out of the roster like any member
+    /// the engine cannot play yet, and the rest of the party fights as before.
+    #[test]
+    fn a_reserve_without_a_fallback_action_is_left_out_of_the_roster() {
+        let unable = player_mon(ZIGZAGOON, 50, vec![MoveId::BIDE]);
+        let mut phase = party_of(mon(PIDGEY), &[unable, mon(ZIGZAGOON)]);
+        walk_east_and_land(&mut phase, 5);
+
+        let Some(ActiveBattle::Wild(wild)) = phase.active_battle.as_ref() else {
+            panic!("the encounter starts");
+        };
+        assert_eq!(
+            wild.battle.player_members().count(),
+            2,
+            "the lead and the reserve with a move, not the one without"
+        );
     }
 
     /// The fifth step, the first the encounter immunity lets roll, is also a field poison

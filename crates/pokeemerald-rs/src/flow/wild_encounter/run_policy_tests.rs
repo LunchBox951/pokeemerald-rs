@@ -9,7 +9,9 @@
 //! screen's natural-moveset gate is [`super::WildTableScreen`]'s and is tested apart).
 
 use super::test_support::{player_mon, ENCOUNTER_SEED};
-use super::{advance_wild_battle, take_run_turn, SharedRng};
+use super::{
+    advance_wild_battle, ensure_wild_action_available, start_wild_battle, take_run_turn, SharedRng,
+};
 use assets::{AbilityId, MoveId, SpeciesId};
 use battle::{
     Battle, BattleError, BattleEvent, BattleOutcome, BattlePokemon, Dex, Ivs, PlayerAction,
@@ -318,4 +320,104 @@ fn a_run_away_lead_still_runs_from_every_trap() {
         }
         assert_eq!(rng.state(), replay.state(), "{name}");
     }
+}
+
+/// A lead with `moves`, every slot of `spent` drained of PP.
+fn aron_with(moves: Vec<MoveId>, spent: &[usize]) -> BattlePokemon {
+    let mut lead = player_mon(ARON, 100, moves);
+    for &slot in spent {
+        while lead.moves()[slot].pp > 0 {
+            lead.deduct_pp(slot).unwrap();
+        }
+    }
+    lead
+}
+
+/// Bide, which the turn engine cannot execute yet.
+const BIDE: MoveId = MoveId::BIDE;
+
+/// A member whose only move with PP is one the engine cannot execute has no action to fall
+/// back on when a trap refuses its Run; every other shape does.
+#[test]
+fn only_a_member_with_pp_solely_on_unsupported_moves_lacks_a_fallback_action() {
+    assert_eq!(
+        ensure_wild_action_available(&aron_with(vec![MoveId::TACKLE, BIDE], &[0])),
+        Err(BattleError::UnsupportedMoveEffect(BIDE)),
+        "Tackle is spent and Bide cannot run"
+    );
+    assert_eq!(
+        ensure_wild_action_available(&aron_with(vec![BIDE], &[])),
+        Err(BattleError::UnsupportedMoveEffect(BIDE))
+    );
+    assert_eq!(
+        ensure_wild_action_available(&aron_with(vec![MoveId::TACKLE, BIDE], &[])),
+        Ok(()),
+        "Tackle executes"
+    );
+    assert_eq!(
+        ensure_wild_action_available(&aron_with(vec![BIDE], &[0])),
+        Ok(()),
+        "every move spent: Struggle"
+    );
+    let run_away = player_mon(RATTATA, 100, vec![BIDE]);
+    assert_eq!(run_away.ability(), AbilityId::RUN_AWAY);
+    assert_eq!(
+        ensure_wild_action_available(&run_away),
+        Ok(()),
+        "a Run Away holder is never refused its Run"
+    );
+}
+
+/// The refusal comes before any draw: no opponent is built, nothing is consumed, and the
+/// encounter never starts, instead of starting and ending with no outcome.
+#[test]
+fn a_lead_without_a_fallback_action_is_refused_before_any_draw() {
+    let encounter = engine::overworld::wild_encounter::WildEncounter {
+        species: TRAPINCH,
+        level: 5,
+        slot: 0,
+    };
+    let mut rng = Rng::new(TURN_SEED);
+
+    let refusal = start_wild_battle(
+        aron_with(vec![BIDE], &[]),
+        encounter,
+        super::test_support::TEST_PLAYER_TRAINER_ID,
+        &mut rng,
+    );
+
+    assert_eq!(
+        refusal.err(),
+        Some(BattleError::UnsupportedMoveEffect(BIDE))
+    );
+    assert_eq!(rng.state(), Rng::new(TURN_SEED).state());
+}
+
+/// On Mirage Tower 1F, where a held lead meets Arena Trap, a lead with no fallback action
+/// rolls nothing: no draw, and no battle that could only end as a failed turn.
+#[test]
+fn a_lead_without_a_fallback_action_rolls_no_encounter() {
+    let mut phase = crate::flow::overworld_phase::OverworldPhase::for_test(
+        crate::overworld::test_support::synthetic_scene_with_special_tiles(
+            10,
+            10,
+            &[
+                ((3, 5), engine::overworld::metatile_behavior::MB_TALL_GRASS),
+                ((7, 5), engine::overworld::metatile_behavior::MB_TALL_GRASS),
+            ],
+        ),
+        assets::MapId("MAP_MIRAGE_TOWER_1F"),
+        engine::overworld::PlayerState::new((2, 5), 3, engine::overworld::Direction::East),
+        None,
+    )
+    .with_private_object_event_rng();
+    phase.rng = Rng::new(TURN_SEED);
+    phase.set_fresh_lead_for_test(aron_with(vec![BIDE], &[]));
+    assert!(!phase.wild_lead_admissible());
+
+    super::test_support::walk_east_and_land(&mut phase, 5);
+
+    assert_eq!(phase.player.position(), (7, 5));
+    assert!(!phase.is_wild_battle_active());
+    assert_eq!(phase.rng.state(), Rng::new(TURN_SEED).state());
 }

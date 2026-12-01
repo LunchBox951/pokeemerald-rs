@@ -18,8 +18,10 @@
 //! the running game plays through `flow::battle_sequence` with the battle's text and
 //! [`advance_wild_battle`] plays with none. A trap that refuses the Run selection leaves the
 //! battle going: the same function takes the lead's first usable move for that turn instead,
-//! as upstream re-prompts the player (`pokeemerald/src/battle_main.c:4339-4346`), so no map
-//! or party withholds encounters for it. Scripted and
+//! as upstream re-prompts the player (`pokeemerald/src/battle_main.c:4339-4346`), so no trap
+//! withholds encounters on any map. Only a member with no move the engine can execute has no
+//! such action ([`ensure_wild_action_available`]): the lead screen refuses the roll for such
+//! a lead, and a reserve like it is left out of the roster, both before any draw. Scripted and
 //! trainer battles use separate drivers because they require different legal actions. A
 //! rolled encounter without a party lead is logged and dropped before construction, so it
 //! spends no battle-construction draws.
@@ -291,6 +293,7 @@ pub(super) fn start_wild_battle_with_lead_effects(
     rng: &mut Rng,
 ) -> Result<Battle, BattleError> {
     ensure_lead_can_battle(&player_lead)?;
+    ensure_wild_action_available(&player_lead)?;
     let player_lead = classify_traded_lead(player_lead, player_trainer_id);
     let dex = Dex::new();
     let wild_moves = battle::initial_moveset(encounter.species, encounter.level);
@@ -315,6 +318,53 @@ pub(super) fn start_wild_battle_with_lead_effects(
         is_scripted_first_battle,
         &mut SharedRng::new(rng),
     )
+}
+
+/// Refuses a member the wild driver could not give a legal action when a trap refuses its
+/// Run: one with PP only on moves the turn engine cannot execute yet. [`take_run_turn`]
+/// falls back to a move on that refusal, and with none executable the turn would fail and
+/// end the admitted encounter with no outcome, so such a member is kept out of the battle
+/// before any draw, as the other members the engine cannot play yet are.
+///
+/// A member whose moves are all spent has Struggle, and a Run Away holder is never refused
+/// its Run, so neither needs a move. Executability is probed on a throwaway battle against a
+/// neutral opponent with its own RNG, so the shared stream is untouched.
+///
+/// # Errors
+///
+/// Returns the engine's own refusal of the member's last move slot, e.g.
+/// [`BattleError::UnsupportedMoveEffect`].
+pub(super) fn ensure_wild_action_available(member: &BattlePokemon) -> Result<(), BattleError> {
+    if member.ability() == assets::AbilityId::RUN_AWAY {
+        return Ok(());
+    }
+    let dex = Dex::new();
+    let Ok(neutral_opponent) = BattlePokemon::new(
+        &dex,
+        assets::SpeciesId(290),
+        5,
+        battle::Ivs::default(),
+        0,
+        vec![assets::MoveId::SPLASH],
+    ) else {
+        return Ok(());
+    };
+    let mut probe_rng = Rng::new(0);
+    let Ok(mut probe) = Battle::new(
+        dex,
+        member.clone(),
+        neutral_opponent,
+        false,
+        &mut SharedRng::new(&mut probe_rng),
+    ) else {
+        // Another screen owns a member the battle refuses outright.
+        return Ok(());
+    };
+    let rng_before = probe_rng.state();
+    match take_first_usable_move_turn(&mut probe, &mut probe_rng) {
+        Err(error) if probe_rng.state() == rng_before => Err(error.error()),
+        _ => Ok(()),
+    }
 }
 
 /// The wild flow's player action: an attempt to run, as a single turn of `battle`.

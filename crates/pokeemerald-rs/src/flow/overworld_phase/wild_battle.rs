@@ -63,11 +63,16 @@ impl OverworldPhase {
     }
 
     /// Gates the encounter roll, since `Battle::new` refuses a fainted or inadmissible lead, or one
-    /// holding an item with an unimplemented battle effect, only after `CreateWildMon`'s draws; a missing lead passes to `begin_wild_battle`.
+    /// holding an item with an unimplemented battle effect, only after `CreateWildMon`'s draws;
+    /// a lead with no move the engine can execute is refused too, since a trap that refuses its
+    /// Run would leave it no action ([`wild_encounter::ensure_wild_action_available`]). A missing
+    /// lead passes to `begin_wild_battle`.
     pub(in crate::flow) fn wild_lead_admissible(&mut self) -> bool {
-        let refusal = self
-            .lead_battler()
-            .and_then(|lead| ensure_lead_can_battle(lead).err());
+        let refusal = self.lead_battler().and_then(|lead| {
+            ensure_lead_can_battle(lead)
+                .and_then(|()| wild_encounter::ensure_wild_action_available(lead))
+                .err()
+        });
         if let Some(error) = refusal {
             if self.wild_lead_refusal != Some(error) {
                 eprintln!(
@@ -244,7 +249,18 @@ impl OverworldPhase {
     /// left out, which is logged. The roster and the left-out members are
     /// [`Self::saved_reserve_owners`]'s.
     pub(super) fn wild_reserve_owners(&self, dex: &Dex) -> (Vec<LoadedLead>, bool) {
-        let (owners, unplayable) = self.saved_reserve_owners(dex);
+        let (owners, mut unplayable) = self.saved_reserve_owners(dex);
+        // A reserve a trap may hold needs a move the engine can execute to fall back on
+        // ([`wild_encounter::ensure_wild_action_available`]); one without is left out.
+        let (owners, without_action): (Vec<_>, Vec<_>) = owners.into_iter().partition(|owner| {
+            wild_encounter::ensure_wild_action_available(owner.battler()).is_ok()
+        });
+        unplayable.extend(without_action.iter().map(|owner| {
+            format!(
+                "slot {} has no move the engine can execute to fall back on",
+                owner.slot()
+            )
+        }));
         for reason in &unplayable {
             eprintln!("battle reserve: {reason} -- left out");
         }
