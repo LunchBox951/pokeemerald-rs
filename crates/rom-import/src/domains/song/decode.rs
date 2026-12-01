@@ -335,4 +335,28 @@ mod tests {
         // The budget counts the unfolded stream; the repeated `VOL` then folds away.
         assert_eq!(decode(&bytes, 8).unwrap().len(), 6);
     }
+
+    /// `VOICE 1; loop: n x W01; N01 60 100; GOTO loop; FINE`. The first lap
+    /// runs the waits with key and velocity 0/0 and the second with 60/100, so
+    /// about `2n` events decode and fold back to `n + 4`.
+    fn two_lap_loop(n: usize) -> Vec<u8> {
+        let mut bytes = vec![0xBD, 1];
+        bytes.extend(std::iter::repeat_n(0x81, n));
+        bytes.extend([0xD0, 60, 100, 0xB2]);
+        bytes.extend(ptr(2));
+        bytes.push(0xB1);
+        bytes
+    }
+
+    #[test]
+    fn a_long_two_lap_loop_folds_to_one_lap() {
+        let n = 30_000;
+        let events = decode(&two_lap_loop(n), DECODE_LIMIT).unwrap();
+        assert_eq!(events.len(), n + 4);
+        assert_eq!(events[0], SongEvent::Voice(1));
+        assert!(events[1..=n].iter().all(|e| *e == SongEvent::Wait(1)));
+        assert_eq!(events[n + 1], note(60));
+        assert_eq!(events[n + 2], SongEvent::Goto(1));
+        assert_eq!(events[n + 3], SongEvent::Fine);
+    }
 }
