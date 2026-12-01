@@ -241,24 +241,20 @@ fn the_four_moves_are_resolvable_damaging_moves() {
     }
 }
 
-/// The Special Defense siblings are not ported and keep failing closed after
-/// their draw.
+/// A damaging move whose effect is not ported keeps failing closed after its
+/// draw.
 #[test]
-fn the_special_defense_siblings_stay_refused() {
+fn an_unported_secondary_effect_stays_refused() {
     let dex = Dex::new();
     let defender = mon(&dex, SpeciesId(ZIGZAGOON));
-    for move_id in [MoveId::PSYCHIC, MoveId::CRUNCH, MoveId::LUSTER_PURGE] {
-        let mut rng = SequenceRng::new([0]);
-        assert_eq!(
-            spend_effect_chance_draw(&dex, move_id, true, &defender, &mut rng),
-            Err(BattleError::UnportedSecondaryEffect(move_id)),
-            "{move_id:?}"
-        );
-        rng.assert_exhausted();
-        assert_eq!(
-            ensure_resolvable(&dex, move_id),
-            Err(BattleError::UnsupportedMoveEffect(move_id)),
-            "{move_id:?}"
-        );
-    }
+    let mut rng = SequenceRng::new([0]);
+    assert_eq!(
+        spend_effect_chance_draw(&dex, MoveId::EMBER, true, &defender, &mut rng),
+        Err(BattleError::UnportedSecondaryEffect(MoveId::EMBER))
+    );
+    rng.assert_exhausted();
+    assert_eq!(
+        ensure_resolvable(&dex, MoveId::EMBER),
+        Err(BattleError::UnsupportedMoveEffect(MoveId::EMBER))
+    );
 }
