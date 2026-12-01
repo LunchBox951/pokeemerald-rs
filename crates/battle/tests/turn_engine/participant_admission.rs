@@ -650,3 +650,105 @@ fn a_flame_body_holder_does_not_excuse_an_unrelated_refusal() {
     );
     assert_refused_without_draws(&result, AbilityId::INTIMIDATE, &rng);
 }
+
+fn fainted(mut mon: BattlePokemon) -> BattlePokemon {
+    mon.apply_damage(u32::MAX);
+    assert!(mon.is_fainted());
+    mon
+}
+
+fn bide_user() -> BattlePokemon {
+    let mon = max_iv_mon(&Dex::new(), SpeciesId::ZIGZAGOON.0, 20, vec![MoveId::BIDE]);
+    assert!(mon.moves()[0].pp > 0);
+    mon
+}
+
+#[test]
+fn a_fainted_trainer_bench_member_with_an_unsupported_move_does_not_refuse_construction() {
+    let mut rng = SequenceRng::new(admission_script(false));
+    trainer(
+        healthy(SpeciesId::MUDKIP),
+        vec![],
+        vec![healthy(SpeciesId::ZIGZAGOON), fainted(bide_user())],
+        &mut rng,
+    )
+    .expect("a fainted bench member can never enter, so its moves are never screened");
+    rng.assert_exhausted();
+}
+
+#[test]
+fn a_non_fainted_trainer_bench_member_with_an_unsupported_move_still_refuses_construction() {
+    let mut rng = SequenceRng::new([]);
+    let result = trainer(
+        healthy(SpeciesId::MUDKIP),
+        vec![],
+        vec![healthy(SpeciesId::ZIGZAGOON), bide_user()],
+        &mut rng,
+    );
+    assert!(matches!(
+        result,
+        Err(BattleError::UnsupportedMoveEffect(MoveId::BIDE))
+    ));
+    assert_eq!(rng.draws(), 0);
+}
+
+#[test]
+fn a_fainted_active_trainer_member_is_still_refused_whatever_its_moves() {
+    let mut rng = SequenceRng::new([]);
+    let result = trainer(
+        healthy(SpeciesId::MUDKIP),
+        vec![],
+        vec![fainted(bide_user()), healthy(SpeciesId::ZIGZAGOON)],
+        &mut rng,
+    );
+    assert!(matches!(result, Err(BattleError::FaintedBattler(false))));
+}
+
+/// A Serene Grace poison move is refused only against a defender it could
+/// poison, so a Poison-type lead alone does not trip it.
+fn serene_grace_poisoner() -> BattlePokemon {
+    let mon = max_iv_mon(
+        &Dex::new(),
+        SpeciesId::DUNSPARCE.0,
+        20,
+        vec![MoveId::POISON_STING],
+    );
+    assert_eq!(mon.ability(), AbilityId::SERENE_GRACE);
+    mon
+}
+
+fn poison_immune_lead() -> BattlePokemon {
+    healthy(SpeciesId::KOFFING)
+}
+
+/// Pins the player-side half of the same rule, which already held.
+#[test]
+fn a_fainted_player_reserve_is_not_a_defender_for_a_trainer_move() {
+    let mut rng = SequenceRng::new(admission_script(false));
+    trainer(
+        poison_immune_lead(),
+        vec![fainted(healthy(SpeciesId::ZIGZAGOON))],
+        vec![serene_grace_poisoner()],
+        &mut rng,
+    )
+    .expect("a fainted reserve can never be sent out, so no trainer move is screened against it");
+    rng.assert_exhausted();
+}
+
+#[test]
+fn a_non_fainted_player_reserve_is_still_a_defender_for_a_trainer_move() {
+    let mut rng = SequenceRng::new([]);
+    let result = trainer(
+        poison_immune_lead(),
+        vec![healthy(SpeciesId::ZIGZAGOON)],
+        vec![serene_grace_poisoner()],
+        &mut rng,
+    );
+    assert!(matches!(
+        result,
+        Err(BattleError::UnportedAbilityInteraction(
+            AbilityId::SERENE_GRACE
+        ))
+    ));
+    assert_eq!(rng.draws(), 0);
+}
