@@ -33058,6 +33058,12 @@
           "spec": "S-5",
           "status": "rewritten"
         },
+        "ShouldShowBoxWasFullMessage": {
+          "reason": "field_specials.c:3405-3416. engine::field_specials::should_show_box_was_full_message: the one-shot decision. Given the FLAG_SHOWN_BOX_WAS_FULL_MESSAGE value, the current storage box and VAR_PC_BOX_TO_SEND_MON, it returns a BoxWasFullMessage whose show is true only when the flag is clear and the two boxes differ, with flag_set true after such a show; every other input returns show false and the flag as it came in, so a second call after a show stays false with the flag still set. The u8 box and u16 variable compare widened, so a variable of 256 never wraps onto box 0. Pure, no RNG. Pinned by unit tests: the whole truth table and the box pairs (0,0), (0,1) and (13,0). Not modelled, left to callers: reading the flag, StorageGetCurrentBox and the variable and writing the flag back, the specialvar dispatch (crate::script::specials), showing the message, IsDestinationBoxFull and the box search. Status is stubbed because only the decision is modelled, as for friendship_score and is_starter_in_party: the function's own FlagGet, StorageGetCurrentBox and VarGet reads and its FlagSet write stay with the caller.",
+          "rust_target": "crates/engine/src/field_specials.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
         "sPetalburgGymSlidingDoorMetatiles": {
           "reason": "src/field_specials.c:786-792 sPetalburgGymSlidingDoorMetatiles, transcribed as the metatile id of each of the five sliding-door frames (0x218 to 0x21C, from METATILE_PetalburgGym_SlidingDoor_Frame0 to Frame4 in include/constants/metatile_labels.h:400-404), index-aligned with the delay in one DoorFrame, behind door_frames/door_frame, which refuses an out-of-range frame. Pinned for all five frames by unit tests and an ignored test that re-parses src/field_specials.c and include/constants/metatile_labels.h. Data only: the task (Task_PetalburgGymSlideOpenRoomDoors), room-door coordinates, map edits, sound and script resumption are NOT modelled.",
           "rust_target": "crates/assets/src/petalburg_gym_door_frames.rs",
