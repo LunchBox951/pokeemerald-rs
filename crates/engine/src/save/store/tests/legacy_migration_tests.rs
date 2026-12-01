@@ -446,3 +446,139 @@ fn a_lone_legacy_slot_still_donates_its_own_verified_storage_tail() {
         "the tail's verified storage must survive even with no second slot"
     );
 }
+
+/// Ids 1 and 2 are both full-length `SaveBlock1` chunks, so exchanging their
+/// unchecksummed footer ids at the sectors' physical positions keeps both
+/// sectors valid while no five-sector writer rotation could have laid them
+/// out that way.
+fn exchange_save_block1_ids_1_and_2(store: &mut SaveStore, slot: usize, rotation: usize) {
+    let first = (1 + rotation) % 5;
+    let second = (2 + rotation) % 5;
+    relabel_footer_id(store, slot, first, 2);
+    relabel_footer_id(store, slot, second, 1);
+    for position in [first, second] {
+        assert!(
+            store
+                .read_physical(slot, position)
+                .is_valid(sector_payload_len(1).unwrap()),
+            "the exchange must leave both sectors checksum-valid"
+        );
+    }
+}
+
+/// A head whose ids sit in no five-sector writer rotation is no legacy
+/// generation, whatever rotation it started from: it reads as damage, so the
+/// intact full generation in the other slot is what loads, as it does for any
+/// other refused legacy head ([`resolve`]'s `(Ok, Error)` row).
+///
+/// [`resolve`]: super::super::survey::resolve
+#[test]
+fn an_exchanged_id_legacy_head_falls_back_to_the_other_intact_slot() {
+    let older_block1 = SaveBlock1 {
+        money: 111,
+        ..sample_block1()
+    };
+    let newer_block1 = SaveBlock1 {
+        money: 222,
+        ..sample_block1()
+    };
+    let block2 = sample_block2();
+    let storage_bytes = vec![0xABu8; PKMN_STORAGE_PAYLOAD_LEN];
+    for rotation in 0..5u16 {
+        let mut store = SaveStore::new();
+        // Counter 2 lives in slot 0, counter 3 in slot 1.
+        write_full_slot(&mut store, 0, &older_block1, &block2, &storage_bytes, 2);
+        write_legacy_slot_rotated(&mut store, 1, &newer_block1, &block2, 3, rotation);
+        exchange_save_block1_ids_1_and_2(&mut store, 1, usize::from(rotation));
+
+        let scan = store.scan_slot(1);
+        assert_eq!(scan.integrity, SlotIntegrity::Error, "rotation {rotation}");
+        assert!(!scan.legacy, "rotation {rotation}");
+
+        let outcome = store.load();
+        assert_eq!(outcome.status, SaveStatus::Error, "rotation {rotation}");
+        assert_eq!(store.save_counter(), 2, "rotation {rotation}");
+        assert_eq!(
+            outcome.block1.money, older_block1.money,
+            "rotation {rotation}: the refused head's chunks must not load"
+        );
+        assert_eq!(
+            &store.base_pokemon_storage[..],
+            &storage_bytes[..],
+            "rotation {rotation}"
+        );
+    }
+}
+
+/// With no other slot to fall back to, a refused legacy head reads Corrupt
+/// at counter zero rather than loading as an intact generation.
+#[test]
+fn an_exchanged_id_legacy_head_with_no_other_slot_reads_corrupt() {
+    for rotation in 0..5u16 {
+        let mut store = SaveStore::new();
+        write_legacy_slot_rotated(
+            &mut store,
+            1,
+            &sample_block1(),
+            &sample_block2(),
+            3,
+            rotation,
+        );
+        exchange_save_block1_ids_1_and_2(&mut store, 1, usize::from(rotation));
+
+        let outcome = store.load();
+        assert_eq!(outcome.status, SaveStatus::Corrupt, "rotation {rotation}");
+        assert_eq!(store.save_counter(), 0, "rotation {rotation}");
+    }
+}
+
+/// Every checksum-valid arrangement of ids 0-4 over positions 0-4 under one
+/// counter: exactly the five rotations the five-sector writer produced are
+/// intact legacy heads, the other 115 are not.
+#[test]
+fn only_the_five_writer_rotations_of_a_legacy_head_are_intact() {
+    fn permutations(items: &mut [usize], k: usize, out: &mut Vec<Vec<usize>>) {
+        if k == items.len() {
+            out.push(items.to_vec());
+            return;
+        }
+        for i in k..items.len() {
+            items.swap(k, i);
+            permutations(items, k + 1, out);
+            items.swap(k, i);
+        }
+    }
+
+    let mut reference = SaveStore::new();
+    write_legacy_slot(&mut reference, 1, &sample_block1(), &sample_block2(), 3);
+    let sectors: Vec<Sector> = (0..5).map(|id| reference.read_physical(1, id)).collect();
+
+    let mut arrangements = Vec::new();
+    permutations(&mut [0, 1, 2, 3, 4], 0, &mut arrangements);
+    assert_eq!(arrangements.len(), 120);
+
+    let mut intact = 0;
+    for arrangement in &arrangements {
+        // `arrangement[position]` is the id placed at `position`.
+        let mut store = SaveStore::new();
+        for (position, &id) in arrangement.iter().enumerate() {
+            store.write_physical(1, position, &sectors[id]);
+        }
+        let is_writer_rotation = (0..5).any(|rotation| {
+            arrangement
+                .iter()
+                .enumerate()
+                .all(|(position, &id)| position == (id + rotation) % 5)
+        });
+        let scan = store.scan_slot(1);
+        assert_eq!(
+            scan.integrity == SlotIntegrity::Ok && scan.legacy,
+            is_writer_rotation,
+            "arrangement {arrangement:?}"
+        );
+        if is_writer_rotation {
+            intact += 1;
+        }
+    }
+    assert_eq!(intact, 5);
+}
