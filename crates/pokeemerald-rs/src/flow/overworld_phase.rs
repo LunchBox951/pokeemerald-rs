@@ -226,7 +226,7 @@ pub(crate) struct OverworldPhase {
     /// `UpdateTilesetAnimations` runs every `VBlank` regardless of
     /// message-box state), and reset to `0` on a full map load
     /// ([`Self::load`]/[`Self::warp_to`]) or any battle
-    /// return ([`Self::reinit_field_tileset_animations`]),
+    /// return ([`Self::return_to_field_after_battle`]),
     /// but *not* on a connection crossing: upstream's seamless
     /// camera transition re-inits only the secondary tileset counter,
     /// which this port does not model.
@@ -262,11 +262,11 @@ pub(crate) struct OverworldPhase {
     /// (`field_control_avatar.c:38-39`). Restarted on every map
     /// transition ([`Self::warp_to`], [`Self::cross_connection`]).
     pub(super) wild: WildEncounterState,
-    /// [`Self::wild_table_fightable`]'s memo: the last map screened and
-    /// its verdict, keyed on the map itself so the map change is the
-    /// invalidation rather than a call site having to remember to
-    /// re-screen.
-    pub(super) wild_table_screen: Option<(assets::MapId, bool)>,
+    /// [`Self::wild_table_fightable`]'s memo: the last map screened, keyed on
+    /// the map itself so the map change is the invalidation rather than a
+    /// call site having to remember to re-screen. It holds nothing about the
+    /// party.
+    pub(super) wild_table_screen: Option<super::wild_encounter::WildTableScreen>,
     /// The refusal [`Self::wild_lead_admissible`] last reported, so the
     /// diagnostic prints once per refusal rather than once per step.
     pub(super) wild_lead_refusal: Option<battle::BattleError>,
@@ -1083,12 +1083,23 @@ impl OverworldPhase {
     /// `ResumeMap`'s `ResetSpriteData` (`:2134`) destroys every field-effect
     /// sprite, after which the player's respawn places a settled tall-grass
     /// effect again (`ResetObjectEventFldEffData`,
-    /// `event_object_movement.c:1799-1802`). The battle drivers call this when
-    /// the battle slot empties; a loss's `white_out` warp has already zeroed
-    /// `tick` and rebuilt the scene.
+    /// `event_object_movement.c:1799-1802`). The bag's return and
+    /// [`Self::return_to_field_after_battle`] call this; a loss's `white_out`
+    /// warp has already zeroed `tick` and rebuilt the scene.
     pub(super) fn reinit_field_tileset_animations(&mut self) {
         self.tick = 0;
         self.scene.reset_field_effects();
+    }
+
+    /// Restart the field's animations and give every object event a new sprite, as
+    /// `CB2_ReturnToField` does after a battle (`src/battle_setup.c:602-616,950-954,
+    /// 1327-1345`; `src/overworld.c:1961-1971`).
+    ///
+    /// A loss's `white_out` warp has already loaded the new map's objects, which this
+    /// leaves as loaded.
+    pub(super) fn return_to_field_after_battle(&mut self) {
+        self.reinit_field_tileset_animations();
+        self.object_events.recreate_sprites_on_return_to_field();
     }
 
     /// Play one frame of whichever battle currently owns the overworld

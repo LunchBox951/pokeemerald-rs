@@ -1993,3 +1993,76 @@ mod false_swipe {
         );
     }
 }
+
+/// `MOVE_TAKE_DOWN` (`EFFECT_RECOIL`, Normal, power 90, accuracy 85).
+const TAKE_DOWN: MoveId = MoveId::TAKE_DOWN;
+/// `MOVE_SUBMISSION` (`EFFECT_RECOIL`, Fighting, power 80, accuracy 80).
+const SUBMISSION: MoveId = MoveId::SUBMISSION;
+
+#[test]
+fn take_down_and_submission_are_admitted_without_being_ordinary_hits() {
+    let dex = Dex::new();
+    for move_id in [TAKE_DOWN, SUBMISSION] {
+        let effect = dex.move_data(move_id).unwrap().effect;
+        assert!(!is_ordinary_hit_effect(effect), "{move_id:?}");
+        assert_eq!(ensure_resolvable(&dex, move_id), Ok(()), "{move_id:?}");
+    }
+}
+
+#[test]
+fn an_effective_recoil_hit_spends_three_draws_and_signals_recoil() {
+    let dex = Dex::new();
+    for (move_id, last_hitting_roll, damage) in [(TAKE_DOWN, 84, 12), (SUBMISSION, 79, 7)] {
+        let attacker = mon(&dex, RATTATA, 5, vec![move_id]);
+        let defender = mon(&dex, SQUIRTLE, 5, vec![TACKLE]);
+        let mut rng = SequenceRng::new([last_hitting_roll, 1, 0]);
+
+        let resolution = resolve_hit(&dex, move_id, &attacker, &defender, false, &mut rng).unwrap();
+
+        assert_eq!(
+            resolution.outcome,
+            HitOutcome::Hit {
+                damage,
+                is_critical: false
+            },
+            "{move_id:?}"
+        );
+        assert_eq!(resolution.secondary_effect, SecondaryApplication::Recoil);
+        assert_eq!(rng.draws(), 3, "{move_id:?}");
+    }
+}
+
+#[test]
+fn a_recoil_move_misses_on_its_own_accuracy_threshold() {
+    let dex = Dex::new();
+    for (move_id, missing_roll) in [(TAKE_DOWN, 85), (SUBMISSION, 80)] {
+        let attacker = mon(&dex, RATTATA, 5, vec![move_id]);
+        let defender = mon(&dex, SQUIRTLE, 5, vec![TACKLE]);
+        let mut rng = SequenceRng::new([missing_roll]);
+
+        let resolution = resolve_hit(&dex, move_id, &attacker, &defender, false, &mut rng).unwrap();
+
+        assert_eq!(resolution.outcome, HitOutcome::Miss, "{move_id:?}");
+        assert_eq!(resolution.secondary_effect, SecondaryApplication::None);
+        assert_eq!(rng.draws(), 1, "{move_id:?}");
+    }
+}
+
+#[test]
+fn an_immune_recoil_hit_spends_a_fourth_discarded_draw() {
+    let dex = Dex::new();
+    for move_id in [TAKE_DOWN, SUBMISSION] {
+        for discarded in [0, 99, u16::MAX] {
+            let attacker = mon(&dex, RATTATA, 5, vec![move_id]);
+            let defender = mon(&dex, GASTLY, 5, vec![TACKLE]);
+            let mut rng = SequenceRng::new([0, 1, 0, discarded]);
+
+            let resolution =
+                resolve_hit(&dex, move_id, &attacker, &defender, false, &mut rng).unwrap();
+
+            assert_eq!(resolution.outcome, HitOutcome::NoEffect, "{move_id:?}");
+            assert_eq!(resolution.secondary_effect, SecondaryApplication::None);
+            assert_eq!(rng.draws(), 4, "{move_id:?} {discarded}");
+        }
+    }
+}
