@@ -71,6 +71,9 @@ const PARALYZE_FASTER_BONUS: i8 = 3;
 const PARALYZE_USER_HP_THRESHOLD: u32 = 70;
 /// The tie-break draw is `Random() & 1` (`src/battle_main.c:4745`).
 const SPEED_TIE_DRAW_MASK: u16 = 1;
+/// `AI_CV_Refresh` (`data/battle_ai_scripts.s:2514`-`:2520`): a target below
+/// this truncated HP percentage costs the move one point.
+const REFRESH_TARGET_HP_THRESHOLD: u32 = 50;
 /// `AI_CV_SpeedUp` (`data/battle_ai_scripts.s:956`-`:965`): a slower target
 /// costs three points; a faster one rolls `if_random_less_than 70` for +3.
 const SPEED_UP_BONUS_THRESHOLD: u16 = 70;
@@ -241,6 +244,11 @@ enum ScoreableEffect {
     /// `AI_CheckViability` branch and is absent from the first-turn setup
     /// list, so only `CHECK_BAD_MOVE` scores it.
     Attract,
+    /// `AI_CBM_Refresh` (`data/battle_ai_scripts.s:205`, `:563`-`:565`) and
+    /// `AI_CV_Refresh` (`:764`, `:2514`-`:2520`). Refresh is absent from the
+    /// first-turn setup list (`:2649`-`:2705`); its other list entry (`:1759`)
+    /// belongs to `AI_CV_Encore`, which is not scoreable.
+    Refresh,
     /// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom
     /// (`data/battle_ai_scripts.s:177,368-376`).
     HighRiskForDamage,
@@ -272,6 +280,8 @@ impl ScoreableEffect {
             Some(Self::LeechSeed)
         } else if effect == MoveEffect::ATTRACT {
             Some(Self::Attract)
+        } else if effect == MoveEffect::REFRESH {
+            Some(Self::Refresh)
         } else if effect == MoveEffect::SONICBOOM {
             Some(Self::HighRiskForDamage)
         } else if let Some(label) = ai_stat_label(effect) {
@@ -318,7 +328,11 @@ impl ScoreableEffect {
                         || !flags.contains(AiFlags::CHECK_VIABILITY));
             }
             Self::HighRiskForDamage => return flags == AiFlags::CHECK_BAD_MOVE,
-            Self::Hit | Self::AttackDown | Self::DefenseDown | Self::Attract => return true,
+            Self::Hit
+            | Self::AttackDown
+            | Self::DefenseDown
+            | Self::Attract
+            | Self::Refresh => return true,
         };
         !(flags.contains(AiFlags::CHECK_VIABILITY) && UNPORTED_VIABILITY_EFFECTS.contains(&effect))
     }
@@ -949,6 +963,7 @@ fn score_bad_move(
         }
         ScoreableEffect::LeechSeed => leech_seed_penalty(target),
         ScoreableEffect::Attract => attract_penalty(user, target)?,
+        ScoreableEffect::Refresh => refresh_penalty(user),
         ScoreableEffect::HighRiskForDamage => {
             high_risk_for_damage_penalty(dex, move_id, user, target)?
         }
@@ -1046,6 +1061,15 @@ fn confuse_penalty(target: &BattlePokemon) -> Result<Option<i8>, BattleError> {
 fn leech_seed_penalty(target: &BattlePokemon) -> Option<i8> {
     (target.volatiles().seeded() || target.types().contains(&Type::Grass))
         .then_some(STRONGLY_DISCOURAGE)
+}
+
+/// `AI_CBM_Refresh`: a user with none of poison, burn, paralysis or toxic
+/// ends at `-10` (`data/battle_ai_scripts.s:563`-`:565`). Sleep and freeze are
+/// outside that mask. It draws nothing.
+fn refresh_penalty(user: &BattlePokemon) -> Option<i8> {
+    let status = user.status1();
+    let curable = status.is_poisoned_any() || status.is_burned() || status.is_paralysed();
+    (!curable).then_some(STRONGLY_DISCOURAGE)
 }
 
 /// `AI_CBM_Attract`: an already-infatuated target ends at `-10`, then an
@@ -1149,6 +1173,7 @@ fn score_viability(
         // (`data/battle_ai_scripts.s:652-776`); every other remaining label is unported.
         ScoreableEffect::StatLabel(effect, _) if effect == MoveEffect::DEFENSE_CURL => {}
         ScoreableEffect::Paralyze => score_paralyze_viability(scores, slot, user, target, rng),
+        ScoreableEffect::Refresh => score_refresh_viability(scores, slot, target),
         ScoreableEffect::Confuse | ScoreableEffect::LeechSeed | ScoreableEffect::StatLabel(..) => {
             return Err(BattleError::UnscoreableMoveEffect(move_id));
         }
@@ -1238,6 +1263,15 @@ fn score_paralyze_viability(
             scores.adjust(slot, PARALYZE_FASTER_BONUS);
         }
     } else if current_hp_percent(user) <= PARALYZE_USER_HP_THRESHOLD {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+}
+
+/// `AI_CV_Refresh` (`data/battle_ai_scripts.s:764`, `:2514`-`:2520`): a target
+/// whose truncated HP percentage is below 50 costs one point. Upstream reads
+/// `AI_TARGET` here, not the user; it draws nothing.
+fn score_refresh_viability(scores: &mut MoveScores, slot: usize, target: &BattlePokemon) {
+    if current_hp_percent(target) < REFRESH_TARGET_HP_THRESHOLD {
         scores.adjust(slot, SLIGHTLY_DISCOURAGE);
     }
 }
@@ -2750,6 +2784,8 @@ mod paralyze_viability_tests;
 mod prologue_tests;
 #[cfg(test)]
 mod quick_attack_tests;
+#[cfg(test)]
+mod refresh_tests;
 #[cfg(test)]
 mod speed_drop_viability_tests;
 #[cfg(test)]
