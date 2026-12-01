@@ -101,6 +101,23 @@ const ACCURACY_DROP_BONUS_ROLL_THRESHOLD: u16 = 70;
 const ACCURACY_DROP_TAIL_ROLL_THRESHOLD: u16 = 70;
 /// Raw stage 4 or below is offset -2 or lower (raw `r` is offset `r - 6`).
 const ACCURACY_DROP_USER_STAGE_CEILING: i8 = -2;
+
+/// `AI_CV_EvasionUp` (`data/battle_ai_scripts.s:1037`-`:1073`).
+const EVASION_RAISE_HEALTHY_HP_THRESHOLD: u32 = 90;
+const EVASION_RAISE_HEALTHY_ROLL_THRESHOLD: u16 = 100;
+/// Raw stage 9 or above is offset 3 or more (raw `r` is offset `r - 6`).
+const EVASION_RAISE_USER_STAGE_FLOOR: i8 = 3;
+const EVASION_RAISE_USER_STAGE_ROLL_THRESHOLD: u16 = 128;
+const EVASION_RAISE_POISON_HP_CEILING: u32 = 50;
+const EVASION_RAISE_POISON_GATE_THRESHOLD: u16 = 80;
+const EVASION_RAISE_POISON_ROLL_THRESHOLD: u16 = 50;
+const EVASION_RAISE_SEED_ROLL_THRESHOLD: u16 = 70;
+const EVASION_RAISE_BONUS: i8 = 3;
+const EVASION_RAISE_TAIL_USER_HP_CEILING: u32 = 70;
+const EVASION_RAISE_TAIL_LOW_HP_THRESHOLD: u32 = 40;
+const EVASION_RAISE_TAIL_ROLL_THRESHOLD: u16 = 70;
+/// The one- and two-stage Evasion raises, both routed to `AI_CV_EvasionUp`.
+const EVASION_RAISE_EFFECTS: [MoveEffect; 2] = [MoveEffect::EVASION_UP, MoveEffect::EVASION_UP_2];
 const HEAVILY_LOWERED_STAT_STAGE: i8 = -3;
 const FIRST_TURN: u8 = 0;
 
@@ -249,8 +266,8 @@ enum ScoreableEffect {
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
     /// `AI_CheckViability` and `AI_SetupFirstTurn` branches are not ported,
     /// except that Defense Curl has no viability branch, Evasion-down has
-    /// `AI_CV_EvasionDown`, Accuracy-down has `AI_CV_AccuracyDown` and the
-    /// Speed raises have `AI_CV_SpeedUp`.
+    /// `AI_CV_EvasionDown`, Accuracy-down has `AI_CV_AccuracyDown`, the Evasion
+    /// raises have `AI_CV_EvasionUp` and the Speed raises have `AI_CV_SpeedUp`.
     StatLabel(MoveEffect, StatChangeEffect),
 }
 
@@ -315,6 +332,7 @@ impl ScoreableEffect {
                             | MoveEffect::ACCURACY_DOWN
                             | MoveEffect::ACCURACY_DOWN_2
                     ) || SPEED_RAISE_EFFECTS.contains(&effect)
+                        || EVASION_RAISE_EFFECTS.contains(&effect)
                         || !flags.contains(AiFlags::CHECK_VIABILITY));
             }
             Self::HighRiskForDamage => return flags == AiFlags::CHECK_BAD_MOVE,
@@ -1145,6 +1163,9 @@ fn score_viability(
         ScoreableEffect::StatLabel(effect, _) if SPEED_RAISE_EFFECTS.contains(&effect) => {
             score_speed_up_viability(scores, slot, user, target, rng);
         }
+        ScoreableEffect::StatLabel(effect, _) if EVASION_RAISE_EFFECTS.contains(&effect) => {
+            score_evasion_raise_viability(scores, slot, user, target, rng);
+        }
         // Defense Curl is absent from `AI_CheckViability`'s dispatch
         // (`data/battle_ai_scripts.s:652-776`); every other remaining label is unported.
         ScoreableEffect::StatLabel(effect, _) if effect == MoveEffect::DEFENSE_CURL => {}
@@ -1434,6 +1455,58 @@ fn score_accuracy_drop_viability(
         user_hp < ACCURACY_DROP_LOW_HP_THRESHOLD || target_hp < ACCURACY_DROP_LOW_HP_THRESHOLD;
     if either_side_is_nearly_fainted
         || random_roll_is_at_least(rng, ACCURACY_DROP_TAIL_ROLL_THRESHOLD)
+    {
+        scores.adjust(slot, DISCOURAGE);
+    }
+}
+
+/// `AI_CV_EvasionUp` (`data/battle_ai_scripts.s:665`, `:694`,
+/// `:1037`-`:1073`), shared by the one- and two-stage raises; Minimize routes
+/// here too (`:724`) but is not admitted.
+///
+/// The Rooted-user (`:1056`-`:1059`, +2 at 128) and Cursed-target
+/// (`:1060`-`:1063`, +3 at 70) rolls are absent: the crate has no such battler
+/// state, so neither can hold and neither draws.
+fn score_evasion_raise_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    let user_hp = current_hp_percent(user);
+    let user_evasion = user.stages().evasion;
+
+    if user_hp >= EVASION_RAISE_HEALTHY_HP_THRESHOLD
+        && random_roll_is_at_least(rng, EVASION_RAISE_HEALTHY_ROLL_THRESHOLD)
+    {
+        scores.adjust(slot, EVASION_RAISE_BONUS);
+    }
+    if user_evasion.offset() >= EVASION_RAISE_USER_STAGE_FLOOR
+        && random_roll_is_at_least(rng, EVASION_RAISE_USER_STAGE_ROLL_THRESHOLD)
+    {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+    if target.status1().is_bad_poisoned() {
+        let gate_passed = user_hp > EVASION_RAISE_POISON_HP_CEILING
+            || random_roll_is_at_least(rng, EVASION_RAISE_POISON_GATE_THRESHOLD);
+        if gate_passed && random_roll_is_at_least(rng, EVASION_RAISE_POISON_ROLL_THRESHOLD) {
+            scores.adjust(slot, EVASION_RAISE_BONUS);
+        }
+    }
+    if target.volatiles().seeded()
+        && random_roll_is_at_least(rng, EVASION_RAISE_SEED_ROLL_THRESHOLD)
+    {
+        scores.adjust(slot, EVASION_RAISE_BONUS);
+    }
+
+    if user_hp > EVASION_RAISE_TAIL_USER_HP_CEILING || user_evasion == StatStage::NEUTRAL {
+        return;
+    }
+    let either_side_is_nearly_fainted = user_hp < EVASION_RAISE_TAIL_LOW_HP_THRESHOLD
+        || current_hp_percent(target) < EVASION_RAISE_TAIL_LOW_HP_THRESHOLD;
+    if either_side_is_nearly_fainted
+        || random_roll_is_at_least(rng, EVASION_RAISE_TAIL_ROLL_THRESHOLD)
     {
         scores.adjust(slot, DISCOURAGE);
     }
@@ -2742,6 +2815,8 @@ mod charge_tests;
 mod drain_viability_tests;
 #[cfg(test)]
 mod evasion_down_viability_tests;
+#[cfg(test)]
+mod evasion_up_viability_tests;
 #[cfg(test)]
 mod leech_seed_tests;
 #[cfg(test)]
