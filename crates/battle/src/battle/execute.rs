@@ -625,9 +625,8 @@ impl Battle {
                 // `seteffectwithchance` precedes `tryfaintmon`
                 // (`data/battle_scripts_1.s:265`-`:266`), but `SetMoveEffect`
                 // leads with an `hp == 0` guard on the effect battler
-                // (`battle_script_commands.c:2261`-`:2264`): the target for
-                // every arm but a user-side stat change, which reads the
-                // attacker and so still lands on a knockout.
+                // (`battle_script_commands.c:2261`-`:2264`), the target
+                // except for a user-side stat change.
                 let poisoned_synchronize_holder = self.apply_hit_secondary_effect(
                     attacker_is_player,
                     move_id,
@@ -767,20 +766,10 @@ impl Battle {
         });
     }
 
-    /// `MOVE_EFFECT_*_PLUS_1 | MOVE_EFFECT_AFFECTS_USER` as a secondary effect:
-    /// `change` applied to the *attacker*, the effect battler
-    /// (`battle_script_commands.c:2240-2251,2644-2664`).
-    ///
-    /// The `hp == 0` guard (`:2261-2264`) reads that user, not the target, so
-    /// a hit that knocks the target out still raises the user; the target's
-    /// stages, abilities and faint state are never read. A stage already at
-    /// the cap is left alone with no message, because `ChangeStatBuffs` runs
-    /// with `flags == 0` and returns before `BattleScript_StatUp`
-    /// (`:2651-2663,7062-7095`).
-    ///
-    /// Only a raise is reported (as [`BattleEvent::StatRose`]); the
-    /// [`crate::secondary`] table holds no self-lowering row, since a
-    /// self-lowering effect is certain and has its own guards and event.
+    /// `MOVE_EFFECT_*_PLUS_1 | MOVE_EFFECT_AFFECTS_USER`: `SetMoveEffect`'s
+    /// effect battler is the attacker (`battle_script_commands.c:2240-2251`),
+    /// so its `hp == 0` guard (`:2261-2264`) reads the user and a knockout
+    /// still raises it. A capped stage is silent (`:7062-7095`).
     fn apply_secondary_user_stat_change(
         &mut self,
         attacker_is_player: bool,

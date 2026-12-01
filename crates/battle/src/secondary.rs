@@ -218,10 +218,9 @@ fn stat_drop_hit(effect: MoveEffect) -> Option<&'static StatDropHit> {
 /// *user* (`MOVE_EFFECT_AFFECTS_USER | MOVE_EFFECT_*_PLUS_1`,
 /// `battle_script_commands.c:2240-2251,2644-2664`).
 ///
-/// Kept apart from the target-side [`STAT_DROP_HITS`]: their guards read the
-/// defender inside `ChangeStatBuffs`'s decrease branch (`:6987-7037`) and
-/// never apply to a rise on the user. Every row must raise, because
-/// `Battle::apply_hit_secondary_effect` reports it as `BattleEvent::StatRose`.
+/// Kept apart from the target-side [`STAT_DROP_HITS`], whose defender guards
+/// sit in `ChangeStatBuffs`'s decrease branch (`:6987-7037`). Every row must
+/// raise: the applier reports `BattleEvent::StatRose`.
 pub(crate) struct UserStatHit {
     pub(crate) effect: MoveEffect,
     pub(crate) change: StatChangeEffect,
@@ -597,8 +596,7 @@ pub fn ensure_admissible(
     } else if is_confuse_hit_effect(mv.effect) {
         confuse_hit_could_ever_land(defender)
     } else if user_stat_hit(mv.effect).is_some() {
-        // A user-side rise reads no defender ability, so it can always land;
-        // only the doubled chance is unported.
+        // A user-side rise can always land; only the doubled chance is unported.
         true
     } else if is_flinch_hit_effect(mv.effect) {
         // The defender's current ability is read, so a Trace copy of Shield
@@ -718,12 +716,9 @@ pub enum SecondaryApplication {
     /// Accuracy only, so neither stops this drop
     /// (`battle_script_commands.c:6987-7037`).
     DefenseDown,
-    /// The caller must apply the stat change to the *user*, not the defender:
-    /// the effect battler of `MOVE_EFFECT_AFFECTS_USER`
-    /// (`battle_script_commands.c:2240-2251`). The target's abilities,
-    /// Substitute and faint state are irrelevant; the user's own `hp == 0`
-    /// guard (`:2261-2264`) and the stage cap (a capped rise is silent,
-    /// `:2651-2663,7062-7095`) are the caller's checks.
+    /// The caller must apply the stat change to the *user*, the effect
+    /// battler of `MOVE_EFFECT_AFFECTS_USER` (`battle_script_commands.c:2240-2251`);
+    /// no defender state gates it.
     UserStatChange(StatChangeEffect),
 }
 
@@ -810,8 +805,7 @@ pub fn spend_effect_chance_draw(
         });
     }
 
-    // The effect battler is the user: no defender ability is consulted, and
-    // the user's HP and stage cap are checked where the change is applied.
+    // The effect battler is the user, so no defender ability is consulted.
     if let Some(row) = user_stat_hit(mv.effect) {
         return Ok(SecondaryApplication::UserStatChange(row.change));
     }

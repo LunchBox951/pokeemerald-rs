@@ -646,17 +646,14 @@ fn damage_core_scaled(
 }
 
 /// [`resolve_hit`]'s full result: the damage verdict, plus what the trailing
-/// effect-chance draw wants the caller to apply: to `defender` for every
-/// application but [`SecondaryApplication::UserStatChange`], which names the
-/// attacker.
+/// effect-chance draw wants the caller to apply: to `defender`, or to the
+/// attacker for [`SecondaryApplication::UserStatChange`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct HitResolution {
     /// The damage verdict.
     pub outcome: HitOutcome,
-    /// What the caller should apply -- to `defender`, or to the attacker for
-    /// [`SecondaryApplication::UserStatChange`] -- subject to the caller's own
-    /// post-damage faint check of the battler it lands on
-    /// ([`spend_effect_chance_draw`]).
+    /// What the caller should apply, subject to the faint check of the
+    /// battler it lands on ([`spend_effect_chance_draw`]).
     pub secondary_effect: SecondaryApplication,
 }
 
