@@ -38,6 +38,8 @@ mod escape;
 mod false_swipe;
 #[path = "turn_engine/first_battle.rs"]
 mod first_battle;
+#[path = "turn_engine/flail.rs"]
+mod flail;
 #[path = "turn_engine/flame_body_contact.rs"]
 mod flame_body_contact;
 #[path = "turn_engine/flinch.rs"]
@@ -78,6 +80,8 @@ mod poison_synchronize;
 mod poison_trainer_aftermath;
 #[path = "turn_engine/pressure.rs"]
 mod pressure;
+#[path = "turn_engine/recoil.rs"]
+mod recoil;
 #[path = "turn_engine/refresh.rs"]
 mod refresh;
 #[path = "turn_engine/restore_hp.rs"]

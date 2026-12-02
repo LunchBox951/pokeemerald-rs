@@ -1,9 +1,9 @@
 use super::{
     ensure_admissible, is_confuse_hit_effect, is_flinch_hit_effect, is_poison_hit_effect,
-    is_secondary_effect, is_speed_down_hit_effect, resolve_synchronize_poison_reflection,
-    spend_effect_chance_draw, trampoline_for_effect, SecondaryApplication,
-    SynchronizePoisonReflectionOutcome, EFFECT_CONFUSE_HIT, EFFECT_POISON_HIT,
-    SECONDARY_TRAMPOLINES,
+    is_recoil_effect, is_secondary_effect, is_speed_down_hit_effect,
+    resolve_synchronize_poison_reflection, spend_effect_chance_draw, trampoline_for_effect,
+    SecondaryApplication, SynchronizePoisonReflectionOutcome, EFFECT_CONFUSE_HIT,
+    EFFECT_POISON_HIT, SECONDARY_TRAMPOLINES,
 };
 use crate::damage::STRUGGLE;
 use crate::dex::Dex;
@@ -33,6 +33,8 @@ const DYNAMIC_PUNCH: MoveId = MoveId::DYNAMIC_PUNCH;
 const DRAW_WRAPPING_BELOW_THUNDER_SHOCK_CHANCE: u16 = 109;
 const DRAW_WRAPPING_ONTO_THUNDER_SHOCK_CHANCE: u16 = 110;
 const FAKE_OUT: MoveId = MoveId::FAKE_OUT;
+const TAKE_DOWN: MoveId = MoveId::TAKE_DOWN;
+const SUBMISSION: MoveId = MoveId::SUBMISSION;
 const UNKNOWN_EFFECT: MoveEffect = MoveEffect(u8::MAX);
 
 /// `SPECIES_ZIGZAGOON`, Normal-type: eligible for poison, no interfering
@@ -87,7 +89,7 @@ fn trampoline_effects_are_sorted_and_free_of_duplicates() {
         ids, sorted,
         "SECONDARY_TRAMPOLINES must be sorted and unique"
     );
-    assert_eq!(SECONDARY_TRAMPOLINES.len(), 31);
+    assert_eq!(SECONDARY_TRAMPOLINES.len(), 32);
 }
 
 #[test]
@@ -106,6 +108,7 @@ fn certain_trampolines_have_the_expected_effects_and_target_sides() {
     assert_eq!(
         certain,
         [
+            (MoveEffect::RECOIL, "MOVE_EFFECT_RECOIL_25", true),
             (MoveEffect::RAPID_SPIN, "MOVE_EFFECT_RAPIDSPIN", true),
             (MoveEffect::FAKE_OUT, "MOVE_EFFECT_FLINCH", false),
             (MoveEffect::SUPERPOWER, "MOVE_EFFECT_ATK_DEF_DOWN", true),
@@ -189,6 +192,7 @@ fn every_trampoline_row_matches_its_upstream_script() {
             ExpectedRow::chance_on_target(36, "MOVE_EFFECT_TRI_ATTACK"), // battle_scripts_1.s:731-733
             // Whirlpool's setup falls into the unflagged Wrap handler.
             ExpectedRow::chance_on_target(42, "MOVE_EFFECT_WRAP"), // battle_scripts_1.s:830-837
+            ExpectedRow::certain_on_user(48, "MOVE_EFFECT_RECOIL_25"), // battle_scripts_1.s:897-899
             ExpectedRow::chance_on_target(68, "MOVE_EFFECT_ATK_MINUS_1"), // battle_scripts_1.s:1040-1042
             ExpectedRow::chance_on_target(69, "MOVE_EFFECT_DEF_MINUS_1"), // battle_scripts_1.s:1044-1046
             ExpectedRow::chance_on_target(70, "MOVE_EFFECT_SPD_MINUS_1"), // battle_scripts_1.s:1048-1050
@@ -360,6 +364,67 @@ fn a_successful_struggle_fails_closed_without_drawing() {
         Ok(SecondaryApplication::None)
     );
     assert_eq!(ineffective_hit_rng.draws(), 1);
+}
+
+#[test]
+fn take_down_and_submission_are_the_certain_recoil_trampoline() {
+    let dex = Dex::new();
+    for move_id in [TAKE_DOWN, SUBMISSION] {
+        let data = dex.move_data(move_id).unwrap();
+        assert_eq!(data.secondary_effect_chance, 0, "{move_id:?}");
+        assert!(is_recoil_effect(data.effect), "{move_id:?}");
+        let row = trampoline_for_effect(data.effect).unwrap();
+        assert_eq!(row.move_effect, "MOVE_EFFECT_RECOIL_25");
+        assert!(row.certain && row.affects_user);
+    }
+    assert!(!is_recoil_effect(MoveEffect::DOUBLE_EDGE));
+    assert!(!is_recoil_effect(MoveEffect::RECOIL_IF_MISS));
+}
+
+#[test]
+fn an_effective_recoil_hit_signals_recoil_without_drawing() {
+    let dex = Dex::new();
+    let defender = mon(&dex, ZIGZAGOON);
+    for move_id in [TAKE_DOWN, SUBMISSION] {
+        let mut rng = SequenceRng::new([]);
+        assert_eq!(
+            spend_effect_chance_draw(&dex, move_id, true, &defender, &mut rng),
+            Ok(SecondaryApplication::Recoil),
+            "{move_id:?}"
+        );
+        assert_eq!(rng.draws(), 0, "{move_id:?}");
+    }
+}
+
+#[test]
+fn an_ineffective_recoil_hit_spends_one_discarded_draw_and_signals_nothing() {
+    let dex = Dex::new();
+    let defender = mon(&dex, ZIGZAGOON);
+    for move_id in [TAKE_DOWN, SUBMISSION] {
+        for roll in [0, 99, u16::MAX] {
+            let mut rng = SequenceRng::new([roll]);
+            assert_eq!(
+                spend_effect_chance_draw(&dex, move_id, false, &defender, &mut rng),
+                Ok(SecondaryApplication::None),
+                "{move_id:?} {roll}"
+            );
+            assert_eq!(rng.draws(), 1, "{move_id:?} {roll}");
+        }
+    }
+}
+
+#[test]
+fn serene_grace_does_not_refuse_a_certain_recoil_move() {
+    let dex = Dex::new();
+    let attacker = mon(&dex, DUNSPARCE);
+    assert_eq!(attacker.ability(), AbilityId::SERENE_GRACE);
+    let defender = mon(&dex, ZIGZAGOON);
+    for move_id in [TAKE_DOWN, SUBMISSION] {
+        assert_eq!(
+            ensure_admissible(&dex, move_id, &attacker, &defender),
+            Ok(())
+        );
+    }
 }
 
 #[test]
