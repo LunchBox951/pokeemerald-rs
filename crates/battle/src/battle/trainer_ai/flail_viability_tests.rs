@@ -27,6 +27,9 @@ const INIT_DRAWS: usize = MAX_MON_MOVES;
 const ROLL_BELOW_THRESHOLD: u16 = 99;
 const ROLL_AT_THRESHOLD: u16 = 100;
 const LOW_BYTE_MAX: u16 = 255;
+/// `if_random_less_than 80` ends the script below 80 (the x4 bonus roll).
+const QUADRUPLE_BELOW_THRESHOLD: u16 = 79;
+const QUADRUPLE_AT_THRESHOLD: u16 = 80;
 /// A raw draw's high byte never reaches `Random() % 256`.
 const HIGH_BYTE: u16 = 0x0100;
 
@@ -415,14 +418,22 @@ fn flail_is_never_the_weaker_move_and_adds_no_power_for_the_others() {
 fn a_quadruple_effective_reversal_rolls_for_the_double_super_effective_bonus() {
     let user = mon(TREECKO, &[MoveId::REVERSAL]);
     let target = mon(ARON, &[MoveId::POUND]);
-    for roll in [0, 79, HIGH_BYTE | 79] {
+    for roll in [
+        0,
+        QUADRUPLE_BELOW_THRESHOLD,
+        HIGH_BYTE | QUADRUPLE_BELOW_THRESHOLD,
+    ] {
         assert_eq!(
             try_to_faint(MoveId::REVERSAL, &user, &target, &[roll]),
             (UNCHANGED_SCORE, 1),
             "roll {roll:#x}"
         );
     }
-    for roll in [80, LOW_BYTE_MAX, HIGH_BYTE | 80] {
+    for roll in [
+        QUADRUPLE_AT_THRESHOLD,
+        LOW_BYTE_MAX,
+        HIGH_BYTE | QUADRUPLE_AT_THRESHOLD,
+    ] {
         assert_eq!(
             try_to_faint(MoveId::REVERSAL, &user, &target, &[roll]),
             (102, 1),
