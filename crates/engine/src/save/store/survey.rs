@@ -449,17 +449,16 @@ fn resolve_both_ok(slot0: &SlotScan, slot1: &SlotScan) -> (SaveStatus, u32, Opti
     } else {
         (slot1, slot0)
     };
-    if second_counter_is_newer(full.counter, legacy.counter) {
+    // The footer counter is outside the sector checksum, so the last valid
+    // sector's counter can be a damaged outlier; the majority cannot. A winning
+    // full slot is still adopted at its last valid sector's counter, as upstream does.
+    let full_generation = full.majority_counter.unwrap_or(full.counter);
+    if second_counter_is_newer(full_generation, legacy.counter) {
         // The newer legacy head borrows the newest storage set. An `Ok` full
         // slot's storage belongs to its generation even when its footer
         // counters do not agree: upstream's `GetSaveValidStatus` judges
-        // sectors by checksum alone (`pokeemerald/src/save.c:512-570`). That
-        // generation is the majority footer counter, not `full.counter`,
-        // which a damaged final sector would supply.
-        let full_storage = full
-            .storage_counter
-            .or(full.majority_counter)
-            .or(Some(full.counter));
+        // sectors by checksum alone (`pokeemerald/src/save.c:512-570`).
+        let full_storage = full.storage_counter.or(Some(full_generation));
         let (left, right) = if slot0.legacy {
             (slot0.storage_counter, full_storage)
         } else {

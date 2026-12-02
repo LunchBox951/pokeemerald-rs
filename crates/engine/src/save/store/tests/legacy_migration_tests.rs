@@ -660,3 +660,105 @@ fn an_exchanged_id_head_over_a_complete_tail_is_ok_but_not_legacy() {
         "without the legacy claim the head's counter 16 is not adopted"
     );
 }
+
+/// Flips `mask` in the footer counter of the sector at `position`; the
+/// checksum does not cover the counter, so the sector stays valid.
+fn flip_footer_counter_bits(store: &mut SaveStore, slot: usize, position: usize, mask: u8) {
+    let mut bytes = *store.read_physical(slot, position).as_bytes();
+    bytes[SECTOR_SIZE - size_of::<u32>()] ^= mask;
+    store.write_physical(slot, position, &Sector::from_bytes(bytes));
+}
+
+fn distinct_progress() -> (SaveBlock1, SaveBlock1) {
+    (
+        SaveBlock1 {
+            money: 111,
+            ..sample_block1()
+        },
+        SaveBlock1 {
+            money: 222,
+            ..sample_block1()
+        },
+    )
+}
+
+/// One flipped bit in the last footer counter of an older full slot must not
+/// make it look newer than the rotated legacy head beside it.
+#[test]
+fn a_damaged_last_footer_counter_does_not_make_an_older_full_slot_win() {
+    let (older, newer) = distinct_progress();
+    let block2 = sample_block2();
+    let storage = vec![0xAB; PKMN_STORAGE_PAYLOAD_LEN];
+    let last = NUM_SECTORS_PER_SLOT - 1;
+
+    let mut store = SaveStore::new();
+    write_full_slot(&mut store, 0, &older, &block2, &storage, 2);
+    write_legacy_slot_rotated(&mut store, 1, &newer, &block2, 3, 1);
+    flip_footer_counter_bits(&mut store, 0, last, 0x04);
+
+    assert_eq!(store.read_physical(0, last).counter(), 6);
+    assert!(store
+        .read_physical(0, last)
+        .is_valid(sector_payload_len(13).unwrap()));
+    let full = store.scan_slot(0);
+    assert_eq!(full.integrity, SlotIntegrity::Ok);
+    assert!(!full.legacy);
+    assert_eq!((full.counter, full.majority_counter), (6, Some(2)));
+    let head = store.scan_slot(1);
+    assert!(head.legacy);
+    assert_eq!(head.counter, 3);
+
+    let outcome = store.load();
+    assert_eq!(outcome.status, SaveStatus::Ok);
+    assert_eq!(outcome.block1.money, newer.money);
+    assert_eq!(store.save_counter(), 3);
+    assert_eq!(&store.base_pokemon_storage[..], &storage[..]);
+
+    store.save(&outcome.block1, &outcome.block2);
+    assert_eq!(store.save_counter(), 4);
+    assert_eq!(store.load().block1.money, newer.money);
+}
+
+/// The damage must not hide a genuinely newer full slot either, and the save
+/// that follows its adoption must still win the next load.
+#[test]
+fn a_newer_full_slot_with_a_damaged_last_footer_still_loads_and_saves() {
+    let (older, newer) = distinct_progress();
+    let block2 = sample_block2();
+    let storage = vec![0xAB; PKMN_STORAGE_PAYLOAD_LEN];
+
+    let mut store = SaveStore::new();
+    write_full_slot(&mut store, 0, &newer, &block2, &storage, 4);
+    write_legacy_slot_rotated(&mut store, 1, &older, &block2, 3, 1);
+    flip_footer_counter_bits(&mut store, 0, NUM_SECTORS_PER_SLOT - 1, 0x02);
+
+    let outcome = store.load();
+    assert_eq!(outcome.status, SaveStatus::Ok);
+    assert_eq!(outcome.block1.money, newer.money);
+
+    let saved = SaveBlock1 {
+        money: 333,
+        ..newer
+    };
+    store.save(&saved, &outcome.block2);
+    assert_eq!(store.load().block1.money, saved.money);
+}
+
+/// With no strict majority the last valid sector's counter is all there is,
+/// and here it is the larger one.
+#[test]
+fn a_mixed_pair_without_a_majority_counter_compares_the_last_footer() {
+    let (older, newer) = distinct_progress();
+    let block2 = sample_block2();
+    let storage = vec![0xAB; PKMN_STORAGE_PAYLOAD_LEN];
+
+    let mut store = SaveStore::new();
+    write_full_slot(&mut store, 0, &older, &block2, &storage, 2);
+    for position in NUM_SECTORS_PER_SLOT / 2..NUM_SECTORS_PER_SLOT {
+        flip_footer_counter_bits(&mut store, 0, position, 0x04);
+    }
+    write_legacy_slot_rotated(&mut store, 1, &newer, &block2, 3, 1);
+
+    assert_eq!(store.scan_slot(0).majority_counter, None);
+    assert_eq!(store.load().block1.money, older.money);
+}
