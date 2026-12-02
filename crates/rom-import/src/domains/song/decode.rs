@@ -1,7 +1,4 @@
 //! Specializes bytecode paths without committing runtime MEMACC decisions.
-
-use std::collections::BTreeMap;
-
 use super::fold::fold_equivalent_contexts;
 use super::{step, ImportError, RomReader, SongEvent, SongFault, Step, Track, CMD_VOICE, CMD_WAIT};
 use crate::GbaPtr;
@@ -20,35 +17,77 @@ pub(super) struct Context {
 }
 
 /// Contexts already decoded, each mapped to the event index it starts at.
-#[derive(Default)]
-struct Visited {
-    starts: BTreeMap<Context, usize>,
-    tail_inserts: Vec<Context>,
-    #[cfg(test)]
-    entries_cloned: std::cell::Cell<usize>,
-}
+///
+/// The map is private to this module, so the only way to copy all of it is
+/// `Starts::clone`, which the tests count.
+mod starts {
+    use std::collections::BTreeMap;
 
-/// Counts the entries a whole-map copy duplicates, which the journal exists to avoid.
-#[cfg(test)]
-impl Clone for Visited {
-    fn clone(&self) -> Self {
-        self.entries_cloned
-            .set(self.entries_cloned.get() + self.starts.len());
-        Self {
-            starts: self.starts.clone(),
-            tail_inserts: self.tail_inserts.clone(),
-            entries_cloned: self.entries_cloned.clone(),
+    use super::Context;
+
+    #[derive(Default)]
+    pub(super) struct Starts {
+        map: BTreeMap<Context, usize>,
+        #[cfg(test)]
+        entries_cloned: std::cell::Cell<usize>,
+    }
+
+    /// Counts the entries a whole-map copy duplicates, which the journal exists to avoid.
+    #[cfg(test)]
+    impl Clone for Starts {
+        fn clone(&self) -> Self {
+            self.entries_cloned
+                .set(self.entries_cloned.get() + self.map.len());
+            Self {
+                map: self.map.clone(),
+                entries_cloned: self.entries_cloned.clone(),
+            }
+        }
+    }
+
+    impl Starts {
+        pub(super) fn get(&self, context: &Context) -> Option<usize> {
+            self.map.get(context).copied()
+        }
+
+        pub(super) fn contains(&self, context: &Context) -> bool {
+            self.map.contains_key(context)
+        }
+
+        pub(super) fn len(&self) -> usize {
+            self.map.len()
+        }
+
+        pub(super) fn insert(&mut self, context: Context, start: usize) {
+            self.map.insert(context, start);
+        }
+
+        pub(super) fn remove(&mut self, context: &Context) {
+            self.map.remove(context);
+        }
+
+        #[cfg(test)]
+        pub(super) fn entries_cloned(&self) -> usize {
+            self.entries_cloned.get()
         }
     }
 }
 
+use starts::Starts;
+
+#[derive(Default)]
+struct Visited {
+    starts: Starts,
+    tail_inserts: Vec<Context>,
+}
+
 impl Visited {
     fn get(&self, context: &Context) -> Option<usize> {
-        self.starts.get(context).copied()
+        self.starts.get(context)
     }
 
     fn contains(&self, context: &Context) -> bool {
-        self.starts.contains_key(context)
+        self.starts.contains(context)
     }
 
     fn len(&self) -> usize {
@@ -425,7 +464,7 @@ mod tests {
         )
         .unwrap();
         assert!(events.len() > blocks as usize);
-        visited.entries_cloned.get()
+        visited.starts.entries_cloned()
     }
 
     #[test]
