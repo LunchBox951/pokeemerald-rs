@@ -24,7 +24,8 @@
 //! (its `MOVE_EFFECT_SP_ATK_MINUS_1` sibling), [`EFFECT_DEFENSE_DOWN_HIT`]
 //! (its `MOVE_EFFECT_DEF_MINUS_1` sibling), [`EFFECT_DEFENSE_UP_HIT`] (the
 //! user-side `MOVE_EFFECT_DEF_PLUS_1 | MOVE_EFFECT_AFFECTS_USER` case,
-//! `:2644-2664`) and the two flinch wrappers are the ported trampolines.
+//! `:2644-2664`), [`EFFECT_ATTACK_UP_HIT`] (its `MOVE_EFFECT_ATK_PLUS_1`
+//! sibling) and the two flinch wrappers are the ported trampolines.
 
 use assets::{AbilityId, Effectiveness, MoveEffect, MoveId, Type};
 
@@ -47,6 +48,9 @@ pub const EFFECT_SPECIAL_ATTACK_DOWN_HIT: MoveEffect = MoveEffect::SPECIAL_ATTAC
 pub const EFFECT_DEFENSE_DOWN_HIT: MoveEffect = MoveEffect::DEFENSE_DOWN_HIT;
 /// Move effect of Steel Wing: a chance to raise the *user's* Defense.
 pub const EFFECT_DEFENSE_UP_HIT: MoveEffect = MoveEffect::DEFENSE_UP_HIT;
+/// Move effect shared by Metal Claw and Meteor Mash: a chance to raise the
+/// *user's* Attack.
+pub const EFFECT_ATTACK_UP_HIT: MoveEffect = MoveEffect::ATTACK_UP_HIT;
 /// Move effect shared by Mud-Slap and Octazooka.
 pub const EFFECT_ACCURACY_DOWN_HIT: MoveEffect = MoveEffect::ACCURACY_DOWN_HIT;
 /// Move effect shared by Confusion and Psybeam.
@@ -236,14 +240,24 @@ pub(crate) struct UserStatHit {
     pub(crate) change: StatChangeEffect,
 }
 
-pub(crate) const USER_STAT_HITS: [UserStatHit; 1] = [UserStatHit {
-    effect: EFFECT_DEFENSE_UP_HIT,
-    change: StatChangeEffect {
-        stat: ChangedStat::Defense,
-        magnitude: StatChangeMagnitude::One,
-        direction: StatChangeDirection::Raise,
+pub(crate) const USER_STAT_HITS: [UserStatHit; 2] = [
+    UserStatHit {
+        effect: EFFECT_DEFENSE_UP_HIT,
+        change: StatChangeEffect {
+            stat: ChangedStat::Defense,
+            magnitude: StatChangeMagnitude::One,
+            direction: StatChangeDirection::Raise,
+        },
     },
-}];
+    UserStatHit {
+        effect: EFFECT_ATTACK_UP_HIT,
+        change: StatChangeEffect {
+            stat: ChangedStat::Attack,
+            magnitude: StatChangeMagnitude::One,
+            direction: StatChangeDirection::Raise,
+        },
+    },
+];
 
 fn user_stat_hit(effect: MoveEffect) -> Option<&'static UserStatHit> {
     USER_STAT_HITS.iter().find(|row| row.effect == effect)
@@ -255,6 +269,14 @@ fn user_stat_hit(effect: MoveEffect) -> Option<&'static UserStatHit> {
 #[must_use]
 pub fn is_defense_up_hit_effect(effect: MoveEffect) -> bool {
     effect == EFFECT_DEFENSE_UP_HIT
+}
+
+/// Returns whether `effect` is [`EFFECT_ATTACK_UP_HIT`], the
+/// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves as a
+/// raise of the user's Attack.
+#[must_use]
+pub fn is_attack_up_hit_effect(effect: MoveEffect) -> bool {
+    effect == EFFECT_ATTACK_UP_HIT
 }
 
 /// Returns whether `effect` is [`EFFECT_ATTACK_DOWN_HIT`], a
@@ -563,8 +585,8 @@ fn confuse_hit_could_ever_land(defender: &BattlePokemon) -> bool {
 /// battle calculations, or [`BattleError::UnportedAbilityInteraction`] for
 /// the attacker's Serene Grace, when the move's secondary effect could land on
 /// the defender (poison, confusion, a stat drop, a flinch or, for
-/// [`EFFECT_THAW_HIT`], a burn) or is Steel Wing's user-side Defense raise,
-/// which no defender can stop; for the defender's Synchronize, when an
+/// [`EFFECT_THAW_HIT`], a burn) or is a user-side raise of Defense (Steel Wing) or
+/// Attack (Metal Claw, Meteor Mash), which no defender can stop; for the defender's Synchronize, when an
 /// [`EFFECT_THAW_HIT`] burn could land on it; or for the defender's Liquid
 /// Ooze, when the move is Leech Seed and the defender is not a Grass type.
 pub fn ensure_admissible(
@@ -769,8 +791,8 @@ impl SecondaryApplication {
 /// trampoline effect other than [`EFFECT_POISON_HIT`], [`EFFECT_CONFUSE_HIT`],
 /// [`EFFECT_SPEED_DOWN_HIT`], [`EFFECT_ACCURACY_DOWN_HIT`],
 /// [`EFFECT_ATTACK_DOWN_HIT`], [`EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
-/// [`EFFECT_DEFENSE_DOWN_HIT`], [`EFFECT_DEFENSE_UP_HIT`], [`EFFECT_THAW_HIT`],
-/// [`MoveEffect::FLINCH_HIT`], [`MoveEffect::FLINCH_MINIMIZE_HIT`] or
+/// [`EFFECT_DEFENSE_DOWN_HIT`], [`EFFECT_DEFENSE_UP_HIT`], [`EFFECT_ATTACK_UP_HIT`],
+/// [`EFFECT_THAW_HIT`], [`MoveEffect::FLINCH_HIT`], [`MoveEffect::FLINCH_MINIMIZE_HIT`] or
 /// `EFFECT_RECOIL`, or
 /// Struggle's certain recoil effect, would apply,
 /// or [`BattleError::UnsupportedMoveType`] for an [`EFFECT_POISON_HIT`] move
@@ -919,3 +941,7 @@ mod defense_down_tests;
 #[cfg(test)]
 #[path = "secondary/defense_up_tests.rs"]
 mod defense_up_tests;
+
+#[cfg(test)]
+#[path = "secondary/attack_up_tests.rs"]
+mod attack_up_tests;

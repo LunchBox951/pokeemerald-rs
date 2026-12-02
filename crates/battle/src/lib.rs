@@ -273,10 +273,11 @@
 //! [`secondary::EFFECT_ATTACK_DOWN_HIT`],
 //! [`secondary::EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
 //! [`secondary::EFFECT_DEFENSE_DOWN_HIT`],
-//! [`secondary::EFFECT_DEFENSE_UP_HIT`] and [`secondary::EFFECT_THAW_HIT`],
+//! [`secondary::EFFECT_DEFENSE_UP_HIT`], [`secondary::EFFECT_ATTACK_UP_HIT`]
+//! and [`secondary::EFFECT_THAW_HIT`],
 //! the two non-Minimized flinch wrappers
 //! ([`secondary::is_flinch_hit_effect`]) and `EFFECT_RECOIL`
-//! ([`secondary::is_recoil_effect`]) are the twelve resolved; the other 20
+//! ([`secondary::is_recoil_effect`]) are the thirteen resolved; the other 19
 //! are not, including
 //! [`paralyze::EFFECT_PARALYZE`]'s on-hit sibling `EFFECT_PARALYZE_HIT`),
 //! Double-Edge's one-third recoil, the jump-kick crash, OHKO, Counter, Bide and the rest of the end-of-turn
@@ -373,11 +374,12 @@ pub use rollout::{
     is_rollout_effect, next_attempt, RolloutAttempt, EFFECT_ROLLOUT, SERIES_ATTEMPTS,
 };
 pub use secondary::{
-    is_accuracy_down_hit_effect, is_attack_down_hit_effect, is_confuse_hit_effect,
-    is_defense_down_hit_effect, is_defense_up_hit_effect, is_flinch_hit_effect,
-    is_poison_hit_effect, is_recoil_effect, is_secondary_effect, is_special_attack_down_hit_effect,
-    is_speed_down_hit_effect, is_thaw_hit_effect, spend_effect_chance_draw, SecondaryApplication,
-    Trampoline, EFFECT_CONFUSE_HIT, EFFECT_POISON_HIT,
+    is_accuracy_down_hit_effect, is_attack_down_hit_effect, is_attack_up_hit_effect,
+    is_confuse_hit_effect, is_defense_down_hit_effect, is_defense_up_hit_effect,
+    is_flinch_hit_effect, is_poison_hit_effect, is_recoil_effect, is_secondary_effect,
+    is_special_attack_down_hit_effect, is_speed_down_hit_effect, is_thaw_hit_effect,
+    spend_effect_chance_draw, SecondaryApplication, Trampoline, EFFECT_CONFUSE_HIT,
+    EFFECT_POISON_HIT,
 };
 pub use stat_change::{
     is_stat_change_effect, stat_change_for_effect, ChangedStat, StatChangeDirection,

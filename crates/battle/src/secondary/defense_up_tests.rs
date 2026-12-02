@@ -155,9 +155,8 @@ fn steel_wing_is_a_resolvable_damaging_move() {
     assert_eq!(ensure_resolvable(&Dex::new(), MoveId::STEEL_WING), Ok(()));
 }
 
-/// The sibling self-boost effects (Attack +1) are not ported and keep failing
-/// closed after their draw. Overheat and Superpower are certain effects that
-/// refuse before drawing, and stay unresolvable.
+/// Overheat and Superpower are certain effects that refuse before drawing,
+/// and stay unresolvable.
 #[test]
 fn the_certain_self_drop_moves_stay_unresolvable() {
     let dex = Dex::new();
@@ -170,11 +169,13 @@ fn the_certain_self_drop_moves_stay_unresolvable() {
     }
 }
 
+/// The all-stat-boost hits are the remaining unported user-side secondary and
+/// keep failing closed after their draw.
 #[test]
 fn the_other_user_side_effects_stay_refused() {
     let dex = Dex::new();
     let defender = mon(&dex, SpeciesId(ZIGZAGOON));
-    for move_id in [MoveId::METAL_CLAW, MoveId::METEOR_MASH] {
+    for move_id in [MoveId::ANCIENT_POWER, MoveId::SILVER_WIND] {
         let mut rng = SequenceRng::new([0]);
         assert_eq!(
             spend_effect_chance_draw(&dex, move_id, true, &defender, &mut rng),

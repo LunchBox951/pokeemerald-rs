@@ -12,6 +12,8 @@ mod accuracy_down_hit;
 mod announcement;
 #[path = "turn_engine/attack_down_hit.rs"]
 mod attack_down_hit;
+#[path = "turn_engine/attack_up_hit.rs"]
+mod attack_up_hit;
 #[path = "turn_engine/attract/mod.rs"]
 mod attract;
 #[path = "turn_engine/bad_poison.rs"]
