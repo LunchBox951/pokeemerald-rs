@@ -41,6 +41,8 @@
 //! sliding-door frame metatiles and delays (see [`petalburg_gym_door_frames`]);
 //! more data follows as the crate fills out.
 //!
+//! The Poké Mart clerk local ids are in [`mart_employees`].
+//!
 //! The backend-neutral song/voicegroup/sample pack schemas both
 //! audio-extraction backends emit into (S-4) live in [`audio`].
 //!
@@ -98,6 +100,7 @@ pub mod lilycove_lady;
 pub mod map_events;
 pub mod map_headers;
 pub mod map_layouts;
+pub mod mart_employees;
 pub mod metatile_attributes;
 pub mod move_names;
 pub mod new_game_flags;
@@ -214,6 +217,10 @@ pub use map_headers::{
 pub use map_layouts::{
     BorderGrid, LayoutGrid, LayoutId, LayoutTable, MapLayout, MetatileCell, BORDER_CELLS,
     BORDER_HEIGHT, BORDER_WIDTH, LAYOUT_COUNT,
+};
+pub use mart_employees::{
+    mart_employee, mart_employee_at, mart_employees, MartEmployee, MartEmployeeError,
+    MART_EMPLOYEE_COUNT,
 };
 pub use metatile_attributes::{MetatileAttribute, MetatileAttributeTable, MetatileLayerType};
 pub use new_game_flags::{
