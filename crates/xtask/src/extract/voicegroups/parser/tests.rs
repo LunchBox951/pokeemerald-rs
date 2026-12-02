@@ -940,3 +940,73 @@ fn the_adjacency_parse_widens_an_empty_declaration_whose_alias_reaches_emitted_b
     assert_eq!(tables["a"].starting_note, 4);
     assert_eq!(tables["a"].table, vec![1]);
 }
+
+#[test]
+fn a_leading_zero_slot_operand_is_refused_rather_than_read_as_decimal() {
+    // GNU as reads `010` as octal 8, so reading it as decimal 10 would be silent corruption.
+    for operand in ["010", "00", "007", "+010", "+5"] {
+        let lines = [
+            format!("voice_directsound {operand}, 0, DirectSoundWaveData_x, 255, 0, 255, 165"),
+            format!("voice_directsound 60, {operand}, DirectSoundWaveData_x, 255, 0, 255, 165"),
+            format!("voice_directsound 60, 0, DirectSoundWaveData_x, {operand}, 0, 255, 165"),
+            format!("voice_square_1 60, {operand}, 0, 2, 0, 0, 15, 0"),
+            format!("voice_square_1 60, 0, {operand}, 2, 0, 0, 15, 0"),
+            format!("voice_square_2 60, 0, {operand}, 0, 0, 9, 2"),
+            format!("voice_programmable_wave 60, 0, ProgrammableWaveData_1, {operand}, 7, 15, 1"),
+            format!("voice_noise 60, 0, {operand}, 0, 0, 15, 0"),
+        ];
+        for line in lines {
+            let text = format!("voice_group demo\n\t{line}\n");
+            assert_eq!(
+                parse_voice_group(&text),
+                Err(VoiceGroupError::MalformedVoiceSlot {
+                    group: "demo".to_owned(),
+                    line,
+                }),
+                "{text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_lone_zero_slot_operand_is_still_decimal_zero() {
+    let text = "voice_group demo\n\tvoice_square_2 0, 0, 0, 0, 0, 0, 0\n";
+    let group = parse_voice_group(text).unwrap();
+    assert!(matches!(
+        group.slots[0],
+        RawSlot::Square2 { base_key: 0, .. }
+    ));
+}
+
+#[test]
+fn a_leading_zero_voice_group_starting_note_is_refused() {
+    assert_eq!(
+        parse_voice_group("voice_group demo, 010\n"),
+        Err(VoiceGroupError::InvalidVoiceGroupStartingNote)
+    );
+}
+
+#[test]
+fn a_leading_zero_keysplit_starting_note_is_refused() {
+    assert_eq!(
+        parse_keysplit_tables("keysplit demo, 010\n\tsplit 0, 40\n"),
+        Err(VoiceGroupError::InvalidKeySplitStartingNote)
+    );
+}
+
+#[test]
+fn leading_zero_split_operands_are_refused() {
+    for text in [
+        "keysplit demo, 0\n\tsplit 010, 40\n",
+        "keysplit demo, 0\n\tsplit 0, 040\n",
+    ] {
+        assert_eq!(
+            parse_keysplit_tables(text),
+            Err(VoiceGroupError::InvalidSplitOperands {
+                table: "demo".to_owned(),
+            }),
+            "{text}"
+        );
+    }
+}

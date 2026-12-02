@@ -130,9 +130,9 @@ fn parse_voice_group_declaration(line: &str) -> Result<VoiceGroupDeclaration, Vo
         return Err(VoiceGroupError::MissingVoiceGroupDeclaration);
     }
     let starting_note = match optional_operand {
-        Some(operand) => operand
-            .parse::<u8>()
-            .map_err(|_| VoiceGroupError::InvalidVoiceGroupStartingNote)?,
+        Some(operand) => {
+            parse_assembler_u8(operand).ok_or(VoiceGroupError::InvalidVoiceGroupStartingNote)?
+        }
         None => 0,
     };
     Ok(VoiceGroupDeclaration {
@@ -148,10 +148,22 @@ fn malformed_voice_slot(group: &str, line: &str) -> VoiceGroupError {
     }
 }
 
+/// A decimal byte operand. GNU as reads a longer literal with a leading `0` as
+/// octal, which this parser does not implement, so it is refused instead of
+/// read as decimal. A sign is refused too: Rust accepts `+010` as decimal 10
+/// where GNU as reads octal 8.
+fn parse_assembler_u8(operand: &str) -> Option<u8> {
+    let plain_decimal = operand.bytes().all(|byte| byte.is_ascii_digit())
+        && (operand.len() == 1 || !operand.starts_with('0'));
+    if plain_decimal {
+        operand.parse().ok()
+    } else {
+        None
+    }
+}
+
 fn parse_byte(operand: &str, group: &str, line: &str) -> Result<u8, VoiceGroupError> {
-    operand
-        .parse::<u8>()
-        .map_err(|_| malformed_voice_slot(group, line))
+    parse_assembler_u8(operand).ok_or_else(|| malformed_voice_slot(group, line))
 }
 
 /// The largest `DirectSound` pan override the asset schema accepts (see
@@ -450,9 +462,9 @@ impl KeySplitBuilder {
             return Err(VoiceGroupError::MissingKeySplitLabel);
         }
         let starting_note = match optional_operand {
-            Some(operand) => operand
-                .parse::<u8>()
-                .map_err(|_| VoiceGroupError::InvalidKeySplitStartingNote)?,
+            Some(operand) => {
+                parse_assembler_u8(operand).ok_or(VoiceGroupError::InvalidKeySplitStartingNote)?
+            }
             None => 0,
         };
         Ok(Self {
@@ -489,7 +501,7 @@ fn parse_key_split_range(operands: &[&str], table: &str) -> Result<KeySplitRange
     let [child_slot, exclusive_end_note] = operands else {
         return Err(invalid_operands());
     };
-    let child_slot = child_slot.parse::<u8>().map_err(|_| invalid_operands())?;
+    let child_slot = parse_assembler_u8(child_slot).ok_or_else(invalid_operands)?;
     if usize::from(child_slot) >= super::VOICE_SLOT_COUNT {
         return Err(VoiceGroupError::SplitChildSlotOutOfRange {
             table: table.to_owned(),
@@ -498,9 +510,7 @@ fn parse_key_split_range(operands: &[&str], table: &str) -> Result<KeySplitRange
     }
     Ok(KeySplitRange {
         child_slot,
-        exclusive_end_note: exclusive_end_note
-            .parse::<u8>()
-            .map_err(|_| invalid_operands())?,
+        exclusive_end_note: parse_assembler_u8(exclusive_end_note).ok_or_else(invalid_operands)?,
     })
 }
 
