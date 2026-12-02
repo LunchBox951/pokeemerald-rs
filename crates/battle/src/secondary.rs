@@ -561,9 +561,12 @@ fn confuse_hit_could_ever_land(defender: &BattlePokemon) -> bool {
 /// Returns [`BattleError::UnknownMove`] when `move_id` is not in `dex`,
 /// [`BattleError::UnsupportedMoveType`] when its type cannot participate in
 /// battle calculations, or [`BattleError::UnportedAbilityInteraction`] for
-/// either the attacker's Serene Grace, when the move would newly poison or
-/// confuse the defender, or the defender's Liquid Ooze, when the move is
-/// Leech Seed and the defender is not a Grass type.
+/// the attacker's Serene Grace, when the move's secondary effect could land on
+/// the defender (poison, confusion, a stat drop, a flinch or, for
+/// [`EFFECT_THAW_HIT`], a burn) or is Steel Wing's user-side Defense raise,
+/// which no defender can stop; for the defender's Synchronize, when an
+/// [`EFFECT_THAW_HIT`] burn could land on it; or for the defender's Liquid
+/// Ooze, when the move is Leech Seed and the defender is not a Grass type.
 pub fn ensure_admissible(
     dex: &Dex,
     move_id: MoveId,
