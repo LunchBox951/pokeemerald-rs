@@ -31,15 +31,22 @@ pub fn clamp_pan(pan: i16) -> i16 {
 ///
 /// Only the magnitude of `increment` is used: a source below the target gives
 /// a positive step, a source above it a negative step, and equal endpoints
-/// give zero. The magnitude is taken after widening, so `-128` yields `128`.
+/// give zero. Callers holding `i8` script operands widen them with
+/// `i16::from`, so `-128` yields `128`.
+///
+/// Upstream takes and returns `s16`, and its magnitude is computed in `int`
+/// before the result narrows back to `s16`. The one magnitude that does not
+/// fit is `-32768`'s `32768`, which narrows to `-32768` in either direction;
+/// this helper wraps the same way rather than inventing a different value.
+/// No upstream caller reaches it: they all pass `s8` operands.
 #[must_use]
-pub fn pan_increment(source: i8, target: i8, increment: i8) -> i16 {
-    let direction = match target.cmp(&source) {
-        Ordering::Greater => 1,
+pub fn pan_increment(source: i16, target: i16, increment: i16) -> i16 {
+    let magnitude = increment.wrapping_abs();
+    match target.cmp(&source) {
+        Ordering::Greater => magnitude,
         Ordering::Equal => 0,
-        Ordering::Less => -1,
-    };
-    direction * i16::from(increment).abs()
+        Ordering::Less => magnitude.wrapping_neg(),
+    }
 }
 
 #[cfg(test)]
@@ -102,7 +109,8 @@ mod tests {
     #[test]
     fn increment_sign_follows_direction_for_every_i8_increment() {
         for increment in i8::MIN..=i8::MAX {
-            let magnitude = i16::from(increment).abs();
+            let increment = i16::from(increment);
+            let magnitude = increment.abs();
             assert_eq!(pan_increment(-64, 63, increment), magnitude);
             assert_eq!(pan_increment(63, -64, increment), -magnitude);
             assert_eq!(pan_increment(12, 12, increment), 0);
@@ -111,11 +119,33 @@ mod tests {
 
     #[test]
     fn increment_depends_only_on_endpoint_order() {
-        for source in i8::MIN..=i8::MAX {
-            for target in [i8::MIN, -1, 0, 1, i8::MAX] {
+        for source in i16::from(i8::MIN)..=i16::from(i8::MAX) {
+            for target in [i16::MIN, -1, 0, 1, i16::MAX] {
                 let step = pan_increment(source, target, -128);
-                assert_eq!(step.signum(), i16::from(target.cmp(&source) as i8));
+                assert_eq!(step.signum(), target.cmp(&source) as i16);
             }
         }
+    }
+
+    // The expectation narrows `int` to `s16` on purpose, as upstream does.
+    #[allow(clippy::cast_possible_truncation)]
+    #[test]
+    fn increment_covers_the_full_s16_domain() {
+        for increment in i16::MIN..=i16::MAX {
+            // Upstream computes the magnitude in `int`, then narrows to `s16`.
+            let magnitude = i32::from(increment).abs();
+            assert_eq!(pan_increment(-64, 63, increment), magnitude as i16);
+            assert_eq!(pan_increment(63, -64, increment), (-magnitude) as i16);
+            assert_eq!(pan_increment(12, 12, increment), 0);
+        }
+    }
+
+    #[test]
+    fn increment_wraps_the_unrepresentable_s16_magnitude_like_upstream() {
+        assert_eq!(pan_increment(-64, 63, i16::MIN), i16::MIN);
+        assert_eq!(pan_increment(63, -64, i16::MIN), i16::MIN);
+        assert_eq!(pan_increment(-64, 63, i16::MAX), i16::MAX);
+        assert_eq!(pan_increment(63, -64, i16::MAX), -i16::MAX);
+        assert_eq!(pan_increment(i16::MIN, i16::MAX, -1), 1);
     }
 }
