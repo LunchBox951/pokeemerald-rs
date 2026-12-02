@@ -29,7 +29,7 @@ const ZIGZAGOON: u16 = SpeciesId::ZIGZAGOON.0;
 const PIDGEY: u16 = 16;
 
 /// A party on Mirage Tower 1F led by `lead`, whose one reserve is `reserve`.
-fn party_of(lead: BattlePokemon, reserve: BattlePokemon) -> OverworldPhase {
+fn party_of(lead: BattlePokemon, reserve: &BattlePokemon) -> OverworldPhase {
     let mut phase = OverworldPhase::for_test(
         crate::overworld::test_support::synthetic_scene_with_special_tiles(10, 10, &[]),
         assets::MapId("MAP_MIRAGE_TOWER_1F"),
@@ -39,7 +39,7 @@ fn party_of(lead: BattlePokemon, reserve: BattlePokemon) -> OverworldPhase {
     .with_private_object_event_rng();
     let dex = Dex::new();
     phase.save1.player_party[0] = crate::party::to_save_pokemon(&dex, &lead);
-    phase.save1.player_party[1] = crate::party::to_save_pokemon(&dex, &reserve);
+    phase.save1.player_party[1] = crate::party::to_save_pokemon(&dex, reserve);
     phase.save1.player_party_count = 2;
     phase.set_backed_lead_for_test(0, phase.save1.player_party[0], lead);
     phase.rng = Rng::new(17);
@@ -51,7 +51,7 @@ fn party_of(lead: BattlePokemon, reserve: BattlePokemon) -> OverworldPhase {
 fn party_with_a_bide_reserve() -> OverworldPhase {
     party_of(
         player_mon(PIDGEY, 50, vec![MoveId::POUND]),
-        player_mon(ZIGZAGOON, 50, vec![MoveId::BIDE]),
+        &player_mon(ZIGZAGOON, 50, vec![MoveId::BIDE]),
     )
 }
 
@@ -141,7 +141,7 @@ fn assert_a_tracing_ralts_judges_the_reserve_by_the_copied_trap(
 ) {
     let mut seen = (false, false);
     for seed in 0..64u32 {
-        let mut phase = party_of(lead(), bide_aron());
+        let mut phase = party_of(lead(), &bide_aron());
         phase.rng = Rng::new(seed);
         phase.begin_wild_battle(Some(WildEncounter {
             species: RALTS,
@@ -197,7 +197,7 @@ fn a_reserve_is_judged_against_every_trap_the_opponent_traces() {
 #[test]
 fn a_reserve_is_kept_against_a_trace_that_copies_no_trap() {
     for seed in 0..64u32 {
-        let mut phase = party_of(player_mon(PIDGEY, 50, vec![MoveId::POUND]), bide_aron());
+        let mut phase = party_of(player_mon(PIDGEY, 50, vec![MoveId::POUND]), &bide_aron());
         phase.rng = Rng::new(seed);
         phase.begin_wild_battle(Some(WildEncounter {
             species: RALTS,
