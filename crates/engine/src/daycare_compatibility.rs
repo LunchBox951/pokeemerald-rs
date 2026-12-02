@@ -1,9 +1,7 @@
 //! Day Care parent compatibility.
 //!
-//! One pure decision models upstream's `GetDaycareCompatibilityScore`
-//! (`src/daycare.c:1015-1075`) over two already-decoded parents. Reading the
-//! save record, deriving a gender from a personality, egg generation,
-//! inheritance, step processing, the relationship message and script binding
+//! A pure decision over two already-decoded parents. Save decoding, gender
+//! derivation, egg generation, the relationship message and script binding
 //! belong to callers.
 
 use assets::species::{EggGroup, SpeciesId};
@@ -50,36 +48,25 @@ pub enum CompatibilityScore {
 }
 
 impl CompatibilityScore {
-    /// Returns the numeric score upstream's scripts and egg production compare.
+    /// Returns the numeric score of `include/constants/daycare.h:5-8`.
     #[must_use]
     pub const fn value(self) -> u8 {
         self as u8
     }
 }
 
-/// Reports whether any egg group of `a` equals any egg group of `b`, as
-/// upstream's `EggGroupsOverlap` (`src/daycare.c:997-1013`) compares both
-/// slots of each side.
+/// Returns whether any egg group of `a` equals any of `b`, as upstream's
+/// `EggGroupsOverlap` (`src/daycare.c:997-1013`) does.
 #[must_use]
 pub fn egg_groups_overlap(a: [EggGroup; 2], b: [EggGroup; 2]) -> bool {
     a.iter().any(|group| b.contains(group))
 }
 
-/// Scores a Day Care pair, as upstream's `GetDaycareCompatibilityScore` does.
+/// Returns the [`CompatibilityScore`] of a Day Care pair, as upstream's
+/// `GetDaycareCompatibilityScore` (`src/daycare.c:1015-1075`) rates it.
 ///
-/// Returns the pair's [`CompatibilityScore`]. The checks run in upstream's
-/// order. A first egg group of [`EggGroup::NoEggsDiscovered`] on either
-/// parent, or on both a first group of [`EggGroup::Ditto`], is incompatible.
-/// Exactly one Ditto scores low for equal trainer ids and medium otherwise,
-/// whatever the genders. Without a Ditto, equal genders, a genderless parent
-/// or no overlapping egg group is incompatible. The rest score by species and
-/// trainer: same species is medium or maximum, different species is low or
-/// medium, the lower value being for equal trainer ids on different species
-/// and the higher for different ids on the same species. Draws no random
-/// number.
-///
-/// The unbreedable and Ditto checks read egg-group slot zero only; the overlap
-/// check reads both slots.
+/// Only egg-group slot zero is read for the no-eggs and Ditto checks; the
+/// overlap check reads both slots.
 #[must_use]
 pub fn compatibility_score(a: &DaycareParent, b: &DaycareParent) -> CompatibilityScore {
     if a.egg_groups[0] == EggGroup::NoEggsDiscovered
