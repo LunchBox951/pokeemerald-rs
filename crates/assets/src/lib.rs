@@ -20,6 +20,7 @@
 //! and connections (see [`map_headers`]), the per-map object/warp/coord/
 //! bg events (see [`map_events`]), and the fresh-save object-hide flag set
 //! `EventScript_ResetAllMapFlags` applies (see [`new_game_flags`]), the
+//! five favorite-Pokéblock reference recipes (see [`favorite_pokeblocks`]), the
 //! Pokénav city-map selector entries (see [`pokenav_city_maps`]), and the
 //! normal-ribbon description lines (see [`ribbon_descriptions`]), the Battle
 //! Factory move-style lists and required counts (see
@@ -85,6 +86,7 @@ pub mod event_scripts;
 pub mod evolution;
 pub mod experience;
 pub mod facility_classes;
+pub mod favorite_pokeblocks;
 pub mod fonts;
 pub mod frontier_brain_thresholds;
 pub mod frontier_exchange_corner;
@@ -178,6 +180,10 @@ pub use experience::{experience_for_level, MAX_LEVEL};
 pub use facility_classes::{
     facility_class_to_pic_index, facility_class_to_trainer_class, FacilityClass,
     FacilityClassError, FACILITY_CLASSES_COUNT,
+};
+pub use favorite_pokeblocks::{
+    favorite_pokeblock, favorite_pokeblock_at, favorite_pokeblocks, FavoritePokeblock,
+    FavoritePokeblockError,
 };
 pub use fonts::{
     FontGlyphSheet, FontId, FontImageRef, Glyph, GlyphSource, GlyphSources, OwnedFontGlyphSheet,
