@@ -34978,8 +34978,14 @@
     },
     "src/pokeblock.c": {
       "artifacts": {
+        "PokeblockGetGain": {
+          "reason": "src/pokeblock.c:1407-1419. PokeblockGetGain re-expressed as pokeblock_gain(nature, [u8; 5]) -> Result<i16, AssetError>: sums each flavor strength times the nature's signed entry from gPokeblockFlavorCompatibilityTable (read through assets nature_row, Spicy, Dry, Sweet, Bitter, Sour order), so equal liked and disliked strengths cancel and the result stays within -255..=255. Color and feel are not inputs and no random number is drawn; nature ids >= 25 return AssetError::UnknownNature. NOT modelled: feeding, contest-condition changes, Safari reaction (:1256-1269), favorite-name selection (:1428-1442), inventory and save representation; src/pokeblock.c stays pending.",
+          "rust_target": "crates/engine/src/pokeblock_gain.rs",
+          "spec": "S-5",
+          "status": "ported"
+        },
         "gPokeblockFlavorCompatibilityTable": {
-          "reason": "src/pokeblock.c:136-164. gPokeblockFlavorCompatibilityTable (25 natures by 5 flavors, signed s8: +1 liked, -1 disliked, 0 neutral) transcribed as a [[i8; 5]; 25] matrix in Spicy, Dry, Sweet, Bitter, Sour order (include/constants/berry.h:13-18), read by Gen III numeric nature id through nature_row/compatibility/liked_flavor/disliked_flavor with UnknownNature rejecting ids >= 25 (NUM_NATURES, include/constants/pokemon.h:72). The assets crate does not depend on battle::Nature; callers pass Nature::id(). Pinned by an independent FNV-1a digest over all 125 entries plus hand-written liked/disliked pairs and the five all-zero natures. NOT modelled: PokeblockGetGain (:1407-1419), feeding, contest-condition mutation, Safari behavior, save representation and the Pokeblock case UI; src/pokeblock.c stays pending.",
+          "reason": "src/pokeblock.c:136-164. gPokeblockFlavorCompatibilityTable (25 natures by 5 flavors, signed s8: +1 liked, -1 disliked, 0 neutral) transcribed as a [[i8; 5]; 25] matrix in Spicy, Dry, Sweet, Bitter, Sour order (include/constants/berry.h:13-18), read by Gen III numeric nature id through nature_row/compatibility/liked_flavor/disliked_flavor with UnknownNature rejecting ids >= 25 (NUM_NATURES, include/constants/pokemon.h:72). The assets crate does not depend on battle::Nature; callers pass Nature::id(). Pinned by an independent FNV-1a digest over all 125 entries plus hand-written liked/disliked pairs and the five all-zero natures. The PokeblockGetGain arithmetic (:1407-1419) is the separate src/pokeblock.c#PokeblockGetGain entry in crates/engine/src/pokeblock_gain.rs. NOT modelled here: feeding, contest-condition mutation, Safari behavior, save representation and the Pokeblock case UI; src/pokeblock.c stays pending.",
           "rust_target": "crates/assets/src/pokeblock_flavors.rs",
           "spec": "S-4",
           "status": "ported"
