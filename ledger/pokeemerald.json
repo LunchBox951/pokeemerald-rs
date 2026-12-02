@@ -21904,6 +21904,14 @@
       "status": "pending"
     },
     "include/constants/weather.h": {
+      "artifacts": {
+        "ABNORMAL_WEATHER_location_ids": {
+          "reason": "include/constants/weather.h:44-68: the location id ranges abnormal-weather generation selects from, as engine::field_specials::TERRA_CAVE_LOCATIONS_START (1), TERRA_CAVE_LOCATIONS (8), MARINE_CAVE_LOCATIONS_START (9, the Terra start plus its count), MARINE_CAVE_LOCATIONS (8) and ABNORMAL_WEATHER_NONE (0), pinned by abnormal_weather_generation::tests::header_constants_match_upstream. Terra ids 1 to 8 are Routes 114, 115, 116 and 118 and Marine ids 9 to 16 are Routes 105, 125, 127 and 129, with the per-route ABNORMAL_WEATHER_ROUTE_* names not modelled, nor the other weather.h constants. The step-counter reset value is the literal 0 in CreateAbnormalWeatherEvent, covered by its row.",
+          "rust_target": "crates/engine/src/field_specials/abnormal_weather_generation.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        }
+      },
       "category": "code.constants",
       "kind": "file",
       "status": "pending"
@@ -33049,6 +33057,12 @@
           "rust_target": "crates/engine/src/event_data.rs",
           "spec": "S-5",
           "status": "rewritten"
+        },
+        "CreateAbnormalWeatherEvent": {
+          "reason": "field_specials.c:3443-3466, called through the special in data/maps/Route119_WeatherInstitute_2F/scripts.inc:150-153. engine::field_specials::create_abnormal_weather_event takes the two defeated flags and a RandomSource and returns the location and the reset step counter (AbnormalWeatherEvent, counter always 0). One draw is taken before either flag is read: FLAG_DEFEATED_KYOGRE selects 1 + draw % 8 (a Terra Cave id) from it, so Kyogre wins when both are set; otherwise FLAG_DEFEATED_GROUDON selects 9 + draw % 8 (a Marine Cave id) from it; with neither set the first draw's low bit picks the family (even Terra, odd Marine) and a second, fresh draw picks the location, so exactly two draws. Pinned by the abnormal_weather_generation tests, including both flags with draw 7 giving 8, Groudon only with 7 giving 16, draws [0,7] giving 8, [1,0] giving 9, and a second draw of 65535 giving 8 or 16, with the stream advancing by exactly the draws taken. Not modelled: FlagGet of the two defeated flags, the VarSet writes to VAR_ABNORMAL_WEATHER_LOCATION and VAR_ABNORMAL_WEATHER_STEP_COUNTER, the script dispatch (crate::script::specials), route and name lookup (GetAbnormalWeatherMapNameAndType), expiry and weather rendering. The parent file row stays pending.",
+          "rust_target": "crates/engine/src/field_specials/abnormal_weather_generation.rs",
+          "spec": "S-5",
+          "status": "stubbed"
         },
         "FoundAbandonedShipRoom1Key": {
           "reason": "field_specials.c:1328-1337. engine::overworld::abandoned_ship_keys::found_abandoned_ship_room_key with AbandonedShipRoom::Room1: stores the room's flag id (FLAG_HIDDEN_ITEM_ABANDONED_SHIP_RM_1_KEY, resolved through assets::hidden_item_flags, flags.h:577-580) in VAR_0x8004 on both answers, then returns whether that flag is set, changing no flag and no other variable. No RNG. Not modelled: the specialvar dispatch (crate::script::specials), the sparkle field effect and the AbandonedShip_HiddenFloorRooms scripts that branch on VAR_RESULT (scripts.inc:47-83), and the key pickup.",

@@ -1,12 +1,24 @@
-//! Field-script specials that read party state.
+//! Field-script specials that read party state, plus abnormal-weather generation.
 //!
-//! Three pure predicates are modelled here: the friendship classifier, the
+//! Three pure predicates read party state: the friendship classifier, the
 //! starter-in-party membership check and the effort-value maxed-out predicate.
 //! Choosing the lead Pokemon, resolving the starter, decoding and counting the
 //! party, dispatching the special and branching on its result belong to
 //! callers.
+//!
+//! [`create_abnormal_weather_event`] models `CreateAbnormalWeatherEvent`: it
+//! picks the abnormal-weather location from the random stream and returns it
+//! with the reset step counter. Reading the defeated flags and writing the two
+//! variables belong to callers.
 
+mod abnormal_weather_generation;
 mod effort;
+
+pub use abnormal_weather_generation::{
+    create_abnormal_weather_event, AbnormalWeatherEvent, ABNORMAL_WEATHER_NONE,
+    MARINE_CAVE_LOCATIONS, MARINE_CAVE_LOCATIONS_START, TERRA_CAVE_LOCATIONS,
+    TERRA_CAVE_LOCATIONS_START,
+};
 
 pub use effort::evs_are_maxed_out;
 
