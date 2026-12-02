@@ -3,8 +3,8 @@
 //! Re-expresses the arithmetic of `PokeblockGetGain` (`src/pokeblock.c:1407-1419`).
 //! Color and feel take no part, and no random number is drawn.
 
+use assets::pokeblock_flavors::{nature_row, FLAVOR_COUNT};
 use assets::AssetError;
-use assets::pokeblock_flavors::{FLAVOR_COUNT, nature_row};
 
 /// Returns how much `nature` likes a Pokéblock with the given flavor `strengths`.
 ///
