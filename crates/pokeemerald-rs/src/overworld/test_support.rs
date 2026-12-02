@@ -993,6 +993,25 @@ pub(crate) fn write_route101_oldale_layout_pack_with_route101_elevations(
     with_tall_grass: bool,
     route101_elevations: &[((u16, u16), u8)],
 ) {
+    write_scratch_exclusive(
+        path,
+        route101_oldale_pack_bytes_with_route101_elevations(
+            oldale_specials,
+            sprite_paths,
+            with_tall_grass,
+            route101_elevations,
+        ),
+    );
+}
+
+/// The bytes [`write_route101_oldale_layout_pack_with_route101_elevations`] writes, for a caller
+/// that claims its own scratch file for them.
+pub(crate) fn route101_oldale_pack_bytes_with_route101_elevations(
+    oldale_specials: &[((u16, u16), u8)],
+    sprite_paths: &[&str],
+    with_tall_grass: bool,
+    route101_elevations: &[((u16, u16), u8)],
+) -> Vec<u8> {
     let mut entries = route101_oldale_entries(oldale_specials, sprite_paths, with_tall_grass);
     let route101_grid = entries
         .iter_mut()
@@ -1012,7 +1031,7 @@ pub(crate) fn write_route101_oldale_layout_pack_with_route101_elevations(
         let idx = (usize::from(y) * 20 + usize::from(x)) * 2;
         route101_grid.payload[idx..idx + 2].copy_from_slice(&cell.to_le_bytes());
     }
-    write_scratch_exclusive(path, write_synthetic_pack(entries));
+    write_synthetic_pack(entries)
 }
 
 /// The bytes of [`write_route101_oldale_layout_pack_with`]'s pack (with the tall-grass sheet) where
