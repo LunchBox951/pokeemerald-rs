@@ -10,13 +10,64 @@ const DECODE_LIMIT: usize = 1 << 20;
 
 // MPlayMain, ply_note, and ply_patt/ply_pend carry these fields across
 // command-pointer changes (pokeemerald/src/m4a_1.s:832-884,1232-1244,1556-1574).
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Context {
     pub(super) at: usize,
     pub(super) running_status: Option<u8>,
     pub(super) key: u8,
     pub(super) velocity: u8,
     pub(super) patterns: Vec<usize>,
+}
+
+impl Clone for Context {
+    fn clone(&self) -> Self {
+        #[cfg(test)]
+        tests::CONTEXT_CLONES.with(|clones| clones.set(clones.get() + 1));
+        Self {
+            at: self.at,
+            running_status: self.running_status,
+            key: self.key,
+            velocity: self.velocity,
+            patterns: self.patterns.clone(),
+        }
+    }
+}
+
+/// Contexts already decoded, each mapped to the event index it starts at.
+#[derive(Default)]
+struct Visited {
+    starts: BTreeMap<Context, usize>,
+    tail_inserts: Vec<Context>,
+}
+
+impl Visited {
+    fn get(&self, context: &Context) -> Option<usize> {
+        self.starts.get(context).copied()
+    }
+
+    fn contains(&self, context: &Context) -> bool {
+        self.starts.contains_key(context)
+    }
+
+    fn len(&self) -> usize {
+        self.starts.len()
+    }
+
+    /// Callers insert only contexts that are not yet present.
+    fn insert(&mut self, context: Context, start: usize) {
+        self.tail_inserts.push(context.clone());
+        self.starts.insert(context, start);
+    }
+
+    fn begin_tail(&mut self) {
+        self.tail_inserts.clear();
+    }
+
+    fn roll_back_tail(&mut self) {
+        for context in self.tail_inserts.drain(..) {
+            self.starts.remove(&context);
+        }
+    }
 }
 
 pub(super) fn decode_track(
@@ -35,6 +86,16 @@ fn decode_with_limit(
     start: GbaPtr,
     limit: usize,
 ) -> Result<Vec<SongEvent>, ImportError> {
+    decode_visiting(reader, id, index, start, limit).map(|(events, _)| events)
+}
+
+fn decode_visiting(
+    reader: &RomReader<'_>,
+    id: &'static str,
+    index: usize,
+    start: GbaPtr,
+    limit: usize,
+) -> Result<(Vec<SongEvent>, Visited), ImportError> {
     let mut track = Track {
         reader,
         id,
@@ -51,17 +112,20 @@ fn decode_with_limit(
             patterns: Vec::new(),
         },
     };
-    let mut visited = BTreeMap::new();
+    let mut visited = Visited::default();
     decode_reachable(&mut track, &mut visited, limit)?;
     decode_tails(&mut track, &mut visited, limit);
-    Ok(fold_equivalent_contexts(&track.events, &track.points))
+    Ok((
+        fold_equivalent_contexts(&track.events, &track.points),
+        visited,
+    ))
 }
 
 /// Everything execution can reach from the track's current state, every
 /// conditional path included.
 fn decode_reachable(
     track: &mut Track<'_, '_>,
-    visited: &mut BTreeMap<Context, usize>,
+    visited: &mut Visited,
     limit: usize,
 ) -> Result<(), ImportError> {
     let mut pending = Vec::new();
@@ -71,7 +135,7 @@ fn decode_reachable(
             let Some((branch, state)) = pending.pop() else {
                 return Ok(());
             };
-            let existing = visited.get(&state).copied();
+            let existing = visited.get(&state);
             let target = existing.unwrap_or(track.events.len());
             let SongEvent::MemAccBranch { target: slot, .. } = &mut track.events[branch] else {
                 unreachable!("only conditional branches have pending destinations");
@@ -91,29 +155,29 @@ fn decode_reachable(
 /// checkout compiler emits the same, so the pack keeps them. They are decoded
 /// as far as they go; bytes that do not decode were never a command stream
 /// and leave no events.
-fn decode_tails(track: &mut Track<'_, '_>, visited: &mut BTreeMap<Context, usize>, limit: usize) {
+fn decode_tails(track: &mut Track<'_, '_>, visited: &mut Visited, limit: usize) {
     let mut next = 0;
     while let Some(tail) = track.tails.get(next).cloned() {
         next += 1;
-        if visited.contains_key(&tail) {
+        if visited.contains(&tail) {
             continue;
         }
         let events = track.events.len();
         let tails = track.tails.len();
-        let seen = visited.clone();
+        visited.begin_tail();
         track.state = tail;
         if decode_reachable(track, visited, limit).is_err() {
             track.events.truncate(events);
             track.points.truncate(events);
             track.tails.truncate(tails);
-            *visited = seen;
+            visited.roll_back_tail();
         }
     }
 }
 
 fn decode_path(
     track: &mut Track<'_, '_>,
-    visited: &mut BTreeMap<Context, usize>,
+    visited: &mut Visited,
     pending: &mut Vec<(usize, Context)>,
     limit: usize,
 ) -> Result<(), ImportError> {
@@ -121,7 +185,7 @@ fn decode_path(
         if track.events.len() >= limit {
             return Err(track.fail(track.state.at, SongFault::DecodeLimit));
         }
-        if let Some(&target) = visited.get(&track.state) {
+        if let Some(target) = visited.get(&track.state) {
             track.push(SongEvent::Goto(event_index(target)));
             return Ok(());
         }
@@ -334,5 +398,40 @@ mod tests {
         ));
         // The budget counts the unfolded stream; the repeated `VOL` then folds away.
         assert_eq!(decode(&bytes, 8).unwrap().len(), 6);
+    }
+
+    /// `n` blocks of `GOTO next; FINE`, then a final `FINE`: every GOTO leaves
+    /// an unvisited one-command tail.
+    fn goto_tails(n: u32) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for i in 0..n {
+            bytes.push(0xB2);
+            bytes.extend(ptr(6 * (i + 1)));
+            bytes.push(0xB1);
+        }
+        bytes.push(0xB1);
+        bytes
+    }
+
+    thread_local! {
+        pub(super) static CONTEXT_CLONES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    fn contexts_cloned(blocks: u32) -> usize {
+        let bytes = goto_tails(blocks);
+        let before = CONTEXT_CLONES.with(std::cell::Cell::get);
+        let events = decode(&bytes, DECODE_LIMIT).unwrap();
+        assert!(events.len() > blocks as usize);
+        CONTEXT_CLONES.with(std::cell::Cell::get) - before
+    }
+
+    #[test]
+    fn contexts_cloned_grow_linearly_with_goto_tails() {
+        let small = contexts_cloned(200);
+        let large = contexts_cloned(1_600);
+        assert!(
+            large <= small * 10,
+            "8x the tails cloned {large} contexts against {small}"
+        );
     }
 }
