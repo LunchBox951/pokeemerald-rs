@@ -1542,6 +1542,21 @@ fn a_high_critical_party_is_admitted_for_a_check_viability_trainer() {
     assert_eq!(rng.draws(), 1);
 }
 
+/// Unlike Slash, Supersonic is refused with PP left, so only the zero-PP
+/// exemption can admit it once exhausted.
+#[test]
+fn an_exhausted_supersonic_is_admitted_for_a_check_viability_trainer() {
+    let dex = Dex::new();
+    let player = max_iv_mon(&dex, MEOWTH, 50, vec![GROWL]);
+    let mut enemy = max_iv_mon(&dex, TORCHIC, 34, vec![SUPERSONIC, SCRATCH]);
+    while enemy.moves()[0].pp > 0 {
+        enemy.deduct_pp(0).unwrap();
+    }
+    let mut rng = SequenceRng::new(script(&[MAX_CONSTRUCTION_SEED]));
+    Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, vec![enemy], &mut rng).unwrap();
+    assert_eq!(rng.draws(), 1);
+}
+
 /// `BattleAI_DoAIProcessing` skips a zero-PP slot before its script runs, so
 /// an exhausted move the AI cannot score never reaches scoring; admission must
 /// not reject the party over it.
