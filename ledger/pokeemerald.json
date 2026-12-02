@@ -33134,6 +33134,12 @@
           "spec": "S-4",
           "status": "ported"
         },
+        "sPokeMarts": {
+          "reason": "src/field_specials.c:3590-3604 sPokeMarts, transcribed as twelve MartEmployee rows in upstream order (Oldale, Lavaridge, Fallarbor, Verdanturf, Petalburg, Slateport, Mauville, Rustboro, Fortree, Mossdeep, Sootopolis, Battle Frontier), each naming its map with the shared MapId and the clerk's local id 1 (LOCALID_*_MART_CLERK, the first object event of each map.json). Positions (2,4) (4,4) (5,0) (6,3) (8,6) (9,13) (10,7) (11,7) (12,4) (14,5) (15,4) (26,55) are read from MapHeaderTable, not stored. mart_employee(MapId) and mart_employee_at(group, num) return Some(row), None for a real map with no row (never the id-1 fallback), or an error for an unknown map or position. Pinned by unit tests of membership and each map's identity, and an ignored test that re-parses src/field_specials.c and the map.json files. Data only: GetMartEmployeeObjectEventId and its fallback, the questionnaire script that calls it, and object-event lookup are NOT modelled; src/field_specials.c stays pending.",
+          "rust_target": "crates/assets/src/mart_employees.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
         "sSlidingDoorNextFrameDelay": {
           "reason": "src/field_specials.c:784 sSlidingDoorNextFrameDelay, transcribed as the delay value (0, 1, 1, 1, 1) of each of the five sliding-door frames, index-aligned with the frame metatile in one DoorFrame, behind door_frames/door_frame, which refuses an out-of-range frame. Pinned for all five frames by unit tests and an ignored test that re-parses src/field_specials.c. Data only: only the stored value is pinned; how the task consumes it, and the rest of the animation, are NOT modelled.",
           "rust_target": "crates/assets/src/petalburg_gym_door_frames.rs",
