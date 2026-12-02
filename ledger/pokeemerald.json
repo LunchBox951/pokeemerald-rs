@@ -22721,6 +22721,14 @@
       "status": "pending"
     },
     "include/pokeblock.h": {
+      "artifacts": {
+        "PBLOCK_CLR": {
+          "reason": "enum PBLOCK_CLR_* (include/pokeblock.h:6-23). Only the five ids the favorite-Pokeblock table uses are modelled, as the color field of assets::favorite_pokeblocks::FavoritePokeblock: RED=1, BLUE=2, PINK=3, GREEN=4, YELLOW=5. NONE, PURPLE, INDIGO, BROWN, LITE_BLUE, OLIVE, GRAY, BLACK, WHITE and GOLD, TAG_POKEBLOCK and the enums after the colors are not modelled; the parent header stays pending.",
+          "rust_target": "crates/assets/src/favorite_pokeblocks.rs",
+          "spec": "S-4",
+          "status": "stubbed"
+        }
+      },
       "category": "code.header",
       "kind": "file",
       "status": "pending"
@@ -34981,6 +34989,12 @@
         "gPokeblockFlavorCompatibilityTable": {
           "reason": "src/pokeblock.c:136-164. gPokeblockFlavorCompatibilityTable (25 natures by 5 flavors, signed s8: +1 liked, -1 disliked, 0 neutral) transcribed as a [[i8; 5]; 25] matrix in Spicy, Dry, Sweet, Bitter, Sour order (include/constants/berry.h:13-18), read by Gen III numeric nature id through nature_row/compatibility/liked_flavor/disliked_flavor with UnknownNature rejecting ids >= 25 (NUM_NATURES, include/constants/pokemon.h:72). The assets crate does not depend on battle::Nature; callers pass Nature::id(). Pinned by an independent FNV-1a digest over all 125 entries plus hand-written liked/disliked pairs and the five all-zero natures. NOT modelled: PokeblockGetGain (:1407-1419), feeding, contest-condition mutation, Safari behavior, save representation and the Pokeblock case UI; src/pokeblock.c stays pending.",
           "rust_target": "crates/assets/src/pokeblock_flavors.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sFavoritePokeblocksTable": {
+          "reason": "src/pokeblock.c:300-307. sFavoritePokeblocksTable (five reference struct Pokeblock rows, one per flavor, include/global.h:596-605) transcribed as assets::favorite_pokeblocks::FavoritePokeblock records (color, five flavor strengths in Spicy, Dry, Sweet, Bitter, Sour order, feel), read by favorite_pokeblock(Flavor) or the raw-index favorite_pokeblock_at, which rejects an index of 5 or more with FavoritePokeblockError::UnknownFlavor instead of clamping. Colors are the PBLOCK_CLR_* ids RED=1, BLUE=2, PINK=3, GREEN=4, YELLOW=5 (include/pokeblock.h:6-23); feel is 20 in every row. Pinned per row, plus an ignored test that parses src/pokeblock.c and include/pokeblock.h. NOT modelled: CopyMonFavoritePokeblockName and PokeblockGetGain (the preference calculation, src/pokeblock.c:1407-1442), color names and game text, feeding, inventory serialization and the Pokeblock UI; src/pokeblock.c stays pending.",
+          "rust_target": "crates/assets/src/favorite_pokeblocks.rs",
           "spec": "S-4",
           "status": "ported"
         }
