@@ -270,6 +270,14 @@ pub enum ExtractError {
         /// What differs from the expected shape.
         detail: String,
     },
+    /// A tileset metatile or metatile-attribute table is truncated, empty, or
+    /// does not cover the same metatiles as its companion table.
+    TilesetAssetMismatch {
+        /// Source path.
+        path: PathBuf,
+        /// What differs from the expected shape.
+        detail: String,
+    },
     /// A battle-message source does not parse as the pinned upstream shape.
     BattleMessageSource {
         /// Source path.
@@ -605,6 +613,9 @@ impl fmt::Display for ExtractError {
             }
             Self::BagAssetMismatch { path, detail } => {
                 write!(f, "bag asset `{}` {detail}", path.display())
+            }
+            Self::TilesetAssetMismatch { path, detail } => {
+                write!(f, "tileset asset `{}` {detail}", path.display())
             }
             Self::BattleMessageSource { path, line, detail } => {
                 write!(f, "battle-message source `{}` line {line}: {detail}", path.display())
