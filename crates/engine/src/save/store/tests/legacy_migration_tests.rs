@@ -583,15 +583,8 @@ fn only_the_five_writer_rotations_of_a_legacy_head_are_intact() {
     assert_eq!(intact, 5);
 }
 
-/// The three shapes whose `SlotScan` an `Ok` slot can have, pinned so the
-/// rotation rule's reach is stated by a test: it gates `legacy` always, and
-/// `Ok` only when the 14 ids are not all checksum-valid.
-///
-/// (a) a coherent head over an erased tail is intact and legacy;
-/// (b) a coherent head over a complete older rotation-zero tail is intact
-///     (by upstream's own all-14-ids rule) and legacy, adopting the head's
-///     counter;
-/// (c) a complete 14-id generation is intact and not legacy.
+/// The rotation rule always gates the legacy classification, but gates `Ok` only when
+/// the 14 ids are not all checksum-valid.
 #[test]
 fn an_intact_slot_is_legacy_only_when_a_coherent_head_leads_a_stale_tail() {
     let storage = vec![0x0E; PKMN_STORAGE_PAYLOAD_LEN];
@@ -643,11 +636,7 @@ fn an_intact_slot_is_legacy_only_when_a_coherent_head_leads_a_stale_tail() {
     assert!(!scan.legacy, "(c)");
 }
 
-/// The same head with ids 1 and 2 exchanged, over the same complete tail,
-/// stays `Ok` (all 14 ids validate, which is upstream's own rule) but is no
-/// longer classified legacy: the rotation rule removes the head's claim to
-/// be a generation led by its own counter. This is the residual the rule
-/// leaves, pinned as it is rather than left untested.
+/// The residual the rotation rule leaves: upstream's all-14-ids rule keeps the slot `Ok`.
 #[test]
 fn an_exchanged_id_head_over_a_complete_tail_is_ok_but_not_legacy() {
     let storage = vec![0x0E; PKMN_STORAGE_PAYLOAD_LEN];
