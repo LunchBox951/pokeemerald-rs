@@ -6,11 +6,13 @@
 //! ineffective hits therefore consume a discarded draw, while a certain
 //! effect on a successful hit consumes none.
 //!
-//! Struggle is the explicit move exception outside [`SECONDARY_TRAMPOLINES`].
-//! Its full recoil script prepares a certain user-side effect
-//! (`pokeemerald/data/battle_scripts_1.s:897-898`). Effect application is not
-//! implemented, so an effect that would apply fails closed after consuming
-//! exactly the draw Emerald consumes.
+//! Take Down and Submission share Struggle's recoil script, which prepares a
+//! certain user-side effect (`pokeemerald/data/battle_scripts_1.s:897-898`).
+//! An effective hit returns [`SecondaryApplication::Recoil`] without a draw;
+//! the caller applies it. Struggle stays the explicit move exception:
+//! [`resolve_hit`](crate::hit::resolve_hit) never reaches this module for it,
+//! and a direct call still fails closed after consuming exactly the draw
+//! Emerald consumes.
 //!
 //! [`EFFECT_POISON_HIT`] (`battle_script_commands.c:2299-2340`),
 //! [`EFFECT_CONFUSE_HIT`] (the `status2` `MOVE_EFFECT_CONFUSION` case,
@@ -51,8 +53,8 @@ pub const EFFECT_CONFUSE_HIT: MoveEffect = MoveEffect::CONFUSE_HIT;
 /// byte but stays unported with the rest of the trampolines.
 pub const EFFECT_THAW_HIT: MoveEffect = MoveEffect::THAW_HIT;
 
-/// Metadata for a damaging move-effect script ending in `setmoveeffect`
-/// followed immediately by `goto BattleScript_EffectHit`.
+/// Metadata for a damaging move-effect script that prepares one
+/// `setmoveeffect` and then enters `BattleScript_EffectHit`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Trampoline {
     /// The damaging move effect that uses the trampoline.
@@ -103,7 +105,7 @@ const fn certain_on_user(effect: MoveEffect, move_effect: &'static str) -> Tramp
 
 /// The complete sorted set of damaging move effects with a [`Trampoline`]
 /// script suffix.
-pub const SECONDARY_TRAMPOLINES: [Trampoline; 31] = [
+pub const SECONDARY_TRAMPOLINES: [Trampoline; 32] = [
     chance_on_target(EFFECT_POISON_HIT, "MOVE_EFFECT_POISON"),
     chance_on_target(MoveEffect::BURN_HIT, "MOVE_EFFECT_BURN"),
     chance_on_target(MoveEffect::FREEZE_HIT, "MOVE_EFFECT_FREEZE"),
@@ -112,6 +114,7 @@ pub const SECONDARY_TRAMPOLINES: [Trampoline; 31] = [
     chance_on_target(MoveEffect::PAY_DAY, "MOVE_EFFECT_PAYDAY"),
     chance_on_target(MoveEffect::TRI_ATTACK, "MOVE_EFFECT_TRI_ATTACK"),
     chance_on_target(MoveEffect::TRAP, "MOVE_EFFECT_WRAP"),
+    certain_on_user(MoveEffect::RECOIL, "MOVE_EFFECT_RECOIL_25"),
     chance_on_target(EFFECT_ATTACK_DOWN_HIT, "MOVE_EFFECT_ATK_MINUS_1"),
     chance_on_target(EFFECT_DEFENSE_DOWN_HIT, "MOVE_EFFECT_DEF_MINUS_1"),
     chance_on_target(EFFECT_SPEED_DOWN_HIT, "MOVE_EFFECT_SPD_MINUS_1"),
@@ -157,6 +160,13 @@ pub fn is_secondary_effect(effect: MoveEffect) -> bool {
 #[must_use]
 pub fn is_poison_hit_effect(effect: MoveEffect) -> bool {
     effect == EFFECT_POISON_HIT
+}
+
+/// Returns whether `effect` is `EFFECT_RECOIL`, the [`SECONDARY_TRAMPOLINES`]
+/// entry shared by Take Down, Submission and Struggle.
+#[must_use]
+pub fn is_recoil_effect(effect: MoveEffect) -> bool {
+    effect == MoveEffect::RECOIL
 }
 
 /// Returns whether `effect` is [`EFFECT_CONFUSE_HIT`], the other
@@ -670,6 +680,14 @@ pub enum SecondaryApplication {
     /// Dust never reach this point; Hyper Cutter guards Attack only, so it
     /// does not stop this drop (`battle_script_commands.c:6987-7037`).
     SpecialAttackDown,
+    /// The caller must apply a quarter of the HP the target lost, floored to
+    /// one, to the attacker unless its Rock Head prevents it
+    /// (`battle_script_commands.c:2636`-`:2642`;
+    /// `data/battle_scripts_1.s:3938`-`:3949`). It is the certain effect of
+    /// an effective hit, so no chance draw was spent, and it applies even
+    /// when the target fainted: the attacker, not the target, is the effect's
+    /// battler (`battle_script_commands.c:2240`-`:2264`).
+    Recoil,
     /// The caller must lower the defender's Defense stage by one, subject to
     /// the same post-damage faint check and silent stage floor as
     /// [`SecondaryApplication::SpeedDown`]. Clear Body, White Smoke and Shield
@@ -695,7 +713,8 @@ impl SecondaryApplication {
 ///
 /// A certain effect on a successful hit skips the draw. Every other path
 /// spends one draw, even when the hit had no effect or the move has no
-/// modeled trampoline.
+/// modeled trampoline. A successful Take Down or Submission hit returns
+/// [`SecondaryApplication::Recoil`], to be applied to the attacker.
 ///
 /// # Errors
 ///
@@ -704,8 +723,8 @@ impl SecondaryApplication {
 /// trampoline effect other than [`EFFECT_POISON_HIT`], [`EFFECT_CONFUSE_HIT`],
 /// [`EFFECT_SPEED_DOWN_HIT`], [`EFFECT_ACCURACY_DOWN_HIT`],
 /// [`EFFECT_ATTACK_DOWN_HIT`], [`EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
-/// [`EFFECT_DEFENSE_DOWN_HIT`], [`EFFECT_THAW_HIT`], [`MoveEffect::FLINCH_HIT`]
-/// or [`MoveEffect::FLINCH_MINIMIZE_HIT`], or
+/// [`EFFECT_DEFENSE_DOWN_HIT`], [`EFFECT_THAW_HIT`], [`MoveEffect::FLINCH_HIT`],
+/// [`MoveEffect::FLINCH_MINIMIZE_HIT`] or `EFFECT_RECOIL`, or
 /// Struggle's certain recoil effect, would apply,
 /// or [`BattleError::UnsupportedMoveType`] for an [`EFFECT_POISON_HIT`] move
 /// whose type cannot participate in battle calculations; either way, any
@@ -724,6 +743,9 @@ pub fn spend_effect_chance_draw(
     let modeled_effect_is_certain = is_struggle || trampoline.is_some_and(|effect| effect.certain);
 
     if hit_had_effect && modeled_effect_is_certain {
+        if !is_struggle && is_recoil_effect(mv.effect) {
+            return Ok(SecondaryApplication::Recoil);
+        }
         return Err(BattleError::UnportedSecondaryEffect(move_id));
     }
 

@@ -251,14 +251,14 @@ fn admission_is_flag_aware() {
             "{move_id:?}"
         );
     }
-    assert_eq!(
-        ensure_scoreable(
-            &dex,
-            MoveId::SLASH,
-            only_cbm.union(AiFlags::CHECK_VIABILITY)
-        ),
-        Err(BattleError::UnscoreableMoveEffect(MoveId::SLASH))
-    );
+    // `AI_CV_HighCrit`, `AI_CV_SpeedDownFromChance` and `AI_CV_VitalThrow` are ported too.
+    for move_id in [MoveId::SLASH, MoveId::MUD_SHOT, MoveId::VITAL_THROW] {
+        assert_eq!(
+            ensure_scoreable(&dex, move_id, only_cbm.union(AiFlags::CHECK_VIABILITY)),
+            Ok(()),
+            "{move_id:?}"
+        );
+    }
     // `AI_CV_Absorb` is ported, so a draining move passes `CHECK_VIABILITY`.
     assert_eq!(
         ensure_scoreable(
@@ -320,7 +320,8 @@ fn admission_is_flag_aware() {
 
 #[test]
 fn chooser_refuses_an_unported_branch_before_any_draw() {
-    let enemy = mon(TREECKO, &[MoveId::SLASH, MoveId::POUND]);
+    // `AI_CV_Confuse` (`data/battle_ai_scripts.s:687`) is not ported.
+    let enemy = mon(TREECKO, &[MoveId::SUPERSONIC, MoveId::POUND]);
     let player = mon(MUDKIP, &[MoveId::POUND]);
     let mut rng = draws();
     let refused = choose_trainer_action(
@@ -333,7 +334,7 @@ fn chooser_refuses_an_unported_branch_before_any_draw() {
     );
     assert_eq!(
         refused,
-        Err(BattleError::UnscoreableMoveEffect(MoveId::SLASH))
+        Err(BattleError::UnscoreableMoveEffect(MoveId::SUPERSONIC))
     );
     assert_eq!(rng.draws(), 0);
 }

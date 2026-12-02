@@ -1,9 +1,14 @@
 //! Field-script specials that read party state.
 //!
-//! Two pure predicates are modelled here: the friendship classifier and the
-//! starter-in-party membership check. Choosing the lead Pokemon, resolving the
-//! starter, decoding and counting the party, dispatching the special and
-//! branching on its result belong to callers.
+//! Three pure predicates are modelled here: the friendship classifier, the
+//! starter-in-party membership check and the effort-value maxed-out predicate.
+//! Choosing the lead Pokemon, resolving the starter, decoding and counting the
+//! party, dispatching the special and branching on its result belong to
+//! callers.
+
+mod effort;
+
+pub use effort::evs_are_maxed_out;
 
 /// Friendship category returned by upstream's `GetLeadMonFriendshipScore`
 /// (`src/field_specials.c:949-966`).
