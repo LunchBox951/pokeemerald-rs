@@ -44,6 +44,7 @@
 //! | [`leech_seed`] | `BattleScript_EffectLeechSeed` ([`leech_seed::is_leech_seed_effect`]) |
 //! | [`rollout`] | `BattleScript_EffectRollout` ([`rollout::is_rollout_effect`]) |
 //! | [`flail`] | `BattleScript_EffectFlail` ([`flail::is_flail_effect`]) |
+//! | [`eruption`] | `BattleScript_EffectEruption` ([`eruption::is_eruption_effect`]) |
 //! | `battle::execute::tickle` | `BattleScript_EffectTickle` |
 //! | `battle::execute::yawn` | `BattleScript_EffectYawn` |
 //! | `battle::execute::restore_hp` | `BattleScript_EffectRestoreHp` |
@@ -299,6 +300,7 @@ pub mod defense_curl;
 pub mod dex;
 pub mod drain;
 pub mod error;
+pub mod eruption;
 pub mod escape;
 pub mod exp;
 pub mod fixed_damage;
@@ -349,6 +351,7 @@ pub use defense_curl::{
 pub use dex::Dex;
 pub use drain::{drain_amount, is_drain_effect, resolve_drain, DrainOutcome};
 pub use error::BattleError;
+pub use eruption::{eruption_power, is_eruption_effect, EFFECT_ERUPTION};
 pub use exp::{trainer_faint_exp, wild_faint_exp};
 pub use fixed_damage::{is_fixed_damage_effect, resolve_fixed_damage_move, FixedDamage};
 pub use flag_move::{is_flag_move_effect, resolve_flag_move, FlagMoveOutcome};
