@@ -14,7 +14,8 @@
 //! and a direct call still fails closed after consuming exactly the draw
 //! Emerald consumes.
 //!
-//! [`EFFECT_POISON_HIT`] (`battle_script_commands.c:2299-2340`),
+//! [`EFFECT_POISON_HIT`] and [`MoveEffect::POISON_TAIL`]
+//! (`battle_script_commands.c:2299-2340`),
 //! [`EFFECT_CONFUSE_HIT`] (the `status2` `MOVE_EFFECT_CONFUSION` case,
 //! `:2528-2544`), [`EFFECT_SPEED_DOWN_HIT`] (the `MOVE_EFFECT_SPD_MINUS_1`
 //! case, `:2666-2683`), [`EFFECT_ACCURACY_DOWN_HIT`] (its
@@ -155,11 +156,16 @@ pub fn is_secondary_effect(effect: MoveEffect) -> bool {
     trampoline_for_effect(effect).is_some()
 }
 
-/// Returns whether `effect` is [`EFFECT_POISON_HIT`], one of the two
-/// [`SECONDARY_TRAMPOLINES`] entries [`spend_effect_chance_draw`] resolves.
+/// Returns whether `effect` is [`EFFECT_POISON_HIT`] or
+/// [`MoveEffect::POISON_TAIL`], the [`SECONDARY_TRAMPOLINES`] entries
+/// [`spend_effect_chance_draw`] resolves as `MOVE_EFFECT_POISON`.
+///
+/// Both use `BattleScript_EffectPoisonHit`
+/// (`data/battle_scripts_1.s:23`, `:230`, `:319-321`). Poison Tail keeps its own
+/// effect, which `crate::critical` reads for its extra critical stage.
 #[must_use]
 pub fn is_poison_hit_effect(effect: MoveEffect) -> bool {
-    effect == EFFECT_POISON_HIT
+    effect == EFFECT_POISON_HIT || effect == MoveEffect::POISON_TAIL
 }
 
 /// Returns whether `effect` is `EFFECT_RECOIL`, the [`SECONDARY_TRAMPOLINES`]
@@ -169,7 +175,7 @@ pub fn is_recoil_effect(effect: MoveEffect) -> bool {
     effect == MoveEffect::RECOIL
 }
 
-/// Returns whether `effect` is [`EFFECT_CONFUSE_HIT`], the other
+/// Returns whether `effect` is [`EFFECT_CONFUSE_HIT`], a
 /// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves.
 #[must_use]
 pub fn is_confuse_hit_effect(effect: MoveEffect) -> bool {
@@ -285,7 +291,7 @@ pub fn is_accuracy_down_hit_effect(effect: MoveEffect) -> bool {
     effect == EFFECT_ACCURACY_DOWN_HIT
 }
 
-/// Returns whether `effect` is [`EFFECT_THAW_HIT`], the fifth
+/// Returns whether `effect` is [`EFFECT_THAW_HIT`], a
 /// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves.
 /// `EFFECT_BURN_HIT` and Blaze Kick share its symbolic `MOVE_EFFECT_BURN`
 /// byte but stay unported.
@@ -490,7 +496,8 @@ fn confuse_hit_could_ever_land(defender: &BattlePokemon) -> bool {
     defender.ability() != AbilityId::OWN_TEMPO && defender.ability() != AbilityId::SHIELD_DUST
 }
 
-/// Rejects an [`EFFECT_POISON_HIT`] move when landing the status would
+/// Rejects an [`EFFECT_POISON_HIT`] or [`MoveEffect::POISON_TAIL`] move when
+/// landing the status would
 /// activate an unsupported ability interaction.
 ///
 /// A no-op whenever the poison guards already refuse the target. Upstream's
@@ -720,14 +727,15 @@ impl SecondaryApplication {
 ///
 /// Returns [`BattleError::UnknownMove`] before drawing when `move_id` is not
 /// in `dex`. Returns [`BattleError::UnportedSecondaryEffect`] when a modeled
-/// trampoline effect other than [`EFFECT_POISON_HIT`], [`EFFECT_CONFUSE_HIT`],
+/// trampoline effect other than [`EFFECT_POISON_HIT`], [`MoveEffect::POISON_TAIL`],
+/// [`EFFECT_CONFUSE_HIT`],
 /// [`EFFECT_SPEED_DOWN_HIT`], [`EFFECT_ACCURACY_DOWN_HIT`],
 /// [`EFFECT_ATTACK_DOWN_HIT`], [`EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
 /// [`EFFECT_DEFENSE_DOWN_HIT`], [`EFFECT_THAW_HIT`], [`MoveEffect::FLINCH_HIT`],
 /// [`MoveEffect::FLINCH_MINIMIZE_HIT`] or `EFFECT_RECOIL`, or
 /// Struggle's certain recoil effect, would apply,
-/// or [`BattleError::UnsupportedMoveType`] for an [`EFFECT_POISON_HIT`] move
-/// whose type cannot participate in battle calculations; either way, any
+/// or [`BattleError::UnsupportedMoveType`] for an [`EFFECT_POISON_HIT`] or
+/// [`MoveEffect::POISON_TAIL`] move whose type cannot participate in battle calculations; either way, any
 /// required chance draw has already been consumed.
 pub fn spend_effect_chance_draw(
     dex: &Dex,
