@@ -34990,6 +34990,26 @@
       "status": "pending"
     },
     "src/pokeblock_feed.c": {
+      "artifacts": {
+        "AFFINE_NONE": {
+          "reason": "src/pokeblock_feed.c:43-54. Modelled: AFFINE_NONE through AFFINE_TURN_UP_HIGH (0 to 6) as pub u8 consts and NUM_MON_AFFINES (10, the flipped-variant offset) as a pub const; ids stored in the table are always below it. Pinned by affine_ids_follow_the_enum_order and stored_affine_ids_are_unflipped_bases. NOT modelled: AFFINE_UNUSED_1 to AFFINE_UNUSED_3 (7 to 9), the affine command programs they select (sAffineAnims_Mon) and the flip decision. src/pokeblock_feed.c stays pending.",
+          "rust_target": "crates/assets/src/pokeblock_feed_natures.rs",
+          "spec": "S-4",
+          "status": "stubbed"
+        },
+        "ANIM_HARDY": {
+          "reason": "src/pokeblock_feed.c:62-86. The 25 per-nature ANIM_* offset macros (ANIM_HARDY = 0, each later one the previous plus a delta, ANIM_QUIRKY = 53) resolved to numeric start offsets inside the nature_feed_anim table, not exposed as separate constants. Pinned by the motion_offsets_follow_the_anim_macro_chain delta-chain test. src/pokeblock_feed.c stays pending.",
+          "rust_target": "crates/assets/src/pokeblock_feed_natures.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sNatureToMonPokeblockAnim": {
+          "reason": "src/pokeblock_feed.c:144-171. sNatureToMonPokeblockAnim (25 natures by two u8: start offset into the feeding motion data, base affine id) transcribed as a [NatureFeedAnim; 25] table read by Gen III numeric nature id through nature_feed_anim, with UnknownNature rejecting ids >= 25 (NUM_NATURES, include/constants/pokemon.h:72). The assets crate does not depend on battle::Nature; callers pass Nature::id(). Offsets are resolved from the ANIM_* macros and are not nature indexes (0 to 53). The stored affine id is the unflipped base; the +NUM_MON_AFFINES flip at :1040-1045 is not stored. Consumers at :994-1009 and :1012-1045. Pinned by the full (offset, affine) list for ids 0-24 and an independent delta-chain check. NOT modelled: sMonPokeblockAnims motion stages, the affine command programs, sprites, feeding execution, flip selection; src/pokeblock_feed.c stays pending.",
+          "rust_target": "crates/assets/src/pokeblock_feed_natures.rs",
+          "spec": "S-4",
+          "status": "ported"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
