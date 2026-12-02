@@ -222,7 +222,7 @@ fn the_replacement_wording_follows_the_opponents_health_at_the_send_out() {
             player: battler("SHUCKLE"),
             opponent: battler("TREECKO"),
             trainer: None,
-            hp_scale: 0,
+            hp_scale: 3,
         };
         let mut sequence = BattleSequence::begin(
             pack,
@@ -246,7 +246,12 @@ fn the_replacement_wording_follows_the_opponents_health_at_the_send_out() {
             "poison dropped the opponent below 70%"
         );
         assert!(at_send_out * 100 / max >= 70);
-        sequence.print_steps(&battle, &events).unwrap();
+        let steps = sequence.print_steps(&battle, &events).unwrap();
+        assert!(
+            steps.iter().any(|step| step.request.template
+                == crate::battle_narration::TemplateId::Special("sText_GoPkmn2")),
+            "the replacement's send-out prints \"Go!\""
+        );
         assert_eq!(
             sequence.scene().hp_scale,
             0,
