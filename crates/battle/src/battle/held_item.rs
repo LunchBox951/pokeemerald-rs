@@ -2,26 +2,27 @@
 //!
 //! A held item rides on its [`BattlePokemon`] from construction onward. Every
 //! effect upstream hangs off it lives in `ItemBattleEffects` and the damage,
-//! turn-order and experience consumers (`src/battle_util.c:3260-3340`). This
-//! engine ports only Oran Berry's end-turn heal ([`Battle::apply_held_item_residual`]),
-//! so a battle admits an item that has no effect to ignore, and Oran Berry. The
-//! Cleanse Tag is the one named exception to the hold-effect screen: its
-//! `HOLD_EFFECT_REPEL` is read only by the field's encounter-rate roll
-//! (`ApplyCleanseTagEncounterRateMod`, `src/wild_encounter.c:961-967`), and no
-//! battle code consumes it, so its holder fights and keeps the item.
+//! turn-order and experience consumers (`src/battle_util.c:3260-3340`), each
+//! keyed on the item's hold effect and parameter, not on its id. This engine
+//! ports only the `HOLD_EFFECT_RESTORE_HP` end-turn heal
+//! ([`Battle::apply_held_item_residual`], [`restore_hp_heal`]), so a battle
+//! admits an item that has no effect to ignore, and the one `RESTORE_HP` item
+//! named in [`PORTED_RESTORE_HP_ITEMS`]. [`HoldEffect::REPEL`] is also
+//! admitted: only the Cleanse Tag carries it, and no battle code consumes it
+//! (the field's encounter-rate roll tests the Cleanse Tag's id,
+//! `ApplyCleanseTagEncounterRateMod`, `src/wild_encounter.c:961-967`), so its
+//! holder fights and keeps the item.
 //!
 //! The screen keys on the extracted [`HoldEffect`], not on the item's bag
-//! behaviour. Anything with a nonzero effect except Oran Berry and the Cleanse
-//! Tag is refused,
-//! which includes the other berries, the herbs and the type-boosting items
-//! trainers hold, and also the few effects that happen never to reach a
-//! battle: a refusal of those costs a trainer fight, a silent admission of an
-//! unported effect costs correctness. A trainer's bag is a separate boundary
-//! ([`ensure_trainer_bag_unused`]).
+//! behaviour. Any other nonzero effect is refused, which includes the other
+//! berries, the herbs and the type-boosting items trainers hold, and also the
+//! few effects that happen never to reach a battle: a refusal of those costs a
+//! trainer fight, a silent admission of an unported effect costs correctness.
+//! A trainer's bag is a separate boundary ([`ensure_trainer_bag_unused`]).
 //!
 //! Enigma Berry carries [`HoldEffect::NONE`] in the static table, but upstream
-//! reads its effect from the save block (`battle_util.c:3266-3287`), so it is
-//! refused by name.
+//! reads its effect from the save block (`battle_util.c:3266-3287`) and tests
+//! its item id, so it is refused by id.
 
 use assets::items::{HoldEffect, ItemId, ItemTable};
 
@@ -30,22 +31,31 @@ use crate::pokemon::BattlePokemon;
 
 use super::{Battle, BattleEvent};
 
+/// The `HOLD_EFFECT_RESTORE_HP` items whose end-turn heal this engine admits.
+///
+/// This is the admission boundary, not effect dispatch: the heal itself is
+/// keyed on the hold effect and parameter ([`restore_hp_heal`]), and the other
+/// `RESTORE_HP` rows (Sitrus Berry, Berry Juice) stay refused.
+const PORTED_RESTORE_HP_ITEMS: [ItemId; 1] = [ItemId::ORAN_BERRY];
+
 /// Refuses an item whose in-battle effect this engine would silently drop.
 ///
 /// # Errors
 ///
 /// Returns [`BattleError::UnsupportedHeldItem`] for an item outside the item
-/// table, Enigma Berry, or any item with a nonzero hold effect other than
-/// Oran Berry and the Cleanse Tag, which has no battle effect upstream.
+/// table, Enigma Berry, or any item whose hold effect is neither none, the
+/// Cleanse Tag's battle-inert `REPEL`, nor a `RESTORE_HP` item in
+/// [`PORTED_RESTORE_HP_ITEMS`].
 pub fn ensure_held_item_playable(item: ItemId) -> Result<(), BattleError> {
-    if item == ItemId::NONE || item == ItemId::ORAN_BERRY || item == ItemId::CLEANSE_TAG {
-        return Ok(());
-    }
-    let effect_free = item != ItemId::ENIGMA_BERRY
+    let playable = item != ItemId::ENIGMA_BERRY
         && ItemTable::new()
             .get(item)
-            .is_ok_and(|data| data.hold_effect == HoldEffect::NONE);
-    if effect_free {
+            .is_ok_and(|data| match data.hold_effect {
+                HoldEffect::NONE | HoldEffect::REPEL => true,
+                HoldEffect::RESTORE_HP => PORTED_RESTORE_HP_ITEMS.contains(&item),
+                _ => false,
+            });
+    if playable {
         Ok(())
     } else {
         Err(BattleError::UnsupportedHeldItem(item))
@@ -53,15 +63,27 @@ pub fn ensure_held_item_playable(item: ItemId) -> Result<(), BattleError> {
 }
 
 /// `HOLD_EFFECT_RESTORE_HP`'s `ITEMEFFECT_NORMAL` case for the end-turn item
-/// pass: the HP `item` restores to a living holder at or below half its max
-/// HP, its param capped at the HP the holder is missing
-/// (`src/battle_util.c:3331`-`:3346`). `None` when the item does not trigger.
-fn end_turn_heal(item: ItemId, current_hp: u32, max_hp: u32) -> Option<u32> {
-    if item != ItemId::ORAN_BERRY || current_hp == 0 || current_hp > max_hp / 2 {
+/// pass: the HP a holder of `effect` and `param` restores when it is alive and
+/// at or below half its max HP, `param` capped at the HP the holder is missing
+/// (`src/battle_util.c:3331`-`:3346`). `None` when the effect does not
+/// trigger. It knows nothing of item ids or admission.
+fn restore_hp_heal(effect: HoldEffect, param: u8, current_hp: u32, max_hp: u32) -> Option<u32> {
+    if effect != HoldEffect::RESTORE_HP || current_hp == 0 || current_hp > max_hp / 2 {
         return None;
     }
-    let param = ItemTable::new().get(item).ok()?.hold_effect_param;
     Some(u32::from(param).min(max_hp - current_hp))
+}
+
+/// The end-turn heal for a holder of `item`: its hold effect and parameter
+/// come from the item table, and only an item in [`PORTED_RESTORE_HP_ITEMS`]
+/// is considered. `None` when the item does not trigger.
+fn end_turn_heal(item: ItemId, current_hp: u32, max_hp: u32) -> Option<u32> {
+    if !PORTED_RESTORE_HP_ITEMS.contains(&item) {
+        return None;
+    }
+    let table = ItemTable::new();
+    let data = table.get(item).ok()?;
+    restore_hp_heal(data.hold_effect, data.hold_effect_param, current_hp, max_hp)
 }
 
 impl Battle {
@@ -272,6 +294,73 @@ mod tests {
         assert_eq!(end_turn_heal(oran, 1, 1), None, "half of one is zero");
         assert_eq!(end_turn_heal(ItemId::NONE, 1, 100), None);
         assert_eq!(end_turn_heal(ItemId::SITRUS_BERRY, 1, 100), None);
+    }
+
+    #[test]
+    fn restore_hp_heal_uses_the_supplied_parameter() {
+        for param in [10_u8, 20, 30] {
+            assert_eq!(
+                restore_hp_heal(HoldEffect::RESTORE_HP, param, 1, 100),
+                Some(u32::from(param))
+            );
+        }
+        assert_eq!(restore_hp_heal(HoldEffect::RESTORE_HP, 30, 80, 100), None);
+        assert_eq!(
+            restore_hp_heal(HoldEffect::RESTORE_HP, 30, 45, 100),
+            Some(30)
+        );
+        assert_eq!(
+            restore_hp_heal(HoldEffect::RESTORE_HP, 30, 25, 50),
+            Some(25),
+            "the heal is capped at the missing HP"
+        );
+    }
+
+    #[test]
+    fn other_effects_do_not_restore_hp_even_with_a_healing_parameter() {
+        for effect in [HoldEffect::NONE, HoldEffect::REPEL, HoldEffect::LEFTOVERS] {
+            assert_eq!(restore_hp_heal(effect, 30, 1, 100), None, "{effect:?}");
+        }
+    }
+
+    #[test]
+    fn the_heal_amount_comes_from_the_items_table_parameter() {
+        let table = ItemTable::new();
+        for (item, param) in [
+            (ItemId::ORAN_BERRY, 10_u8),
+            (ItemId::SITRUS_BERRY, 30),
+            (ItemId::BERRY_JUICE, 20),
+        ] {
+            let data = table.get(item).unwrap();
+            assert_eq!(data.hold_effect, HoldEffect::RESTORE_HP, "{item:?}");
+            assert_eq!(data.hold_effect_param, param, "{item:?}");
+            assert_eq!(
+                restore_hp_heal(data.hold_effect, data.hold_effect_param, 1, 100),
+                Some(u32::from(param)),
+                "{item:?}"
+            );
+        }
+        assert_eq!(end_turn_heal(ItemId::ORAN_BERRY, 1, 100), Some(10));
+        assert_eq!(end_turn_heal(ItemId::BERRY_JUICE, 1, 100), None);
+    }
+
+    /// Keying admission on the hold effect must not widen it: the playable set
+    /// over the whole table is the effect-free rows (less Enigma Berry), Oran
+    /// Berry and the Cleanse Tag, computed here without the production lists.
+    #[test]
+    fn the_playable_set_over_the_whole_table_is_unchanged() {
+        let table = ItemTable::new();
+        for (index, data) in table.iter().enumerate() {
+            let item = ItemId(u16::try_from(index).unwrap());
+            let expected = (data.hold_effect == HoldEffect::NONE && item != ItemId::ENIGMA_BERRY)
+                || item == ItemId::ORAN_BERRY
+                || item == ItemId::CLEANSE_TAG;
+            assert_eq!(
+                ensure_held_item_playable(item).is_ok(),
+                expected,
+                "{item:?}"
+            );
+        }
     }
 
     #[test]
