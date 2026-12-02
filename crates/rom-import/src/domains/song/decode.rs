@@ -10,7 +10,7 @@ const DECODE_LIMIT: usize = 1 << 20;
 
 // MPlayMain, ply_note, and ply_patt/ply_pend carry these fields across
 // command-pointer changes (pokeemerald/src/m4a_1.s:832-884,1232-1244,1556-1574).
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Context {
     pub(super) at: usize,
     pub(super) running_status: Option<u8>,
@@ -19,25 +19,27 @@ pub(super) struct Context {
     pub(super) patterns: Vec<usize>,
 }
 
-impl Clone for Context {
-    fn clone(&self) -> Self {
-        #[cfg(test)]
-        tests::CONTEXT_CLONES.with(|clones| clones.set(clones.get() + 1));
-        Self {
-            at: self.at,
-            running_status: self.running_status,
-            key: self.key,
-            velocity: self.velocity,
-            patterns: self.patterns.clone(),
-        }
-    }
-}
-
 /// Contexts already decoded, each mapped to the event index it starts at.
 #[derive(Default)]
 struct Visited {
     starts: BTreeMap<Context, usize>,
     tail_inserts: Vec<Context>,
+    #[cfg(test)]
+    entries_cloned: std::cell::Cell<usize>,
+}
+
+/// Counts the entries a whole-map copy duplicates, which the journal exists to avoid.
+#[cfg(test)]
+impl Clone for Visited {
+    fn clone(&self) -> Self {
+        self.entries_cloned
+            .set(self.entries_cloned.get() + self.starts.len());
+        Self {
+            starts: self.starts.clone(),
+            tail_inserts: self.tail_inserts.clone(),
+            entries_cloned: self.entries_cloned.clone(),
+        }
+    }
 }
 
 impl Visited {
@@ -413,25 +415,27 @@ mod tests {
         bytes
     }
 
-    thread_local! {
-        pub(super) static CONTEXT_CLONES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    }
-
-    fn contexts_cloned(blocks: u32) -> usize {
-        let bytes = goto_tails(blocks);
-        let before = CONTEXT_CLONES.with(std::cell::Cell::get);
-        let events = decode(&bytes, DECODE_LIMIT).unwrap();
+    fn entries_cloned(blocks: u32) -> usize {
+        let (events, visited) = decode_visiting(
+            &RomReader::new(&goto_tails(blocks)),
+            "audio/song/tails",
+            0,
+            GbaPtr::at(ROM_BASE),
+            DECODE_LIMIT,
+        )
+        .unwrap();
         assert!(events.len() > blocks as usize);
-        CONTEXT_CLONES.with(std::cell::Cell::get) - before
+        visited.entries_cloned.get()
     }
 
     #[test]
-    fn contexts_cloned_grow_linearly_with_goto_tails() {
-        let small = contexts_cloned(200);
-        let large = contexts_cloned(1_600);
-        assert!(
-            large <= small * 10,
-            "8x the tails cloned {large} contexts against {small}"
-        );
+    fn goto_tails_copy_no_more_entries_than_they_add() {
+        for blocks in [200, 1_600] {
+            let cloned = entries_cloned(blocks);
+            assert!(
+                cloned <= blocks as usize,
+                "{blocks} tails cloned {cloned} visited entries"
+            );
+        }
     }
 }
