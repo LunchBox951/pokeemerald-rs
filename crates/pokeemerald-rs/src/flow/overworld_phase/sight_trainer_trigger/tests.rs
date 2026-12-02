@@ -389,6 +389,8 @@ fn rhetts_real_party_constructs_and_plays_to_a_win() {
 /// the real party spend its whole moveset.
 #[test]
 fn marcoss_sonic_boom_and_petes_constrict_land_in_a_long_fight() {
+    /// The longest real fight here takes 34 turns.
+    const LONG_FIGHT_TURN_LIMIT: usize = 200;
     let cases = [
         (MARCOS, assets::MoveId::SONIC_BOOM),
         (PETE, assets::MoveId::CONSTRICT),
@@ -407,7 +409,13 @@ fn marcoss_sonic_boom_and_petes_constrict_land_in_a_long_fight() {
         let mut battle = npc_trainer_battle::start_npc_trainer_battle(lead, trainer, &mut rng)
             .expect("the party must construct");
         let mut used = false;
+        let mut turns = 0;
         while battle.outcome().is_none() {
+            assert!(
+                turns < LONG_FIGHT_TURN_LIMIT,
+                "{trainer:?} fight still running after {turns} turns"
+            );
+            turns += 1;
             let events =
                 crate::flow::first_usable_move::take_first_usable_move_turn(&mut battle, &mut rng)
                     .expect("every turn executes");
