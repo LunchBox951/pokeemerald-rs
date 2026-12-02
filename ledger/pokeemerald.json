@@ -36135,7 +36135,7 @@
           "status": "rewritten"
         },
         "StringExpandPlaceholders": {
-          "reason": "Recursive placeholder expansion over the decoded Token stream, with EXT_CTRL_CODE_BEGIN sub-codes (and their already-grouped argument bytes) passed through unmolested, as expand_placeholders / PlaceholderResolver.",
+          "reason": "Recursive placeholder expansion over the decoded Token stream, with EXT_CTRL_CODE_BEGIN sub-codes (and their already-grouped argument bytes) passed through unmolested, as expand_placeholders / PlaceholderResolver.  Port-only addition: a shared 16384-token budget over all replacement tokens in one expansion returns FormatError::PlaceholderExpansionLimit; upstream writes unchecked into fixed destination buffers.",
           "rust_target": "crates/engine/src/text/format.rs",
           "spec": "S-5",
           "status": "rewritten"
