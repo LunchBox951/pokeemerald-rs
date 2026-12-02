@@ -56,10 +56,16 @@ pub fn flail_power(hp: u32, max_hp: u32) -> u8 {
 
 /// `GetScaledHPFraction` at [`HP_FRACTION_SCALE`] (`src/battle_interface.c:2517`-
 /// `:2525`): the truncated share of `max_hp`, never zero while HP remains.
+///
+/// The product is widened to `u64` because `hp * 48` overflows `u32` for any
+/// `hp` above `u32::MAX / 48`, and a capped product would understate the
+/// fraction. A fraction above the scale needs `hp > max_hp`; it saturates at
+/// `u32::MAX` rather than wrapping when `max_hp` is 1.
 fn scaled_hp_fraction(hp: u32, max_hp: u32) -> u32 {
-    let fraction = (hp.saturating_mul(HP_FRACTION_SCALE))
-        .checked_div(max_hp)
-        .unwrap_or(0);
+    let scaled = u64::from(hp) * u64::from(HP_FRACTION_SCALE);
+    let fraction = scaled
+        .checked_div(u64::from(max_hp))
+        .map_or(0, |quotient| u32::try_from(quotient).unwrap_or(u32::MAX));
     if fraction == 0 && hp > 0 {
         1
     } else {
