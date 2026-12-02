@@ -259,7 +259,8 @@ impl SceneSprites {
     }
 
     /// Lists the player first, then NPCs in `objects` order, then the tall-grass
-    /// effects, and orders by OBJ priority and y-derived subpriority
+    /// effects (each effect's overlap scan runs in object-slot order instead,
+    /// [`grass_depth_objects`]), and orders by OBJ priority and y-derived subpriority
     /// ([`npc::SpriteOrder`]); a tie in every sort key keeps the order of the
     /// previous call, and sprites new together tie in this listing order.
     /// `objects` supplies tile, facing, and the retained elevation that sets
@@ -290,16 +291,7 @@ impl SceneSprites {
             event_data,
         ));
         if let Some(first_tile) = self.grass_base_tile {
-            let depth_objects: Vec<DepthObject> = sprites
-                .iter()
-                .map(|sprite| DepthObject {
-                    left: i32::from(sprite.left()),
-                    top: signed_screen_y(sprite.top()),
-                    width: i32::from(sprite.width()),
-                    height: i32::from(sprite.height()),
-                    subpriority: sprite.parent_subpriority(),
-                })
-                .collect();
+            let depth_objects = grass_depth_objects(&sprites, objects);
             sprites.extend(
                 grass
                     .oam_entries(player, first_tile, &depth_objects)
@@ -324,6 +316,43 @@ impl SceneSprites {
     pub(super) const fn bindings(&self) -> &HashMap<&'static str, SpriteBinding> {
         &self.bindings
     }
+}
+
+/// The objects an effect's depth is compared against, in the order upstream's scan reaches them
+/// (`UpdateGrassFieldEffectSubpriority`, `field_effect_helpers.c:1667-1688`): `gObjectEvents` slot
+/// order, the player's avatar at slot zero, whatever order the sprites are listed in. A slot is
+/// the lowest one free at admission, so it follows neither declaration order nor draw order once
+/// an object is admitted late, reuses a freed slot, or is carried across a connection
+/// ([`engine::overworld::object_event::LiveObjectEvent::object_slot`]). `sprites` holds the
+/// player's and the objects' sprites by [`npc::SpriteId`]; one naming no admitted object is not
+/// scanned.
+fn grass_depth_objects(
+    sprites: &[npc::DepthSprite],
+    objects: &ObjectEventCollection,
+) -> Vec<DepthObject> {
+    let mut by_slot: Vec<(usize, &npc::DepthSprite)> = sprites
+        .iter()
+        .filter_map(|sprite| {
+            let slot = match sprite.id()? {
+                npc::SpriteId::Player => 0,
+                npc::SpriteId::Object(id) => objects.by_id(id)?.object_slot()?,
+                npc::SpriteId::Effect(_) => return None,
+            };
+            Some((slot, sprite))
+        })
+        .collect();
+    // Admitted objects hold distinct slots, and the player alone holds zero.
+    by_slot.sort_unstable_by_key(|&(slot, _)| slot);
+    by_slot
+        .into_iter()
+        .map(|(_, sprite)| DepthObject {
+            left: i32::from(sprite.left()),
+            top: signed_screen_y(sprite.top()),
+            width: i32::from(sprite.width()),
+            height: i32::from(sprite.height()),
+            subpriority: sprite.parent_subpriority(),
+        })
+        .collect()
 }
 
 /// An OAM `y` as a screen row, reading the wrapped rows just above the screen
