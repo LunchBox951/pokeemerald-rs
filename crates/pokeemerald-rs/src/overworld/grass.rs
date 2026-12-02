@@ -391,8 +391,9 @@ impl TallGrassEffects {
     }
 
     /// The effects' OBJs with their subpriorities and identities, for depth
-    /// ordering against `objects`. `first_tile` is the combined tileset's first
-    /// effect tile.
+    /// ordering against `objects`, which the overlap scan visits in the order
+    /// given: object-slot order, the player first. `first_tile` is the combined
+    /// tileset's first effect tile.
     pub(super) fn oam_entries(
         &self,
         player: &PlayerState,
@@ -459,9 +460,9 @@ const fn on_screen(left: i32, top: i32) -> bool {
 
 impl TallGrassEffect {
     /// `SetObjectSubpriorityByElevation` with the first-command bias, then
-    /// `UpdateGrassFieldEffectSubpriority`'s overlap rule: the first object
-    /// whose body overlaps this effect and sits at or behind it pulls the
-    /// effect two behind itself.
+    /// `UpdateGrassFieldEffectSubpriority`'s overlap rule: the first of
+    /// `objects` (in object-slot order) whose body overlaps this effect and
+    /// sits at or behind it pulls the effect two behind itself.
     fn subpriority(&self, left: i32, top: i32, objects: &[DepthObject]) -> u16 {
         let bias = if self.on_first_command {
             FIRST_COMMAND_SUBPRIORITY
