@@ -472,3 +472,109 @@ fn the_lock_handoff_settles_the_carried_trainer_not_its_entered_map_namesake() {
     assert_eq!(carried.state().previous_position(), (50, 8));
     assert_eq!(namesake.state().previous_position(), (60, 2));
 }
+
+/// The approach's own finish-step update (`DoGroundEffects_OnFinishStep`) settles a carried
+/// trainer walking Oldale's south band on Route 101's cell elevations, not on nothing.
+#[test]
+fn a_carried_trainer_approach_settles_each_band_tile_through_the_finish_step_hook() {
+    use super::super::tall_grass_tests::{CROSSING_SPRITES, LANDING_X, OLDALE_TOWN, ROUTE_101};
+    const LOCAL_ID: u8 = 9;
+    const TRAINER_X: i16 = 11;
+    const SECOND_BAND_TILE: (i32, i32) = (11, 22);
+    let path = std::env::temp_dir().join(format!(
+        "pokeemerald-rs-carried-trainer-band-{}-{:?}.pack",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let _pack = crate::pack_test_support::ScratchClaim::claim_with(
+        path.clone(),
+        crate::overworld::test_support::route101_oldale_pack_bytes_with_route101_elevations(
+            &[],
+            &CROSSING_SPRITES,
+            false,
+            &[((11, 0), 4), ((11, 1), 5), ((11, 2), 6)],
+        ),
+    );
+    let mut phase = OverworldPhase::for_test(
+        crate::overworld::test_support::synthetic_scene(20, 20),
+        ROUTE_101,
+        PlayerState::new((LANDING_X, 0), 3, Direction::North),
+        None,
+    );
+    phase.pack_source = crate::pack_source::PackSource::Test(Box::leak(path.into_boxed_path()));
+    let templates: &'static [assets::ObjectEvent] = Box::leak(Box::new([assets::ObjectEvent {
+        local_id: LOCAL_ID,
+        graphics_id: "OBJ_EVENT_GFX_YOUNGSTER",
+        x: TRAINER_X,
+        y: 0,
+        elevation: 3,
+        movement_type: MovementType::FaceDown,
+        movement_range_x: 0,
+        movement_range_y: 0,
+        trainer_type: assets::TrainerType::None,
+        trainer_sight_or_berry_tree_id: "0",
+        script: None,
+        flag: "0",
+    }]));
+    phase.object_events = ObjectEventCollection::from_templates(templates);
+    phase.step(ButtonState::new());
+    phase.step(held(Buttons::UP));
+    assert_eq!(
+        phase.map_id, OLDALE_TOWN,
+        "setup: the crossing rebound the scene"
+    );
+    for _ in 0..3 {
+        phase.step(ButtonState::new());
+    }
+    let state = *phase
+        .object_events
+        .find(Some(ROUTE_101), LOCAL_ID)
+        .unwrap()
+        .state();
+    assert_eq!(
+        state.position(),
+        (11, 20),
+        "setup: the trainer stands in the band"
+    );
+    assert_eq!((state.elevation(), state.previous_elevation()), (4, 4));
+    assert_eq!(state.facing(), Direction::South);
+
+    seed_approach_for(&mut phase, LOCAL_ID, Some(ROUTE_101), 2);
+    let mut after_first_tile = None;
+    let mut finished_second_tile = false;
+    for _ in 0..300 {
+        phase.advance_sight_trainer_approach_frame(ButtonState::new());
+        let s = *phase
+            .object_events
+            .find(Some(ROUTE_101), LOCAL_ID)
+            .unwrap()
+            .state();
+        if s.position() == SECOND_BAND_TILE && after_first_tile.is_none() {
+            after_first_tile = Some((s.elevation(), s.previous_elevation()));
+        }
+        if s.position() == SECOND_BAND_TILE && s.previous_position() == SECOND_BAND_TILE {
+            phase.advance_sight_trainer_approach_frame(ButtonState::new());
+            finished_second_tile = true;
+            break;
+        }
+    }
+    assert!(
+        finished_second_tile,
+        "the approach reached the second band tile within 300 frames"
+    );
+    let s = *phase
+        .object_events
+        .find(Some(ROUTE_101), LOCAL_ID)
+        .unwrap()
+        .state();
+    assert_eq!(
+        after_first_tile,
+        Some((5, 5)),
+        "tile one's band cell settled before tile two began"
+    );
+    assert_eq!(
+        (s.elevation(), s.previous_elevation()),
+        (6, 6),
+        "tile two's band cell"
+    );
+}
