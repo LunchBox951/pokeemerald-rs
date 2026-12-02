@@ -36,7 +36,7 @@ fn payload(streams: [&[u8]; FieldMessage::ALL.len()]) -> Vec<u8> {
     FieldMessageTable::from_entries(
         FieldMessage::ALL
             .into_iter()
-            .map(|message| message.id())
+            .map(FieldMessage::id)
             .zip(streams),
     )
     .expect("the fixture streams are valid")

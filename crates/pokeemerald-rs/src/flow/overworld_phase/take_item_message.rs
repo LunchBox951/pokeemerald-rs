@@ -146,6 +146,8 @@ pub(super) fn synthetic_take_item_message(
 mod tests {
     use super::*;
 
+    const UNASSIGNED_LATIN_BYTE: u8 = 0x60;
+
     fn rendered(tokens: &[Token]) -> String {
         tokens
             .iter()
@@ -314,7 +316,6 @@ mod tests {
     #[test]
     fn text_the_codec_refuses_is_an_error_not_a_blank_message() {
         let mut streams = invented_streams();
-        const UNASSIGNED_LATIN_BYTE: u8 = 0x60;
         streams[usize::from(FieldMessage::NoPokemon.id())] = vec![UNASSIGNED_LATIN_BYTE, 0xFF];
         let table = table(&streams);
         assert_eq!(
