@@ -524,7 +524,7 @@ mod overlap_scan_order {
         ]);
         let scene = scene(events);
         // Slots follow declaration: the front object is reached first and the effect copies 134 + 2.
-        let objects = collection_with_slots(events, |local_id| usize::from(local_id));
+        let objects = collection_with_slots(events, usize::from);
         assert_eq!(
             effect_draw_position(&scene, &objects),
             (3, 4),
@@ -561,7 +561,7 @@ mod overlap_scan_order {
             }),
             2
         );
-        let slots: Vec<Option<usize>> = objects.iter().map(|live| live.object_slot()).collect();
+        let slots: Vec<Option<usize>> = objects.iter().map(LiveObjectEvent::object_slot).collect();
         assert_eq!(
             slots,
             [Some(2), Some(1)],
