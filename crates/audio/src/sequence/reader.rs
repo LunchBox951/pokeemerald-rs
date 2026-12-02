@@ -110,10 +110,8 @@ impl<'a> CommandReader<'a> {
                 }
                 let len = u16::try_from(value & 0xFFFF).unwrap_or(0);
                 if running && kind == XCMD_WAIT && len != 0 {
-                    // `ply_xwait` rewinds two bytes from just past the kind
-                    // (`m4a.c:1630`); with no opcode byte that is one byte
-                    // before the kind. The compiler resolves this byte offset
-                    // to an event index. A zero length never rewinds.
+                    // `cmdPtr -= 2` from past the kind (`m4a.c:1630`) is one
+                    // byte before the kind when no opcode was consumed.
                     let rewind = kind_offset
                         .checked_sub(1)
                         .ok_or(DecodeError::RunningStatusWithoutCommand { offset })?;

@@ -146,9 +146,6 @@ impl<'a> Compiler<'a> {
                         },
                     );
                 }
-                // The rewind target is a byte offset until the block that
-                // starts there emits its first event; the completion path
-                // simply continues past the payload.
                 Event::XwaitRewind { len, rewind } => self.queue_branch(
                     &context,
                     rewind,
@@ -162,8 +159,8 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    /// Pushes `placeholder` and queues the block at byte `offset`, entered
-    /// with `context`'s state, to patch its jump slot once it has an event.
+    /// Pushes `placeholder`; its jump slot is patched once the block at byte
+    /// `offset` emits an event.
     fn queue_branch(&mut self, context: &Context, offset: usize, placeholder: Event) {
         let mut target = context.clone();
         target.offset = offset;

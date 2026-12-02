@@ -60,12 +60,9 @@ pub enum Event {
     },
     /// Carries an extended command and its little-endian payload.
     Xcmd { kind: u8, value: u32 },
-    /// A running-status `xWAIT` (`XCMD` kind 0x0C without its opcode byte) with
-    /// a nonzero length. Upstream rewinds the command pointer two bytes from
-    /// just past the kind (`ply_xwait`, `m4a.c:1630`), which lands one byte
-    /// before the kind rather than on the command itself; `rewind` is the
-    /// decoded event reached from that byte. Explicit-opcode `xWAIT`s rewind
-    /// onto themselves and stay [`Event::Xcmd`].
+    /// A running-status `xWAIT` with a nonzero length. Upstream's rewind
+    /// (`m4a.c:1630`) lands one byte before the kind, so `rewind` is the event
+    /// decoded from that byte. Explicit-opcode `xWAIT` stays [`Event::Xcmd`].
     XwaitRewind { len: u16, rewind: usize },
     /// Writes `value` to a CGB sound control selected by `control`. Decoded
     /// for stream fidelity; the sequencer does not perform the write.

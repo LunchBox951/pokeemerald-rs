@@ -305,8 +305,8 @@ fn running_status_xwait_rewinds_to_the_byte_before_its_kind() {
 
 #[test]
 fn running_status_xwait_rewinding_onto_a_wait_byte_adds_one_tick() {
-    // The rewind lands on the 0x81 wait byte before the running xWAIT: one
-    // tick of wait, then the xWAIT kind re-runs with its timer complete.
+    // The rewind lands on the 0x81 wait byte, adding one tick before the
+    // kind re-runs with its timer complete.
     let bytes = [
         0xBD, 0, 0xBE, 0x7F, 0xCD, 0x0C, 0x00, 0x00, 0x81, 0x0C, 0x01, 0x00, 0xD0, 60, 127, 0x8A,
         0xB1,
