@@ -24,6 +24,7 @@ use rendering::{NormalPaletteFade, PaletteFadeTarget, PaletteStage};
 
 use super::test_support::{
     fade_in_after, fade_out_after, faded, is_black, packed, pixel, Session, FADE_CALLS,
+    TRIP_FRAME_LIMIT,
 };
 use super::{BagTrip, OverworldPhase};
 use crate::bag_menu::host_fixture;
@@ -646,6 +647,10 @@ fn the_closed_bag_keeps_animating_through_its_fade_out() {
         s.frame(Buttons::NONE);
         closing_clocks(&s)
     } {
+        assert!(
+            clocks.len() < TRIP_FRAME_LIMIT,
+            "the closed bag's fade out never ended"
+        );
         clocks.push(now);
     }
     assert!(

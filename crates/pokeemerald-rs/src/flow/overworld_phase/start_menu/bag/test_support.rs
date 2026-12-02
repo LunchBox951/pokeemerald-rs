@@ -19,6 +19,9 @@ use crate::start_menu::StartMenuItem;
 /// Update calls in one normal palette fade (`src/palette.c:807-822`).
 pub(super) const FADE_CALLS: usize = 23;
 
+/// Frames after which a bag trip, or the fade out that ends it, is stalled.
+pub(super) const TRIP_FRAME_LIMIT: usize = 200;
+
 /// Removes its scratch pack on drop, panics included.
 struct ScratchPack(std::path::PathBuf);
 
@@ -140,7 +143,7 @@ impl Session {
     pub(super) fn wait_for_the_bag(&mut self) -> Vec<Box<Frame>> {
         let mut frames = Vec::new();
         while !self.browsing() {
-            assert!(frames.len() < 200, "the bag never opened");
+            assert!(frames.len() < TRIP_FRAME_LIMIT, "the bag never opened");
             frames.push(self.frame(Buttons::NONE));
         }
         frames
@@ -157,7 +160,7 @@ impl Session {
     /// input again.
     pub(super) fn close_the_bag(&mut self) {
         self.tap(Buttons::B);
-        for _ in 0..200 {
+        for _ in 0..TRIP_FRAME_LIMIT {
             if !self.phase().bag_trip_active() {
                 return;
             }

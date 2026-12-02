@@ -10,6 +10,27 @@ use crate::flow::tests::held;
 use super::super::OverworldPhase;
 use super::support::*;
 
+/// Four walked tiles: far beyond any one drain or handoff, so only a stalled
+/// transition reaches it.
+const TRANSITION_FRAME_LIMIT: usize = WALK_FRAMES_PER_TILE as usize * 4;
+
+fn in_lock_handoff(phase: &OverworldPhase) -> bool {
+    format!("{:?}", phase.sight_approach).contains("LockHandoff")
+}
+
+fn idle_frames_through_lock_handoff(phase: &mut OverworldPhase) -> usize {
+    let mut frames = 0;
+    while in_lock_handoff(phase) {
+        assert!(
+            frames < TRANSITION_FRAME_LIMIT,
+            "the lock handoff never ended after {frames} frames"
+        );
+        phase.step(ButtonState::new());
+        frames += 1;
+    }
+    frames
+}
+
 // -- The approach sequence (S-5, issue #300) ---------------------------------
 //
 // Same honest cut as `support::seed_battle`, one stage earlier: no real Route
@@ -440,8 +461,14 @@ fn a_run_caught_by_a_cone_stands_once_the_lock_sees_it_settle() {
     );
     seed_approach(&mut phase, 2);
 
+    let mut run_frames = 0;
     while phase.player.in_transit() {
+        assert!(
+            run_frames < TRANSITION_FRAME_LIMIT,
+            "the held run never drained after {run_frames} frames"
+        );
         phase.step(run);
+        run_frames += 1;
     }
     assert!(
         phase.player.run_pose_held(),
@@ -536,8 +563,14 @@ fn a_trigger_frame_that_drains_the_step_still_spends_the_after_drain_handoff() {
 
     phase.step(held(Buttons::DOWN));
     assert!(phase.player.in_transit(), "setup: step committed");
+    let mut walk_frames = 0;
     while phase.player.step_progress() < WALK_FRAMES_PER_TILE - 1 {
+        assert!(
+            walk_frames < TRANSITION_FRAME_LIMIT,
+            "the step never reached its last tick after {walk_frames} frames"
+        );
         phase.step(ButtonState::new());
+        walk_frames += 1;
         assert!(phase.sight_approach.is_none());
     }
     assert!(phase.player.in_transit(), "setup: one tick left");
@@ -554,11 +587,7 @@ fn a_trigger_frame_that_drains_the_step_still_spends_the_after_drain_handoff() {
         "setup: the trigger frame drained the step"
     );
 
-    let mut frames_after_drain = 0;
-    while format!("{:?}", phase.sight_approach).contains("LockHandoff") {
-        phase.step(ButtonState::new());
-        frames_after_drain += 1;
-    }
+    let frames_after_drain = idle_frames_through_lock_handoff(&mut phase);
     assert_eq!(
         frames_after_drain, LOCK_HANDOFF_AFTER_DRAIN,
         "the icon must start only after both after-drain handoff frames"
@@ -756,11 +785,7 @@ fn a_patrolling_trainer_spotting_the_player_mid_step_finishes_it_before_the_icon
         "setup: the step has more than one frame left ({remaining})"
     );
 
-    let mut handoff_frames = 0;
-    while format!("{:?}", phase.sight_approach).contains("LockHandoff") {
-        phase.step(ButtonState::new());
-        handoff_frames += 1;
-    }
+    let handoff_frames = idle_frames_through_lock_handoff(&mut phase);
     assert!(
         handoff_frames >= remaining,
         "the icon started {handoff_frames} frame(s) after the trigger, but Andrew's step had \

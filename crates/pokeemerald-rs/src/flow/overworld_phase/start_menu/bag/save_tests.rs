@@ -7,7 +7,7 @@ use engine::save::bag::{Bag, ItemSlot};
 use engine::save::{ButtonMode, PlayerGender};
 use platform::Buttons;
 
-use super::test_support::Session;
+use super::test_support::{Session, TRIP_FRAME_LIMIT};
 use crate::bag_menu::{host_fixture, BagScreenMode};
 use crate::flow::save_continue_support::{drive_start_menu, new_game_phase};
 use crate::start_menu::StartMenuItem;
@@ -250,14 +250,20 @@ fn play_time_counts_every_frame_of_the_trip() {
         session.phase().bag_trip_active(),
         "A on BAG starts the trip"
     );
+    let mut frames = 0;
     while !session.browsing() {
+        assert!(frames < TRIP_FRAME_LIMIT, "the bag never opened");
+        frames += 1;
         tick(&mut session, Buttons::NONE);
     }
     tick(&mut session, Buttons::B);
     let mut frames = 0;
     while session.phase().bag_trip_active() {
         frames += 1;
-        assert!(frames < 200, "the trip never returned to the field");
+        assert!(
+            frames < TRIP_FRAME_LIMIT,
+            "the trip never returned to the field"
+        );
         tick(&mut session, Buttons::NONE);
     }
     // The frame the menu takes input back.
