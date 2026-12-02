@@ -21434,6 +21434,12 @@
     },
     "include/constants/battle_frontier.h": {
       "artifacts": {
+        "MAX_BATTLE_FRONTIER_POINTS": {
+          "reason": "battle_frontier.h:48: the Battle Point cap 9999 as the private MAX_BATTLE_POINTS constant of engine::field_specials::give_frontier_battle_points, pinned by the cap tests in field_specials::frontier_battle_points::tests. MAX_STREAK (:49) and the other constants of the header are not modelled by this entry. The parent file row stays pending.",
+          "rust_target": "crates/engine/src/field_specials/frontier_battle_points.rs",
+          "spec": "S-5",
+          "status": "ported"
+        },
         "NUM_FRONTIER_FACILITIES": {
           "reason": "include/constants/battle_frontier.h:16 NUM_FRONTIER_FACILITIES (7), modelled as FRONTIER_FACILITY_COUNT, the length of the threshold table and the bound frontier_brain_thresholds refuses a facility id at. The FRONTIER_FACILITY_* ids (:9-15, Tower 0 through Pyramid 6) are the table's row order, read by the ignored test from the header but not modelled as named constants. The rest of the header (lvl modes, battle modes, tent and other facility ids) is NOT modelled.",
           "rust_target": "crates/assets/src/frontier_brain_thresholds.rs",
@@ -33092,6 +33098,12 @@
           "spec": "S-5",
           "status": "stubbed"
         },
+        "GiveFrontierBattlePoints": {
+          "reason": "field_specials.c:2944-2950. engine::field_specials::give_frontier_battle_points takes the current u16 balance and a u16 amount and returns the new balance: the sum is compared with MAX_BATTLE_FRONTIER_POINTS (9999, include/constants/battle_frontier.h:48) before it is stored, with u16 overflow of the sum counted as past the cap, so (9998,1) and (9999,1) give 9999, (9999,65535) gives 9999 and no 16-bit wrap occurs. A raw balance above the cap is lowered to it even when the amount is 0, so (65535,0) gives 9999. No RNG. Not modelled: reading the amount from VAR_0x8004, the write to the saved frontier.battlePoints field, the special binding (data/specials.inc:474) and the script callers (data/maps/BattleFrontier_ScottsHouse/scripts.inc:184, data/maps/BattleFrontier_Lounge3/scripts.inc:124). The parent file row stays pending.",
+          "rust_target": "crates/engine/src/field_specials/frontier_battle_points.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
         "IncrementBirthIslandRockStepCount": {
           "reason": "field_specials.c:3377-3387, called from ProcessPlayerFieldInput on tookStep right after IncrementGameStat(GAME_STAT_STEPS) and before TryStartStepBasedScript (field_control_avatar.c:155-160). OverworldPhase::increment_birth_island_rock_step_count, run from count_took_step, advances VAR_DEOXYS_ROCK_STEP_COUNT (vars.h:72, a saved event var) on MAP_BIRTH_ISLAND_EXTERIOR only, as a u16 wrapping increment that stores zero once the result passes 99, so a loaded value of 99 or more resets rather than climbing and 0xFFFF wraps to zero with no panic and no RNG draw. A landing a coord event or door-shaped warp then claims is still counted; the forced landing, the escalator arrival's held walk-off and an unfinished crossing are not (take_stepped_onto), as for GAME_STAT_STEPS. Not modelled: the rock movement and palette (SetDeoxysRockPalette, the Deoxys triangle scripts), the puzzle outcome, the Deoxys encounter and the trip to the island.",
           "rust_target": "crates/pokeemerald-rs/src/flow/overworld_phase/birth_island_rock.rs",
@@ -33119,6 +33131,12 @@
         "Special_AreLeadMonEVsMaxedOut": {
           "reason": "field_specials.c:1390-1396: the predicate half. engine::field_specials::evs_are_maxed_out takes the six raw effort-value bytes the caller read from the lead Pokemon, sums them in a u16 as GetMonEVCount does (pokemon.c:6067-6076; six bytes of 255 total 1530, so no wrap), and returns true when the total is at least MAX_TOTAL_EVS (510, include/constants/pokemon.h:204): 509 is false, 510 and 511 are true. It is a pure function of the bytes, with no mutation and no RNG draw. Not modelled: GetLeadMonIndex's choice of lead Pokemon (field_specials.c:1531-1542), reading the six MON_DATA_*_EV fields from the party, dispatching the special (crate::script::specials lists only its name) and the branching on its result in SlateportCity's script (data/maps/SlateportCity/scripts.inc:143). The parent file row stays pending.",
           "rust_target": "crates/engine/src/field_specials/effort.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
+        "TakeFrontierBattlePoints": {
+          "reason": "field_specials.c:2936-2942. engine::field_specials::take_frontier_battle_points takes the current u16 balance and a u16 amount and returns the new balance, floored at zero: (100,0) gives 100, (100,99) gives 1, (100,101) gives 0, (0,65535) gives 0. A raw balance above the cap is not clamped, so (65535,0) stays 65535. No RNG. Not modelled: reading the amount from VAR_0x8004, the write to the saved frontier.battlePoints field, the special binding (data/specials.inc:475) and the script callers (data/maps/BattleFrontier_ExchangeServiceCorner/scripts.inc:35 and :54, data/maps/BattleFrontier_Lounge3/scripts.inc:70, data/maps/BattleFrontier_Lounge7/scripts.inc:268). The parent file row stays pending.",
+          "rust_target": "crates/engine/src/field_specials/frontier_battle_points.rs",
           "spec": "S-5",
           "status": "stubbed"
         },

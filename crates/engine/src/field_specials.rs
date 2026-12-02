@@ -7,8 +7,10 @@
 //! callers.
 
 mod effort;
+mod frontier_battle_points;
 
 pub use effort::evs_are_maxed_out;
+pub use frontier_battle_points::{give_frontier_battle_points, take_frontier_battle_points};
 
 /// Friendship category returned by upstream's `GetLeadMonFriendshipScore`
 /// (`src/field_specials.c:949-966`).
