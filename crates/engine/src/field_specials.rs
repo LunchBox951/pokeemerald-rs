@@ -2,12 +2,15 @@
 //!
 //! Three pure predicates are modelled here: the friendship classifier, the
 //! starter-in-party membership check and the effort-value maxed-out predicate.
+//! The Day Care withdrawal fee is the one pure calculation beside them.
 //! Choosing the lead Pokemon, resolving the starter, decoding and counting the
 //! party, dispatching the special and branching on its result belong to
 //! callers.
 
+mod daycare_cost;
 mod effort;
 
+pub use daycare_cost::daycare_fee;
 pub use effort::evs_are_maxed_out;
 
 /// Friendship category returned by upstream's `GetLeadMonFriendshipScore`
