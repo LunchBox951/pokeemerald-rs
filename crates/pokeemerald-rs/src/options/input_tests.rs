@@ -34,9 +34,17 @@ fn tap(menu: &mut OptionsMenu, buttons: &mut ButtonState, held: Buttons) {
 }
 
 fn go_to(menu: &mut OptionsMenu, buttons: &mut ButtonState, row: OptionsRow) {
-    while menu.selected() != row {
+    for _ in 0..OptionsRow::ALL.len() {
+        if menu.selected() == row {
+            return;
+        }
         tap(menu, buttons, Buttons::DOWN);
     }
+    assert_eq!(
+        menu.selected(),
+        row,
+        "DOWN never reached {row:?} in one traversal"
+    );
 }
 
 #[test]

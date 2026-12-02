@@ -267,9 +267,17 @@ fn the_fade_in_starts_black_and_the_input_phase_is_unfaded() {
     assert!((0..Framebuffer::HEIGHT)
         .all(|y| { (0..Framebuffer::WIDTH).all(|x| first.pixel(x, y) == Some(Rgb888::BLACK)) }));
     let buttons = ButtonState::new();
-    while menu.phase() != OptionsPhase::Input {
+    for _ in 0..40 {
+        if menu.phase() == OptionsPhase::Input {
+            break;
+        }
         menu.tick(buttons);
     }
+    assert_eq!(
+        menu.phase(),
+        OptionsPhase::Input,
+        "the fade in never finished"
+    );
     assert_eq!(pixel(&menu.compose(), 0, 0), BACKDROP);
 }
 
