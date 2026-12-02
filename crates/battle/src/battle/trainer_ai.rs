@@ -114,6 +114,10 @@ const ALWAYS_HIT_ACCURACY_RANDOM_STAGE: i8 = -2;
 const ALWAYS_HIT_BONUS_THRESHOLD: u16 = 100;
 const HIGH_CRITICAL_ROLL_THRESHOLD: u16 = 128;
 
+/// `AI_CV_SuperFang` spares a target above this HP percentage
+/// (`data/battle_ai_scripts.s:1431`).
+const SUPER_FANG_HEALTHY_TARGET_HP: u32 = 50;
+
 const AI_EFFECTIVENESS_QUARTER: u32 = 10;
 const AI_EFFECTIVENESS_QUARTER_WITH_STAB: u32 = 15;
 const AI_EFFECTIVENESS_HALF: u32 = 20;
@@ -241,6 +245,12 @@ enum ScoreableEffect {
     /// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom
     /// (`data/battle_ai_scripts.s:177,368-376`).
     HighRiskForDamage,
+    /// `EFFECT_SUPER_FANG`: `AI_CheckBadMove` routes it to
+    /// `AI_CBM_HighRiskForDamage` (`data/battle_ai_scripts.s:129`) and
+    /// `AI_CheckViability` to `AI_CV_SuperFang` (`:684`, `:1430`-`:1433`). Its
+    /// power of 1 keeps it out of every simulated-damage read, and it is absent
+    /// from the first-turn setup list.
+    SuperFang,
     /// One of [`UNCHANGED_AFTER_PROLOGUE_EFFECTS`].
     UnchangedAfterPrologue(MoveEffect),
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
@@ -271,6 +281,8 @@ impl ScoreableEffect {
             Some(Self::Attract)
         } else if effect == MoveEffect::SONICBOOM {
             Some(Self::HighRiskForDamage)
+        } else if effect == MoveEffect::SUPER_FANG {
+            Some(Self::SuperFang)
         } else if let Some(label) = ai_stat_label(effect) {
             Some(Self::StatLabel(effect, label))
         } else {
@@ -320,7 +332,8 @@ impl ScoreableEffect {
             | Self::Hit
             | Self::AttackDown
             | Self::DefenseDown
-            | Self::Attract => true,
+            | Self::Attract
+            | Self::SuperFang => true,
         }
     }
 }
@@ -950,7 +963,7 @@ fn score_bad_move(
         }
         ScoreableEffect::LeechSeed => leech_seed_penalty(target),
         ScoreableEffect::Attract => attract_penalty(user, target)?,
-        ScoreableEffect::HighRiskForDamage => {
+        ScoreableEffect::HighRiskForDamage | ScoreableEffect::SuperFang => {
             high_risk_for_damage_penalty(dex, move_id, user, target)?
         }
     };
@@ -1013,9 +1026,10 @@ fn paralyze_penalty(
     }
 }
 
-/// `AI_CBM_HighRiskForDamage`: a chart-immune target or a Wonder Guard target
-/// the move does not hit for exactly double damage ends at `-10`
-/// (`data/battle_ai_scripts.s:368-376`). Unlike the prologue, it runs for
+/// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom and Super Fang
+/// (`data/battle_ai_scripts.s:129,177`): a chart-immune target or a Wonder
+/// Guard target the move does not hit for exactly double damage ends at `-10`
+/// (`:368-376`). Unlike the prologue, it runs for
 /// power-1 moves too, and it draws nothing.
 fn high_risk_for_damage_penalty(
     dex: &Dex,
@@ -1133,6 +1147,7 @@ fn score_viability(
         ScoreableEffect::UnchangedAfterPrologue(MoveEffect::VITAL_THROW) => {
             score_vital_throw_viability(scores, slot, user, target, rng);
         }
+        ScoreableEffect::SuperFang => score_super_fang_viability(scores, slot, target),
         ScoreableEffect::Hit
         | ScoreableEffect::UnchangedAfterPrologue(_)
         | ScoreableEffect::FocusEnergy
@@ -1324,6 +1339,14 @@ fn score_drain_viability(
         scores.adjust(slot, RESISTED_DRAIN_PENALTY);
     }
     Ok(())
+}
+
+/// `AI_CV_SuperFang` (`data/battle_ai_scripts.s:684`, `:1430`-`:1433`): a
+/// target at or below half HP costs the move one point. It draws nothing.
+fn score_super_fang_viability(scores: &mut MoveScores, slot: usize, target: &BattlePokemon) {
+    if current_hp_percent(target) <= SUPER_FANG_HEALTHY_TARGET_HP {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
 }
 
 /// `AI_CV_HighCrit` (`data/battle_ai_scripts.s:1449`-`:1460`). Immunity takes
@@ -2804,5 +2827,7 @@ mod speed_drop_viability_tests;
 mod speed_raise_viability_tests;
 #[cfg(test)]
 mod stat_stage_tests;
+#[cfg(test)]
+mod super_fang_viability_tests;
 #[cfg(test)]
 mod vital_throw_viability_tests;
