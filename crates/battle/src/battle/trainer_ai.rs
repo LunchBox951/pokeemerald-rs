@@ -281,13 +281,14 @@ impl ScoreableEffect {
     }
 
     /// `AI_CheckViability` branches on Confuse and Leech Seed
-    /// (`data/battle_ai_scripts.s:687,711`), and `AI_SetupFirstTurn` rolls
-    /// for all four (`:2667,2668,2685,2687`); neither is ported. Paralyze's
-    /// viability branch (`:704`) is ported, so only its setup roll refuses it.
-    /// Focus Energy has no viability branch.
+    /// (`data/battle_ai_scripts.s:687,711`) and `AI_SetupFirstTurn` rolls for
+    /// Paralyze, Confuse and Leech Seed (`:2668,2685,2687`); none of those
+    /// branches is ported, except Paralyze's viability branch (`:704`). Focus
+    /// Energy has no viability branch and its setup roll (`:2667`) is ported.
     const fn supported_with_status_handler(self, flags: AiFlags) -> bool {
         let viability_branch = !matches!(self, Self::FocusEnergy | Self::Paralyze);
-        !(flags.contains(AiFlags::SETUP_FIRST_TURN)
+        let setup_roll = !matches!(self, Self::FocusEnergy);
+        !(flags.contains(AiFlags::SETUP_FIRST_TURN) && setup_roll
             || viability_branch && flags.contains(AiFlags::CHECK_VIABILITY))
     }
 
@@ -1519,7 +1520,8 @@ fn score_first_turn_setup(
     if turn_counter != FIRST_TURN {
         return Ok(());
     }
-    if !scoreable_effect(dex, move_id)?.is_stat_drop() {
+    let effect = scoreable_effect(dex, move_id)?;
+    if !(effect.is_stat_drop() || effect == ScoreableEffect::FocusEnergy) {
         return Ok(());
     }
     if random_roll_is_at_least(rng, FIRST_TURN_SETUP_BONUS_THRESHOLD) {
@@ -2788,6 +2790,8 @@ mod charge_tests;
 mod drain_viability_tests;
 #[cfg(test)]
 mod evasion_down_viability_tests;
+#[cfg(test)]
+mod focus_energy_setup_tests;
 #[cfg(test)]
 mod high_critical_viability_tests;
 #[cfg(test)]
