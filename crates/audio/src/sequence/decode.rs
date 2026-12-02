@@ -135,37 +135,43 @@ impl<'a> Compiler<'a> {
                     target: Some(target),
                 } => {
                     self.validate_target(offset, target)?;
-                    let mut taken = context.clone();
-                    taken.offset = target;
-                    self.branches.push(Branch {
-                        context: taken,
-                        event: self.events.len(),
-                    });
-                    self.events.push(Event::MemAcc {
-                        op,
-                        addr,
-                        value,
-                        target: Some(usize::MAX),
-                    });
+                    self.queue_branch(
+                        &context,
+                        target,
+                        Event::MemAcc {
+                            op,
+                            addr,
+                            value,
+                            target: Some(usize::MAX),
+                        },
+                    );
                 }
-                Event::XwaitRewind { len, rewind } => {
-                    // The rewind target is a byte offset until the block that
-                    // starts there emits its first event; the completion path
-                    // simply continues past the payload.
-                    let mut rewound = context.clone();
-                    rewound.offset = rewind;
-                    self.branches.push(Branch {
-                        context: rewound,
-                        event: self.events.len(),
-                    });
-                    self.events.push(Event::XwaitRewind {
+                // The rewind target is a byte offset until the block that
+                // starts there emits its first event; the completion path
+                // simply continues past the payload.
+                Event::XwaitRewind { len, rewind } => self.queue_branch(
+                    &context,
+                    rewind,
+                    Event::XwaitRewind {
                         len,
                         rewind: usize::MAX,
-                    });
-                }
+                    },
+                ),
                 event => self.events.push(event),
             }
         }
+    }
+
+    /// Pushes `placeholder` and queues the block at byte `offset`, entered
+    /// with `context`'s state, to patch its jump slot once it has an event.
+    fn queue_branch(&mut self, context: &Context, offset: usize, placeholder: Event) {
+        let mut target = context.clone();
+        target.offset = offset;
+        self.branches.push(Branch {
+            context: target,
+            event: self.events.len(),
+        });
+        self.events.push(placeholder);
     }
 
     fn resolve_branch(&mut self, branch: usize, target: usize) {
