@@ -33808,7 +33808,7 @@
           "status": "rewritten"
         },
         "ply_xwait": {
-          "reason": "ply_xwait's hold-for-len XCMD (kind 0x0C, m4a.c:1615-1636) executed by sequencer::TrackState::xwait: while the per-track timer is below the 16-bit length it counts a tick, rewinds onto the command, and waits one tick; then it clears the timer and continues on the same tick.",
+          "reason": "ply_xwait's hold-for-len XCMD (kind 0x0C, m4a.c:1615-1636) executed by sequencer::TrackState::xwait: while the per-track timer is below the 16-bit length it counts a tick, rewinds the command pointer, and waits one tick; then it clears the timer and continues on the same tick. The rewind is upstream's byte-level cmdPtr -= 2 from just past the kind: an explicit-opcode xWAIT (Event::Xcmd) lands on its own XCMD opcode, so it replays itself; a running-status xWAIT with nonzero length (Event::XwaitRewind) lands one byte before the kind, inside the previous command, and the compiler (sequence::decode) resolves that byte under the current running status to the decoded event it dispatches. The timer persists across a rewind that runs a different command. A zero-length xWAIT never rewinds. A running-status xWAIT with no byte before its kind is rejected at decode time.",
           "rust_target": "crates/audio/src/sequencer.rs",
           "spec": "S-3",
           "status": "rewritten"
