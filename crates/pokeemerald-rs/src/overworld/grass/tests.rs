@@ -395,25 +395,22 @@ fn a_taller_object_reaches_the_effect_from_further_above() {
     assert_eq!(effect(3, false).subpriority(112, 72, &[short]), 135);
 }
 
-/// What the effect's overlap scan sees when two objects both pull it, in the
-/// two orders a collection can hold them in.
+/// The effect's overlap scan with two objects that both pull it
+/// (`UpdateGrassFieldEffectSubpriority`, `field_effect_helpers.c:1667-1688`).
 mod overlap_scan_order {
     use super::*;
     use crate::overworld::test_support::synthetic_scene_with_tall_grass_sprites_and_events as scene_with_events;
     use assets::{MapEvents, MapId, MovementType, ObjectEvent, TrainerType};
 
     const PLAYER_AT: TilePos = (5, 5);
-    /// The row one above the objects' tile, whose effect is the one they overlap: a 16x32 object
-    /// pulls the effect on the tile directly above its own.
+    /// A 16x32 object overlaps only the effect on the tile directly above its own.
     const EFFECT_AT: TilePos = (5, 3);
     const OBJECTS_AT: (i16, i16) = (5, 4);
-    /// Elevation 13 has subpriority base 0, so both objects sit at or behind the effect and
-    /// qualify; the objects' own elevations then set two different subpriorities.
+    /// Subpriority base 0, so every object sits at or behind the effect.
     const EFFECT_ELEVATION: u8 = 13;
     /// Subpriority base 115, OBJ priority 2.
     const FRONT_ELEVATION: u8 = 3;
-    /// Subpriority base 83, OBJ priority 1, so a different subpriority and a draw position
-    /// that always leads the effect's.
+    /// Subpriority base 83, OBJ priority 1.
     const BACK_ELEVATION: u8 = 4;
     const ELEVATED_GFX: &str = "OBJ_EVENT_GFX_TWIN";
 
@@ -461,8 +458,8 @@ mod overlap_scan_order {
         PlayerState::new(PLAYER_AT, ELEVATION, Direction::South)
     }
 
-    /// `templates` admitted as map load admits them, then restored with the object slots
-    /// `slot_of` gives each local id: the state a late admission or a slot reuse leaves.
+    /// The state a late admission or a slot reuse leaves: admitted at map load, then restored
+    /// with the slot `slot_of` gives each local id.
     fn collection_with_slots(
         events: &'static MapEvents,
         slot_of: impl Fn(u8) -> usize,
@@ -498,9 +495,6 @@ mod overlap_scan_order {
 
     #[test]
     fn the_lower_slot_pulls_the_effect_though_it_is_declared_later() {
-        // Local id 1 (front, subpriority 134) is declared first and takes slot 2; local id 2
-        // (back, subpriority 102) takes slot 1. Upstream's scan reaches slot 1 first, so the
-        // effect copies 102 + 2 and draws ahead of the front object, behind the back one.
         let events = events(vec![
             template(1, FRONT_ELEVATION),
             template(2, BACK_ELEVATION),
@@ -523,7 +517,6 @@ mod overlap_scan_order {
             template(2, BACK_ELEVATION),
         ]);
         let scene = scene(events);
-        // Slots follow declaration: the front object is reached first and the effect copies 134 + 2.
         let objects = collection_with_slots(events, usize::from);
         assert_eq!(
             effect_draw_position(&scene, &objects),
@@ -534,9 +527,6 @@ mod overlap_scan_order {
 
     #[test]
     fn a_carried_object_in_the_lower_slot_pulls_the_effect_ahead_of_the_entered_maps_template() {
-        // After a crossing the entered map's templates are declared first and the carried
-        // objects follow, whatever slots they hold. The carried back object keeps slot 1; the
-        // entered map's front object is admitted into slot 2 and is listed ahead of it.
         const DEPARTED: MapId = MapId("MAP_ROUTE101");
         let carried_template: &'static ObjectEvent =
             Box::leak(Box::new(template(7, BACK_ELEVATION)));
@@ -572,9 +562,6 @@ mod overlap_scan_order {
 
     #[test]
     fn the_player_at_slot_zero_pulls_the_effect_before_any_object() {
-        // The effect one tile above the player is overlapped by the player (subpriority 136) and
-        // by a back object (102) on the player's tile, which holds slot 1. The player's slot is
-        // the lower, so the effect copies 136 + 2 and draws behind both.
         let events = events(vec![ObjectEvent {
             y: OBJECTS_AT.1 + 1,
             ..template(1, BACK_ELEVATION)
