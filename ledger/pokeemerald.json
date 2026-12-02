@@ -30204,6 +30204,44 @@
       "status": "pending"
     },
     "src/berry_blender.c": {
+      "artifacts": {
+        "sArrowHitRangeStart": {
+          "reason": "src/berry_blender.c:452 sArrowHitRangeStart, transcribed as the hit-range start [32, 224, 96, 160] of the four arrow slots in ArrowLayout::hit_start, read by arrow_layout, which refuses an arrow slot of 4 or more. Pinned by unit tests and an ignored test that re-parses src/berry_blender.c. Data only: NPC berry recipes, proximity scoring, NPC behaviour, arrow speed and rotation, graphics, names, tasks and link play are NOT modelled.",
+          "rust_target": "crates/assets/src/blender_layout.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sArrowStartPos": {
+          "reason": "src/berry_blender.c:445-450 sArrowStartPos, transcribed as ARROW_START_ANGLES [0, 0xC000, 0x4000, 0x8000] in upstream (not increasing) order; MAX_ARROW_POS (0x10000, :85) is ARROW_TURN. Pinned by unit tests and an ignored test that re-parses src/berry_blender.c. Data only: NPC berry recipes, proximity scoring, NPC behaviour, arrow speed and rotation, graphics, names, tasks and link play are NOT modelled.",
+          "rust_target": "crates/assets/src/blender_layout.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sArrowStartPosIds": {
+          "reason": "src/berry_blender.c:451 sArrowStartPosIds, transcribed as the ARROW_START_ANGLES index [1, 1, 0] for 2, 3 and 4 participants behind initial_arrow_angle_index and initial_arrow_angle (0xC000, 0xC000, 0), which refuse any other participant count. Pinned by unit tests and an ignored test that re-parses src/berry_blender.c. Data only: NPC berry recipes, proximity scoring, NPC behaviour, arrow speed and rotation, graphics, names, tasks and link play are NOT modelled.",
+          "rust_target": "crates/assets/src/blender_layout.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sPlayerArrowPos": {
+          "reason": "src/berry_blender.c:418-424 sPlayerArrowPos, transcribed as the (x, y) position of the four arrow slots ((72,32), (168,32), (72,128), (168,128)) in ArrowLayout::x and ::y, read by arrow_layout, which refuses an arrow slot of 4 or more. Pinned by unit tests and an ignored test that re-parses src/berry_blender.c. Data only: NPC berry recipes, proximity scoring, NPC behaviour, arrow speed and rotation, graphics, names, tasks and link play are NOT modelled.",
+          "rust_target": "crates/assets/src/blender_layout.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sPlayerArrowQuadrant": {
+          "reason": "src/berry_blender.c:410-416 sPlayerArrowQuadrant, transcribed as the (x, y) quadrant signs of the four arrow slots ((-1,-1), (1,-1), (-1,1), (1,1)) in ArrowLayout::quadrant, read by arrow_layout, which refuses an arrow slot of 4 or more. Pinned by unit tests and an ignored test that re-parses src/berry_blender.c. Data only: NPC berry recipes, proximity scoring, NPC behaviour, arrow speed and rotation, graphics, names, tasks and link play are NOT modelled.",
+          "rust_target": "crates/assets/src/blender_layout.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sPlayerIdMap": {
+          "reason": "src/berry_blender.c:426-431 sPlayerIdMap, transcribed as the player in each arrow slot for 2, 3 and 4 participants behind slot_players, which refuses any other participant count. NO_PLAYER (0xFF, :81) is an explicit None rather than a sentinel, and an arrow slot is not a player id: with two participants player 0 sits in slot 1. One to three NPC opponents give two to four participants (:1231-1267). Pinned by unit tests and an ignored test that re-parses src/berry_blender.c. Data only: NPC berry recipes, proximity scoring, NPC behaviour, arrow speed and rotation, graphics, names, tasks and link play are NOT modelled.",
+          "rust_target": "crates/assets/src/blender_layout.rs",
+          "spec": "S-4",
+          "status": "ported"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"

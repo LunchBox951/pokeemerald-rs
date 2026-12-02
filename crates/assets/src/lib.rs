@@ -38,7 +38,8 @@
 //! Lady quiz, favor, and contest data (see [`lilycove_lady`]), the Frontier
 //! Brain appearance thresholds (see [`frontier_brain_thresholds`]), and the
 //! Battle Pyramid wild Pokémon rosters (see [`battle_pyramid_wild_mons`]), and the Petalburg Gym
-//! sliding-door frame metatiles and delays (see [`petalburg_gym_door_frames`]);
+//! sliding-door frame metatiles and delays (see [`petalburg_gym_door_frames`]), and the
+//! Berry Blender arrow layout and slot-to-player tables (see [`blender_layout`]);
 //! more data follows as the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
@@ -73,6 +74,7 @@ pub mod battle_pike_wild_mons;
 pub mod battle_pyramid_items;
 pub mod battle_pyramid_wild_mons;
 pub mod berries;
+pub mod blender_layout;
 pub mod bundled_overworld;
 pub mod credits;
 pub mod decorations;
@@ -235,6 +237,11 @@ pub use script_refs::{MapScriptTableRef, ScriptRef};
 pub use battle_anim::{
     AnimCommand, AnimSymbol, AnimationSelector, AnimationTable, BattleAnimationCatalog,
     BattleAnimationError, BattleAnimationProgram, EffectSpriteId, PanSweep, ProgramId,
+};
+pub use blender_layout::{
+    arrow_layout, arrow_layouts, initial_arrow_angle, initial_arrow_angle_index, slot_players,
+    ArrowLayout, BlenderLayoutError, ARROW_SLOT_COUNT, ARROW_START_ANGLES, ARROW_TURN,
+    MAX_PARTICIPANTS, MIN_PARTICIPANTS,
 };
 pub use items::{
     BattleUsage, HoldEffect, ItemData, ItemDisplayData, ItemDisplayTable, ItemTable, ItemType,
