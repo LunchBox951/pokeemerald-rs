@@ -266,6 +266,39 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_metatile_table_leaves_the_existing_pack_in_place() {
+        let general = TILESETS[0];
+        let upstream = synthetic_tileset_checkout("metatile-keeps-pack", general);
+        // Passes the checkout guard; the first tileset is refused before any
+        // other domain reads a source.
+        std::fs::create_dir_all(upstream.join("graphics")).expect("graphics");
+        let base = upstream
+            .join("data/tilesets")
+            .join(general.category)
+            .join(general.name);
+        std::fs::write(base.join("metatiles.bin"), [0u8; 32]).expect("metatiles");
+        std::fs::write(base.join("metatile_attributes.bin"), [0u8; 2]).expect("attrs");
+        let output = upstream.join("out/assets.pack");
+        std::fs::create_dir_all(output.parent().expect("parent")).expect("out");
+        let existing = b"a usable pack from an earlier extraction".to_vec();
+        std::fs::write(&output, &existing).expect("existing pack");
+
+        let result = crate::extract::extract_from(&upstream, &output);
+        let kept = std::fs::read(&output);
+        let _ = std::fs::remove_dir_all(&upstream);
+
+        let error = result.expect_err("a mismatched pair is refused");
+        assert!(
+            matches!(
+                &error,
+                ExtractError::TilesetAssetMismatch { path, .. } if path.starts_with(&base)
+            ),
+            "{error:?}"
+        );
+        assert_eq!(kept.expect("pack still present"), existing);
+    }
+
+    #[test]
     fn matching_whole_record_metatile_tables_are_accepted() {
         let general = TILESETS[0];
         for count in [1usize, 2, 512] {
