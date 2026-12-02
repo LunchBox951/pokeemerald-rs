@@ -265,6 +265,40 @@ fn the_scripted_first_battle_plays_to_a_terminal_outcome_and_hands_the_lead_back
     );
 }
 
+/// `CB2_EndFirstBattle` returns through `CB2_ReturnToField` (`src/battle_setup.c:951-954`), whose
+/// `ReturnToFieldLocal` gives every object event a new sprite (`src/overworld.c:1961-1971`).
+#[test]
+fn the_scripted_first_battle_redraws_a_pending_npc_delay() {
+    let (tx, ty) = ROUTE_101_TRIGGER_TILE;
+    let mut phase = route_101_trigger_phase(PlayerState::new(
+        (tx - 1, ty),
+        ROUTE_101_TRIGGER_ELEVATION,
+        Direction::East,
+    ));
+    phase.rng = Rng::new(4242);
+    phase.set_fresh_lead_for_test(new_game::provisional_starter());
+    park_an_npc_mid_delay(&mut phase, &[]);
+    walk_one_tile_east(&mut phase);
+    assert!(
+        phase.is_first_battle_active(),
+        "setup: the trigger must fire"
+    );
+    let stream_before = object_event_stream_state(&phase);
+
+    let mut frames = 0;
+    while phase.is_first_battle_active() {
+        phase.step(held(Buttons::RIGHT));
+        frames += 1;
+        assert!(frames < 500, "the headless first battle must terminate");
+    }
+    assert_eq!(
+        object_event_stream_state(&phase),
+        stream_before,
+        "setup: the NPC is frozen while the battle owns the frame"
+    );
+    assert_the_npc_redraws_its_delay(&mut phase);
+}
+
 /// After the battle the var no longer matches the trigger, so re-entering the tile starts no battle,
 /// rolls no wild encounter and draws nothing.
 ///
