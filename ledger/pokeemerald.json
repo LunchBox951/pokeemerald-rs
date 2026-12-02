@@ -21417,6 +21417,12 @@
           "rust_target": "crates/xtask/src/extract/battle_effect.rs",
           "spec": "S-4",
           "status": "stubbed"
+        },
+        "SOUND_PAN-limits": {
+          "reason": "SOUND_PAN_ATTACKER (-64) and SOUND_PAN_TARGET (63) (include/constants/battle_anim.h:324-325) are the animation pan limits, held as animation_pan::PAN_MIN and PAN_MAX and pinned by the animation_pan::tests::pan_limits_are_the_asymmetric_upstream_range test; clamp_pan applies them. The range is asymmetric. NOT modelled: the other constants of the header, which the entry's other artifacts and later work cover.",
+          "rust_target": "crates/audio/src/animation_pan.rs",
+          "spec": "S-3",
+          "status": "rewritten"
         }
       },
       "category": "code.constants",
@@ -29094,6 +29100,20 @@
       "status": "pending"
     },
     "src/battle_anim.c": {
+      "artifacts": {
+        "CalculatePanIncrement": {
+          "reason": "animation_pan::pan_increment reimplements CalculatePanIncrement (src/battle_anim.c:1334-1346): the sweep step takes the magnitude of the supplied increment and the sign that moves the source pan toward the target (positive when source < target, negative when source > target, zero when equal), so the supplied sign is ignored. Operand domain: upstream declares s16 operands, but every caller passes s8 values (src/battle_anim.c:1380-1393; src/battle_anim_sound_tasks.c:78-89,372-378), so the helper takes i8 as PanSweep (crates/assets/src/battle_anim/command.rs) holds them and widens to i16 before taking the magnitude: -128 gives 128 where an i8 negation would wrap. Those callers store the result back into an s8, which turns a 128 step into -128; the helper returns the widened value and a caller port must decide how to store it. NOT modelled: operands outside the i8 range, the sound-task callers (src/battle_anim_sound_tasks.c:78-103,368-389), player and contest orientation (BattleAnimAdjustPanning), and the sweep's cadence, termination and overshoot handling; nothing calls the helper yet.",
+          "rust_target": "crates/audio/src/animation_pan.rs",
+          "spec": "S-3",
+          "status": "rewritten"
+        },
+        "KeepPanInRange": {
+          "reason": "animation_pan::clamp_pan reimplements KeepPanInRange (src/battle_anim.c:1322-1332): a pan above SOUND_PAN_TARGET (63) or below SOUND_PAN_ATTACKER (-64) (include/constants/battle_anim.h:324-325) is replaced by that limit. The helper is pure and takes an i16. NOT modelled: upstream's second argument (the old pan), which the C body never reads; the callers (BattleAnimAdjustPanning, Cmd_panse, and the animation sound tasks, src/battle_anim_sound_tasks.c:78-103,368-389) are not ported, so nothing calls the helper yet.",
+          "rust_target": "crates/audio/src/animation_pan.rs",
+          "spec": "S-3",
+          "status": "rewritten"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
