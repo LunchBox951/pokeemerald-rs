@@ -289,3 +289,52 @@ fn decoded_xwait_bytes_hold_the_following_note() {
     let mut seq = xwait_song(events);
     assert_eq!(first_frame_with_note(&mut seq, 8), Some(3));
 }
+
+#[test]
+fn running_status_xwait_rewinds_to_the_byte_before_its_kind() {
+    // Running-status xWAIT consumes no opcode, so `cmdPtr -= 2`
+    // (`m4a.c:1630`) lands on byte 7 (the prior len high byte, 0x00), which
+    // running XCMD dispatches as kind 0 -> `ply_xxx` -> `ply_fine`.
+    let bytes = [
+        0xBD, 0, 0xBE, 0x7F, 0xCD, 0x0C, 0x00, 0x00, 0x0C, 0x01, 0x00, 0xD0, 60, 127, 0x8A, 0xB1,
+    ];
+    let events = crate::sequence::decode_track(&bytes).unwrap();
+    let mut seq = xwait_song(events);
+    assert_eq!(first_frame_with_note(&mut seq, 8), None);
+}
+
+#[test]
+fn running_status_xwait_rewinding_onto_a_wait_byte_adds_one_tick() {
+    // The rewind lands on the 0x81 wait byte before the running xWAIT: one
+    // tick of wait, then the xWAIT kind re-runs with its timer complete.
+    let bytes = [
+        0xBD, 0, 0xBE, 0x7F, 0xCD, 0x0C, 0x00, 0x00, 0x81, 0x0C, 0x01, 0x00, 0xD0, 60, 127, 0x8A,
+        0xB1,
+    ];
+    let events = crate::sequence::decode_track(&bytes).unwrap();
+    let mut seq = xwait_song(events);
+    assert_eq!(first_frame_with_note(&mut seq, 8), Some(3));
+}
+
+#[test]
+fn running_status_xwait_rewind_can_run_another_command_and_keep_its_timer() {
+    // The running xWAIT reads length 0x00BD from the VOICE bytes, so it
+    // rewinds to byte 6: the xIECL operand 0x08, which running XCMD
+    // dispatches as xIECV(12). VOICE and the note follow; the timer stays 1.
+    let bytes = [
+        0xBD, 0, 0xBE, 0x7F, 0xCD, 0x09, 0x08, 0x0C, 0xBD, 0x00, 0xD0, 60, 127, 0x8A, 0xB1,
+    ];
+    let events = crate::sequence::decode_track(&bytes).unwrap();
+    let mut seq = xwait_song(events);
+    assert_eq!(first_frame_with_note(&mut seq, 8), Some(1));
+}
+
+#[test]
+fn running_status_xwait_with_zero_length_never_rewinds() {
+    let bytes = [
+        0xBD, 0, 0xBE, 0x7F, 0xCD, 0x0C, 0x00, 0x00, 0x0C, 0x00, 0x00, 0xD0, 60, 127, 0x8A, 0xB1,
+    ];
+    let events = crate::sequence::decode_track(&bytes).unwrap();
+    let mut seq = xwait_song(events);
+    assert_eq!(first_frame_with_note(&mut seq, 8), Some(0));
+}

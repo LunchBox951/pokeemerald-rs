@@ -258,10 +258,11 @@ impl TrackState {
 
     /// `ply_xwait` (`m4a.c:1615`..`:1636`): the command re-executes once per
     /// tick for `len` ticks, then the next command runs on that same tick.
-    fn xwait(&mut self, len: u16) {
+    /// `rewind` is the decoded event upstream's `cmdPtr -= 2` lands on.
+    fn xwait(&mut self, len: u16, rewind: usize) {
         if self.xwait_timer < len {
             self.xwait_timer += 1;
-            self.cursor -= 1;
+            self.cursor = rewind;
             self.wait = 1;
         } else {
             self.xwait_timer = 0;
@@ -957,7 +958,11 @@ impl Sequencer {
             Event::Xcmd {
                 kind: XCMD_WAIT,
                 value,
-            } => track.xwait(u16::try_from(value & 0xFFFF).unwrap_or(0)),
+            } => track.xwait(
+                u16::try_from(value & 0xFFFF).unwrap_or(0),
+                track.cursor.saturating_sub(1),
+            ),
+            Event::XwaitRewind { len, rewind } => track.xwait(len, rewind),
             Event::Xcmd {
                 kind: XCMD_IECV,
                 value,

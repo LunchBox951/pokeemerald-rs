@@ -2,7 +2,7 @@ use super::{
     as_signed, centered, xcmd_ends_track, xcmd_payload_width, DecodeError, Event, BEND, BENDR,
     CLOCK_TABLE, EOT, FINE, GOTO, KEYSH, LFODL, LFOS, MEMACC, MEMACC_CONDITIONS, MOD, MODT, PAN,
     PATT, PEND, PORT, PRIO, REPT, RUNNING_STATUS_MIN, STATUS_BYTE_MIN, TEMPO, TIE, TUNE, VOICE,
-    VOL, WAIT_HI, WAIT_LO, XCMD,
+    VOL, WAIT_HI, WAIT_LO, XCMD, XCMD_WAIT,
 };
 
 const RESERVED_AFTER_REPT: u8 = REPT + 1;
@@ -43,7 +43,8 @@ impl<'a> CommandReader<'a> {
     pub(super) fn read(&mut self) -> Result<Event, DecodeError> {
         let offset = self.cursor;
         let byte = self.bytes[self.cursor];
-        let command = if byte < STATUS_BYTE_MIN {
+        let running = byte < STATUS_BYTE_MIN;
+        let command = if running {
             self.status
                 .ok_or(DecodeError::RunningStatusWithoutCommand { offset })?
         } else {
@@ -98,6 +99,7 @@ impl<'a> CommandReader<'a> {
             MODT => self.unary(Event::ModType),
             TUNE => self.unary(|value| Event::Tune(centered(value))),
             XCMD => {
+                let kind_offset = self.cursor;
                 let kind = self.byte()?;
                 if xcmd_ends_track(kind) {
                     return Ok(Event::Fine);
@@ -105,6 +107,17 @@ impl<'a> CommandReader<'a> {
                 let mut value = 0;
                 for i in 0..xcmd_payload_width(kind) {
                     value |= u32::from(self.byte()?) << (8 * i);
+                }
+                let len = u16::try_from(value & 0xFFFF).unwrap_or(0);
+                if running && kind == XCMD_WAIT && len != 0 {
+                    // `ply_xwait` rewinds two bytes from just past the kind
+                    // (`m4a.c:1630`); with no opcode byte that is one byte
+                    // before the kind. The compiler resolves this byte offset
+                    // to an event index. A zero length never rewinds.
+                    let rewind = kind_offset
+                        .checked_sub(1)
+                        .ok_or(DecodeError::RunningStatusWithoutCommand { offset })?;
+                    return Ok(Event::XwaitRewind { len, rewind });
                 }
                 Ok(Event::Xcmd { kind, value })
             }

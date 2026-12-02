@@ -148,16 +148,32 @@ impl<'a> Compiler<'a> {
                         target: Some(usize::MAX),
                     });
                 }
+                Event::XwaitRewind { len, rewind } => {
+                    // The rewind target is a byte offset until the block that
+                    // starts there emits its first event; the completion path
+                    // simply continues past the payload.
+                    let mut rewound = context.clone();
+                    rewound.offset = rewind;
+                    self.branches.push(Branch {
+                        context: rewound,
+                        event: self.events.len(),
+                    });
+                    self.events.push(Event::XwaitRewind {
+                        len,
+                        rewind: usize::MAX,
+                    });
+                }
                 event => self.events.push(event),
             }
         }
     }
 
     fn resolve_branch(&mut self, branch: usize, target: usize) {
-        let Event::MemAcc { target: slot, .. } = &mut self.events[branch] else {
-            unreachable!("only memory conditions queue branches")
-        };
-        *slot = Some(target);
+        match &mut self.events[branch] {
+            Event::MemAcc { target: slot, .. } => *slot = Some(target),
+            Event::XwaitRewind { rewind, .. } => *rewind = target,
+            _ => unreachable!("only memory conditions and xWAIT rewinds queue branches"),
+        }
     }
 
     fn validate_target(&self, offset: usize, target: usize) -> Result<(), DecodeError> {
@@ -188,6 +204,55 @@ mod tests {
         assert_eq!(
             Compiler::new(&[0x81, 0xb2, 0, 0, 0, 0], 2).run().unwrap(),
             [Event::Wait(1), Event::Goto(0)]
+        );
+    }
+
+    #[test]
+    fn running_status_xwait_resolves_its_rewind_byte_to_an_event() {
+        let bytes = [0xCD, 0x0C, 0, 0, 0x81, 0x0C, 1, 0, 0xB1];
+        assert_eq!(
+            Compiler::new(&bytes, 16).run().unwrap(),
+            [
+                Event::Xcmd {
+                    kind: 0x0C,
+                    value: 0
+                },
+                Event::Wait(1),
+                Event::XwaitRewind { len: 1, rewind: 1 },
+                Event::Fine,
+            ]
+        );
+    }
+
+    #[test]
+    fn running_status_xwait_rewinding_into_a_new_context_compiles_that_byte() {
+        // The rewind lands on the 0x00 len byte at offset 3, which running
+        // XCMD dispatches as the track-ending kind 0.
+        let bytes = [0xCD, 0x0C, 0, 0, 0x0C, 1, 0];
+        assert_eq!(
+            Compiler::new(&bytes, 16).run().unwrap(),
+            [
+                Event::Xcmd {
+                    kind: 0x0C,
+                    value: 0
+                },
+                Event::XwaitRewind { len: 1, rewind: 3 },
+                Event::Fine,
+                Event::Fine,
+            ]
+        );
+    }
+
+    #[test]
+    fn zero_length_running_status_xwait_has_no_rewind_context() {
+        let bytes = [0xCD, 0x0C, 0, 0, 0x0C, 0, 0, 0xB1];
+        let xwait = Event::Xcmd {
+            kind: 0x0C,
+            value: 0,
+        };
+        assert_eq!(
+            Compiler::new(&bytes, 3).run().unwrap(),
+            [xwait.clone(), xwait, Event::Fine]
         );
     }
 }
