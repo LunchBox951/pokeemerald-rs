@@ -21440,6 +21440,18 @@
     },
     "include/constants/battle_frontier.h": {
       "artifacts": {
+        "FRONTIER_GAMBLER_CHALLENGE_COUNT": {
+          "reason": "battle_frontier.h:112, the Gambler rotation length 12 as FRONTIER_GAMBLER_CHALLENGE_COUNT, pinned by the constants_match_upstream_headers test. Not modelled: the other FRONTIER_GAMBLER_* constants.",
+          "rust_target": "crates/engine/src/frontier_daily.rs",
+          "spec": "S-5",
+          "status": "ported"
+        },
+        "FRONTIER_MANIAC_FACILITY_COUNT": {
+          "reason": "battle_frontier.h:82, the Maniac rotation length 10 as FRONTIER_MANIAC_FACILITY_COUNT, pinned by the constants_match_upstream_headers test. It is the number of Maniac entries, not the seven Frontier facilities. Not modelled: the FRONTIER_MANIAC_* facility indices.",
+          "rust_target": "crates/engine/src/frontier_daily.rs",
+          "spec": "S-5",
+          "status": "ported"
+        },
         "NUM_FRONTIER_FACILITIES": {
           "reason": "include/constants/battle_frontier.h:16 NUM_FRONTIER_FACILITIES (7), modelled as FRONTIER_FACILITY_COUNT, the length of the threshold table and the bound frontier_brain_thresholds refuses a facility id at. The FRONTIER_FACILITY_* ids (:9-15, Tower 0 through Pyramid 6) are the table's row order, read by the ignored test from the header but not modelled as named constants. The rest of the header (lvl modes, battle modes, tent and other facility ids) is NOT modelled.",
           "rust_target": "crates/assets/src/frontier_brain_thresholds.rs",
@@ -21892,6 +21904,18 @@
     },
     "include/constants/vars.h": {
       "artifacts": {
+        "VAR_FRONTIER_GAMBLER_CHALLENGE": {
+          "reason": "vars.h:67, the id 0x4030 as VAR_FRONTIER_GAMBLER_CHALLENGE, an ordinary saved variable inside VARS_START..=VARS_END, pinned by the constants_match_upstream_headers test and written only by update_frontier_gambler.",
+          "rust_target": "crates/engine/src/frontier_daily.rs",
+          "spec": "S-5",
+          "status": "ported"
+        },
+        "VAR_FRONTIER_MANIAC_FACILITY": {
+          "reason": "vars.h:66, the id 0x402F as VAR_FRONTIER_MANIAC_FACILITY, an ordinary saved variable inside VARS_START..=VARS_END, pinned by the constants_match_upstream_headers test and written only by update_frontier_maniac.",
+          "rust_target": "crates/engine/src/frontier_daily.rs",
+          "spec": "S-5",
+          "status": "ported"
+        },
         "VAR_PACIFIDLOG_TM_RECEIVED_DAY": {
           "reason": "vars.h:214, the id 0x40C2 as event_data's private VAR_PACIFIDLOG_TM_RECEIVED_DAY, an ordinary saved variable inside VARS_START..=VARS_END. It is read and written only by EventData::days_until_pacifidlog_tm_available and set_pacifidlog_tm_received_day (src/field_specials.c:1555-1570). Not modelled: any other vars.h id the engine has no code for.",
           "rust_target": "crates/engine/src/event_data.rs",
@@ -33127,6 +33151,18 @@
           "rust_target": "crates/engine/src/field_specials/effort.rs",
           "spec": "S-5",
           "status": "stubbed"
+        },
+        "UpdateFrontierGambler": {
+          "reason": "field_specials.c:2817-2822. update_frontier_gambler adds the elapsed days to VAR_FRONTIER_GAMBLER_CHALLENGE (vars.h:67) and reduces it by FRONTIER_GAMBLER_CHALLENGE_COUNT (12). The sum wraps as a u16 before the remainder, so (11, 65535) gives 10 and (65535, 2) gives 1. It writes only its own ordinary saved variable, which round-trips through SaveBlock1, and draws no random number. Not modelled: where the elapsed days come from (the real-time clock policy), the daily-event orchestration in clock.c, the Gambler's wagers, payouts and messages, and script dispatch.",
+          "rust_target": "crates/engine/src/frontier_daily.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "UpdateFrontierManiac": {
+          "reason": "field_specials.c:2053-2058. update_frontier_maniac adds the elapsed days to VAR_FRONTIER_MANIAC_FACILITY (vars.h:66) and reduces it by FRONTIER_MANIAC_FACILITY_COUNT (10). The sum wraps as a u16 before the remainder, as upstream's store back into the 16-bit variable does, so (9, 65535) gives 8 and (65535, 2) gives 1. It writes only its own ordinary saved variable, which round-trips through SaveBlock1, and draws no random number. Not modelled: where the elapsed days come from (the real-time clock policy), the daily-event orchestration in clock.c, ShowFrontierManiacMessage and its thresholds and messages, and script dispatch.",
+          "rust_target": "crates/engine/src/frontier_daily.rs",
+          "spec": "S-5",
+          "status": "rewritten"
         },
         "UsedPokemonCenterWarp": {
           "reason": "Rewritten as used_pokemon_center_warp (field_specials.c:2008-2043): a pure predicate over the last-used warp's map id against upstream's 18-member Pokemon Center, Pokemon League and Union Room set; the list terminator is not a member. The caller must supply the map of gLastUsedWarp; this slice records no warp, heals nothing and reads no save state.",
