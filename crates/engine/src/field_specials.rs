@@ -1,9 +1,9 @@
 //! Field-script specials that read party state.
 //!
-//! Three pure predicates are modelled here: the friendship classifier, the
-//! starter-in-party membership check and the effort-value maxed-out predicate.
-//! Choosing the lead Pokemon, resolving the starter, decoding and counting the
-//! party, dispatching the special and branching on its result belong to
+//! Pure functions are modelled here: the friendship classifier, the
+//! starter-in-party membership check, the effort-value maxed-out predicate and
+//! the lead party slot selection. Resolving the starter, decoding and counting
+//! the party, dispatching the special and branching on its result belong to
 //! callers.
 
 mod effort;
