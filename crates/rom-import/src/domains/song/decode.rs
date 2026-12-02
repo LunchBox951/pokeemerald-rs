@@ -1,7 +1,4 @@
 //! Specializes bytecode paths without committing runtime MEMACC decisions.
-
-use std::collections::BTreeMap;
-
 use super::fold::fold_equivalent_contexts;
 use super::{step, ImportError, RomReader, SongEvent, SongFault, Step, Track, CMD_VOICE, CMD_WAIT};
 use crate::GbaPtr;
@@ -17,6 +14,101 @@ pub(super) struct Context {
     pub(super) key: u8,
     pub(super) velocity: u8,
     pub(super) patterns: Vec<usize>,
+}
+
+/// Contexts already decoded, each mapped to the event index it starts at.
+///
+/// The map is private to this module, so the only way to copy all of it is
+/// `Starts::clone`, which the tests count.
+mod starts {
+    use std::collections::BTreeMap;
+
+    use super::Context;
+
+    #[derive(Default)]
+    pub(super) struct Starts {
+        map: BTreeMap<Context, usize>,
+        #[cfg(test)]
+        entries_cloned: std::cell::Cell<usize>,
+    }
+
+    /// Counts the entries a whole-map copy duplicates, which the journal exists to avoid.
+    #[cfg(test)]
+    impl Clone for Starts {
+        fn clone(&self) -> Self {
+            self.entries_cloned
+                .set(self.entries_cloned.get() + self.map.len());
+            Self {
+                map: self.map.clone(),
+                entries_cloned: self.entries_cloned.clone(),
+            }
+        }
+    }
+
+    impl Starts {
+        pub(super) fn get(&self, context: &Context) -> Option<usize> {
+            self.map.get(context).copied()
+        }
+
+        pub(super) fn contains(&self, context: &Context) -> bool {
+            self.map.contains_key(context)
+        }
+
+        pub(super) fn len(&self) -> usize {
+            self.map.len()
+        }
+
+        pub(super) fn insert(&mut self, context: Context, start: usize) {
+            self.map.insert(context, start);
+        }
+
+        pub(super) fn remove(&mut self, context: &Context) {
+            self.map.remove(context);
+        }
+
+        #[cfg(test)]
+        pub(super) fn entries_cloned(&self) -> usize {
+            self.entries_cloned.get()
+        }
+    }
+}
+
+use starts::Starts;
+
+#[derive(Default)]
+struct Visited {
+    starts: Starts,
+    tail_inserts: Vec<Context>,
+}
+
+impl Visited {
+    fn get(&self, context: &Context) -> Option<usize> {
+        self.starts.get(context)
+    }
+
+    fn contains(&self, context: &Context) -> bool {
+        self.starts.contains(context)
+    }
+
+    fn len(&self) -> usize {
+        self.starts.len()
+    }
+
+    /// Callers insert only contexts that are not yet present.
+    fn insert(&mut self, context: Context, start: usize) {
+        self.tail_inserts.push(context.clone());
+        self.starts.insert(context, start);
+    }
+
+    fn begin_tail(&mut self) {
+        self.tail_inserts.clear();
+    }
+
+    fn roll_back_tail(&mut self) {
+        for context in self.tail_inserts.drain(..) {
+            self.starts.remove(&context);
+        }
+    }
 }
 
 pub(super) fn decode_track(
@@ -35,6 +127,16 @@ fn decode_with_limit(
     start: GbaPtr,
     limit: usize,
 ) -> Result<Vec<SongEvent>, ImportError> {
+    decode_visiting(reader, id, index, start, limit).map(|(events, _)| events)
+}
+
+fn decode_visiting(
+    reader: &RomReader<'_>,
+    id: &'static str,
+    index: usize,
+    start: GbaPtr,
+    limit: usize,
+) -> Result<(Vec<SongEvent>, Visited), ImportError> {
     let mut track = Track {
         reader,
         id,
@@ -51,17 +153,20 @@ fn decode_with_limit(
             patterns: Vec::new(),
         },
     };
-    let mut visited = BTreeMap::new();
+    let mut visited = Visited::default();
     decode_reachable(&mut track, &mut visited, limit)?;
     decode_tails(&mut track, &mut visited, limit);
-    Ok(fold_equivalent_contexts(&track.events, &track.points))
+    Ok((
+        fold_equivalent_contexts(&track.events, &track.points),
+        visited,
+    ))
 }
 
 /// Everything execution can reach from the track's current state, every
 /// conditional path included.
 fn decode_reachable(
     track: &mut Track<'_, '_>,
-    visited: &mut BTreeMap<Context, usize>,
+    visited: &mut Visited,
     limit: usize,
 ) -> Result<(), ImportError> {
     let mut pending = Vec::new();
@@ -71,7 +176,7 @@ fn decode_reachable(
             let Some((branch, state)) = pending.pop() else {
                 return Ok(());
             };
-            let existing = visited.get(&state).copied();
+            let existing = visited.get(&state);
             let target = existing.unwrap_or(track.events.len());
             let SongEvent::MemAccBranch { target: slot, .. } = &mut track.events[branch] else {
                 unreachable!("only conditional branches have pending destinations");
@@ -91,29 +196,29 @@ fn decode_reachable(
 /// checkout compiler emits the same, so the pack keeps them. They are decoded
 /// as far as they go; bytes that do not decode were never a command stream
 /// and leave no events.
-fn decode_tails(track: &mut Track<'_, '_>, visited: &mut BTreeMap<Context, usize>, limit: usize) {
+fn decode_tails(track: &mut Track<'_, '_>, visited: &mut Visited, limit: usize) {
     let mut next = 0;
     while let Some(tail) = track.tails.get(next).cloned() {
         next += 1;
-        if visited.contains_key(&tail) {
+        if visited.contains(&tail) {
             continue;
         }
         let events = track.events.len();
         let tails = track.tails.len();
-        let seen = visited.clone();
+        visited.begin_tail();
         track.state = tail;
         if decode_reachable(track, visited, limit).is_err() {
             track.events.truncate(events);
             track.points.truncate(events);
             track.tails.truncate(tails);
-            *visited = seen;
+            visited.roll_back_tail();
         }
     }
 }
 
 fn decode_path(
     track: &mut Track<'_, '_>,
-    visited: &mut BTreeMap<Context, usize>,
+    visited: &mut Visited,
     pending: &mut Vec<(usize, Context)>,
     limit: usize,
 ) -> Result<(), ImportError> {
@@ -121,7 +226,7 @@ fn decode_path(
         if track.events.len() >= limit {
             return Err(track.fail(track.state.at, SongFault::DecodeLimit));
         }
-        if let Some(&target) = visited.get(&track.state) {
+        if let Some(target) = visited.get(&track.state) {
             track.push(SongEvent::Goto(event_index(target)));
             return Ok(());
         }
@@ -334,5 +439,42 @@ mod tests {
         ));
         // The budget counts the unfolded stream; the repeated `VOL` then folds away.
         assert_eq!(decode(&bytes, 8).unwrap().len(), 6);
+    }
+
+    /// `n` blocks of `GOTO next; FINE`, then a final `FINE`: every GOTO leaves
+    /// an unvisited one-command tail.
+    fn goto_tails(n: u32) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for i in 0..n {
+            bytes.push(0xB2);
+            bytes.extend(ptr(6 * (i + 1)));
+            bytes.push(0xB1);
+        }
+        bytes.push(0xB1);
+        bytes
+    }
+
+    fn entries_cloned(blocks: u32) -> usize {
+        let (events, visited) = decode_visiting(
+            &RomReader::new(&goto_tails(blocks)),
+            "audio/song/tails",
+            0,
+            GbaPtr::at(ROM_BASE),
+            DECODE_LIMIT,
+        )
+        .unwrap();
+        assert!(events.len() > blocks as usize);
+        visited.starts.entries_cloned()
+    }
+
+    #[test]
+    fn goto_tails_copy_no_more_entries_than_they_add() {
+        for blocks in [200, 1_600] {
+            let cloned = entries_cloned(blocks);
+            assert!(
+                cloned <= blocks as usize,
+                "{blocks} tails cloned {cloned} visited entries"
+            );
+        }
     }
 }
