@@ -26,8 +26,8 @@ use crate::paralyze::{
 };
 use crate::rollout::is_rollout_effect;
 use crate::secondary::{
-    poison_point_can_land, resolve_synchronize_poison_reflection, SecondaryApplication,
-    SynchronizePoisonReflectionOutcome,
+    is_overheat_effect, poison_point_can_land, resolve_synchronize_poison_reflection,
+    SecondaryApplication, SynchronizePoisonReflectionOutcome, OVERHEAT_DROP,
 };
 use crate::stat_change::{
     is_stat_change_effect, resolve_stat_change_move, set_stage, stage_of, ChangedStat,
@@ -194,15 +194,16 @@ impl Battle {
         // no-effect result they set must be read before the stages move.
         let silent_floor = pipeline == MovePipeline::Tickle
             && self.tickle_has_unprotected_floor(attacker_is_player);
+        let user_drop_floored = self.user_drop_is_floored(attacker_is_player, move_id)?;
         self.execute_move_pipeline(pipeline, attacker_is_player, move_id, rng, events)?;
         // Multi-hit moves run their contact abilities after each hit instead
         // (`data/battle_scripts_1.s:637`), inside their own loop.
         let target_was_damaged =
             self.battlers(attacker_is_player).1.current_hp() < target_hp_before;
-        if pipeline != MovePipeline::MultiHit && target_was_damaged {
+        if pipeline != MovePipeline::MultiHit && target_was_damaged && !user_drop_floored {
             self.apply_contact_abilities(attacker_is_player, move_id, rng, events)?;
         }
-        let landed = if silent_floor {
+        let landed = if silent_floor || user_drop_floored {
             LastLandedMove::Unavailable
         } else {
             last_landed_from(&events[events_before..], move_id)
@@ -646,6 +647,7 @@ impl Battle {
                 // (`battle_script_commands.c:2261`-`:2264`): the target for
                 // every target-side arm applied below. The user-side arms
                 // (`UserStatChange` here, recoil after it) act on the attacker.
+                let user_drop_floored = self.user_drop_is_floored(attacker_is_player, move_id)?;
                 let poisoned_synchronize_holder = self.apply_hit_secondary_effect(
                     attacker_is_player,
                     move_id,
@@ -664,7 +666,9 @@ impl Battle {
                     self.apply_recoil(attacker_is_player, move_id, hp_lost, events);
                 }
                 self.settle_faint(!attacker_is_player, events);
-                self.defrost_target_of_fire_move(attacker_is_player, move_id, hp_lost, events)?;
+                if !user_drop_floored {
+                    self.defrost_target_of_fire_move(attacker_is_player, move_id, hp_lost, events)?;
+                }
                 // See `BattleEvent::PoisonedBySynchronize`'s docs for why the
                 // reflection runs here, after the target's own faint check.
                 if poisoned_synchronize_holder {
@@ -792,10 +796,13 @@ impl Battle {
         });
     }
 
-    /// `MOVE_EFFECT_*_PLUS_1 | MOVE_EFFECT_AFFECTS_USER`: `SetMoveEffect`'s
+    /// `MOVE_EFFECT_*_PLUS_1 | MOVE_EFFECT_AFFECTS_USER` and
+    /// `MOVE_EFFECT_SP_ATK_TWO_DOWN | MOVE_EFFECT_AFFECTS_USER`: `SetMoveEffect`'s
     /// effect battler is the attacker (`battle_script_commands.c:2240-2251`),
     /// so its `hp == 0` guard (`:2261-2264`) reads the user and a knockout
-    /// still raises it. A capped stage is silent (`:7062-7095`).
+    /// still changes it. A capped stage is silent (`:7062-7095`). The drop
+    /// reports no event: [`BattleEvent::StatFell`] narrates a fallen *target*
+    /// stat, and a user-side fall has no event of its own yet.
     fn apply_secondary_user_stat_change(
         &mut self,
         attacker_is_player: bool,
@@ -803,9 +810,6 @@ impl Battle {
         change: StatChangeEffect,
         events: &mut Vec<BattleEvent>,
     ) {
-        if change.direction != StatChangeDirection::Raise {
-            return;
-        }
         let user = if attacker_is_player {
             &mut self.player
         } else {
@@ -817,13 +821,40 @@ impl Battle {
         }
         let new_stage = current_stage.saturating_add(change.delta());
         set_stage(user, change.stat, new_stage);
-        events.push(BattleEvent::StatRose {
-            by_player: attacker_is_player,
-            move_id,
-            stat: change.stat,
-            new_stage,
-            magnitude: change.magnitude.get(),
-        });
+        if change.direction == StatChangeDirection::Raise {
+            events.push(BattleEvent::StatRose {
+                by_player: attacker_is_player,
+                move_id,
+                stat: change.stat,
+                new_stage,
+                magnitude: change.magnitude.get(),
+            });
+        }
+    }
+
+    /// Whether a landed Overheat or Psycho Boost finds the user's Special
+    /// Attack already at the minimum stage. `BattleScript_SAtkDown2` passes
+    /// `STAT_CHANGE_ALLOW_PTR`, and `B_MSG_STAT_WONT_DECREASE` equals
+    /// `B_MSG_STAT_WONT_INCREASE`, so `ChangeStatBuffs` marks the move
+    /// `MOVE_RESULT_MISSED` (`battle_script_commands.c:7091`-`:7092`;
+    /// `include/constants/battle_string_ids.h:397,405`). That suppresses the
+    /// target's defrost, its contact abilities and its landed-move record
+    /// (`:4257`-`:4262`, `:4419`-`:4433`; `battle_util.c:2753`), all of which
+    /// run after the drop, so the answer is read before the stages move.
+    fn user_drop_is_floored(
+        &self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+    ) -> Result<bool, BattleError> {
+        if !is_overheat_effect(self.dex.move_data(move_id)?.effect) {
+            return Ok(false);
+        }
+        let user = if attacker_is_player {
+            &self.player
+        } else {
+            &self.enemy
+        };
+        Ok(stage_of(user, OVERHEAT_DROP.stat) == OVERHEAT_DROP.cap())
     }
 
     /// `MOVE_EFFECT_FLINCH` sets the flag silently; [`BattleEvent::Flinched`] reports
@@ -1397,7 +1428,7 @@ mod pipeline_agreement_tests {
         (
             &[
                 0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 69, 70, 71, 73,
-                74, 76, 78, 96, 101, 103, 110, 125, 131, 138, 141, 150, 163,
+                74, 76, 78, 96, 101, 103, 110, 125, 131, 138, 141, 150, 163, 204,
             ],
             MovePipeline::OrdinaryHit,
         ),
