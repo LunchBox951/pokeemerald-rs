@@ -762,3 +762,32 @@ fn a_mixed_pair_without_a_majority_counter_compares_the_last_footer() {
     assert_eq!(store.scan_slot(0).majority_counter, None);
     assert_eq!(store.load().block1.money, older.money);
 }
+
+/// A damaged last footer whose parity names the other slot must not send the
+/// load to the older legacy slot, nor the next save over the full slot.
+#[test]
+fn a_newer_full_slot_with_an_odd_damaged_footer_loads_and_saves_from_its_own_slot() {
+    let (older, newer) = distinct_progress();
+    let block2 = sample_block2();
+    let storage = vec![0xAB; PKMN_STORAGE_PAYLOAD_LEN];
+    let last = NUM_SECTORS_PER_SLOT - 1;
+
+    let mut store = SaveStore::new();
+    write_full_slot(&mut store, 0, &newer, &block2, &storage, 4);
+    write_legacy_slot_rotated(&mut store, 1, &older, &block2, 3, 1);
+    flip_footer_counter_bits(&mut store, 0, last, 0x05);
+    assert_eq!(store.read_physical(0, last).counter(), 1);
+    assert_eq!(store.scan_slot(0).majority_counter, Some(4));
+
+    let outcome = store.load();
+    assert_eq!(outcome.status, SaveStatus::Ok);
+    assert_eq!(outcome.block1.money, newer.money);
+    assert_eq!(&store.base_pokemon_storage[..], &storage[..]);
+
+    let saved = SaveBlock1 {
+        money: 333,
+        ..newer
+    };
+    store.save(&saved, &outcome.block2);
+    assert_eq!(store.load().block1.money, saved.money);
+}

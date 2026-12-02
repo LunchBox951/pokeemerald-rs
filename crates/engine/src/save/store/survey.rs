@@ -3,8 +3,9 @@
 
 use super::super::sector::{Sector, SECTOR_SIGNATURE};
 use super::{
-    sector_payload_len, SaveStatus, NUM_SAVE_SLOTS, NUM_SAVE_SLOTS_U32, NUM_SECTORS_PER_SLOT,
-    NUM_SECTORS_PER_SLOT_U16, PKMN_STORAGE_CHUNKS, SECTOR_ID_PKMN_STORAGE_START,
+    physical_slot_for_counter, sector_payload_len, SaveStatus, NUM_SAVE_SLOTS, NUM_SAVE_SLOTS_U32,
+    NUM_SECTORS_PER_SLOT, NUM_SECTORS_PER_SLOT_U16, PKMN_STORAGE_CHUNKS,
+    SECTOR_ID_PKMN_STORAGE_START,
 };
 
 /// The rotation of the same-slot predecessor a rotation-zero write lays
@@ -84,6 +85,9 @@ pub(super) struct Resolution {
     /// Whether `counter`'s slot is a five-sector head, so its positions 5-13
     /// are never read as progress.
     pub(super) legacy: bool,
+    /// Scanned slot index `load` copies the adopted generation from, when it
+    /// is known independently of `counter`'s parity.
+    pub(super) copy_from_slot: Option<usize>,
 }
 
 /// The per-position observations [`super::SaveStore::scan_slot`] accumulates over a
@@ -393,7 +397,7 @@ impl SlotSurvey {
 pub(super) fn resolve(slot0: &SlotScan, slot1: &SlotScan) -> Resolution {
     use SlotIntegrity::{Empty, Error, Ok};
     let (status, counter, storage_from_slot, legacy) = match (slot0.integrity, slot1.integrity) {
-        (Ok, Ok) => resolve_both_ok(slot0, slot1),
+        (Ok, Ok) => return resolve_both_ok(slot0, slot1),
         (Ok, Error) => (
             SaveStatus::Error,
             slot0.counter,
@@ -426,32 +430,33 @@ pub(super) fn resolve(slot0: &SlotScan, slot1: &SlotScan) -> Resolution {
         counter,
         storage_from_slot,
         legacy,
+        copy_from_slot: None,
     }
 }
 
 /// The `(Ok, Ok)` half of [`resolve`]: the newer counter wins.
-fn resolve_both_ok(slot0: &SlotScan, slot1: &SlotScan) -> (SaveStatus, u32, Option<usize>, bool) {
+fn resolve_both_ok(slot0: &SlotScan, slot1: &SlotScan) -> Resolution {
     if slot0.legacy == slot1.legacy {
         let counter = if second_counter_is_newer(slot0.counter, slot1.counter) {
             slot1.counter
         } else {
             slot0.counter
         };
-        return (
-            SaveStatus::Ok,
+        return Resolution {
+            status: SaveStatus::Ok,
             counter,
-            storage_donor(slot0.legacy, slot0, slot1),
-            slot0.legacy,
-        );
+            storage_from_slot: storage_donor(slot0.legacy, slot0, slot1),
+            legacy: slot0.legacy,
+            copy_from_slot: None,
+        };
     }
-    let (legacy, full) = if slot0.legacy {
-        (slot0, slot1)
+    let (legacy, full, full_index) = if slot0.legacy {
+        (slot0, slot1, 1)
     } else {
-        (slot1, slot0)
+        (slot1, slot0, 0)
     };
     // The footer counter is outside the sector checksum, so the last valid
-    // sector's counter can be a damaged outlier; the majority cannot. A winning
-    // full slot is still adopted at its last valid sector's counter, as upstream does.
+    // sector's counter can be a damaged outlier; the majority cannot.
     let full_generation = full.majority_counter.unwrap_or(full.counter);
     if second_counter_is_newer(full_generation, legacy.counter) {
         // The newer legacy head borrows the newest storage set. An `Ok` full
@@ -464,14 +469,29 @@ fn resolve_both_ok(slot0: &SlotScan, slot1: &SlotScan) -> (SaveStatus, u32, Opti
         } else {
             (full_storage, slot1.storage_counter)
         };
-        (
-            SaveStatus::Ok,
-            legacy.counter,
-            newest_storage_set(left, right),
-            true,
-        )
+        Resolution {
+            status: SaveStatus::Ok,
+            counter: legacy.counter,
+            storage_from_slot: newest_storage_set(left, right),
+            legacy: true,
+            copy_from_slot: None,
+        }
     } else {
-        (SaveStatus::Ok, full.counter, None, false)
+        // Upstream adopts the last valid sector's counter, which a damaged
+        // footer can give the other slot's parity; the next save would then
+        // overwrite this slot, so the majority generation stands in for it.
+        let counter = if physical_slot_for_counter(full.counter) == full_index {
+            full.counter
+        } else {
+            full_generation
+        };
+        Resolution {
+            status: SaveStatus::Ok,
+            counter,
+            storage_from_slot: None,
+            legacy: false,
+            copy_from_slot: Some(full_index),
+        }
     }
 }
 
