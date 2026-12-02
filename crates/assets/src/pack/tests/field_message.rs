@@ -282,3 +282,17 @@ fn a_pack_from_the_format_without_field_messages_is_refused_on_load() {
     );
     let _ = std::fs::remove_file(path);
 }
+
+#[test]
+fn a_pack_whose_field_message_table_holds_one_record_is_refused_on_load() {
+    const PREVIOUS_FORMAT_VERSION: u32 = 15;
+    let path = write_synthetic_pack("field-message-one-record-version");
+    let mut bytes = std::fs::read(&path).unwrap();
+    bytes[8..12].copy_from_slice(&PREVIOUS_FORMAT_VERSION.to_le_bytes());
+    std::fs::write(&path, bytes).unwrap();
+    assert_eq!(
+        AssetPack::load(&path).map(|_| ()),
+        Err(PackError::UnsupportedVersion(PREVIOUS_FORMAT_VERSION))
+    );
+    let _ = std::fs::remove_file(path);
+}
