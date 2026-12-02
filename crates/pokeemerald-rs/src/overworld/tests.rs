@@ -16,6 +16,9 @@ use super::test_support::{
     PALETTE_KIND_TAG,
 };
 
+/// Four walked tiles: far beyond one step, so only a stalled step reaches it.
+const STEP_FRAME_LIMIT: usize = engine::overworld::WALK_FRAMES_PER_TILE as usize * 4;
+
 /// `DEFAULT_ROOM_MAP_ID` is a literal rather than an import of
 /// `crate::new_game::SPAWN_MAP_ID`, to avoid a cyclic dependency on
 /// `new_game`; this guards the two values against drifting apart.
@@ -1767,8 +1770,14 @@ fn real_pack_the_bed_side_edge_draws_the_player_obj_at_the_raised_priority() {
     let runtime = scene.runtime();
     let mut walker = PlayerState::new((0, 5), 4, Direction::South);
     walker.step(Some(Direction::South), &runtime, &no_connections, &data);
+    let mut ticks = 0;
     while walker.in_transit() {
+        assert!(
+            ticks < STEP_FRAME_LIMIT,
+            "the walker's step onto the transition tile never ended after {ticks} ticks"
+        );
         walker.tick();
+        ticks += 1;
     }
     assert_eq!(walker.position(), (0, 6));
     assert_eq!(
