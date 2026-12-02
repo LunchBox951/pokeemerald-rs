@@ -32074,6 +32074,14 @@
       "status": "pending"
     },
     "src/daycare.c": {
+      "artifacts": {
+        "PrepareDaycareCostStringForSelectedMon": {
+          "reason": "src/daycare.c:313-322 (PrepareDaycareCostStringForSelectedMon). Modelled: the fee, 100 plus 100 per level gained, as daycare_fee in crates/engine/src/field_specials/daycare_cost.rs, from the u8 level gain (a gain of 0 still costs 100; 255 gives 25600, no overflow), returned as a plain number and drawing no random number. Not modelled: the level gain itself (GetNumLevelsGainedFromSteps, :295-303), the nickname copy into gStringVar1, the padded ConvertIntToDecimalStringN cost string in gStringVar2, taking the money, and the script that calls it (data/scripts/day_care.inc:172-181).",
+          "rust_target": "crates/engine/src/field_specials/daycare_cost.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
