@@ -48,6 +48,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use assets::audio::{CRY_TABLE_LEN, CRY_TABLE_PACK_ID};
+use assets::pack::{FieldMessage, FieldMessageTable};
 use assets::SightTrainerIntroSpeechTable;
 use assets::{
     AssetPack, CryTable, SampleId, Song, TrainerClass, TrainerClassNameTable,
@@ -320,12 +321,15 @@ const TRAINER_BATTLER_IDS: [&str; 6] = [
     "trainer/may/palette",
 ];
 
-/// `field-message/table` as both backends must write it: schema header, then
-/// `gText_PkmnFainted_FldPsn` (`{STR_VAR_1} fainted…\p\n`, `EOS`) spelled
-/// through `charmap.txt`.
-const FIELD_MESSAGE_TABLE: [u8; 28] = [
-    b'F', b'M', b'S', b'G', 1, 0, 1, 0, 0, 0, 14, 0, 0, 0, 0xFD, 0x02, 0x00, 0xDA, 0xD5, 0xDD,
-    0xE2, 0xE8, 0xD9, 0xD8, 0xB0, 0xFB, 0xFE, 0xFF,
+/// The `field-message/table` symbols in `FieldMessage::ALL` order. Symbols
+/// only: the expected strings are read at test time from the contributor's own
+/// checkout, so no game text is committed here.
+const FIELD_MESSAGE_SYMBOLS: [&str; 5] = [
+    "gText_PkmnFainted_FldPsn",
+    "gText_NoPokemon",
+    "gText_PkmnNotHolding",
+    "gText_ReceivedItemFromPkmn",
+    "gText_BagFullCouldNotRemoveItem",
 ];
 
 /// The `Route103_Text_*Defeated` labels in `TrainerDefeatSpeechContext::ALL`
@@ -508,9 +512,51 @@ Want_A:
 }
 
 #[test]
+fn reference_c_strings_are_read_by_symbol_across_adjacent_literals() {
+    let source = "\
+const u8 gText_Other[] = _(\"Zq\");
+const u8 gText_Want[] = _(\"{STR_VAR_2} Za\\n\"
+    \"zb{STR_VAR_1}.{PAUSE_UNTIL_PRESS}\");
+const u8 gText_Single[] = _(\"Zb\");
+";
+    assert_eq!(
+        reference_c_string(source, "gText_Want"),
+        Ok(vec![
+            0xFD,
+            0x03,
+            0x00,
+            0xBB + 25,
+            0xD5,
+            0xFE,
+            0xD5 + 25,
+            0xD6,
+            0xFD,
+            0x02,
+            0xAD,
+            0xFC,
+            0x09,
+            0xFF
+        ])
+    );
+    assert_eq!(
+        reference_c_string(source, "gText_Single"),
+        Ok(vec![0xBB + 25, 0xD6, 0xFF])
+    );
+    // A symbol defined nowhere or twice, and a definition never closed, fail.
+    assert!(reference_c_string(source, "gText_Missing").is_err());
+    assert!(reference_c_string(&format!("{source}{source}"), "gText_Want").is_err());
+    assert!(reference_c_string("const u8 gText_Want[] = _(\"Za\"\n", "gText_Want").is_err());
+}
+
+#[test]
 fn the_structural_checks_accept_the_synthetic_tables_and_catch_merges() {
     assert_eq!(class_name_structure(&synthetic_class_name_table()), Ok(()));
     assert_eq!(speech_structure(&synthetic_speech_table()), Ok(()));
+    assert_eq!(
+        field_message_structure(&synthetic_field_message_table()),
+        Ok(())
+    );
+    assert!(field_message_structure(&synthetic_speech_table()).is_err());
     // Two classes that upstream keeps apart given one name.
     let mut names = synthetic_class_names();
     names[3] = names[2].clone();
@@ -589,7 +635,7 @@ type PackDifferences = fn(
 
 #[test]
 fn the_reference_checks_catch_an_absent_corrupt_or_identically_wrong_entry() {
-    let cases: [(&str, Vec<u8>, PackDifferences); 3] = [
+    let cases: [(&str, Vec<u8>, PackDifferences); 4] = [
         (
             TRAINER_CLASS_NAME_PACK_ID,
             synthetic_class_name_table(),
@@ -604,6 +650,11 @@ fn the_reference_checks_catch_an_absent_corrupt_or_identically_wrong_entry() {
             SIGHT_TRAINER_INTRO_SPEECH_PACK_ID,
             synthetic_sight_trainer_table(),
             sight_trainer_intro_speech_differences,
+        ),
+        (
+            FIELD_MESSAGE_PACK_ID,
+            synthetic_field_message_table(),
+            field_message_differences,
         ),
     ];
     for (id, good, differences) in cases {
@@ -793,11 +844,6 @@ fn the_rom_backend_matches_the_checkout_pack() {
         .chain(PARTY_MENU_IDS.into_iter().map(str::to_owned))
         .collect();
     differences.extend(missing_from_either(&pinned, &imported, &checkout));
-
-    differences.extend(field_message_differences(
-        (&rom_bytes, &imported),
-        (&checkout_bytes, &checkout),
-    ));
 
     differences.extend(reference_table_differences(
         (&rom_bytes, &imported),
@@ -1500,33 +1546,6 @@ fn missing_from_either(
     differences
 }
 
-/// The `field-message/table` pin applied to each backend's pack, given as
-/// `(bytes, index)` pairs: named by id and bytes so a message both backends
-/// drop or misencode together still fails.
-fn field_message_differences(
-    imported: (&[u8], &BTreeMap<String, DirectoryEntry>),
-    checkout: (&[u8], &BTreeMap<String, DirectoryEntry>),
-) -> Vec<String> {
-    let mut differences = Vec::new();
-    for (what, (bytes, entries)) in [
-        ("the ROM backend", imported),
-        ("the checkout pack", checkout),
-    ] {
-        let Some(entry) = entries.get(FIELD_MESSAGE_PACK_ID) else {
-            differences.push(format!(
-                "{FIELD_MESSAGE_PACK_ID}: {what} wrote no such entry"
-            ));
-            continue;
-        };
-        if bytes[entry.offset..entry.offset + entry.length] != FIELD_MESSAGE_TABLE {
-            differences.push(format!(
-                "{FIELD_MESSAGE_PACK_ID}: {what} wrote a payload other than gText_PkmnFainted_FldPsn"
-            ));
-        }
-    }
-    differences
-}
-
 /// The text-table payloads of both backends against strings read from the
 /// local checkout, so a record both backends drop or misencode together still
 /// fails.
@@ -1550,6 +1569,11 @@ fn reference_table_differences(
         checkout,
         &reference_trainer_class_name_table(&reference),
     ));
+    differences.extend(field_message_differences(
+        imported,
+        checkout,
+        &reference_field_message_table(&reference),
+    ));
     differences
 }
 
@@ -1572,11 +1596,15 @@ fn read_reference(checkout: &Path, relative: &str) -> Result<String, String> {
 /// vouches for it. Covers what the class names and Route 103 defeat speeches
 /// use: space `00`, `A`..`Z` from `BB`, `a`..`z` from `D5`, digits from `A1`,
 /// the punctuation below, `é` `1B`, `♂` `B5`, `♀` `B6`, `{PKMN}` `53 54`,
-/// `{PLAYER}` `FD 01`, `{KUN}` `FD 05`, `\n` `FE`, `\p` `FB`, `\l` `FA`, and
+/// `{PLAYER}` `FD 01`, `{KUN}` `FD 05`, `{STR_VAR_1}` `FD 02`,
+/// `{STR_VAR_2}` `FD 03`, `{PAUSE_UNTIL_PRESS}` `FC 09`, `\n` `FE`, `\p` `FB`, `\l` `FA`, and
 /// `$` (`EOS`) `FF`.
 fn spell(text: &str) -> Result<Vec<u8>, String> {
-    const MULTI: [(&str, &[u8]); 6] = [
+    const MULTI: [(&str, &[u8]); 9] = [
         ("{PKMN}", &[0x53, 0x54]),
+        ("{STR_VAR_1}", &[0xFD, 0x02]),
+        ("{STR_VAR_2}", &[0xFD, 0x03]),
+        ("{PAUSE_UNTIL_PRESS}", &[0xFC, 0x09]),
         ("{PLAYER}", &[0xFD, 0x01]),
         ("{KUN}", &[0xFD, 0x05]),
         ("\\n", &[0xFE]),
@@ -1808,6 +1836,95 @@ fn reference_trainer_defeat_speech_table(checkout: &Path) -> Result<Vec<u8>, Str
         .map(|label| reference_speech(&sources, label))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(record_table(*b"TDFS", &streams))
+}
+
+/// The text of `symbol`'s definition in a `strings.c`-shaped `source`: the
+/// string literals from its `const u8 symbol[] =` line through the line
+/// ending `);`, joined, spelled, with `EOS` appended. Read line by line
+/// rather than by the extractor's tokenizer.
+fn reference_c_string(source: &str, symbol: &str) -> Result<Vec<u8>, String> {
+    let header = format!("const u8 {symbol}[] =");
+    let mut found = None;
+    let mut lines = source.lines();
+    while let Some(line) = lines.next() {
+        if !line.trim_start().starts_with(&header) {
+            continue;
+        }
+        if found.is_some() {
+            return Err(format!("`{symbol}` is defined twice"));
+        }
+        let mut text = String::new();
+        let mut closed = false;
+        let mut current = Some(line);
+        while let Some(line) = current {
+            let mut quoted = line.split('"').skip(1).step_by(2);
+            for literal in quoted.by_ref() {
+                text.push_str(literal);
+            }
+            if line.trim_end().ends_with(");") {
+                closed = true;
+                break;
+            }
+            current = lines.next();
+        }
+        if !closed {
+            return Err(format!("`{symbol}` is never closed"));
+        }
+        text.push('$');
+        found = Some(spell(&text)?);
+    }
+    found.ok_or_else(|| format!("`{symbol}` is defined in no source"))
+}
+
+/// The `field-message/table` payload derived from the local checkout.
+fn reference_field_message_table(checkout: &Path) -> Result<Vec<u8>, String> {
+    let source = read_reference(checkout, "src/strings.c")?;
+    let streams = FIELD_MESSAGE_SYMBOLS
+        .iter()
+        .map(|symbol| reference_c_string(&source, symbol))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(record_table(*b"FMSG", &streams))
+}
+
+/// Invariants of the field-message payload that carry no game text: it decodes
+/// and every symbol of [`FIELD_MESSAGE_SYMBOLS`] is in the inventory, in order.
+fn field_message_structure(payload: &[u8]) -> Result<(), String> {
+    FieldMessageTable::decode(payload).map_err(|err| err.to_string())?;
+    let symbols: Vec<&str> = FieldMessage::ALL.map(FieldMessage::symbol).to_vec();
+    if symbols != FIELD_MESSAGE_SYMBOLS {
+        return Err(format!("the inventory is {symbols:?}"));
+    }
+    Ok(())
+}
+
+fn field_message_differences(
+    imported: (&[u8], &BTreeMap<String, DirectoryEntry>),
+    checkout: (&[u8], &BTreeMap<String, DirectoryEntry>),
+    reference: &Result<Vec<u8>, String>,
+) -> Vec<String> {
+    reference_differences(
+        FIELD_MESSAGE_PACK_ID,
+        imported,
+        checkout,
+        reference,
+        field_message_structure,
+    )
+}
+
+/// A synthetic field-message payload: five distinct made-up lines carrying
+/// the placeholder and control tokens; not game text.
+fn synthetic_field_message_table() -> Vec<u8> {
+    let streams: Vec<Vec<u8>> = [
+        "{STR_VAR_1} Zz…\\p\\n$",
+        "Zz\\nzz$",
+        "{STR_VAR_1} zzz{PAUSE_UNTIL_PRESS}$",
+        "Zz{STR_VAR_2}\\nzz{STR_VAR_1}.{PAUSE_UNTIL_PRESS}$",
+        "Zz!{PAUSE_UNTIL_PRESS}$",
+    ]
+    .into_iter()
+    .map(|text| spell(text).expect("synthetic messages spell"))
+    .collect();
+    record_table(*b"FMSG", &streams)
 }
 
 /// Invariants of the class-name payload that carry no game text: it decodes,

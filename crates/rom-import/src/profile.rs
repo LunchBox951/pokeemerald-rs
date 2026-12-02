@@ -121,11 +121,19 @@ mod tests {
             .iter()
             .map(|root| root.symbol)
             .collect();
-        assert_eq!(symbols, ["gText_PkmnFainted_FldPsn"]);
-        assert_ne!(
-            EMERALD_US_REV0.roots.field_messages[0].addr,
-            crate::reader::GbaPtr::AT_BASE
+        assert_eq!(
+            symbols,
+            [
+                "gText_PkmnFainted_FldPsn",
+                "gText_NoPokemon",
+                "gText_PkmnNotHolding",
+                "gText_ReceivedItemFromPkmn",
+                "gText_BagFullCouldNotRemoveItem",
+            ]
         );
+        for root in EMERALD_US_REV0.roots.field_messages {
+            assert_ne!(root.addr, crate::reader::GbaPtr::AT_BASE, "{}", root.symbol);
+        }
     }
 
     #[test]

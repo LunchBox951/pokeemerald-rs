@@ -213,6 +213,38 @@ fn a_successful_take_shows_the_message_and_dismissing_it_frees_the_field() {
     );
 }
 
+/// TAKE with nothing to take still tells the player (`gText_NoPokemon`,
+/// `gText_PkmnNotHolding`) rather than handing the field straight back.
+#[test]
+fn a_take_with_no_lead_or_nothing_held_shows_a_message() {
+    for lead_holds_nothing in [false, true] {
+        let temp = TempSave::new("menu-take-item-nothing");
+        let mut save_slot = temp.slot();
+        let mut phase = phase_leading_with_sitrus_berry();
+        if lead_holds_nothing {
+            assert_eq!(
+                phase.take_lead_held_item(),
+                Some(TakeHeldItem::Took(ItemId::SITRUS_BERRY))
+            );
+        } else {
+            phase.clear_lead_for_test();
+        }
+        let bag = phase.save1().bag.clone();
+
+        phase.open_synthetic_start_menu();
+        phase.advance_start_menu_frame(pressed(Buttons::DOWN), &mut save_slot);
+        phase.advance_start_menu_frame(pressed(Buttons::DOWN), &mut save_slot);
+        phase.advance_start_menu_frame(pressed(Buttons::A), &mut save_slot);
+
+        assert!(phase.start_menu().is_none(), "the menu is closed");
+        assert!(
+            !phase.start_menu_may_open(pressed(Buttons::START), false),
+            "the message holds START off (holding nothing: {lead_holds_nothing})"
+        );
+        assert_eq!(phase.save1().bag, bag, "the message changes no bag");
+    }
+}
+
 /// A TAKE whose message box cannot be built commits nothing: the player would
 /// never be told the item moved, so it must not move.
 #[test]

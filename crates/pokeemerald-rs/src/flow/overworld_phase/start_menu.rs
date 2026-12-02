@@ -41,6 +41,7 @@ use super::{take_item_message, OverworldPhase};
 
 mod bag;
 use crate::overworld::NpcDialog;
+use assets::AssetPack;
 pub(super) use bag::FieldBag;
 
 impl OverworldPhase {
@@ -209,7 +210,7 @@ impl OverworldPhase {
     /// Test-only: opens a pack-free menu at the retained cursor. Only the
     /// chrome differs from [`Self::build_start_menu`]'s real menu. It also
     /// makes the field message boxes this menu leads to pack-free
-    /// ([`Self::show_field_message`]).
+    /// ([`Self::show_take_item_message`]).
     #[cfg(test)]
     pub(in crate::flow) fn open_synthetic_start_menu(&mut self) {
         self.synthetic_start_menu = super::SyntheticStartMenu::Builds;
@@ -278,9 +279,9 @@ impl OverworldPhase {
     /// [`take_item_message`]'s.
     ///
     /// The message box opens before the take commits: a box that cannot be
-    /// built (an unreadable pack) leaves the lead, the bag and the save as
-    /// they were, so the player is never left with a transfer they were not
-    /// told about.
+    /// built (an unreadable pack, or one without the field messages) leaves
+    /// the lead, the bag and the save as they were, so the player is never
+    /// left with a transfer they were not told about.
     fn show_take_item_outcome(&mut self) {
         let staged = self.stage_take_lead_held_item();
         let outcome = staged.as_ref().map(|staged| staged.outcome);
@@ -294,7 +295,7 @@ impl OverworldPhase {
             .as_ref()
             .map(|lead| take_item_message::nickname_tokens(lead.record(), lead.battler().species()))
             .unwrap_or_default();
-        if !self.show_field_message(take_item_message::take_item_message(outcome, nickname)) {
+        if !self.show_take_item_message(outcome, &nickname) {
             return;
         }
         if let Some(staged) = staged {
@@ -302,18 +303,50 @@ impl OverworldPhase {
         }
     }
 
-    /// Opens `tokens` in the field message box (`ShowFieldMessage`), at the
-    /// saved text speed. A box that cannot be built is logged and the field
-    /// carries on without it; the return says whether it opened.
-    fn show_field_message(&mut self, tokens: Vec<Token>) -> bool {
+    /// Opens the field message box for a take `outcome`, with its sentences
+    /// from the pack's field messages. A pack that cannot be read, or whose
+    /// messages cannot be decoded, is logged and the box does not open; the
+    /// return says whether it opened.
+    fn show_take_item_message(
+        &mut self,
+        outcome: Option<party::TakeHeldItem>,
+        nickname: &[Token],
+    ) -> bool {
         #[cfg(test)]
         if matches!(self.synthetic_start_menu, super::SyntheticStartMenu::Builds) {
+            let tokens = take_item_message::synthetic_take_item_message(outcome, nickname);
             self.dialog =
                 Some(crate::overworld::dialog::synthetic_dialog(tokens).with_waitbuttonpress());
             return true;
         }
+        let pack = match self.pack_source.load() {
+            Ok(pack) => pack,
+            Err(err) => {
+                eprintln!("field message: {err} -- staying in the overworld");
+                return false;
+            }
+        };
+        let tokens = match pack.field_messages() {
+            Ok(table) => take_item_message::take_item_message(&table, outcome, nickname)
+                .map_err(|err| err.to_string()),
+            Err(err) => Err(err.to_string()),
+        };
+        match tokens {
+            Ok(tokens) => self.open_field_message(&pack, tokens),
+            Err(err) => {
+                eprintln!("field message: {err} -- staying in the overworld");
+                false
+            }
+        }
+    }
+
+    /// Opens `tokens` in the field message box (`ShowFieldMessage`) over an
+    /// already-loaded `pack`, at the saved text speed. A box that cannot be
+    /// built is logged and the field carries on without it; the return says
+    /// whether it opened.
+    fn open_field_message(&mut self, pack: &AssetPack, tokens: Vec<Token>) -> bool {
         let text_speed = self.field_dialog_text_speed();
-        match NpcDialog::open_at_speed(&self.pack_source, tokens, text_speed) {
+        match NpcDialog::from_pack_at_speed(pack, tokens, text_speed) {
             Ok(dialog) => {
                 self.dialog = Some(dialog);
                 true
