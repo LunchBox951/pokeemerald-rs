@@ -19,12 +19,14 @@
 //! [`advance_wild_battle`] plays with none. A trap that refuses the Run selection leaves the
 //! battle going: the same function takes the lead's first usable move for that turn instead,
 //! as upstream re-prompts the player (`pokeemerald/src/battle_main.c:4339-4346`), so no trap
-//! withholds encounters on any map. Only a member with no move the engine can execute has no
-//! such action ([`ensure_wild_action_available`]): the lead screen refuses the roll for such
-//! a lead, and a reserve like it is left out of the roster, both before any draw. Scripted and
-//! trainer battles use separate drivers because they require different legal actions. A
-//! rolled encounter without a party lead is logged and dropped before construction, so it
-//! spends no battle-construction draws.
+//! withholds encounters on any map. That fallback must last the whole battle, so a member a
+//! rollable trap holds needs every move with PP to be one the engine can execute against that
+//! trapper ([`ensure_wild_action_available`]): the lead screen refuses the roll for such a
+//! lead, and a reserve like it is left out of the roster, both before any draw, and only on a
+//! map whose land table ([`WildTableScreen`]) can roll a trapping opponent that holds the
+//! member. Scripted and trainer battles use separate drivers because they require different
+//! legal actions. A rolled encounter without a party lead is logged and dropped before
+//! construction, so it spends no battle-construction draws.
 //!
 //! # Wild-battle loss
 //!
@@ -190,17 +192,20 @@ pub(super) const fn field_input_consumed(
     field_event_fired || warp_trigger.is_some()
 }
 
-/// Whether the turn engine can fight every encounter one map's land table can roll.
+/// What one map's land table asks of the party: whether the turn engine can fight every
+/// encounter it can roll, and the trapping opponents that can refuse the driver's Run.
 ///
 /// Upstream's `CreateWildMon` (`wild_encounter.c:379`) cannot reject an unsupported
 /// moveset. Rejecting one after this port rolled it would consume unmatched RNG draws, so
-/// one unsupported entry disables encounter draws and bookkeeping for the whole map. The
-/// party never enters the verdict: a trap that refuses the driver's Run is answered by
-/// [`take_run_turn`] mid-battle.
+/// one unsupported entry disables encounter draws and bookkeeping for the whole map. A trap
+/// never disables the map: a trap that refuses the driver's Run is answered by
+/// [`take_run_turn`] mid-battle, and the trappers are kept only so a member can be checked
+/// against the opponents that can actually hold it ([`ensure_wild_action_available`]).
 #[derive(Debug)]
 pub(super) struct WildTableScreen {
     pub(super) map: assets::MapId,
     fightable: bool,
+    trappers: Vec<BattlePokemon>,
 }
 
 impl WildTableScreen {
@@ -213,6 +218,7 @@ impl WildTableScreen {
         };
 
         let dex = Dex::new();
+        let mut trappers: Vec<BattlePokemon> = Vec::new();
         for wild_slot in &land_encounters.mons {
             for level in wild_slot.min_level..=wild_slot.max_level {
                 if let Err(error) = battle::ensure_wild_startable(&dex, wild_slot.species, level) {
@@ -226,17 +232,71 @@ impl WildTableScreen {
                     return Self::with_verdict(map, false);
                 }
             }
+            for trapper in trapping_opponents(&dex, wild_slot.species, wild_slot.min_level) {
+                let known = trappers.iter().any(|known| {
+                    known.species() == trapper.species() && known.ability() == trapper.ability()
+                });
+                if !known {
+                    trappers.push(trapper);
+                }
+            }
         }
-        Self::with_verdict(map, true)
+        Self {
+            trappers,
+            ..Self::with_verdict(map, true)
+        }
     }
 
     pub(super) const fn with_verdict(map: assets::MapId, fightable: bool) -> Self {
-        Self { map, fightable }
+        Self {
+            map,
+            fightable,
+            trappers: Vec::new(),
+        }
     }
 
     pub(super) const fn fightable(&self) -> bool {
         self.fightable
     }
+
+    /// One opponent per rollable species and trapping ability in the table.
+    pub(super) fn trappers(&self) -> &[BattlePokemon] {
+        &self.trappers
+    }
+}
+
+/// One opponent per ability slot of `species` that carries a trap ability (Shadow Tag, Arena
+/// Trap, Magnet Pull). The ability slot follows the personality's low bit; neither it nor the
+/// typing depends on level, so one level stands for the species. A species the dex cannot
+/// build yields none: the caller's own screen owns that refusal.
+pub(super) fn trapping_opponents(
+    dex: &Dex,
+    species: assets::SpeciesId,
+    level: u8,
+) -> Vec<BattlePokemon> {
+    const ABILITY_SLOT_PERSONALITIES: [u32; 2] = [0, 1];
+    ABILITY_SLOT_PERSONALITIES
+        .into_iter()
+        .filter_map(|personality| {
+            BattlePokemon::new(
+                dex,
+                species,
+                level,
+                battle::Ivs::default(),
+                personality,
+                battle::initial_moveset(species, level),
+            )
+            .ok()
+        })
+        .filter(|opponent| {
+            matches!(
+                opponent.ability(),
+                assets::AbilityId::SHADOW_TAG
+                    | assets::AbilityId::ARENA_TRAP
+                    | assets::AbilityId::MAGNET_PULL
+            )
+        })
+        .collect()
 }
 
 fn consume_unmodelled_wild_held_item_draw(rng: &mut Rng) {
@@ -293,7 +353,8 @@ pub(super) fn start_wild_battle_with_lead_effects(
     rng: &mut Rng,
 ) -> Result<Battle, BattleError> {
     ensure_lead_can_battle(&player_lead)?;
-    ensure_wild_action_available(&player_lead)?;
+    let encounter_trappers = trapping_opponents(&Dex::new(), encounter.species, encounter.level);
+    ensure_wild_action_available(&player_lead, &encounter_trappers)?;
     let player_lead = classify_traded_lead(player_lead, player_trainer_id);
     let dex = Dex::new();
     let wild_moves = battle::initial_moveset(encounter.species, encounter.level);
@@ -320,51 +381,62 @@ pub(super) fn start_wild_battle_with_lead_effects(
     )
 }
 
-/// Refuses a member the wild driver could not give a legal action when a trap refuses its
-/// Run: one with PP only on moves the turn engine cannot execute yet. [`take_run_turn`]
-/// falls back to a move on that refusal, and with none executable the turn would fail and
-/// end the admitted encounter with no outcome, so such a member is kept out of the battle
-/// before any draw, as the other members the engine cannot play yet are.
+/// Refuses a member that a trap among `trappers` could hold with no lasting action to fall
+/// back on. [`take_run_turn`] answers a refused Run with the first move the engine accepts,
+/// move after move as PP runs out, so the fallback lasts only while every move with PP is
+/// one the engine can execute against that trapper: with one it cannot, the turn after the
+/// executable moves are spent fails and ends the admitted encounter with no outcome. Such a
+/// member is kept out of the battle before any draw, as the other members the engine cannot
+/// play yet are.
 ///
-/// A member whose moves are all spent has Struggle, and a Run Away holder is never refused
-/// its Run, so neither needs a move. Executability is probed on a throwaway battle against a
-/// neutral opponent with its own RNG, so the shared stream is untouched.
+/// Only a trapper whose trap holds `member` ([`battle::escape::ensure_admissible`]) counts,
+/// which leaves a Run Away holder, a Flying or Levitate member against Arena Trap, and a
+/// non-Steel member against Magnet Pull unscreened. A member whose moves are all spent has
+/// Struggle and needs none. Each move is tried on a throwaway battle against that trapper
+/// with its own RNG, so the shared stream is untouched, and the opponent is one the map can
+/// really roll rather than a neutral stand-in.
 ///
 /// # Errors
 ///
-/// Returns the engine's own refusal of the member's last move slot, e.g.
-/// [`BattleError::UnsupportedMoveEffect`].
-pub(super) fn ensure_wild_action_available(member: &BattlePokemon) -> Result<(), BattleError> {
-    if member.ability() == assets::AbilityId::RUN_AWAY {
-        return Ok(());
+/// Returns the engine's own refusal of the first such move, e.g.
+/// [`BattleError::UnsupportedMoveEffect`] or [`BattleError::UnportedAbilityInteraction`].
+pub(super) fn ensure_wild_action_available(
+    member: &BattlePokemon,
+    trappers: &[BattlePokemon],
+) -> Result<(), BattleError> {
+    for trapper in trappers {
+        if battle::escape::ensure_admissible(member, trapper).is_ok() {
+            continue;
+        }
+        let Ok(probe) = Battle::new(
+            Dex::new(),
+            member.clone(),
+            trapper.clone(),
+            false,
+            &mut SharedRng::new(&mut Rng::new(0)),
+        ) else {
+            // Another screen owns a battle the engine refuses outright.
+            continue;
+        };
+        for (slot, known) in member.moves().iter().enumerate() {
+            if known.pp == 0 {
+                continue;
+            }
+            let mut rng = Rng::new(0);
+            let rng_before = rng.state();
+            let attempt = probe
+                .clone()
+                .take_turn(PlayerAction::UseMove(slot), &mut SharedRng::new(&mut rng));
+            // A failure that left the stream untouched is the pre-turn refusal; one that
+            // drew is a mid-turn failure, which the move's own admission is not.
+            if let Err(error) = attempt {
+                if rng.state() == rng_before {
+                    return Err(error.error());
+                }
+            }
+        }
     }
-    let dex = Dex::new();
-    let Ok(neutral_opponent) = BattlePokemon::new(
-        &dex,
-        assets::SpeciesId(290),
-        5,
-        battle::Ivs::default(),
-        0,
-        vec![assets::MoveId::SPLASH],
-    ) else {
-        return Ok(());
-    };
-    let mut probe_rng = Rng::new(0);
-    let Ok(mut probe) = Battle::new(
-        dex,
-        member.clone(),
-        neutral_opponent,
-        false,
-        &mut SharedRng::new(&mut probe_rng),
-    ) else {
-        // Another screen owns a member the battle refuses outright.
-        return Ok(());
-    };
-    let rng_before = probe_rng.state();
-    match take_first_usable_move_turn(&mut probe, &mut probe_rng) {
-        Err(error) if probe_rng.state() == rng_before => Err(error.error()),
-        _ => Ok(()),
-    }
+    Ok(())
 }
 
 /// The wild flow's player action: an attempt to run, as a single turn of `battle`.

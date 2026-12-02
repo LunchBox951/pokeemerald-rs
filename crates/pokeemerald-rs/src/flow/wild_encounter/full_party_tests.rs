@@ -595,15 +595,25 @@ mod trapped_party {
     const PIDGEY: u16 = 16;
     const RATTATA: u16 = 19;
     const ZIGZAGOON: u16 = assets::SpeciesId::ZIGZAGOON.0;
+    /// A seed whose fifth-step roll on Mirage Tower 1F is Trapinch.
+    const TRAPINCH_ROLL_SEED: u32 = 54;
 
     fn party_of(lead: BattlePokemon, reserves: &[BattlePokemon]) -> OverworldPhase {
+        party_on("MAP_MIRAGE_TOWER_1F", lead, reserves)
+    }
+
+    fn party_on(
+        map: &'static str,
+        lead: BattlePokemon,
+        reserves: &[BattlePokemon],
+    ) -> OverworldPhase {
         let mut phase = OverworldPhase::for_test(
             crate::overworld::test_support::synthetic_scene_with_special_tiles(
                 10,
                 10,
                 &[((7, 5), MB_TALL_GRASS)],
             ),
-            assets::MapId("MAP_MIRAGE_TOWER_1F"),
+            assets::MapId(map),
             PlayerState::new((2, 5), 3, Direction::East),
             None,
         )
@@ -682,6 +692,29 @@ mod trapped_party {
     fn a_reserve_without_a_fallback_action_is_left_out_of_the_roster() {
         let unable = player_mon(ZIGZAGOON, 50, vec![MoveId::BIDE]);
         let mut phase = party_of(mon(PIDGEY), &[unable, mon(ZIGZAGOON)]);
+        // A seed whose roll is one of the table's Trapinch (Arena Trap); the reserve is
+        // judged against the rolled opponent, so a Sandshrew roll would keep it.
+        phase.rng = Rng::new(TRAPINCH_ROLL_SEED);
+        walk_east_and_land(&mut phase, 5);
+
+        let Some(ActiveBattle::Wild(wild)) = phase.active_battle.as_ref() else {
+            panic!("the encounter starts");
+        };
+        assert_eq!(wild.battle.enemy().species(), assets::SpeciesId(332));
+        assert_eq!(
+            wild.battle.player_members().count(),
+            2,
+            "the lead and the reserve with a move, not the one without"
+        );
+    }
+
+    /// Where no trap can roll, a reserve needs no fallback move: Route 101's table has no
+    /// trapping opponent, so the reserve whose only move is one the engine cannot execute
+    /// stays in the roster.
+    #[test]
+    fn a_reserve_without_a_fallback_action_stays_where_no_trap_can_roll() {
+        let unable = player_mon(ZIGZAGOON, 50, vec![MoveId::BIDE]);
+        let mut phase = party_on("MAP_ROUTE101", mon(PIDGEY), &[unable, mon(ZIGZAGOON)]);
         walk_east_and_land(&mut phase, 5);
 
         let Some(ActiveBattle::Wild(wild)) = phase.active_battle.as_ref() else {
@@ -689,8 +722,8 @@ mod trapped_party {
         };
         assert_eq!(
             wild.battle.player_members().count(),
-            2,
-            "the lead and the reserve with a move, not the one without"
+            3,
+            "the Bide reserve is not left out"
         );
     }
 

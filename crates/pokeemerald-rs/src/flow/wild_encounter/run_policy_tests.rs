@@ -336,35 +336,56 @@ fn aron_with(moves: Vec<MoveId>, spent: &[usize]) -> BattlePokemon {
 /// Bide, which the turn engine cannot execute yet.
 const BIDE: MoveId = MoveId::BIDE;
 
-/// A member whose only move with PP is one the engine cannot execute has no action to fall
-/// back on when a trap refuses its Run; every other shape does.
+/// A trapper that holds [`aron`] and refuses none of the moves below.
+fn arena_trap() -> Vec<BattlePokemon> {
+    vec![splasher(TRAPINCH, 1)]
+}
+
+/// A member a trap holds needs every move with PP to be one the engine can execute, since
+/// the fallback takes them in turn as PP runs out; a member with none of that PP on an
+/// unsupported move, or with every move spent (Struggle), has a fallback for the whole battle.
 #[test]
-fn only_a_member_with_pp_solely_on_unsupported_moves_lacks_a_fallback_action() {
+fn a_held_member_needs_every_move_with_pp_executable_to_have_a_fallback_action() {
+    let trappers = arena_trap();
     assert_eq!(
-        ensure_wild_action_available(&aron_with(vec![MoveId::TACKLE, BIDE], &[0])),
+        ensure_wild_action_available(&aron_with(vec![MoveId::TACKLE, BIDE], &[0]), &trappers),
         Err(BattleError::UnsupportedMoveEffect(BIDE)),
         "Tackle is spent and Bide cannot run"
     );
     assert_eq!(
-        ensure_wild_action_available(&aron_with(vec![BIDE], &[])),
+        ensure_wild_action_available(&aron_with(vec![BIDE], &[]), &trappers),
         Err(BattleError::UnsupportedMoveEffect(BIDE))
     );
     assert_eq!(
-        ensure_wild_action_available(&aron_with(vec![MoveId::TACKLE, BIDE], &[])),
-        Ok(()),
-        "Tackle executes"
+        ensure_wild_action_available(&aron_with(vec![MoveId::TACKLE, BIDE], &[]), &trappers),
+        Err(BattleError::UnsupportedMoveEffect(BIDE)),
+        "Tackle executes now, but its PP runs out and Bide is next"
     );
     assert_eq!(
-        ensure_wild_action_available(&aron_with(vec![BIDE], &[0])),
+        ensure_wild_action_available(&aron_with(vec![BIDE, MoveId::TACKLE], &[0]), &trappers),
+        Ok(()),
+        "the only move with PP is Tackle: it, then Struggle"
+    );
+    assert_eq!(
+        ensure_wild_action_available(&aron_with(vec![BIDE], &[0]), &trappers),
         Ok(()),
         "every move spent: Struggle"
+    );
+    assert_eq!(
+        ensure_wild_action_available(&aron_with(vec![MoveId::TACKLE], &[]), &trappers),
+        Ok(())
     );
     let run_away = player_mon(RATTATA, 100, vec![BIDE]);
     assert_eq!(run_away.ability(), AbilityId::RUN_AWAY);
     assert_eq!(
-        ensure_wild_action_available(&run_away),
+        ensure_wild_action_available(&run_away, &trappers),
         Ok(()),
         "a Run Away holder is never refused its Run"
+    );
+    assert_eq!(
+        ensure_wild_action_available(&aron_with(vec![BIDE], &[]), &[]),
+        Ok(()),
+        "no trapper to hold it"
     );
 }
 
@@ -420,4 +441,99 @@ fn a_lead_without_a_fallback_action_rolls_no_encounter() {
     assert_eq!(phase.player.position(), (7, 5));
     assert!(!phase.is_wild_battle_active());
     assert_eq!(phase.rng.state(), Rng::new(TURN_SEED).state());
+}
+
+/// A phase on `map`, five tiles west of a grass tile the seeded roll fires on, led by
+/// `lead`.
+fn phase_on(
+    map: &'static str,
+    lead: BattlePokemon,
+) -> crate::flow::overworld_phase::OverworldPhase {
+    let mut phase = crate::flow::overworld_phase::OverworldPhase::for_test(
+        crate::overworld::test_support::synthetic_scene_with_special_tiles(
+            10,
+            10,
+            &[((7, 5), engine::overworld::metatile_behavior::MB_TALL_GRASS)],
+        ),
+        assets::MapId(map),
+        engine::overworld::PlayerState::new((2, 5), 3, engine::overworld::Direction::East),
+        None,
+    )
+    .with_private_object_event_rng();
+    phase.rng = Rng::new(TURN_SEED);
+    phase.set_fresh_lead_for_test(lead);
+    phase
+}
+
+/// Route 101's land table rolls no trapping opponent, so no trap can refuse a Run there and
+/// no member needs a fallback move: a lead with PP only on a move the engine cannot execute
+/// still rolls encounters, and the encounter starts.
+#[test]
+fn a_map_no_trap_can_roll_on_keeps_a_lead_with_only_unsupported_moves() {
+    let mut phase = phase_on("MAP_ROUTE101", aron_with(vec![BIDE], &[]));
+    assert!(phase.wild_lead_admissible());
+    assert_eq!(phase.wild_lead_refusal, None);
+
+    super::test_support::walk_east_and_land(&mut phase, 5);
+
+    assert!(phase.is_wild_battle_active(), "the encounter rolls");
+}
+
+/// A trap in the table that cannot hold the member needs no fallback for it either: Arena
+/// Trap lets a Flying lead run, so on Mirage Tower 1F a Flying lead with only Bide rolls.
+#[test]
+fn a_trap_that_cannot_hold_the_lead_does_not_screen_it() {
+    let pidgey = player_mon(16, 100, vec![BIDE]);
+    assert!(pidgey.types().contains(&assets::Type::Flying));
+    let mut phase = phase_on("MAP_MIRAGE_TOWER_1F", pidgey);
+    assert!(phase.wild_lead_admissible());
+}
+
+/// The fallback must last the battle, not one turn: Tackle with a single PP left and Bide
+/// with PP would admit the lead, spend Tackle on the first trapped turn, and fail the
+/// second on Bide with no outcome. The member is refused on a map whose trap holds it
+/// whenever any move with PP is one the engine cannot execute.
+#[test]
+fn a_held_lead_needs_every_move_with_pp_to_be_executable() {
+    let mut lead = aron_with(vec![MoveId::TACKLE, BIDE], &[]);
+    while lead.moves()[0].pp > 1 {
+        lead.deduct_pp(0).unwrap();
+    }
+    let mut phase = phase_on("MAP_MIRAGE_TOWER_1F", lead);
+
+    assert!(!phase.wild_lead_admissible());
+    assert_eq!(
+        phase.wild_lead_refusal,
+        Some(BattleError::UnsupportedMoveEffect(BIDE))
+    );
+}
+
+/// The refusal is judged against the opponents the map can roll, not a neutral probe: a
+/// Serene Grace Jirachi with Confusion passes against a Shield Dust Wurmple but its turn is
+/// refused against Mirage Tower 1F's Arena Trap Trapinch, so it is screened there and
+/// admitted on Route 101, where nothing traps it.
+#[test]
+fn a_move_a_trapping_opponent_refuses_screens_the_lead_on_its_map() {
+    let jirachi = || player_mon(409, 100, vec![MoveId::CONFUSION]);
+    let mut battle = battle_against(jirachi(), splasher(TRAPINCH, 1));
+    let mut rng = Rng::new(TURN_SEED);
+    assert_eq!(
+        battle
+            .take_turn(PlayerAction::UseMove(0), &mut SharedRng::new(&mut rng))
+            .map_err(|error| error.error()),
+        Err(BattleError::UnportedAbilityInteraction(
+            AbilityId::SERENE_GRACE
+        )),
+        "setup: the trapper refuses the move"
+    );
+
+    let mut trap_map = phase_on("MAP_MIRAGE_TOWER_1F", jirachi());
+    assert!(!trap_map.wild_lead_admissible());
+    assert_eq!(
+        trap_map.wild_lead_refusal,
+        Some(BattleError::UnportedAbilityInteraction(
+            AbilityId::SERENE_GRACE
+        ))
+    );
+    assert!(phase_on("MAP_ROUTE101", jirachi()).wild_lead_admissible());
 }
