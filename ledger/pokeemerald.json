@@ -21564,6 +21564,14 @@
       "status": "pending"
     },
     "include/constants/daycare.h": {
+      "artifacts": {
+        "PARENTS_compatibility_scores": {
+          "reason": "include/constants/daycare.h:5-8 PARENTS_INCOMPATIBLE 0, PARENTS_LOW_COMPATIBILITY 20, PARENTS_MED_COMPATIBILITY 50 and PARENTS_MAX_COMPATIBILITY 70, ported as the CompatibilityScore variants Incompatible, Low, Medium and Maximum and their value(). Pinned by daycare_compatibility::tests::scores_carry_upstream_values. NOT modelled: the DAYCARE_* state ids (:11-14), INHERITED_IV_COUNT, EGG_HATCH_LEVEL, EGG_GENDER_MALE, the DAYCARE_LEVEL_MENU_* values and the EGG_MOVES_ARRAY_COUNT / EGG_LVL_UP_MOVES_ARRAY_COUNT buffer sizes (:16-26), so the parent file stays pending.",
+          "rust_target": "crates/engine/src/daycare_compatibility.rs",
+          "spec": "S-5",
+          "status": "ported"
+        }
+      },
       "category": "code.constants",
       "kind": "file",
       "status": "pending"
