@@ -32074,6 +32074,20 @@
       "status": "pending"
     },
     "src/daycare.c": {
+      "artifacts": {
+        "EggGroupsOverlap": {
+          "reason": "daycare.c:997-1013: engine::daycare_compatibility::egg_groups_overlap reports whether any of the two egg-group slots of one parent equals any slot of the other, comparing all four slot pairings, with no mutation and no RNG draw. Its caller GetDaycareCompatibilityScore is modelled by compatibility_score.",
+          "rust_target": "crates/engine/src/daycare_compatibility.rs",
+          "spec": "S-5",
+          "status": "ported"
+        },
+        "GetDaycareCompatibilityScore": {
+          "reason": "daycare.c:1015-1075 with scores from include/constants/daycare.h:5-8: the decoded-input decision only. engine::daycare_compatibility::compatibility_score takes two DaycareParent values (species, full 32-bit OT id, gender, two egg groups) and returns a CompatibilityScore (0, 20, 50, 70) in upstream order: first egg group NoEggsDiscovered on either parent, two Dittos by first slot, one Ditto (low for equal trainer ids, else medium, whatever the genders), then without a Ditto same gender, a genderless parent or no overlap, then species and trainer. The unbreedable and Ditto checks read slot zero only; the overlap check reads both. It draws no random number. Not modelled: reading the two parents from the save DayCare record, GetGenderFromSpeciesAndPersonality, the egg-production comparison (daycare.c:889-895), GetDaycareCompatibilityScoreFromSave and the relationship message (daycare.c:1082-1099), and script binding.",
+          "rust_target": "crates/engine/src/daycare_compatibility.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
