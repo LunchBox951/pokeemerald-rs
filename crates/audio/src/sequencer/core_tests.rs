@@ -213,6 +213,33 @@ fn gate_time_releases_the_note() {
 }
 
 #[test]
+fn gate_two_releases_a_looping_note_at_the_second_tick() {
+    let note = |gate| {
+        vec![
+            Event::Voice(0),
+            Event::Note {
+                key: 60,
+                velocity: 127,
+                gate,
+            },
+            Event::Wait(64),
+            Event::Fine,
+        ]
+    };
+    let voices_after = |gate, frames| {
+        let mut seq = Sequencer::new(looping_test_song(vec![note(gate)], 150));
+        render_frames(&mut seq, frames);
+        seq.voice_count()
+    };
+
+    assert_eq!(voices_after(2, 1), 1, "the note starts on the first tick");
+    assert_eq!(voices_after(2, 2), 1, "one gate tick has not released it");
+    assert_eq!(voices_after(2, 3), 0, "the second gate tick releases it");
+    assert_eq!(voices_after(0, 16), 1, "a tied note outlasts the window");
+    assert_eq!(voices_after(48, 16), 1, "a longer gate outlasts the window");
+}
+
+#[test]
 fn goto_loops_the_track_forever() {
     let track = vec![
         Event::Voice(0),
