@@ -10,6 +10,8 @@ use engine::overworld::Direction;
 const TILES_PER_FRAME: u16 = 8;
 const BASE_TILE: u16 = 32;
 const TILE_PX: i32 = 16;
+/// Four walked tiles: far beyond one step, so only a stalled step reaches it.
+const STEP_FRAME_LIMIT: usize = engine::overworld::WALK_FRAMES_PER_TILE as usize * 4;
 
 fn bindings() -> HashMap<&'static str, SpriteBinding> {
     HashMap::from([("OBJ_EVENT_GFX_MOM", SpriteBinding::people(BASE_TILE, 4))])
@@ -84,6 +86,10 @@ fn a_live_walked_sprite_tracks_the_camera_lag_like_a_template_at_that_tile() {
     player.step(Some(Direction::South), &runtime, &no_connections, &data);
     let mut ticks = 0;
     while player.in_transit() {
+        assert!(
+            ticks < STEP_FRAME_LIMIT,
+            "the player's step never ended after {ticks} ticks"
+        );
         let live = draw(&walked, &player)[0];
         let reference = draw(&authored, &player)[0];
         assert_eq!(
