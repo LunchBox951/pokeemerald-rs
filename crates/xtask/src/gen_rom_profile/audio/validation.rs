@@ -75,6 +75,9 @@ fn check_voicegroups(ctx: &Context<'_>, plan: &AudioPlan) -> Result<(), GenRomPr
 /// overlap, mean one of the derivations picked the wrong copy. Tables and
 /// samples are checked as one list, so a table inside a sample is refused.
 ///
+/// A sample owns its header and PCM only: wav2agb's interpolation-guard byte is
+/// read from whatever follows, which may be the next sample's header.
+///
 /// Voicegroups are exempt from the overlap rule: a biased group's address is an
 /// alias before its first declared slot, and a child may be the tail of a
 /// linked neighbour, so only their addresses must differ.
@@ -107,12 +110,10 @@ fn check_distinct_addresses(plan: &AudioPlan) -> Result<(), GenRomProfileError> 
         .iter()
         .chain(&plan.programmable_wave)
         .map(|sample| {
-            // The PCM is followed by wav2agb's interpolation-guard byte.
-            let guard = u32::from(sample.header_len != 0);
             (
                 sample.id.clone(),
                 sample.addr,
-                sample.header_len + sample.data_len + guard,
+                sample.header_len + sample.data_len,
             )
         });
     distinct("key-split table or sample", tables.chain(samples))
@@ -240,4 +241,66 @@ fn importer_roots(plan: &AudioPlan) -> Result<rom_import::AudioRoots, GenRomProf
         programmable_wave: leak_slice(importer_samples(&plan.programmable_wave)?),
         cry: plan.cry.as_ref().map(importer_cry_roots).transpose()?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BASE: u32 = 0x0800_0000;
+    const HEADER: u32 = 16;
+    const DATA: u32 = 16;
+
+    fn sample(name: &str, addr: u32) -> SamplePlan {
+        SamplePlan {
+            id: format!("audio/sample/direct-sound/{name}"),
+            addr,
+            header_len: HEADER,
+            data_len: DATA,
+        }
+    }
+
+    fn plan_of(direct_sound: Vec<SamplePlan>) -> AudioPlan {
+        AudioPlan {
+            song_table: 0,
+            songs: vec![],
+            voicegroups: vec![],
+            keysplits: vec![],
+            direct_sound,
+            programmable_wave: vec![],
+            cry: None,
+        }
+    }
+
+    const FIRST_END: u32 = BASE + HEADER + DATA;
+
+    fn check_second_at(addr: u32) -> Result<(), GenRomProfileError> {
+        check_distinct_addresses(&plan_of(vec![sample("a", BASE), sample("b", addr)]))
+    }
+
+    #[test]
+    fn a_next_sample_may_start_on_the_guard_byte_of_the_previous_one() {
+        check_second_at(FIRST_END).expect("the guard read is shared, not owned");
+    }
+
+    #[test]
+    fn a_next_sample_one_byte_inside_the_previous_pcm_is_refused() {
+        let err = check_second_at(FIRST_END - 1).expect_err("one byte of PCM overlaps");
+        assert!(
+            matches!(&err, GenRomProfileError::StructMismatch { id, reason }
+                if id == "audio/sample/direct-sound/b" && reason.contains("overlaps")),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn two_samples_at_one_address_are_refused() {
+        let err = check_distinct_addresses(&plan_of(vec![sample("a", BASE), sample("b", BASE)]))
+            .expect_err("identical addresses");
+        assert!(
+            matches!(&err, GenRomProfileError::StructMismatch { reason, .. }
+                if reason.contains("overlaps")),
+            "{err:?}"
+        );
+    }
 }
