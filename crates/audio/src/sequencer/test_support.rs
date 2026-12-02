@@ -19,17 +19,34 @@ const TEST_REFERENCE_KEY: u8 = 60;
 /// staying within its public interface.
 const FREQUENCY_PROBE_SHIFT: u32 = 20;
 
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the reciprocal wave frequency is well within u32 for these inputs"
+)]
+fn unity_wave_freq() -> u32 {
+    let ratio60 = pitch::midi_key_to_freq(1 << FREQUENCY_PROBE_SHIFT, TEST_REFERENCE_KEY, 0);
+    ((u64::from(unity_freq()) << FREQUENCY_PROBE_SHIFT) / u64::from(ratio60)) as u32
+}
+
 /// A voicegroup with one loud, long, flat-envelope instrument at unity
 /// pitch for [`TEST_REFERENCE_KEY`].
 pub(super) fn test_song(tracks: Vec<Vec<Event>>, tempo: u16) -> Song {
-    let target = unity_freq();
-    let ratio60 = pitch::midi_key_to_freq(1 << FREQUENCY_PROBE_SHIFT, TEST_REFERENCE_KEY, 0);
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "the reciprocal wave frequency is well within u32 for these inputs"
-    )]
-    let freq = ((u64::from(target) << FREQUENCY_PROBE_SHIFT) / u64::from(ratio60)) as u32;
-    let wave = Arc::new(WaveData::one_shot(freq, vec![100; SAMPLES_PER_FRAME * 4]));
+    let wave = Arc::new(WaveData::one_shot(
+        unity_wave_freq(),
+        vec![100; SAMPLES_PER_FRAME * 4],
+    ));
+    let voices = vec![Instrument::DirectSound(ToneData::new(wave, Adsr::flat()))];
+    Song::new(voices, tracks, tempo)
+}
+
+/// [`test_song`] with a looping sample, so only a gate or release can retire
+/// the voice and the sample's end never can.
+pub(super) fn looping_test_song(tracks: Vec<Vec<Event>>, tempo: u16) -> Song {
+    let wave = Arc::new(WaveData::looping(
+        unity_wave_freq(),
+        0,
+        vec![100; SAMPLES_PER_FRAME],
+    ));
     let voices = vec![Instrument::DirectSound(ToneData::new(wave, Adsr::flat()))];
     Song::new(voices, tracks, tempo)
 }
