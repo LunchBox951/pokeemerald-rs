@@ -284,3 +284,77 @@ fn a_take_whose_message_cannot_be_built_leaves_the_item_on_the_lead() {
         "the saved slot still holds it"
     );
 }
+
+/// A TAKE over a readable pack whose field messages are missing, or whose
+/// `gText_ReceivedItemFromPkmn` the text codec refuses, commits nothing.
+#[test]
+fn a_take_over_a_readable_pack_without_usable_messages_leaves_the_item_on_the_lead() {
+    use crate::pack_test_support::{pack_bytes, ScratchClaim};
+    use assets::pack::{FieldMessage, FieldMessageTable};
+
+    let mut streams: Vec<Vec<u8>> = FieldMessage::ALL.iter().map(|_| vec![0xBB, 0xFF]).collect();
+    streams[usize::from(FieldMessage::ReceivedItemFromPkmn.id())] = vec![0x60, 0xFF];
+    let table = FieldMessageTable::from_entries(
+        FieldMessage::ALL
+            .into_iter()
+            .map(FieldMessage::id)
+            .zip(streams.iter().map(Vec::as_slice)),
+    )
+    .expect("the table is structurally valid")
+    .encode();
+    let packs = [
+        ("no-table", pack_bytes(Vec::new())),
+        (
+            "undecodable",
+            pack_bytes(vec![pack_format::raw_entry(
+                "field-message/table".into(),
+                table,
+            )]),
+        ),
+    ];
+    for (label, bytes) in packs {
+        let temp = TempSave::new("menu-take-item-readable-pack");
+        let mut save_slot = temp.slot();
+        let claim = ScratchClaim::claim_with(
+            std::env::temp_dir().join(format!("take-item-{label}-{}.pack", std::process::id())),
+            &bytes,
+        );
+        let pack = assets::AssetPack::load(claim.path()).expect("the pack is readable");
+        assert_eq!(
+            pack.field_messages().is_ok(),
+            label == "undecodable",
+            "{label}: the pack loads; only the undecodable one has a table"
+        );
+
+        let mut phase = phase_leading_with_sitrus_berry();
+        phase.open_synthetic_start_menu();
+        phase.synthetic_start_menu = super::overworld_phase::SyntheticStartMenu::RealPack;
+        let leaked: &'static std::path::Path =
+            Box::leak(claim.path().to_path_buf().into_boxed_path());
+        phase.pack_source = crate::pack_source::PackSource::Test(leaked);
+        let bag = phase.save1().bag.clone();
+
+        phase.advance_start_menu_frame(pressed(Buttons::DOWN), &mut save_slot);
+        phase.advance_start_menu_frame(pressed(Buttons::DOWN), &mut save_slot);
+        phase.advance_start_menu_frame(pressed(Buttons::A), &mut save_slot);
+
+        assert!(phase.start_menu().is_none(), "{label}: the menu is closed");
+        assert!(
+            phase.start_menu_may_open(pressed(Buttons::START), false),
+            "{label}: no message box opened"
+        );
+        assert_eq!(phase.save1().bag, bag, "{label}: the bag is unchanged");
+        assert_eq!(
+            phase.lead_for_test().unwrap().held_item(),
+            ItemId::SITRUS_BERRY,
+            "{label}: the lead still holds it"
+        );
+        assert_eq!(
+            from_save_pokemon(&Dex::new(), &phase.save1().player_party[0])
+                .unwrap()
+                .held_item(),
+            ItemId::SITRUS_BERRY,
+            "{label}: the saved slot still holds it"
+        );
+    }
+}
