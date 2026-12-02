@@ -112,6 +112,7 @@ const ALWAYS_HIT_ACCURACY_IMMEDIATE_STAGE: i8 = -4;
 const ALWAYS_HIT_EVASION_RANDOM_STAGE: i8 = 2;
 const ALWAYS_HIT_ACCURACY_RANDOM_STAGE: i8 = -2;
 const ALWAYS_HIT_BONUS_THRESHOLD: u16 = 100;
+const HIGH_CRITICAL_ROLL_THRESHOLD: u16 = 128;
 
 const AI_EFFECTIVENESS_QUARTER: u32 = 10;
 const AI_EFFECTIVENESS_QUARTER_WITH_STAB: u32 = 15;
@@ -177,10 +178,6 @@ const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 18] = [
     MoveEffect::FLINCH_MINIMIZE_HIT,
     MoveEffect::ROLLOUT,
 ];
-
-/// Rows whose `AI_CheckViability` branch is not ported
-/// (`data/battle_ai_scripts.s:686`).
-const UNPORTED_VIABILITY_EFFECTS: [MoveEffect; 1] = [MoveEffect::HIGH_CRITICAL];
 
 /// AI-only: effects `AI_CheckBadMove` routes to an `AI_CBM_*Up` / `*Down` label
 /// that execution does not map (`data/battle_ai_scripts.s:108-121,133-146,163,186`).
@@ -300,13 +297,12 @@ impl ScoreableEffect {
 
     /// Whether every enabled script has a ported branch for this effect.
     fn supported_by(self, flags: AiFlags) -> bool {
-        let effect = match self {
+        match self {
             Self::Paralyze | Self::Confuse | Self::FocusEnergy | Self::LeechSeed => {
-                return self.supported_with_status_handler(flags);
+                self.supported_with_status_handler(flags)
             }
-            Self::UnchangedAfterPrologue(effect) => effect,
             Self::StatLabel(effect, _) => {
-                return !flags.contains(AiFlags::SETUP_FIRST_TURN)
+                !flags.contains(AiFlags::SETUP_FIRST_TURN)
                     && (matches!(
                         effect,
                         MoveEffect::DEFENSE_CURL
@@ -315,12 +311,17 @@ impl ScoreableEffect {
                             | MoveEffect::ACCURACY_DOWN
                             | MoveEffect::ACCURACY_DOWN_2
                     ) || SPEED_RAISE_EFFECTS.contains(&effect)
-                        || !flags.contains(AiFlags::CHECK_VIABILITY));
+                        || !flags.contains(AiFlags::CHECK_VIABILITY))
             }
-            Self::HighRiskForDamage => return flags == AiFlags::CHECK_BAD_MOVE,
-            Self::Hit | Self::AttackDown | Self::DefenseDown | Self::Attract => return true,
-        };
-        !(flags.contains(AiFlags::CHECK_VIABILITY) && UNPORTED_VIABILITY_EFFECTS.contains(&effect))
+            Self::HighRiskForDamage => flags == AiFlags::CHECK_BAD_MOVE,
+            // Every unchanged-after-prologue row either has no `AI_CheckViability` branch
+            // or has its branch ported (`data/battle_ai_scripts.s:686,706,708`).
+            Self::UnchangedAfterPrologue(_)
+            | Self::Hit
+            | Self::AttackDown
+            | Self::DefenseDown
+            | Self::Attract => true,
+        }
     }
 }
 
@@ -1123,6 +1124,9 @@ fn score_viability(
         ScoreableEffect::UnchangedAfterPrologue(MoveEffect::ABSORB) => {
             score_drain_viability(dex, scores, slot, move_id, user, target, rng)?;
         }
+        ScoreableEffect::UnchangedAfterPrologue(MoveEffect::HIGH_CRITICAL) => {
+            score_high_critical_viability(dex, scores, slot, move_id, user, target, rng)?;
+        }
         ScoreableEffect::UnchangedAfterPrologue(MoveEffect::SPEED_DOWN_HIT) => {
             score_speed_down_hit_viability(scores, slot, move_id, user, target, rng);
         }
@@ -1318,6 +1322,48 @@ fn score_drain_viability(
     );
     if resisted && random_roll_is_at_least(rng, RESISTED_DRAIN_PENALTY_THRESHOLD) {
         scores.adjust(slot, RESISTED_DRAIN_PENALTY);
+    }
+    Ok(())
+}
+
+/// `AI_CV_HighCrit` (`data/battle_ai_scripts.s:1449`-`:1460`). Immunity takes
+/// the neutral path: the handler tests no x0 class.
+fn score_high_critical_viability(
+    dex: &Dex,
+    scores: &mut MoveScores,
+    slot: usize,
+    move_id: MoveId,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) -> Result<(), BattleError> {
+    let effectiveness = ai_type_effectiveness(dex, move_id, user, target)?;
+    let resisted = matches!(
+        effectiveness,
+        Some(
+            AI_EFFECTIVENESS_HALF
+                | AI_EFFECTIVENESS_HALF_WITH_STAB
+                | AI_EFFECTIVENESS_QUARTER
+                | AI_EFFECTIVENESS_QUARTER_WITH_STAB
+        )
+    );
+    let super_effective = matches!(
+        effectiveness,
+        Some(
+            AI_EFFECTIVENESS_SUPER
+                | AI_EFFECTIVENESS_SUPER_WITH_STAB
+                | AI_EFFECTIVENESS_QUADRUPLE
+                | AI_EFFECTIVENESS_QUADRUPLE_WITH_STAB
+        )
+    );
+    if resisted {
+        return Ok(());
+    }
+    if !super_effective && !random_roll_is_at_least(rng, HIGH_CRITICAL_ROLL_THRESHOLD) {
+        return Ok(());
+    }
+    if random_roll_is_at_least(rng, HIGH_CRITICAL_ROLL_THRESHOLD) {
+        scores.adjust(slot, SLIGHTLY_ENCOURAGE);
     }
     Ok(())
 }
@@ -2742,6 +2788,8 @@ mod charge_tests;
 mod drain_viability_tests;
 #[cfg(test)]
 mod evasion_down_viability_tests;
+#[cfg(test)]
+mod high_critical_viability_tests;
 #[cfg(test)]
 mod leech_seed_tests;
 #[cfg(test)]

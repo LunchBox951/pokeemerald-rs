@@ -492,9 +492,10 @@ impl OverworldPhase {
         // The runtime borrow ends here: the drain mutates the party and may
         // white the player out.
         let poison_step = poison_step_map_type(&runtime, landed, door_warp);
-        // Ahead of the poison gate: `UpdateFriendshipStepCounter` takes every landing the
-        // step scripts reach (`field_control_avatar.c:536-545`).
-        self.update_friendship_step_counter(landed, door_warp);
+        // Ahead of the poison gate: `IncrementRematchStepCounter` and
+        // `UpdateFriendshipStepCounter` take every landing the step scripts reach
+        // (`field_control_avatar.c:536-545`).
+        self.count_rematch_and_friendship_step(landed, door_warp);
         if poison_step.is_some_and(|map_type| self.update_poison_step_counter(map_type)) {
             self.sync_saved_position();
             return;

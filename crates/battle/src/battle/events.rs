@@ -284,14 +284,15 @@ pub enum BattleEvent {
         /// Whether the hit was critical.
         is_critical: bool,
     },
-    /// Struggle's certain quarter-HP recoil, after its [`BattleEvent::Hit`]
-    /// and before either battler's [`BattleEvent::Fainted`]
-    /// (`MOVE_EFFECT_RECOIL_25`, `data/battle_scripts_1.s:897-901`,
-    /// `:3938-3949`).
+    /// The certain quarter-HP recoil of Struggle, Take Down or Submission,
+    /// after its [`BattleEvent::Hit`] and before either battler's
+    /// [`BattleEvent::Fainted`] (`MOVE_EFFECT_RECOIL_25`,
+    /// `data/battle_scripts_1.s:897-901`, `:3938-3949`). A Rock Head user
+    /// emits none for Take Down or Submission.
     Recoil {
-        /// Whether the player used Struggle.
+        /// Whether the player used the recoil move.
         by_player: bool,
-        /// The move that caused the recoil. Currently always [`STRUGGLE`](crate::damage::STRUGGLE).
+        /// The move that caused the recoil: Struggle, Take Down or Submission.
         move_id: MoveId,
         /// HP removed from the user, capped at its HP before the recoil.
         damage: u32,
