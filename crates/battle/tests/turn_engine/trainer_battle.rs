@@ -1542,11 +1542,8 @@ fn a_high_critical_party_is_admitted_for_a_check_viability_trainer() {
     assert_eq!(rng.draws(), 1);
 }
 
-/// Supersonic is refused with PP left
-/// (`a_confusing_party_is_refused_for_a_check_viability_trainer_before_any_draw`);
-/// exhausted, it never reaches scoring, so admission must take the party. Unlike
-/// Slash, which is admitted at positive PP, this move only passes admission
-/// through the zero-PP exemption.
+/// Unlike Slash, Supersonic is refused with PP left, so only the zero-PP
+/// exemption can admit it once exhausted.
 #[test]
 fn an_exhausted_supersonic_is_admitted_for_a_check_viability_trainer() {
     let dex = Dex::new();
