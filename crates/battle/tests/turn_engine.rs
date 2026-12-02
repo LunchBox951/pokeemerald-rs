@@ -30,6 +30,8 @@ mod confusion_explosion;
 mod cute_charm_contact;
 #[path = "turn_engine/defense_down_hit.rs"]
 mod defense_down_hit;
+#[path = "turn_engine/defense_up_hit.rs"]
+mod defense_up_hit;
 #[path = "turn_engine/effect_spore_contact/mod.rs"]
 mod effect_spore_contact;
 #[path = "turn_engine/escape.rs"]
@@ -38,6 +40,8 @@ mod escape;
 mod false_swipe;
 #[path = "turn_engine/first_battle.rs"]
 mod first_battle;
+#[path = "turn_engine/flail.rs"]
+mod flail;
 #[path = "turn_engine/flame_body_contact.rs"]
 mod flame_body_contact;
 #[path = "turn_engine/flinch.rs"]
@@ -78,6 +82,8 @@ mod poison_synchronize;
 mod poison_trainer_aftermath;
 #[path = "turn_engine/pressure.rs"]
 mod pressure;
+#[path = "turn_engine/recoil.rs"]
+mod recoil;
 #[path = "turn_engine/refresh.rs"]
 mod refresh;
 #[path = "turn_engine/restore_hp.rs"]
