@@ -12,7 +12,7 @@
 //! # Canonical encoding
 //!
 //! Little-endian. Header: magic `FMSG`, `schema_version: u16` (1),
-//! `record_count: u16` (1). Then one record per [`FieldMessage`] in ID order,
+//! `record_count: u16` (5). Then one record per [`FieldMessage`] in ID order,
 //! each `id: u16`, `byte_len: u32`, `bytes`.
 
 use std::fmt;
@@ -34,17 +34,38 @@ pub enum FieldMessage {
     /// `gText_PkmnFainted_FldPsn` (`src/strings.c`), shown by
     /// `Task_TryFieldPoisonWhiteOut` (`src/field_poison.c`).
     PkmnFaintedFldPsn,
+    /// `gText_NoPokemon` (`src/strings.c`), the TAKE entry's no-lead message
+    /// (`CursorCb_TakeItem`, `src/party_menu.c`).
+    NoPokemon,
+    /// `gText_PkmnNotHolding` (`src/strings.c`), with `{STR_VAR_1}` the
+    /// Pokémon's nickname.
+    PkmnNotHolding,
+    /// `gText_ReceivedItemFromPkmn` (`src/strings.c`), with `{STR_VAR_2}` the
+    /// item's name and `{STR_VAR_1}` the nickname.
+    ReceivedItemFromPkmn,
+    /// `gText_BagFullCouldNotRemoveItem` (`src/strings.c`).
+    BagFullCouldNotRemoveItem,
 }
 
 impl FieldMessage {
     /// Every message, in ID order.
-    pub const ALL: [Self; 1] = [Self::PkmnFaintedFldPsn];
+    pub const ALL: [Self; 5] = [
+        Self::PkmnFaintedFldPsn,
+        Self::NoPokemon,
+        Self::PkmnNotHolding,
+        Self::ReceivedItemFromPkmn,
+        Self::BagFullCouldNotRemoveItem,
+    ];
 
     /// The record ID: the message's index in [`Self::ALL`].
     #[must_use]
     pub const fn id(self) -> u16 {
         match self {
             Self::PkmnFaintedFldPsn => 0,
+            Self::NoPokemon => 1,
+            Self::PkmnNotHolding => 2,
+            Self::ReceivedItemFromPkmn => 3,
+            Self::BagFullCouldNotRemoveItem => 4,
         }
     }
 
@@ -53,6 +74,10 @@ impl FieldMessage {
     pub const fn symbol(self) -> &'static str {
         match self {
             Self::PkmnFaintedFldPsn => "gText_PkmnFainted_FldPsn",
+            Self::NoPokemon => "gText_NoPokemon",
+            Self::PkmnNotHolding => "gText_PkmnNotHolding",
+            Self::ReceivedItemFromPkmn => "gText_ReceivedItemFromPkmn",
+            Self::BagFullCouldNotRemoveItem => "gText_BagFullCouldNotRemoveItem",
         }
     }
 }

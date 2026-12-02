@@ -1,8 +1,8 @@
 //! Field-message reader tests over a synthetic ROM.
 //!
-//! The fixture plants the upstream string `gText_PkmnFainted_FldPsn` and reads
-//! it back through `assets`' own decoder. The failure tests break one root or
-//! one stream at a time.
+//! The fixture plants five invented strings and reads them back through
+//! `assets`' own decoder. The failure tests break one root or one stream at a
+//! time.
 
 use assets::pack::{FieldMessage, FieldMessageError, FieldMessageTable};
 use pack_format::{parse_directory, EntryKind, PackWriter};
@@ -14,25 +14,49 @@ use crate::reader::{GbaPtr, ROM_BASE};
 use crate::rom::{Rom, ROM_SIZE};
 use crate::roots::{FieldMessageRoot, Roots};
 
-/// Where the fixture plants the string.
+/// Where the fixture plants the first string; the rest follow at [`STRIDE`].
 const STRING: usize = 0x2000;
+const STRIDE: usize = 0x40;
 
-/// `{STR_VAR_1} fainted…\p\n` and its `EOS`, spelled through `charmap.txt`.
-const FAINTED: [u8; 14] = [
-    0xFD, 0x02, 0x00, 0xDA, 0xD5, 0xDD, 0xE2, 0xE8, 0xD9, 0xD8, 0xB0, 0xFB, 0xFE, 0xFF,
+/// Invented streams in [`FieldMessage::ALL`] order, each ending in `EOS`.
+const STREAMS: [&[u8]; FieldMessage::ALL.len()] = [
+    &[0xFD, 0x02, 0x00, 0xD5, 0xD6, 0xB0, 0xFB, 0xFE, 0xFF],
+    &[0xD6, 0xD5, 0xFE, 0xD8, 0xFF],
+    &[0xFD, 0x02, 0x00, 0xD7, 0xFC, 0x09, 0xFF],
+    &[
+        0xD8, 0xFD, 0x03, 0xFE, 0xD8, 0xFD, 0x02, 0xAD, 0xFC, 0x09, 0xFF,
+    ],
+    &[0xD9, 0xAB, 0xFC, 0x09, 0xFF],
 ];
 
 fn at(off: usize) -> GbaPtr {
     GbaPtr::at(ROM_BASE + u32::try_from(off).expect("a fixture offset fits in u32"))
 }
 
-const ROOTS: &[FieldMessageRoot] = &[FieldMessageRoot {
-    symbol: "gText_PkmnFainted_FldPsn",
-    addr: GbaPtr::at(ROM_BASE + 0x2000),
-}];
+fn string_at(index: usize) -> usize {
+    STRING + index * STRIDE
+}
+
+/// The inventory's roots, in order, with the root at `index` replaced by
+/// `change`'s result. Leaked so each can be the `'static` slice [`Roots`] holds.
+fn roots_with(
+    index: usize,
+    change: impl FnOnce(FieldMessageRoot) -> FieldMessageRoot,
+) -> &'static [FieldMessageRoot] {
+    let mut roots: Vec<_> = FieldMessage::ALL
+        .into_iter()
+        .enumerate()
+        .map(|(i, message)| FieldMessageRoot {
+            symbol: message.symbol(),
+            addr: at(string_at(i)),
+        })
+        .collect();
+    roots[index] = change(roots[index]);
+    Box::leak(roots.into_boxed_slice())
+}
 
 fn roots() -> &'static [FieldMessageRoot] {
-    ROOTS
+    roots_with(0, |root| root)
 }
 
 fn rom_of(rom: RomFixture) -> Rom {
@@ -40,11 +64,15 @@ fn rom_of(rom: RomFixture) -> Rom {
 }
 
 fn fixture() -> RomFixture {
-    RomFixture::new()
-        .emerald_header()
-        .write(STRING - 1, &[0xFF])
-        .write(STRING, &FAINTED)
-        .write(STRING + FAINTED.len(), &[0xD5, 0xD5, 0xFF])
+    let mut rom = RomFixture::new().emerald_header();
+    for (index, stream) in STREAMS.into_iter().enumerate() {
+        let start = string_at(index);
+        rom = rom
+            .write(start - 1, &[0xFF])
+            .write(start, stream)
+            .write(start + stream.len(), &[0xD5, 0xD5, 0xFF]);
+    }
+    rom
 }
 
 /// What the domain queued: each entry's id, kind, and payload.
@@ -79,8 +107,10 @@ fn matching_roots_yield_the_canonical_table() {
     assert_eq!(*kind, EntryKind::Raw);
 
     let table = FieldMessageTable::decode(payload).expect("canonical bytes");
-    // The stream stops at its own `EOS`; the string planted after it is not read.
-    assert_eq!(table.string(FieldMessage::PkmnFaintedFldPsn), FAINTED);
+    // Each stream stops at its own `EOS`; the bytes planted after it are not read.
+    for (message, stream) in FieldMessage::ALL.into_iter().zip(STREAMS) {
+        assert_eq!(table.string(message), stream, "{}", message.symbol());
+    }
 }
 
 #[test]
@@ -112,20 +142,13 @@ fn a_profile_without_field_messages_writes_nothing() {
 #[test]
 fn roots_outside_the_inventory_are_refused() {
     let rom = rom_of(fixture());
-    let one = roots()[0];
-    let surplus: &'static [FieldMessageRoot] = Box::leak(Box::new([one, one]));
-    let renamed: &'static [FieldMessageRoot] = Box::leak(Box::new([FieldMessageRoot {
-        symbol: "gText_Other",
-        ..one
-    }]));
-    let unset: &'static [FieldMessageRoot] = Box::leak(Box::new([FieldMessageRoot {
-        addr: GbaPtr::AT_BASE,
-        ..one
-    }]));
+    let mut surplus = roots().to_vec();
+    surplus.push(roots()[0]);
+    let surplus: &'static [FieldMessageRoot] = Box::leak(surplus.into_boxed_slice());
+    let short: &'static [FieldMessageRoot] = &roots()[..roots().len() - 1];
     for (bad, expected) in [
         (surplus, "field message roots"),
-        (renamed, "field message symbol"),
-        (unset, "field message address"),
+        (short, "field message roots"),
     ] {
         let err = written(&rom, bad).unwrap_err();
         assert!(
@@ -133,43 +156,69 @@ fn roots_outside_the_inventory_are_refused() {
             "{err}"
         );
     }
+    for index in 0..FieldMessage::ALL.len() {
+        let renamed = roots_with(index, |root| FieldMessageRoot {
+            symbol: "gText_Other",
+            ..root
+        });
+        let unset = roots_with(index, |root| FieldMessageRoot {
+            addr: GbaPtr::AT_BASE,
+            ..root
+        });
+        for (bad, expected) in [
+            (renamed, "field message symbol"),
+            (unset, "field message address"),
+        ] {
+            let err = written(&rom, bad).unwrap_err();
+            assert!(
+                matches!(&err, ImportError::StructMismatch { root: PACK_ID, field } if *field == expected),
+                "{index}: {err}"
+            );
+        }
+    }
 }
 
 #[test]
 fn an_address_off_the_image_or_an_unterminated_tail_is_refused() {
     let rom = rom_of(fixture());
-    let off_image: &'static [FieldMessageRoot] = Box::leak(Box::new([FieldMessageRoot {
-        addr: at(ROM_SIZE),
-        ..roots()[0]
-    }]));
-    assert!(written(&rom, off_image).is_err());
+    for index in 0..FieldMessage::ALL.len() {
+        let off_image = roots_with(index, |root| FieldMessageRoot {
+            addr: at(ROM_SIZE),
+            ..root
+        });
+        assert!(written(&rom, off_image).is_err(), "{index}");
+    }
 
     // The last bytes of the image hold a string with no terminator.
-    let rom = rom_of(fixture().write(ROM_SIZE - 3, &[0xFD, 0x02, 0x00]));
-    let tail: &'static [FieldMessageRoot] = Box::leak(Box::new([FieldMessageRoot {
-        addr: at(ROM_SIZE - 3),
-        ..roots()[0]
-    }]));
-    let err = written(&rom, tail).unwrap_err();
-    assert!(
-        matches!(err, ImportError::Truncated { at, .. } if at == ROM_SIZE - 3),
-        "{err}"
-    );
+    for index in 0..FieldMessage::ALL.len() {
+        let rom = rom_of(fixture().write(ROM_SIZE - 3, &[0xFD, 0x02, 0x00]));
+        let tail = roots_with(index, |root| FieldMessageRoot {
+            addr: at(ROM_SIZE - 3),
+            ..root
+        });
+        let err = written(&rom, tail).unwrap_err();
+        assert!(
+            matches!(err, ImportError::Truncated { at, .. } if at == ROM_SIZE - 3),
+            "{index}: {err}"
+        );
+    }
 }
 
 #[test]
 fn a_stream_cut_inside_a_control_sequence_is_a_schema_error() {
     // `{PAUSE}` takes an argument byte; here `EOS` ends the stream first.
-    let rom = rom_of(fixture().write(STRING, &[0xFC, 0x08, 0xFF]));
-    let err = written(&rom, roots()).unwrap_err();
-    assert!(
-        matches!(
-            err,
-            ImportError::FieldMessage {
-                id: PACK_ID,
-                source: FieldMessageError::MalformedString { .. }
-            }
-        ),
-        "{err}"
-    );
+    for index in 0..FieldMessage::ALL.len() {
+        let rom = rom_of(fixture().write(string_at(index), &[0xFC, 0x08, 0xFF]));
+        let err = written(&rom, roots()).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                ImportError::FieldMessage {
+                    id: PACK_ID,
+                    source: FieldMessageError::MalformedString { id, .. }
+                } if usize::from(id) == index
+            ),
+            "{index}: {err}"
+        );
+    }
 }

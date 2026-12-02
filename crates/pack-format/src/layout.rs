@@ -31,7 +31,10 @@ pub const MAGIC: [u8; 8] = *b"PKMRPACK";
 /// pack is refused here instead of failing at the missing entry.
 /// Version 15 added the `trainer-class-name/table` raw payload, so an older
 /// pack is refused here instead of failing at the missing entry.
-pub const FORMAT_VERSION: u32 = 15;
+/// Version 16 added four take-item messages to the `field-message/table`
+/// payload, so a version-15 pack, whose table holds one record, is refused here
+/// instead of failing when the take-item message is read.
+pub const FORMAT_VERSION: u32 = 16;
 
 /// The pack's location, relative to the repository root: a top-level,
 /// gitignored directory (mirroring how `pokeemerald/`/`mgba/` are also
@@ -114,7 +117,7 @@ mod tests {
     #[test]
     fn magic_and_version_are_the_published_values() {
         assert_eq!(&MAGIC, b"PKMRPACK");
-        assert_eq!(FORMAT_VERSION, 15);
+        assert_eq!(FORMAT_VERSION, 16);
     }
 
     #[test]

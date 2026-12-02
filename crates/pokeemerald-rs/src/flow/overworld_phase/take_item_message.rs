@@ -3,11 +3,14 @@
 //! Upstream prints these in the party menu's message window
 //! (`CursorCb_TakeItem`, `pokeemerald/src/party_menu.c:3273-3298`); the port
 //! has no party menu, so [`OverworldPhase::show_take_item_outcome`] puts the
-//! same texts in the field message box.
+//! same texts, read from the asset pack's field messages, in the field message
+//! box.
 
 use assets::items::ItemId;
+use assets::pack::{FieldMessage, FieldMessageTable};
 use assets::ItemDisplayTable;
-use engine::text::{decode, Token};
+use engine::text::format::{PLACEHOLDER_ID_STRING_VAR_1, PLACEHOLDER_ID_STRING_VAR_2};
+use engine::text::{decode, TextError, Token, EXT_CTRL_CODE_PAUSE_UNTIL_PRESS};
 
 use crate::party::TakeHeldItem;
 
@@ -36,65 +39,114 @@ pub(super) fn nickname_tokens(
 }
 
 /// The text `CursorCb_TakeItem` shows for `outcome`, ending in [`Token::End`].
-/// `nickname` is `gStringVar1`; `None` is no lead.
+/// The sentences are the pack's field messages
+/// ([`assets::pack::FieldMessage`]); `nickname` fills `{STR_VAR_1}` and, for
+/// [`TakeHeldItem::Took`], the item's name fills `{STR_VAR_2}`. `None` is no
+/// lead.
 ///
 /// - [`TakeHeldItem::NotHolding`] prints `gText_PkmnNotHolding`.
 /// - [`TakeHeldItem::BagFull`] prints `BufferBagFullCantTakeItemMessage`'s
 ///   `gText_BagFullCouldNotRemoveItem`.
 /// - [`TakeHeldItem::Took`] prints `DisplayTookHeldItemMessage`'s
-///   `gText_ReceivedItemFromPkmn`, with `gStringVar2` the item's name.
+///   `gText_ReceivedItemFromPkmn`.
 /// - [`TakeHeldItem::HoldsMail`] has no `CursorCb_TakeItem` text: upstream
 ///   never reaches TAKE ITEM for mail, and the start menu sends a mail holder
 ///   to `CursorCb_TakeMail`'s flow (`start_menu::take_mail_dialog`) before this
 ///   runs. The outcome cannot arise from the menu; it prints nothing.
 /// - No lead prints `gText_NoPokemon`.
-pub(super) fn take_item_message(outcome: Option<TakeHeldItem>, nickname: Vec<Token>) -> Vec<Token> {
-    let mut tokens = match outcome {
-        None => plain("There is no\nPOKéMON."),
-        Some(TakeHeldItem::NotHolding) => {
-            let mut tokens = nickname;
-            tokens.extend(plain(" isn't holding\nanything."));
-            tokens
-        }
-        Some(TakeHeldItem::HoldsMail(_)) => Vec::new(),
-        Some(TakeHeldItem::BagFull(_)) => {
-            plain("The BAG is full. The POKéMON's\nitem could not be removed.")
-        }
-        Some(TakeHeldItem::Took(item)) => {
-            let mut tokens = plain("Received the ");
-            tokens.extend(plain(item_name(item)));
-            tokens.extend(plain("\nfrom "));
-            tokens.extend(nickname);
-            tokens.extend(plain("."));
-            tokens
-        }
+///
+/// Upstream ends these strings in `{PAUSE_UNTIL_PRESS}`, which the party menu
+/// message window waits on; the field message box already waits for one press
+/// after the text, so the trailing pause is dropped rather than asking the
+/// player to press twice.
+///
+/// # Errors
+///
+/// The pack's text for the outcome, when the text codec refuses it.
+pub(super) fn take_item_message(
+    table: &FieldMessageTable<'_>,
+    outcome: Option<TakeHeldItem>,
+    nickname: &[Token],
+) -> Result<Vec<Token>, TextError> {
+    let (message, item) = match outcome {
+        None => (FieldMessage::NoPokemon, None),
+        Some(TakeHeldItem::NotHolding) => (FieldMessage::PkmnNotHolding, None),
+        Some(TakeHeldItem::HoldsMail(_)) => return Ok(vec![Token::End]),
+        Some(TakeHeldItem::BagFull(_)) => (FieldMessage::BagFullCouldNotRemoveItem, None),
+        Some(TakeHeldItem::Took(item)) => (FieldMessage::ReceivedItemFromPkmn, Some(item)),
     };
-    tokens.push(Token::End);
+    let mut template = decode(table.string(message))?;
+    drop_terminal_pause(&mut template);
+    let item_name = item.map(item_name_tokens).unwrap_or_default();
+    Ok(substitute(&template, nickname, &item_name))
+}
+
+/// Removes a `{PAUSE_UNTIL_PRESS}` that directly precedes the final
+/// [`Token::End`]; a pause inside the text stays.
+fn drop_terminal_pause(template: &mut Vec<Token>) {
+    let Some(end) = template.len().checked_sub(1) else {
+        return;
+    };
+    if template[end] != Token::End || end == 0 {
+        return;
+    }
+    if matches!(
+        &template[end - 1],
+        Token::ExtCtrl { sub: EXT_CTRL_CODE_PAUSE_UNTIL_PRESS, args } if args.is_empty()
+    ) {
+        template.remove(end - 1);
+    }
+}
+
+/// `template` with each `{STR_VAR_1}` replaced by `nickname` and each
+/// `{STR_VAR_2}` by `item_name`. One pass over the template, so a placeholder
+/// inside a replacement is left as it is.
+fn substitute(template: &[Token], nickname: &[Token], item_name: &[Token]) -> Vec<Token> {
+    let mut tokens = Vec::with_capacity(template.len() + nickname.len() + item_name.len());
+    for token in template {
+        match token {
+            Token::Placeholder(PLACEHOLDER_ID_STRING_VAR_1) => tokens.extend_from_slice(nickname),
+            Token::Placeholder(PLACEHOLDER_ID_STRING_VAR_2) => tokens.extend_from_slice(item_name),
+            other => tokens.push(other.clone()),
+        }
+    }
     tokens
 }
 
 /// `CopyItemName` (`pokeemerald/src/item.c`): the item's display name.
-fn item_name(item: ItemId) -> &'static str {
+fn item_name_tokens(item: ItemId) -> Vec<Token> {
     ItemDisplayTable::new()
         .get(item)
         .map_or("?", |display| display.name)
+        .chars()
+        .map(Token::Char)
+        .collect()
 }
 
-fn plain(text: &str) -> Vec<Token> {
-    text.chars()
-        .map(|c| {
-            if c == '\n' {
-                Token::Newline
-            } else {
-                Token::Char(c)
-            }
-        })
-        .collect()
+/// Test-only: the message `outcome` shows, from invented templates standing in
+/// for the pack's, so a test that has no pack still drives the real
+/// substitution.
+#[cfg(test)]
+pub(super) fn synthetic_take_item_message(
+    outcome: Option<TakeHeldItem>,
+    nickname: &[Token],
+) -> Vec<Token> {
+    let streams = tests::invented_streams();
+    let table = FieldMessageTable::from_entries(
+        FieldMessage::ALL
+            .into_iter()
+            .map(FieldMessage::id)
+            .zip(streams.iter().map(Vec::as_slice)),
+    )
+    .expect("the invented streams are well formed");
+    take_item_message(&table, outcome, nickname).expect("the invented streams decode")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const UNASSIGNED_LATIN_BYTE: u8 = 0x60;
 
     fn rendered(tokens: &[Token]) -> String {
         tokens
@@ -103,21 +155,76 @@ mod tests {
                 Token::Char(c) => *c,
                 Token::Newline => '/',
                 Token::End => '$',
+                Token::Placeholder(id) => char::from(b'0' + id),
+                Token::ExtCtrl { .. } => '^',
                 other => panic!("unexpected {other:?}"),
             })
             .collect()
     }
 
+    fn plain(text: &str) -> Vec<Token> {
+        text.chars().map(Token::Char).collect()
+    }
+
     fn nick() -> Vec<Token> {
-        plain("TREECKO")
+        plain("MUDKIP")
+    }
+
+    /// Invented templates in [`FieldMessage::ALL`] order: the nickname slot is
+    /// `{STR_VAR_1}` and the item slot `{STR_VAR_2}`, as upstream's are.
+    pub(super) fn invented_streams() -> [Vec<u8>; FieldMessage::ALL.len()] {
+        let text = |text| {
+            let mut bytes = engine::text::encode_str(text).expect("invented text encodes");
+            assert_eq!(
+                bytes.pop(),
+                Some(0xFF),
+                "`encode_str` ends in the terminator"
+            );
+            bytes
+        };
+        let join = |parts: &[&[u8]]| parts.concat();
+        let var1 = [0xFD, 0x02];
+        let var2 = [0xFD, 0x03];
+        let newline = [0xFE];
+        let pause = [0xFC, 0x09];
+        let eos = [0xFF];
+        [
+            join(&[&var1, &text(" zf"), &eos]),
+            join(&[&text("Zq"), &newline, &text("zq"), &eos]),
+            join(&[&var1, &text(" zk"), &newline, &text("zz"), &pause, &eos]),
+            join(&[
+                &text("Zr "),
+                &var2,
+                &newline,
+                &text("zr "),
+                &var1,
+                &text("."),
+                &pause,
+                &eos,
+            ]),
+            join(&[&text("Zb zb"), &pause, &eos]),
+        ]
+    }
+
+    fn table(streams: &[Vec<u8>; FieldMessage::ALL.len()]) -> FieldMessageTable<'_> {
+        FieldMessageTable::from_entries(
+            FieldMessage::ALL
+                .into_iter()
+                .map(FieldMessage::id)
+                .zip(streams.iter().map(Vec::as_slice)),
+        )
+        .unwrap()
     }
 
     #[test]
-    fn each_outcome_prints_its_upstream_text() {
-        let message = |outcome| rendered(&take_item_message(outcome, nick()));
+    fn each_outcome_prints_its_pack_text_with_the_names_substituted() {
+        let streams = invented_streams();
+        let table = table(&streams);
+        let message = |outcome| rendered(&take_item_message(&table, outcome, &nick()).unwrap());
         assert_eq!(
             message(Some(TakeHeldItem::NotHolding)),
-            "TREECKO isn't holding/anything.$"
+            "MUDKIP zk/zz$",
+            "{{STR_VAR_1}} is the nickname and the terminal pause is dropped"
         );
         assert_eq!(
             message(Some(TakeHeldItem::HoldsMail(ItemId::ORANGE_MAIL))),
@@ -126,13 +233,95 @@ mod tests {
         );
         assert_eq!(
             message(Some(TakeHeldItem::BagFull(ItemId::ORAN_BERRY))),
-            "The BAG is full. The POKéMON's/item could not be removed.$"
+            "Zb zb$"
         );
         assert_eq!(
             message(Some(TakeHeldItem::Took(ItemId::ORAN_BERRY))),
-            "Received the ORAN BERRY/from TREECKO.$"
+            "Zr ORAN BERRY/zr MUDKIP.$",
+            "{{STR_VAR_2}} is the item and {{STR_VAR_1}} the nickname, in the pack's order"
         );
-        assert_eq!(message(None), "There is no/POKéMON.$");
+        assert_eq!(message(None), "Zq/zq$");
+    }
+
+    #[test]
+    fn the_synthetic_take_message_runs_the_real_substitution() {
+        assert_eq!(
+            rendered(&synthetic_take_item_message(
+                Some(TakeHeldItem::NotHolding),
+                &nick()
+            )),
+            "MUDKIP zk/zz$"
+        );
+    }
+
+    #[test]
+    fn only_the_terminal_pause_is_dropped() {
+        let pause = Token::ExtCtrl {
+            sub: EXT_CTRL_CODE_PAUSE_UNTIL_PRESS,
+            args: Vec::new(),
+        };
+        let mut inner = vec![
+            Token::Char('a'),
+            pause.clone(),
+            Token::Char('b'),
+            Token::End,
+        ];
+        drop_terminal_pause(&mut inner);
+        assert_eq!(rendered(&inner), "a^b$");
+
+        let mut two = vec![pause.clone(), Token::Char('b'), pause.clone(), Token::End];
+        drop_terminal_pause(&mut two);
+        assert_eq!(rendered(&two), "^b$");
+
+        let mut not_a_pause = vec![
+            Token::Char('a'),
+            Token::ExtCtrl {
+                sub: 0x08,
+                args: vec![1],
+            },
+            Token::End,
+        ];
+        drop_terminal_pause(&mut not_a_pause);
+        assert_eq!(rendered(&not_a_pause), "a^$");
+
+        let mut bare = vec![Token::End];
+        drop_terminal_pause(&mut bare);
+        assert_eq!(bare, [Token::End]);
+        let mut empty = Vec::new();
+        drop_terminal_pause(&mut empty);
+        assert!(empty.is_empty());
+    }
+
+    #[test]
+    fn substitution_is_one_pass_and_keeps_empty_and_repeated_slots() {
+        let template = [
+            Token::Placeholder(PLACEHOLDER_ID_STRING_VAR_2),
+            Token::Placeholder(PLACEHOLDER_ID_STRING_VAR_1),
+            Token::Placeholder(PLACEHOLDER_ID_STRING_VAR_1),
+            Token::Placeholder(0x04),
+            Token::End,
+        ];
+        let nickname = [
+            Token::Char('n'),
+            Token::Placeholder(PLACEHOLDER_ID_STRING_VAR_2),
+        ];
+        assert_eq!(
+            rendered(&substitute(&template, &nickname, &[])),
+            "n3n34$",
+            "a placeholder inside a name is not expanded again"
+        );
+        assert_eq!(rendered(&substitute(&template, &[], &plain("it"))), "it4$");
+    }
+
+    #[test]
+    fn text_the_codec_refuses_is_an_error_not_a_blank_message() {
+        let mut streams = invented_streams();
+        streams[usize::from(FieldMessage::NoPokemon.id())] = vec![UNASSIGNED_LATIN_BYTE, 0xFF];
+        let table = table(&streams);
+        assert_eq!(
+            take_item_message(&table, None, &nick()),
+            Err(TextError::UnknownByte(UNASSIGNED_LATIN_BYTE))
+        );
     }
 
     #[test]
