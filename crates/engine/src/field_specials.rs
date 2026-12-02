@@ -7,8 +7,10 @@
 //! callers.
 
 mod effort;
+mod lead_mon_index;
 
 pub use effort::evs_are_maxed_out;
+pub use lead_mon_index::lead_mon_index;
 
 /// Friendship category returned by upstream's `GetLeadMonFriendshipScore`
 /// (`src/field_specials.c:949-966`).

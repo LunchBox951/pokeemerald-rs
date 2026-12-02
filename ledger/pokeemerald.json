@@ -21834,6 +21834,14 @@
       "status": "pending"
     },
     "include/constants/species.h": {
+      "artifacts": {
+        "SPECIES_NONE_and_SPECIES_EGG": {
+          "reason": "include/constants/species.h:4,418: SPECIES_NONE (0) and SPECIES_EGG (412) as the private u16 consts of engine::field_specials::lead_mon_index, pinned by field_specials::lead_mon_index::tests::species_constants_match_the_header. The rest of the species table is not modelled here. The parent file row stays pending.",
+          "rust_target": "crates/engine/src/field_specials/lead_mon_index.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        }
+      },
       "category": "code.constants",
       "kind": "file",
       "status": "pending"
@@ -33087,8 +33095,14 @@
           "status": "rewritten"
         },
         "GetLeadMonFriendshipScore": {
-          "reason": "field_specials.c:949-966: the classifier half. engine::field_specials::friendship_score maps a friendship byte to FriendshipScore: 0 is FRIENDSHIP_NONE, 1-49, 50-99, 100-149, 150-199 and 200-254 are the middle categories, and 255 (MAX_FRIENDSHIP, pokemon.h:196) is FRIENDSHIP_MAX, with ids 0 to 6 as in include/constants/pokemon.h:184-191. It is a pure function of the byte, with no mutation and no RNG draw. Not modelled: GetLeadMonIndex's choice of lead Pokemon (field_specials.c:1531-1542, the first party slot that is neither an Egg nor empty, else slot 0), reading MON_DATA_FRIENDSHIP from the party, dispatching the special (crate::script::specials lists only its name) and the branching on its result in VerdanturfTown_FriendshipRatersHouse_EventScript_FriendshipRater (data/maps/VerdanturfTown_FriendshipRatersHouse/scripts.inc:4-16) and SlateportCity_PokemonFanClub_EventScript_SootheBellWoman (data/maps/SlateportCity_PokemonFanClub/scripts.inc:189-195). The special has a third caller, PacifidlogTown_House2 (data/maps/PacifidlogTown_House2/scripts.inc:13,15), also not modelled.",
+          "reason": "field_specials.c:949-966: the classifier half. engine::field_specials::friendship_score maps a friendship byte to FriendshipScore: 0 is FRIENDSHIP_NONE, 1-49, 50-99, 100-149, 150-199 and 200-254 are the middle categories, and 255 (MAX_FRIENDSHIP, pokemon.h:196) is FRIENDSHIP_MAX, with ids 0 to 6 as in include/constants/pokemon.h:184-191. It is a pure function of the byte, with no mutation and no RNG draw. The lead slot comes from engine::field_specials::lead_mon_index (GetLeadMonIndex, field_specials.c:1531-1542), which the caller applies. Not modelled: reading MON_DATA_FRIENDSHIP from the party, dispatching the special (crate::script::specials lists only its name) and the branching on its result in VerdanturfTown_FriendshipRatersHouse_EventScript_FriendshipRater (data/maps/VerdanturfTown_FriendshipRatersHouse/scripts.inc:4-16) and SlateportCity_PokemonFanClub_EventScript_SootheBellWoman (data/maps/SlateportCity_PokemonFanClub/scripts.inc:189-195). The special has a third caller, PacifidlogTown_House2 (data/maps/PacifidlogTown_House2/scripts.inc:13,15), also not modelled.",
           "rust_target": "crates/engine/src/field_specials.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
+        "GetLeadMonIndex": {
+          "reason": "field_specials.c:1531-1542. engine::field_specials::lead_mon_index: given the party's MON_DATA_SPECIES_OR_EGG values for the slots the caller already counted, returns the index of the first entry that is neither SPECIES_EGG (412) nor SPECIES_NONE (0), else 0, so an empty party, a party of only Eggs and a party of only empty slots all give 0. It does not read HP, is read-only and draws no RNG. SPECIES_NONE and SPECIES_EGG are recorded under include/constants/species.h. Not modelled, left to callers: CalculatePlayerPartyCount (pokemon.c:4481-4492) and the decoding of gPlayerParty into species-or-Egg values, the specialvar dispatch (crate::script::specials lists GetLeadMonIndex by name only), and the consumers that read the chosen slot: GetLeadMonFriendshipScore (field_specials.c:949-966) and the effort-ribbon check (:1372-1375). The parent file row stays pending.",
+          "rust_target": "crates/engine/src/field_specials/lead_mon_index.rs",
           "spec": "S-5",
           "status": "stubbed"
         },
@@ -33117,7 +33131,7 @@
           "status": "rewritten"
         },
         "Special_AreLeadMonEVsMaxedOut": {
-          "reason": "field_specials.c:1390-1396: the predicate half. engine::field_specials::evs_are_maxed_out takes the six raw effort-value bytes the caller read from the lead Pokemon, sums them in a u16 as GetMonEVCount does (pokemon.c:6067-6076; six bytes of 255 total 1530, so no wrap), and returns true when the total is at least MAX_TOTAL_EVS (510, include/constants/pokemon.h:204): 509 is false, 510 and 511 are true. It is a pure function of the bytes, with no mutation and no RNG draw. Not modelled: GetLeadMonIndex's choice of lead Pokemon (field_specials.c:1531-1542), reading the six MON_DATA_*_EV fields from the party, dispatching the special (crate::script::specials lists only its name) and the branching on its result in SlateportCity's script (data/maps/SlateportCity/scripts.inc:143). The parent file row stays pending.",
+          "reason": "field_specials.c:1390-1396: the predicate half. engine::field_specials::evs_are_maxed_out takes the six raw effort-value bytes the caller read from the lead Pokemon, sums them in a u16 as GetMonEVCount does (pokemon.c:6067-6076; six bytes of 255 total 1530, so no wrap), and returns true when the total is at least MAX_TOTAL_EVS (510, include/constants/pokemon.h:204): 509 is false, 510 and 511 are true. It is a pure function of the bytes, with no mutation and no RNG draw. The lead slot comes from engine::field_specials::lead_mon_index (GetLeadMonIndex, field_specials.c:1531-1542), which the caller applies. Not modelled: reading the six MON_DATA_*_EV fields from the party, dispatching the special (crate::script::specials lists only its name) and the branching on its result in SlateportCity's script (data/maps/SlateportCity/scripts.inc:143). The parent file row stays pending.",
           "rust_target": "crates/engine/src/field_specials/effort.rs",
           "spec": "S-5",
           "status": "stubbed"
