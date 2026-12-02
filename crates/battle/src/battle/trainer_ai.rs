@@ -114,6 +114,14 @@ const ALWAYS_HIT_ACCURACY_RANDOM_STAGE: i8 = -2;
 const ALWAYS_HIT_BONUS_THRESHOLD: u16 = 100;
 const HIGH_CRITICAL_ROLL_THRESHOLD: u16 = 128;
 
+/// `AI_CV_Flail` cutoffs (`data/battle_ai_scripts.s:1817`-`:1838`).
+const FLAIL_FASTER_TARGET_PENALTY_HP: u32 = 60;
+const FLAIL_FASTER_TARGET_NEUTRAL_HP: u32 = 40;
+const FLAIL_PENALTY_HP: u32 = 33;
+const FLAIL_NEUTRAL_HP: u32 = 20;
+const FLAIL_NEAR_FAINT_HP: u32 = 8;
+const FLAIL_BONUS_ROLL_THRESHOLD: u16 = 100;
+
 const AI_EFFECTIVENESS_QUARTER: u32 = 10;
 const AI_EFFECTIVENESS_QUARTER_WITH_STAB: u32 = 15;
 const AI_EFFECTIVENESS_HALF: u32 = 20;
@@ -241,6 +249,12 @@ enum ScoreableEffect {
     /// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom
     /// (`data/battle_ai_scripts.s:177,368-376`).
     HighRiskForDamage,
+    /// `EFFECT_FLAIL` (Flail, Reversal): `AI_CheckBadMove` routes it to
+    /// `AI_CBM_HighRiskForDamage` (`data/battle_ai_scripts.s:160`) and
+    /// `AI_CheckViability` to `AI_CV_Flail` (`:720`, `:1817`-`:1838`). Its power
+    /// of 1 keeps it out of every simulated-damage read, and it is absent
+    /// from the first-turn setup list.
+    Flail,
     /// One of [`UNCHANGED_AFTER_PROLOGUE_EFFECTS`].
     UnchangedAfterPrologue(MoveEffect),
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
@@ -271,6 +285,8 @@ impl ScoreableEffect {
             Some(Self::Attract)
         } else if effect == MoveEffect::SONICBOOM {
             Some(Self::HighRiskForDamage)
+        } else if effect == MoveEffect::FLAIL {
+            Some(Self::Flail)
         } else if let Some(label) = ai_stat_label(effect) {
             Some(Self::StatLabel(effect, label))
         } else {
@@ -320,7 +336,8 @@ impl ScoreableEffect {
             | Self::Hit
             | Self::AttackDown
             | Self::DefenseDown
-            | Self::Attract => true,
+            | Self::Attract
+            | Self::Flail => true,
         }
     }
 }
@@ -950,7 +967,7 @@ fn score_bad_move(
         }
         ScoreableEffect::LeechSeed => leech_seed_penalty(target),
         ScoreableEffect::Attract => attract_penalty(user, target)?,
-        ScoreableEffect::HighRiskForDamage => {
+        ScoreableEffect::HighRiskForDamage | ScoreableEffect::Flail => {
             high_risk_for_damage_penalty(dex, move_id, user, target)?
         }
     };
@@ -1013,9 +1030,10 @@ fn paralyze_penalty(
     }
 }
 
-/// `AI_CBM_HighRiskForDamage`: a chart-immune target or a Wonder Guard target
-/// the move does not hit for exactly double damage ends at `-10`
-/// (`data/battle_ai_scripts.s:368-376`). Unlike the prologue, it runs for
+/// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom and Flail
+/// (`data/battle_ai_scripts.s:160,177`): a chart-immune target or a Wonder
+/// Guard target the move does not hit for exactly double damage ends at `-10`
+/// (`:368-376`). Unlike the prologue, it runs for
 /// power-1 moves too, and it draws nothing.
 fn high_risk_for_damage_penalty(
     dex: &Dex,
@@ -1133,6 +1151,7 @@ fn score_viability(
         ScoreableEffect::UnchangedAfterPrologue(MoveEffect::VITAL_THROW) => {
             score_vital_throw_viability(scores, slot, user, target, rng);
         }
+        ScoreableEffect::Flail => score_flail_viability(scores, slot, user, target, rng),
         ScoreableEffect::Hit
         | ScoreableEffect::UnchangedAfterPrologue(_)
         | ScoreableEffect::FocusEnergy
@@ -1324,6 +1343,40 @@ fn score_drain_viability(
         scores.adjust(slot, RESISTED_DRAIN_PENALTY);
     }
     Ok(())
+}
+
+/// `AI_CV_Flail` (`data/battle_ai_scripts.s:720`, `:1817`-`:1838`). The speed
+/// query runs first, so a tie's draw is spent before any HP check.
+fn score_flail_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    let target_faster = target_is_faster(user, target, rng);
+    let (penalty_above, neutral_above) = if target_faster {
+        (
+            FLAIL_FASTER_TARGET_PENALTY_HP,
+            FLAIL_FASTER_TARGET_NEUTRAL_HP,
+        )
+    } else {
+        (FLAIL_PENALTY_HP, FLAIL_NEUTRAL_HP)
+    };
+    let user_hp = current_hp_percent(user);
+    if user_hp > penalty_above {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+        return;
+    }
+    if user_hp > neutral_above {
+        return;
+    }
+    if !target_faster && user_hp < FLAIL_NEAR_FAINT_HP {
+        scores.adjust(slot, SLIGHTLY_ENCOURAGE);
+    }
+    if random_roll_is_at_least(rng, FLAIL_BONUS_ROLL_THRESHOLD) {
+        scores.adjust(slot, SLIGHTLY_ENCOURAGE);
+    }
 }
 
 /// `AI_CV_HighCrit` (`data/battle_ai_scripts.s:1449`-`:1460`). Immunity takes
@@ -2788,6 +2841,8 @@ mod charge_tests;
 mod drain_viability_tests;
 #[cfg(test)]
 mod evasion_down_viability_tests;
+#[cfg(test)]
+mod flail_viability_tests;
 #[cfg(test)]
 mod high_critical_viability_tests;
 #[cfg(test)]
