@@ -35674,7 +35674,7 @@
           "status": "rewritten"
         },
         "ScrCmd_return": {
-          "reason": "ScriptReturn call re-implemented as commands::script_return (SCR_OP_RETURN, 0x03), trapping on stack underflow instead of the upstream silent NULL",
+          "reason": "ScriptReturn call re-implemented as commands::script_return (SCR_OP_RETURN, 0x03); a return on an empty call stack ends the script normally, matching the upstream NULL cursor that stops the command loop, while the checked ScriptContext::pop still reports the underflow",
           "rust_target": "crates/engine/src/script/commands.rs",
           "spec": "S-5",
           "status": "rewritten"
