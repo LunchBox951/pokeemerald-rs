@@ -341,12 +341,12 @@ fn a_serene_grace_steel_wing_user_is_refused_before_any_draw() {
     }
 }
 
-/// Metal Claw shares the self-boost shape but is a different effect, still
+/// Ancient Power shares the self-boost shape but is a different effect, still
 /// refused at selection.
 #[test]
 fn an_unported_self_boost_sibling_stays_refused() {
     let dex = Dex::new();
-    let player = max_iv_mon(&dex, RATTATA, 10, vec![MoveId::METAL_CLAW]);
+    let player = max_iv_mon(&dex, RATTATA, 10, vec![MoveId::ANCIENT_POWER]);
     let mut rng = SequenceRng::new([0]);
     let mut battle = Battle::new(dex, player, plain(ZIGZAGOON, 10), false, &mut rng).unwrap();
     let turn_error = battle
@@ -354,6 +354,6 @@ fn an_unported_self_boost_sibling_stays_refused() {
         .unwrap_err();
     assert_eq!(
         turn_error.error(),
-        BattleError::UnsupportedMoveEffect(MoveId::METAL_CLAW)
+        BattleError::UnsupportedMoveEffect(MoveId::ANCIENT_POWER)
     );
 }
