@@ -102,6 +102,8 @@ const SAND_ATTACK: MoveId = MoveId::SAND_ATTACK;
 const FIRE_SPIN: MoveId = MoveId::FIRE_SPIN;
 const QUICK_ATTACK: MoveId = MoveId::QUICK_ATTACK;
 const SLASH: MoveId = MoveId::SLASH;
+const FLAIL: MoveId = MoveId::FLAIL;
+const REVERSAL: MoveId = MoveId::REVERSAL;
 const SUPERSONIC: MoveId = MoveId::SUPERSONIC;
 /// `MOVE_MEGA_KICK` (`include/constants/moves.h:25`): a plain-hit Normal
 /// move with far more power than Tackle's.
@@ -1517,6 +1519,82 @@ fn a_check_bad_move_only_trainer_scores_slash_with_four_damage_draws_and_a_tie_b
         }
     )));
     assert_eq!(rng.draws(), 12, "exact scripted draw stream is consumed");
+    rng.assert_exhausted();
+}
+
+/// `AI_CheckBadMove` routes `EFFECT_FLAIL` to `AI_CBM_HighRiskForDamage`
+/// (`data/battle_ai_scripts.s:160`), whose power-1 handler adds no draw, so the
+/// grunt scores Flail and Scratch alike and the tie-break picks Flail.
+#[test]
+fn a_check_bad_move_only_trainer_is_admitted_with_flail_and_picks_it() {
+    let dex = Dex::new();
+    let player = max_iv_mon(&dex, MEOWTH, 50, vec![GROWL]);
+    let enemy = max_iv_mon(&dex, TORCHIC, 34, vec![SCRATCH, FLAIL]);
+    let mut rng = SequenceRng::new(script(&[
+        CONSTRUCTION_SEED,           // battle_main.c:3140
+        TURN_SEED,                   // battle_main.c:3923 / :4013
+        AI_SIMULATED_DAMAGE,         // battle_ai_script_commands.c:341, one per slot
+        &[1],                        // battle_ai_script_commands.c:445, Flail over tied Scratch
+        ACCURACY_ONLY,               // the faster player's Growl
+        ACC_CRIT_VARIANCE_SECONDARY, // the enemy's Flail
+    ]));
+    let mut battle =
+        Battle::new_trainer(dex, player, GRUNT_AQUA_HIDEOUT_1, vec![enemy], &mut rng).unwrap();
+
+    let events = battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+
+    assert!(events.iter().any(|event| matches!(
+        event,
+        BattleEvent::Hit {
+            by_player: false,
+            move_id: FLAIL,
+            ..
+        }
+    )));
+    assert_eq!(rng.draws(), 12, "exact scripted draw stream is consumed");
+    rng.assert_exhausted();
+}
+
+/// `AI_CV_Flail` (`data/battle_ai_scripts.s:1817`-`:1838`): against a faster
+/// target a user at 40% HP or less rolls `if_random_less_than 100`, and 100 or
+/// more adds one, so Reversal outscores Scratch. The Route 103 rival scores
+/// with `CHECK_BAD_MOVE`, `TRY_TO_FAINT` and `CHECK_VIABILITY`, so this also
+/// pins that admission no longer refuses the party before any draw.
+#[test]
+fn a_check_viability_trainer_is_admitted_with_reversal_and_a_wounded_user_picks_it() {
+    let dex = Dex::new();
+    let player = max_iv_mon(&dex, MEOWTH, 50, vec![GROWL]);
+    let mut enemy = max_iv_mon(&dex, TORCHIC, 34, vec![SCRATCH, REVERSAL]);
+    let max_hp = enemy.stats().max_hp;
+    enemy.apply_damage(max_hp - max_hp * 3 / 10);
+    assert!(100 * enemy.current_hp() / max_hp <= 40);
+    let mut rng = SequenceRng::new(script(&[
+        CONSTRUCTION_SEED,           // battle_main.c:3140
+        TURN_SEED,                   // battle_main.c:3923 / :4013
+        AI_SIMULATED_DAMAGE,         // battle_ai_script_commands.c:341, one per slot
+        &[100],                      // AI_CV_Flail3's if_random_less_than 100, :1832
+        &[0],                        // battle_ai_script_commands.c:445, tie-break over one slot
+        ACCURACY_ONLY,               // the faster player's Growl
+        ACC_CRIT_VARIANCE_SECONDARY, // the enemy's Reversal
+    ]));
+    let mut battle =
+        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, vec![enemy], &mut rng).unwrap();
+
+    let events = battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+
+    assert!(events.iter().any(|event| matches!(
+        event,
+        BattleEvent::Hit {
+            by_player: false,
+            move_id: REVERSAL,
+            ..
+        }
+    )));
+    assert_eq!(rng.draws(), 13, "exact scripted draw stream is consumed");
     rng.assert_exhausted();
 }
 
