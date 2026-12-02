@@ -71,6 +71,8 @@ pub enum FormatError {
     },
     /// Placeholder replacement nesting exceeded the supported limit.
     PlaceholderRecursionLimit,
+    /// Placeholder replacements produced more tokens than the expansion budget.
+    PlaceholderExpansionLimit,
 }
 
 impl fmt::Display for FormatError {
@@ -84,6 +86,12 @@ impl fmt::Display for FormatError {
                 write!(
                     f,
                     "placeholder expansion recursed too deeply (resolver cycle?)"
+                )
+            }
+            Self::PlaceholderExpansionLimit => {
+                write!(
+                    f,
+                    "placeholder expansion exceeded the {MAX_EXPANSION_TOKENS}-token budget"
                 )
             }
         }
@@ -327,6 +335,11 @@ impl PlaceholderResolver for StaticPlaceholders {
 
 const MAX_PLACEHOLDER_NESTING: u32 = 32;
 
+/// Bounds the replacement tokens one expansion may scan, which also bounds its
+/// work. Upstream has no check and relies on destination buffers of 0x3E8 bytes
+/// or less.
+const MAX_EXPANSION_TOKENS: usize = 1 << 14;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ExpansionContext {
     TopLevel,
@@ -342,12 +355,20 @@ enum ExpansionContext {
 ///
 /// # Errors
 /// Returns [`FormatError::PlaceholderRecursionLimit`] after 32 nested
-/// replacements.
+/// replacements, and [`FormatError::PlaceholderExpansionLimit`] once the
+/// replacements of the whole expansion total more than 16384 tokens.
 pub fn expand_placeholders<R>(tokens: &[Token], resolver: &R) -> Result<Vec<Token>, FormatError>
 where
     R: PlaceholderResolver + ?Sized,
 {
-    expand_placeholders_in_context(tokens, resolver, 0, ExpansionContext::TopLevel)
+    let mut remaining_budget = MAX_EXPANSION_TOKENS;
+    expand_placeholders_in_context(
+        tokens,
+        resolver,
+        0,
+        ExpansionContext::TopLevel,
+        &mut remaining_budget,
+    )
 }
 
 fn expand_placeholders_in_context<R>(
@@ -355,6 +376,7 @@ fn expand_placeholders_in_context<R>(
     resolver: &R,
     replacement_depth: u32,
     context: ExpansionContext,
+    remaining_budget: &mut usize,
 ) -> Result<Vec<Token>, FormatError>
 where
     R: PlaceholderResolver + ?Sized,
@@ -367,11 +389,19 @@ where
         match token {
             Token::Placeholder(id) => {
                 let replacement = resolver.resolve(*id).unwrap_or_default();
+                let scanned = replacement
+                    .iter()
+                    .position(|token| *token == Token::End)
+                    .map_or(replacement.len(), |end| end + 1);
+                *remaining_budget = remaining_budget
+                    .checked_sub(scanned)
+                    .ok_or(FormatError::PlaceholderExpansionLimit)?;
                 expanded.extend(expand_placeholders_in_context(
                     &replacement,
                     resolver,
                     replacement_depth + 1,
                     ExpansionContext::Replacement,
+                    remaining_budget,
                 )?);
             }
             Token::End => {
@@ -721,6 +751,72 @@ mod tests {
         assert_eq!(
             expanded,
             vec![Token::Char('E'), Token::Char('!'), Token::End]
+        );
+    }
+
+    fn doubling_resolver(leaf_level: u8, leaf: Option<Token>) -> impl Fn(u8) -> Option<Vec<Token>> {
+        move |id| {
+            if id < leaf_level {
+                Some(vec![Token::Placeholder(id + 1), Token::Placeholder(id + 1)])
+            } else {
+                leaf.clone().map(|token| vec![token])
+            }
+        }
+    }
+
+    #[test]
+    fn acyclic_doubling_resolver_errors_instead_of_exploding() {
+        let resolver = doubling_resolver(20, Some(Token::Char('A')));
+        assert_eq!(
+            expand_placeholders(&[Token::Placeholder(0)], &resolver).unwrap_err(),
+            FormatError::PlaceholderExpansionLimit
+        );
+    }
+
+    #[test]
+    fn doubling_resolver_with_empty_leaves_errors_before_doing_exponential_work() {
+        let resolve_calls = std::cell::Cell::new(0usize);
+        let inner = doubling_resolver(31, None);
+        let resolver = |id: u8| {
+            resolve_calls.set(resolve_calls.get() + 1);
+            assert!(
+                resolve_calls.get() <= MAX_EXPANSION_TOKENS,
+                "resolver called {} times without hitting the expansion limit",
+                resolve_calls.get()
+            );
+            inner(id)
+        };
+        assert_eq!(
+            expand_placeholders(&[Token::Placeholder(0)], &resolver).unwrap_err(),
+            FormatError::PlaceholderExpansionLimit
+        );
+    }
+
+    #[test]
+    fn branching_expansion_within_budget_is_unchanged() {
+        let resolver = doubling_resolver(6, Some(Token::Char('A')));
+        let expanded = expand_placeholders(&[Token::Placeholder(0)], &resolver).unwrap();
+        assert_eq!(expanded, vec![Token::Char('A'); 1 << 6]);
+    }
+
+    #[test]
+    fn expansion_budget_ignores_tokens_after_a_replacement_terminator() {
+        let resolver = |_: u8| {
+            let mut replacement = vec![Token::End];
+            replacement.extend(vec![Token::Char('A'); MAX_EXPANSION_TOKENS]);
+            Some(replacement)
+        };
+        let expanded = expand_placeholders(&[Token::Placeholder(0)], &resolver).unwrap();
+        assert!(expanded.is_empty());
+    }
+
+    #[test]
+    fn expansion_budget_is_shared_across_top_level_siblings() {
+        let resolver = |_: u8| Some(vec![Token::Char('A'); MAX_EXPANSION_TOKENS / 2 + 1]);
+        let tokens = [Token::Placeholder(0), Token::Placeholder(0)];
+        assert_eq!(
+            expand_placeholders(&tokens, &resolver).unwrap_err(),
+            FormatError::PlaceholderExpansionLimit
         );
     }
 
