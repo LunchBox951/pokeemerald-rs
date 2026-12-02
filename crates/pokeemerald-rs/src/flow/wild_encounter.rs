@@ -288,15 +288,48 @@ pub(super) fn trapping_opponents(
             )
             .ok()
         })
-        .filter(|opponent| {
-            matches!(
-                opponent.ability(),
-                assets::AbilityId::SHADOW_TAG
-                    | assets::AbilityId::ARENA_TRAP
-                    | assets::AbilityId::MAGNET_PULL
-            )
-        })
+        .filter(has_trap_ability)
         .collect()
+}
+
+fn has_trap_ability(opponent: &BattlePokemon) -> bool {
+    matches!(
+        opponent.ability(),
+        assets::AbilityId::SHADOW_TAG
+            | assets::AbilityId::ARENA_TRAP
+            | assets::AbilityId::MAGNET_PULL
+    )
+}
+
+/// The trapping opponent `encounter` is about to build, when it will trap: the one
+/// [`battle::build_wild_pokemon`] makes from a copy of `rng`, so its personality, and with
+/// it the ability slot, is the real battle's, and the shared stream is not advanced. A
+/// species with a trap ability in one slot and none in the other (Trapinch's Hyper Cutter)
+/// traps only when the roll lands on the trap slot, so a member is judged against this
+/// opponent rather than against every ability the species could have. Empty for any other
+/// opponent, and when the build is refused, which the real start reports itself.
+///
+/// Valid only until the stream is next drawn from, so the caller checks before its start.
+pub(super) fn rolled_trapper(
+    encounter: &WildEncounter,
+    synchronize_nature: Option<Nature>,
+    cute_charm_gender: Option<Gender>,
+    rng: &Rng,
+) -> Vec<BattlePokemon> {
+    let mut copy = rng.clone();
+    battle::build_wild_pokemon(
+        &Dex::new(),
+        encounter.species,
+        encounter.level,
+        battle::initial_moveset(encounter.species, encounter.level),
+        synchronize_nature,
+        cute_charm_gender,
+        &mut SharedRng::new(&mut copy),
+    )
+    .ok()
+    .filter(has_trap_ability)
+    .into_iter()
+    .collect()
 }
 
 fn consume_unmodelled_wild_held_item_draw(rng: &mut Rng) {
@@ -353,8 +386,8 @@ pub(super) fn start_wild_battle_with_lead_effects(
     rng: &mut Rng,
 ) -> Result<Battle, BattleError> {
     ensure_lead_can_battle(&player_lead)?;
-    let encounter_trappers = trapping_opponents(&Dex::new(), encounter.species, encounter.level);
-    ensure_wild_action_available(&player_lead, &encounter_trappers)?;
+    let rolled = rolled_trapper(&encounter, synchronize_nature, cute_charm_gender, rng);
+    ensure_wild_action_available(&player_lead, &rolled)?;
     let player_lead = classify_traded_lead(player_lead, player_trainer_id);
     let dex = Dex::new();
     let wild_moves = battle::initial_moveset(encounter.species, encounter.level);

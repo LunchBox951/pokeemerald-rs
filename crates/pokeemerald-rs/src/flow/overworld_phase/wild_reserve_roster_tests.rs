@@ -74,3 +74,35 @@ fn a_reserve_is_judged_against_the_opponent_that_rolled_not_the_maps_whole_table
         "Arena Trap holds it, Bide is next"
     );
 }
+
+/// A Trapinch that rolled Hyper Cutter cannot trap, so the grounded Bide reserve is kept;
+/// one that rolled Arena Trap drops it. The roster follows the ability the battle's own
+/// opponent ends up with, whichever the species could have.
+#[test]
+fn a_reserve_is_judged_against_the_rolled_ability_of_the_opponent() {
+    let mut seen = (false, false);
+    for seed in 0..64u32 {
+        let mut phase = party_with_a_bide_reserve();
+        phase.rng = Rng::new(seed);
+        phase.begin_wild_battle(Some(WildEncounter {
+            species: TRAPINCH,
+            level: 20,
+            slot: 0,
+        }));
+        let Some(ActiveBattle::Wild(wild)) = phase.active_battle.as_ref() else {
+            panic!("the encounter starts");
+        };
+        match wild.battle.enemy().ability() {
+            assets::AbilityId::HYPER_CUTTER => {
+                assert_eq!(wild.battle.player_members().count(), 2, "seed {seed}");
+                seen.0 = true;
+            }
+            assets::AbilityId::ARENA_TRAP => {
+                assert_eq!(wild.battle.player_members().count(), 1, "seed {seed}");
+                seen.1 = true;
+            }
+            other => panic!("seed {seed}: unexpected Trapinch ability {other:?}"),
+        }
+    }
+    assert_eq!(seen, (true, true), "both ability slots rolled");
+}

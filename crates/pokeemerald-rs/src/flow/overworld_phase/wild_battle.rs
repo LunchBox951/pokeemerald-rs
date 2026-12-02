@@ -261,14 +261,13 @@ impl OverworldPhase {
     pub(super) fn wild_reserve_owners(
         &self,
         dex: &Dex,
-        encounter_trappers: &[battle::BattlePokemon],
+        rolled_trapper: &[battle::BattlePokemon],
     ) -> (Vec<LoadedLead>, bool) {
         let (owners, mut unplayable) = self.saved_reserve_owners(dex);
         // A reserve the rolled opponent's trap may hold needs lasting moves to fall back on
         // ([`wild_encounter::ensure_wild_action_available`]); one without is left out.
         let (owners, without_action): (Vec<_>, Vec<_>) = owners.into_iter().partition(|owner| {
-            wild_encounter::ensure_wild_action_available(owner.battler(), encounter_trappers)
-                .is_ok()
+            wild_encounter::ensure_wild_action_available(owner.battler(), rolled_trapper).is_ok()
         });
         unplayable.extend(without_action.iter().map(|owner| {
             format!(
@@ -413,10 +412,14 @@ impl OverworldPhase {
                 crate::party::slot_zero_cute_charm_wild_gender(&dex, saved_party),
             )
         };
-        let encounter_trappers =
-            wild_encounter::trapping_opponents(&dex, encounter.species, encounter.level);
+        let rolled_trapper = wild_encounter::rolled_trapper(
+            &encounter,
+            synchronize_nature,
+            cute_charm_gender,
+            &self.rng,
+        );
         let (mut reserves, unplayable_member_remains) =
-            self.wild_reserve_owners(&dex, &encounter_trappers);
+            self.wild_reserve_owners(&dex, &rolled_trapper);
         // Each reserve is classified against the save owner like the lead (`IsTradedMon`,
         // `pokeemerald/src/pokemon.c:6602-6626`), so its `Cmd_getexp` award is boosted too.
         let player_reserves = reserves

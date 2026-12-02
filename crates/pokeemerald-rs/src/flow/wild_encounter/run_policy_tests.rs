@@ -537,3 +537,53 @@ fn a_move_a_trapping_opponent_refuses_screens_the_lead_on_its_map() {
     );
     assert!(phase_on("MAP_ROUTE101", jirachi()).wild_lead_admissible());
 }
+
+/// The start judges the lead against the opponent its own draws will build: a Trapinch that
+/// rolls Hyper Cutter cannot trap, so a Bide-only lead starts the battle, while one that
+/// rolls Arena Trap is refused before any draw.
+#[test]
+fn the_start_judges_the_lead_against_the_rolled_trapinchs_ability() {
+    let mut seen = (false, false);
+    for seed in 0..64u32 {
+        let encounter = engine::overworld::wild_encounter::WildEncounter {
+            species: TRAPINCH,
+            level: 20,
+            slot: 0,
+        };
+        let mut rng = Rng::new(seed);
+        let ability = battle::build_wild_pokemon(
+            &Dex::new(),
+            TRAPINCH,
+            20,
+            battle::initial_moveset(TRAPINCH, 20),
+            None,
+            None,
+            &mut SharedRng::new(&mut Rng::new(seed)),
+        )
+        .expect("Trapinch builds")
+        .ability();
+        let start = start_wild_battle(
+            aron_with(vec![BIDE], &[]),
+            encounter,
+            super::test_support::TEST_PLAYER_TRAINER_ID,
+            &mut rng,
+        );
+        match ability {
+            AbilityId::HYPER_CUTTER => {
+                assert!(start.is_ok(), "seed {seed}");
+                seen.0 = true;
+            }
+            AbilityId::ARENA_TRAP => {
+                assert_eq!(
+                    start.err(),
+                    Some(BattleError::UnsupportedMoveEffect(BIDE)),
+                    "seed {seed}"
+                );
+                assert_eq!(rng.state(), Rng::new(seed).state(), "seed {seed}");
+                seen.1 = true;
+            }
+            other => panic!("seed {seed}: unexpected ability {other:?}"),
+        }
+    }
+    assert_eq!(seen, (true, true), "both ability slots rolled");
+}
