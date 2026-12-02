@@ -4,10 +4,14 @@
 use std::path::Path;
 
 use super::scope::TilesetSource;
-use super::{push_palette_entry, push_png_entry, push_raw_entry, ExtractError};
+use super::{push_palette_entry, push_png_entry, push_raw_bytes, read_file, ExtractError};
 use pack_format::PackWriter;
 
 const TILESET_PALETTE_COUNT: u8 = 16;
+/// One metatile record in `metatiles.bin`: eight 16-bit tile references.
+const METATILE_RECORD_BYTES: usize = 16;
+/// One record in `metatile_attributes.bin`: a 16-bit attribute word.
+const METATILE_ATTRIBUTE_BYTES: usize = 2;
 
 /// Refuse a checkout missing any pinned animation frame PNG.
 fn require_animation_sources(anim_dir: &Path, source: TilesetSource) -> Result<(), ExtractError> {
@@ -21,6 +25,57 @@ fn require_animation_sources(anim_dir: &Path, source: TilesetSource) -> Result<(
                 ));
             }
         }
+    }
+    Ok(())
+}
+
+/// Refuse a metatile table pair that is empty, holds a partial record, or
+/// covers a different number of metatiles than its companion.
+///
+/// The pack carries both tables as opaque bytes and the runtime leaves a cell
+/// blank when its record is missing, so extraction is the only place a
+/// malformed pair can be refused rather than published.
+fn check_metatile_tables(
+    metatiles_path: &Path,
+    metatiles: &[u8],
+    attributes_path: &Path,
+    attributes: &[u8],
+) -> Result<(), ExtractError> {
+    let mismatch = |path: &Path, detail: String| ExtractError::TilesetAssetMismatch {
+        path: path.to_path_buf(),
+        detail,
+    };
+    if metatiles.is_empty() {
+        return Err(mismatch(
+            metatiles_path,
+            "holds no metatile records".to_owned(),
+        ));
+    }
+    if !metatiles.len().is_multiple_of(METATILE_RECORD_BYTES) {
+        return Err(mismatch(
+            metatiles_path,
+            format!(
+                "is {} bytes: not a whole number of {METATILE_RECORD_BYTES}-byte metatile records",
+                metatiles.len()
+            ),
+        ));
+    }
+    if !attributes.len().is_multiple_of(METATILE_ATTRIBUTE_BYTES) {
+        return Err(mismatch(
+            attributes_path,
+            format!(
+                "is {} bytes: not a whole number of {METATILE_ATTRIBUTE_BYTES}-byte attribute records",
+                attributes.len()
+            ),
+        ));
+    }
+    let metatile_count = metatiles.len() / METATILE_RECORD_BYTES;
+    let attribute_count = attributes.len() / METATILE_ATTRIBUTE_BYTES;
+    if metatile_count != attribute_count {
+        return Err(mismatch(
+            attributes_path,
+            format!("holds {attribute_count} attribute records for {metatile_count} metatiles"),
+        ));
     }
     Ok(())
 }
@@ -58,16 +113,21 @@ pub(super) fn extract_tileset(
         )?;
     }
 
-    push_raw_entry(
-        &base.join("metatiles.bin"),
+    let metatiles_path = base.join("metatiles.bin");
+    let attributes_path = base.join("metatile_attributes.bin");
+    let metatiles = read_file(&metatiles_path)?;
+    let attributes = read_file(&attributes_path)?;
+    check_metatile_tables(&metatiles_path, &metatiles, &attributes_path, &attributes)?;
+    push_raw_bytes(
         format!("tileset/{}/metatiles", source.name),
+        metatiles,
         writer,
-    )?;
-    push_raw_entry(
-        &base.join("metatile_attributes.bin"),
+    );
+    push_raw_bytes(
         format!("tileset/{}/metatile-attributes", source.name),
+        attributes,
         writer,
-    )?;
+    );
 
     Ok(())
 }
@@ -155,6 +215,104 @@ mod tests {
             );
             expected.sort();
             assert_eq!(ids, expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn truncated_or_mismatched_metatile_tables_are_refused() {
+        let general = TILESETS[0];
+        let cases: [(&str, &[u8], &[u8]); 6] = [
+            ("empty", &[], &[]),
+            ("partial-record", &[0u8; 15], &[0u8; 2]),
+            ("oversized-partial-record", &[0u8; 17], &[0u8; 2]),
+            ("partial-attribute", &[0u8; 16], &[0u8; 1]),
+            ("coverage-mismatch", &[0u8; 32], &[0u8; 2]),
+            ("attributes-cover-more", &[0u8; 16], &[0u8; 4]),
+        ];
+        for (tag, metatiles, attrs) in cases {
+            let upstream = synthetic_tileset_checkout(&format!("metatile-{tag}"), general);
+            let base = upstream
+                .join("data/tilesets")
+                .join(general.category)
+                .join(general.name);
+            std::fs::write(base.join("metatiles.bin"), metatiles).expect("metatiles");
+            std::fs::write(base.join("metatile_attributes.bin"), attrs).expect("attrs");
+            let mut writer = PackWriter::new();
+            let result = extract_tileset(&upstream, general, &mut writer);
+            let _ = std::fs::remove_dir_all(&upstream);
+            let error = result.expect_err(tag);
+            assert!(
+                matches!(
+                    &error,
+                    ExtractError::TilesetAssetMismatch { path, .. }
+                        if path.starts_with(&base)
+                ),
+                "{tag}: {error:?}"
+            );
+            // Nothing from a refused table reaches the pack being built.
+            let bytes = writer.finish().expect("finish");
+            let ids: Vec<String> = pack_format::parse_directory(&bytes)
+                .expect("pack parses")
+                .into_iter()
+                .map(|entry| entry.id)
+                .collect();
+            let name = general.name;
+            assert!(
+                !ids.contains(&format!("tileset/{name}/metatiles"))
+                    && !ids.contains(&format!("tileset/{name}/metatile-attributes")),
+                "{tag}: {ids:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_refused_metatile_table_leaves_the_existing_pack_in_place() {
+        let general = TILESETS[0];
+        let upstream = synthetic_tileset_checkout("metatile-keeps-pack", general);
+        // Passes the checkout guard; the first tileset is refused before any
+        // other domain reads a source.
+        std::fs::create_dir_all(upstream.join("graphics")).expect("graphics");
+        let base = upstream
+            .join("data/tilesets")
+            .join(general.category)
+            .join(general.name);
+        std::fs::write(base.join("metatiles.bin"), [0u8; 32]).expect("metatiles");
+        std::fs::write(base.join("metatile_attributes.bin"), [0u8; 2]).expect("attrs");
+        let output = upstream.join("out/assets.pack");
+        std::fs::create_dir_all(output.parent().expect("parent")).expect("out");
+        let existing = b"a usable pack from an earlier extraction".to_vec();
+        std::fs::write(&output, &existing).expect("existing pack");
+
+        let result = crate::extract::extract_from(&upstream, &output);
+        let kept = std::fs::read(&output);
+        let _ = std::fs::remove_dir_all(&upstream);
+
+        let error = result.expect_err("a mismatched pair is refused");
+        assert!(
+            matches!(
+                &error,
+                ExtractError::TilesetAssetMismatch { path, .. } if path.starts_with(&base)
+            ),
+            "{error:?}"
+        );
+        assert_eq!(kept.expect("pack still present"), existing);
+    }
+
+    #[test]
+    fn matching_whole_record_metatile_tables_are_accepted() {
+        let general = TILESETS[0];
+        for count in [1usize, 2, 512] {
+            let upstream = synthetic_tileset_checkout("metatile-whole", general);
+            let base = upstream
+                .join("data/tilesets")
+                .join(general.category)
+                .join(general.name);
+            std::fs::write(base.join("metatiles.bin"), vec![0u8; count * 16]).expect("metatiles");
+            std::fs::write(base.join("metatile_attributes.bin"), vec![0u8; count * 2])
+                .expect("attrs");
+            let result = extract_tileset(&upstream, general, &mut PackWriter::new());
+            let _ = std::fs::remove_dir_all(&upstream);
+            result.unwrap_or_else(|error| panic!("{count} metatiles: {error:?}"));
         }
     }
 
