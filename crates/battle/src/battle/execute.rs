@@ -196,14 +196,24 @@ impl Battle {
             && self.tickle_has_unprotected_floor(attacker_is_player);
         let user_drop_floored = self.user_drop_is_floored(attacker_is_player, move_id)?;
         self.execute_move_pipeline(pipeline, attacker_is_player, move_id, rng, events)?;
+        // The drop script runs only after a landed hit; a miss, an immunity or
+        // an absorbing ability exits earlier and sets its own result.
+        let drop_marked_move_missed = user_drop_floored
+            && events[events_before..].iter().any(|event| {
+                matches!(
+                    event,
+                    BattleEvent::Hit { by_player, move_id: hit, .. }
+                        if *by_player == attacker_is_player && *hit == move_id
+                )
+            });
         // Multi-hit moves run their contact abilities after each hit instead
         // (`data/battle_scripts_1.s:637`), inside their own loop.
         let target_was_damaged =
             self.battlers(attacker_is_player).1.current_hp() < target_hp_before;
-        if pipeline != MovePipeline::MultiHit && target_was_damaged && !user_drop_floored {
+        if pipeline != MovePipeline::MultiHit && target_was_damaged && !drop_marked_move_missed {
             self.apply_contact_abilities(attacker_is_player, move_id, rng, events)?;
         }
-        let landed = if silent_floor || user_drop_floored {
+        let landed = if silent_floor || drop_marked_move_missed {
             LastLandedMove::Unavailable
         } else {
             last_landed_from(&events[events_before..], move_id)
@@ -800,9 +810,8 @@ impl Battle {
     /// `MOVE_EFFECT_SP_ATK_TWO_DOWN | MOVE_EFFECT_AFFECTS_USER`: `SetMoveEffect`'s
     /// effect battler is the attacker (`battle_script_commands.c:2240-2251`),
     /// so its `hp == 0` guard (`:2261-2264`) reads the user and a knockout
-    /// still changes it. A capped stage is silent (`:7062-7095`). The drop
-    /// reports no event: [`BattleEvent::StatFell`] narrates a fallen *target*
-    /// stat, and a user-side fall has no event of its own yet.
+    /// still changes it. A capped stage is silent (`:7062-7095`; for the
+    /// drop, `data/battle_scripts_1.s:3703`).
     fn apply_secondary_user_stat_change(
         &mut self,
         attacker_is_player: bool,
@@ -821,15 +830,24 @@ impl Battle {
         }
         let new_stage = current_stage.saturating_add(change.delta());
         set_stage(user, change.stat, new_stage);
-        if change.direction == StatChangeDirection::Raise {
-            events.push(BattleEvent::StatRose {
-                by_player: attacker_is_player,
+        let (by_player, stat, magnitude) =
+            (attacker_is_player, change.stat, change.magnitude.get());
+        events.push(match change.direction {
+            StatChangeDirection::Raise => BattleEvent::StatRose {
+                by_player,
                 move_id,
-                stat: change.stat,
+                stat,
                 new_stage,
-                magnitude: change.magnitude.get(),
-            });
-        }
+                magnitude,
+            },
+            StatChangeDirection::Lower => BattleEvent::UserStatFell {
+                by_player,
+                move_id,
+                stat,
+                new_stage,
+                magnitude,
+            },
+        });
     }
 
     /// Whether a landed Overheat or Psycho Boost finds the user's Special

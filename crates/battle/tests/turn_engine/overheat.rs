@@ -11,9 +11,10 @@
 
 use crate::common::{max_iv_mon, SequenceRng};
 use assets::{AbilityId, MoveId, SpeciesId};
+use battle::battle::{BattlerSide, LastLandedMove};
 use battle::{
-    Battle, BattleError, BattleEvent, BattleOutcome, BattlePokemon, Dex, PlayerAction, StatStage,
-    StatStages, Status1,
+    Battle, BattleError, BattleEvent, BattleOutcome, BattlePokemon, ChangedStat, Dex, PlayerAction,
+    StatStage, StatStages, Status1,
 };
 
 const OVERHEAT: MoveId = MoveId::OVERHEAT;
@@ -64,6 +65,7 @@ fn no_stat_events(events: &[BattleEvent]) -> bool {
             BattleEvent::StatRose { .. }
                 | BattleEvent::StatWontGoHigher { .. }
                 | BattleEvent::StatFell { .. }
+                | BattleEvent::UserStatFell { .. }
                 | BattleEvent::StatWontGoLower { .. }
                 | BattleEvent::StatLossPrevented { .. }
         )
@@ -361,5 +363,156 @@ fn a_floored_drop_suppresses_the_targets_contact_ability() {
             .iter()
             .any(|event| matches!(event, BattleEvent::RoughSkinDamage { .. }));
         assert_eq!(rough_skin, expect_rough_skin, "{stage:?}: {events:?}");
+    }
+}
+
+fn user_stat_fell(by_player: bool, move_id: MoveId, new_stage: i8) -> BattleEvent {
+    BattleEvent::UserStatFell {
+        by_player,
+        move_id,
+        stat: ChangedStat::SpAttack,
+        new_stage: StatStage::new(new_stage).unwrap(),
+        magnitude: 2,
+    }
+}
+
+fn user_fall_events(events: &[BattleEvent]) -> Vec<&BattleEvent> {
+    events
+        .iter()
+        .filter(|event| matches!(event, BattleEvent::UserStatFell { .. }))
+        .collect()
+}
+
+/// `BattleScript_SAtkDown2` prints the user's drop after the hit
+/// (`data/battle_scripts_1.s:3702-3705`), through the user-side event, never
+/// the target-side `StatFell`.
+#[test]
+fn an_unfloored_drop_reports_one_user_side_event_after_the_hit() {
+    for move_id in BOTH_MOVES {
+        for by_player in [true, false] {
+            for (before, after) in [(0, -2), (-4, -6), (-5, -6)] {
+                let mut user = user_with(move_id);
+                user.stages_mut().sp_attack = StatStage::new(before).unwrap();
+                let (_, events) = turn(user, plain(SNORLAX, 15), by_player);
+                assert_eq!(
+                    user_fall_events(&events),
+                    vec![&user_stat_fell(by_player, move_id, after)],
+                    "{move_id:?} player user {by_player} from {before}"
+                );
+                assert!(
+                    !events
+                        .iter()
+                        .any(|event| matches!(event, BattleEvent::StatFell { .. })),
+                    "the target-side event stays unused: {events:?}"
+                );
+                let hit = events
+                    .iter()
+                    .position(|event| matches!(event, BattleEvent::Hit { .. }))
+                    .unwrap();
+                let fell = events
+                    .iter()
+                    .position(|event| matches!(event, BattleEvent::UserStatFell { .. }))
+                    .unwrap();
+                assert!(hit < fell, "{events:?}");
+            }
+        }
+    }
+}
+
+/// The script jumps past its message at the minimum stage
+/// (`data/battle_scripts_1.s:3703`).
+#[test]
+fn a_floored_drop_reports_no_event() {
+    let mut user = user_with(OVERHEAT);
+    user.stages_mut().sp_attack = StatStage::MIN;
+    let (_, events) = turn(user, plain(SNORLAX, 15), true);
+    assert!(no_stat_events(&events), "{events:?}");
+}
+
+/// The faster level-15 Zigzagoon Tackles first, so the user's Overheat is the
+/// last action of the turn and the target's landed-move record is what it
+/// left.
+fn overheat_last_in_turn(user: BattlePokemon, landing: &[u16]) -> Battle {
+    let mut rng = SequenceRng::new(
+        SETUP
+            .into_iter()
+            .chain(TACKLE_TURN)
+            .chain(landing.iter().copied()),
+    );
+    let mut battle = Battle::new(Dex::new(), user, plain(ZIGZAGOON, 15), false, &mut rng).unwrap();
+    battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+    rng.assert_exhausted();
+    battle
+}
+
+fn enemy_landed(battle: &Battle) -> LastLandedMove {
+    battle.battler_state(BattlerSide::Enemy).last_landed_move()
+}
+
+/// `MOVE_RESULT_MISSED` from the floored drop makes the target's landed-move
+/// record unavailable (`battle_script_commands.c:4419-4433`).
+#[test]
+fn a_floored_drop_makes_the_targets_landed_move_unavailable() {
+    for (stage, expected) in [
+        (StatStage::MIN, LastLandedMove::Unavailable),
+        (StatStage::NEUTRAL, LastLandedMove::Move(OVERHEAT)),
+    ] {
+        let mut user = user_with(OVERHEAT);
+        user.stages_mut().sp_attack = stage;
+        let battle = overheat_last_in_turn(user, &LANDING);
+        assert_eq!(enemy_landed(&battle), expected, "{stage:?}");
+    }
+}
+
+/// Flash Fire absorbs the move before the drop script runs, so the floored
+/// override does not apply and the absorbed move still counts as landed
+/// (`data/battle_scripts_1.s:4103-4108`; Flash Fire leaves `gMoveResultFlags`
+/// alone, `battle_script_commands.c:4419-4433`).
+#[test]
+fn an_absorbed_overheat_keeps_the_targets_landed_move_even_with_a_floored_user() {
+    for stage in [StatStage::MIN, StatStage::NEUTRAL] {
+        let dex = Dex::new();
+        let mut user = user_with(OVERHEAT);
+        user.stages_mut().sp_attack = stage;
+        // Faster than the level-10 Rattata, so it moves first.
+        let flareon = max_iv_mon(&dex, FLAREON, 30, vec![MoveId::SWORDS_DANCE]);
+        assert_eq!(flareon.ability(), AbilityId::FLASH_FIRE);
+        let mut rng = SequenceRng::new(SETUP.into_iter().chain([0]));
+        let mut battle = Battle::new(dex, user, flareon, false, &mut rng).unwrap();
+        let events = battle
+            .take_turn(PlayerAction::UseMove(0), &mut rng)
+            .unwrap();
+
+        rng.assert_exhausted();
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, BattleEvent::FlashFireAbsorbed { .. })),
+            "fixture sanity: {events:?}"
+        );
+        assert_eq!(
+            enemy_landed(&battle),
+            LastLandedMove::Move(OVERHEAT),
+            "{stage:?}"
+        );
+    }
+}
+
+/// A miss and an immunity set their own result, so the landed record is
+/// unavailable whether or not the user sat at the floor.
+#[test]
+fn a_missed_overheat_leaves_the_targets_landed_move_unavailable_at_any_stage() {
+    for stage in [StatStage::MIN, StatStage::NEUTRAL] {
+        let mut user = user_with(OVERHEAT);
+        user.stages_mut().sp_attack = stage;
+        user.stages_mut().accuracy = StatStage::MIN;
+        let battle = overheat_last_in_turn(user, &[99]);
+        assert_eq!(
+            enemy_landed(&battle),
+            LastLandedMove::Unavailable,
+            "{stage:?}"
+        );
     }
 }
