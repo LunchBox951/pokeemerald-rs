@@ -135,11 +135,15 @@ fn spliced_slash(c: &[char], mut i: usize) -> Option<(usize, usize)> {
 fn skip_block_comment(c: &[char], mut i: usize, mut line: usize) -> Result<(usize, usize), Fault> {
     let start = line;
     loop {
-        match (c.get(i), spliced_slash(c, i + 1)) {
-            (Some('*'), Some((slash, splices))) => return Ok((slash + 1, line + splices)),
-            (Some('\n'), _) => line += 1,
-            (Some(_), _) => {}
-            (None, _) => return Err(Fault::new(start, "unterminated block comment")),
+        match c.get(i) {
+            Some('*') => {
+                if let Some((slash, splices)) = spliced_slash(c, i + 1) {
+                    return Ok((slash + 1, line + splices));
+                }
+            }
+            Some('\n') => line += 1,
+            Some(_) => {}
+            None => return Err(Fault::new(start, "unterminated block comment")),
         }
         i += 1;
     }
@@ -227,5 +231,24 @@ mod tests {
         let tokens = tokenize("/* a *\\\n b */ x\n").unwrap();
         assert_eq!(tokens.len(), 1);
         assert_eq!(tokens[0].line, 2);
+    }
+
+    // Sized so that rescanning the chain from every character could not finish.
+    const LONG_CHAIN: usize = 200_000;
+
+    #[test]
+    fn a_long_splice_chain_inside_a_block_comment_lexes_in_linear_time() {
+        let src = format!("/*{}*/ x\n", "\\\n".repeat(LONG_CHAIN));
+        let tokens = tokenize(&src).unwrap();
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].line, LONG_CHAIN + 1);
+    }
+
+    #[test]
+    fn repeated_stars_before_long_splice_chains_that_miss_the_slash_lex_in_linear_time() {
+        let chain = "\\\n".repeat(LONG_CHAIN / 100);
+        let src = format!("/*{}*/ x\n", format!("*{chain} ").repeat(100));
+        let tokens = tokenize(&src).unwrap();
+        assert_eq!(tokens.len(), 1);
     }
 }
