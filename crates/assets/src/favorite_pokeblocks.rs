@@ -254,7 +254,7 @@ mod tests {
             let fields: Vec<&str> = record
                 .trim()
                 .trim_start_matches('{')
-                .trim_end_matches(|c| c == ',' || c == '}')
+                .trim_end_matches([',', '}'])
                 .split(',')
                 .map(str::trim)
                 .collect();
