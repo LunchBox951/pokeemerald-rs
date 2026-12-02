@@ -1056,6 +1056,12 @@ impl BattlePokemon {
     /// itself is never touched.
     pub fn clear_battle_scratch(&mut self) {
         self.clear_fainted_scratch();
+        self.clear_traced_ability();
+    }
+
+    /// Drops a Trace copy so [`BattlePokemon::ability`] reads the native
+    /// ability again: a copy lasts only until its holder leaves the field.
+    pub(crate) const fn clear_traced_ability(&mut self) {
         self.traced_ability = None;
     }
 

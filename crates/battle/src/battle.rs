@@ -275,12 +275,17 @@ fn refresh_carried_speed_forme_stats(
     }
 }
 
-/// Restores every entrant's species typing at battle entry: a battle never
-/// starts holding a type change a previous battle left on a carried mon
-/// (`SwitchInClearSetData`, `src/battle_main.c:3414`-`:3420`).
-fn restore_entrant_species_types<'a>(mons: impl IntoIterator<Item = &'a mut BattlePokemon>) {
+/// Restores every entrant's native typing and ability at battle entry: a
+/// battle never starts holding a type change or a Trace copy a previous battle
+/// left on a carried mon. Entry reloads both from the party slot, and a Trace
+/// holder copies afresh from its new opponent (`SwitchInClearSetData`,
+/// `src/battle_main.c:3414`-`:3420`; `Cmd_switchindataupdate`,
+/// `src/battle_script_commands.c:4630`-`:4639`). HP, PP and status are the
+/// party record's own and stay as they were carried.
+fn restore_entrant_native_state<'a>(mons: impl IntoIterator<Item = &'a mut BattlePokemon>) {
     for mon in mons {
         mon.reset_temporary_types();
+        mon.clear_traced_ability();
     }
 }
 
@@ -361,7 +366,7 @@ impl Battle {
         rng: &mut impl BattleRng,
     ) -> Result<Self, BattleError> {
         refresh_carried_speed_forme_stats(&mut player, &mut player_reserves);
-        restore_entrant_species_types(
+        restore_entrant_native_state(
             std::iter::once(&mut player)
                 .chain(player_reserves.iter_mut())
                 .chain(std::iter::once(&mut enemy)),
@@ -497,7 +502,7 @@ impl Battle {
         rng: &mut impl BattleRng,
     ) -> Result<Self, BattleError> {
         refresh_carried_speed_forme_stats(&mut player, &mut player_reserves);
-        restore_entrant_species_types(
+        restore_entrant_native_state(
             std::iter::once(&mut player)
                 .chain(player_reserves.iter_mut())
                 .chain(party.iter_mut()),
