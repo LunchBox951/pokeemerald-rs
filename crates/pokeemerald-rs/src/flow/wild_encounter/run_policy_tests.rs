@@ -587,3 +587,97 @@ fn the_start_judges_the_lead_against_the_rolled_trapinchs_ability() {
     }
     assert_eq!(seen, (true, true), "both ability slots rolled");
 }
+
+/// A Trapinch lead on the ability slot that carries Arena Trap, knowing only Bide.
+fn arena_trap_trapinch_with_only_bide() -> BattlePokemon {
+    [0, 1]
+        .into_iter()
+        .map(|slot| player_mon(TRAPINCH.0, 100, vec![BIDE]).with_ability_slot(slot))
+        .find(|lead| lead.ability() == AbilityId::ARENA_TRAP)
+        .expect("Trapinch's second slot is Arena Trap")
+}
+
+/// A screen of `map` whose table, like Route 102's, can roll a Ralts that carries Trace. The
+/// real Route 102 is not fightable yet, so no roll reaches its screen: this one is built
+/// by hand to prove the lead judgment the screen owns.
+fn screen_rolling_a_tracing_ralts(map: assets::MapId) -> super::WildTableScreen {
+    let tracer = [0, 1]
+        .into_iter()
+        .map(|slot| splasher(SpeciesId::RALTS, slot))
+        .find(|ralts| ralts.native_ability() == AbilityId::TRACE)
+        .expect("Ralts's second slot is Trace");
+    super::WildTableScreen {
+        tracers: vec![tracer],
+        ..super::WildTableScreen::with_verdict(map, true)
+    }
+}
+
+/// A table that can roll a Ralts holds a lead whose ability is a trap through Trace, which
+/// copies it when the battle opens: against an Arena Trap lead whose only move with PP cannot
+/// run, the roll is refused before any draw. A Trapinch lead on its Hyper Cutter slot hands a
+/// Ralts no trap.
+#[test]
+fn a_lead_is_judged_against_a_trap_a_rollable_trace_holder_copies() {
+    let map = assets::MapId("MAP_ROUTE101");
+    let mut phase = phase_on("MAP_ROUTE101", arena_trap_trapinch_with_only_bide());
+    phase.wild_table_screen = Some(screen_rolling_a_tracing_ralts(map));
+    assert!(!phase.wild_lead_admissible());
+    assert_eq!(
+        phase.wild_lead_refusal,
+        Some(BattleError::UnsupportedMoveEffect(BIDE))
+    );
+
+    let hyper_cutter = player_mon(TRAPINCH.0, 100, vec![BIDE]).with_ability_slot(0);
+    assert_eq!(hyper_cutter.ability(), AbilityId::HYPER_CUTTER);
+    let mut phase = phase_on("MAP_ROUTE101", hyper_cutter);
+    phase.wild_table_screen = Some(screen_rolling_a_tracing_ralts(map));
+    assert!(phase.wild_lead_admissible());
+}
+
+/// The start judges the lead against the opponent its own draws will build: a Ralts that
+/// rolls Trace copies the Arena Trap lead's trap and the start is refused before any draw,
+/// while one that rolls Synchronize traps nothing and the Bide-only lead starts.
+#[test]
+fn the_start_judges_the_lead_against_an_arena_trap_the_rolled_ralts_traces() {
+    let mut seen = (false, false);
+    for seed in 0..64u32 {
+        let rolled = battle::build_wild_pokemon(
+            &Dex::new(),
+            SpeciesId::RALTS,
+            5,
+            battle::initial_moveset(SpeciesId::RALTS, 5),
+            None,
+            None,
+            &mut SharedRng::new(&mut Rng::new(seed)),
+        )
+        .expect("Ralts builds");
+        let mut rng = Rng::new(seed);
+        let start = start_wild_battle(
+            arena_trap_trapinch_with_only_bide(),
+            engine::overworld::wild_encounter::WildEncounter {
+                species: SpeciesId::RALTS,
+                level: 5,
+                slot: 0,
+            },
+            super::test_support::TEST_PLAYER_TRAINER_ID,
+            &mut rng,
+        );
+        match rolled.native_ability() {
+            AbilityId::SYNCHRONIZE => {
+                assert!(start.is_ok(), "seed {seed}");
+                seen.0 = true;
+            }
+            AbilityId::TRACE => {
+                assert_eq!(
+                    start.err(),
+                    Some(BattleError::UnsupportedMoveEffect(BIDE)),
+                    "seed {seed}"
+                );
+                assert_eq!(rng.state(), Rng::new(seed).state(), "seed {seed}");
+                seen.1 = true;
+            }
+            other => panic!("seed {seed}: unexpected ability {other:?}"),
+        }
+    }
+    assert_eq!(seen, (true, true), "both ability slots rolled");
+}

@@ -28,11 +28,8 @@ const TRAPINCH: SpeciesId = SpeciesId(332);
 const ZIGZAGOON: u16 = SpeciesId::ZIGZAGOON.0;
 const PIDGEY: u16 = 16;
 
-/// A Pidgey-led party on Mirage Tower 1F whose one reserve is a grounded Zigzagoon knowing
-/// only Bide, which the engine cannot execute.
-fn party_with_a_bide_reserve() -> OverworldPhase {
-    let lead = player_mon(PIDGEY, 50, vec![MoveId::POUND]);
-    let reserve = player_mon(ZIGZAGOON, 50, vec![MoveId::BIDE]);
+/// A party on Mirage Tower 1F led by `lead`, whose one reserve is `reserve`.
+fn party_of(lead: BattlePokemon, reserve: BattlePokemon) -> OverworldPhase {
     let mut phase = OverworldPhase::for_test(
         crate::overworld::test_support::synthetic_scene_with_special_tiles(10, 10, &[]),
         assets::MapId("MAP_MIRAGE_TOWER_1F"),
@@ -47,6 +44,15 @@ fn party_with_a_bide_reserve() -> OverworldPhase {
     phase.set_backed_lead_for_test(0, phase.save1.player_party[0], lead);
     phase.rng = Rng::new(17);
     phase
+}
+
+/// A Pidgey-led party on Mirage Tower 1F whose one reserve is a grounded Zigzagoon knowing
+/// only Bide, which the engine cannot execute.
+fn party_with_a_bide_reserve() -> OverworldPhase {
+    party_of(
+        player_mon(PIDGEY, 50, vec![MoveId::POUND]),
+        player_mon(ZIGZAGOON, 50, vec![MoveId::BIDE]),
+    )
 }
 
 fn roster_after(species: SpeciesId) -> usize {
@@ -105,4 +111,102 @@ fn a_reserve_is_judged_against_the_rolled_ability_of_the_opponent() {
         }
     }
     assert_eq!(seen, (true, true), "both ability slots rolled");
+}
+
+const RALTS: SpeciesId = SpeciesId::RALTS;
+const ARON: u16 = 382;
+const WOBBUFFET: u16 = 202;
+const MAGNEMITE: u16 = 81;
+
+/// A Steel-and-Rock Aron that knows only Bide: grounded and Steel, so each of the three traps
+/// holds it, with no move the engine can execute.
+fn bide_aron() -> BattlePokemon {
+    player_mon(ARON, 50, vec![MoveId::BIDE])
+}
+
+/// A `species` lead on the ability slot that carries a trap, knowing one move that runs.
+fn trapping_lead(species: u16, trap: assets::AbilityId) -> BattlePokemon {
+    [0, 1]
+        .into_iter()
+        .map(|slot| player_mon(species, 50, vec![MoveId::POUND]).with_ability_slot(slot))
+        .find(|lead| lead.ability() == trap)
+        .expect("one ability slot carries the trap")
+}
+
+/// Each trap holds the Bide-only Aron reserve: it is left out against a Ralts that rolled
+/// Trace and copied the lead's trap, and kept against one that rolled Synchronize.
+fn assert_a_tracing_ralts_judges_the_reserve_by_the_copied_trap(
+    lead: &dyn Fn() -> BattlePokemon,
+    trap: assets::AbilityId,
+) {
+    let mut seen = (false, false);
+    for seed in 0..64u32 {
+        let mut phase = party_of(lead(), bide_aron());
+        phase.rng = Rng::new(seed);
+        phase.begin_wild_battle(Some(WildEncounter {
+            species: RALTS,
+            level: 5,
+            slot: 0,
+        }));
+        let Some(ActiveBattle::Wild(wild)) = phase.active_battle.as_ref() else {
+            panic!("seed {seed}: the encounter starts");
+        };
+        let enemy = wild.battle.enemy();
+        match enemy.native_ability() {
+            assets::AbilityId::TRACE => {
+                assert_eq!(enemy.ability(), trap, "seed {seed}: it copied the lead's");
+                assert_eq!(wild.battle.player_members().count(), 1, "seed {seed}");
+                seen.0 = true;
+            }
+            assets::AbilityId::SYNCHRONIZE => {
+                assert_eq!(wild.battle.player_members().count(), 2, "seed {seed}");
+                seen.1 = true;
+            }
+            other => panic!("seed {seed}: unexpected Ralts ability {other:?}"),
+        }
+    }
+    assert_eq!(seen, (true, true), "both ability slots rolled");
+}
+
+/// A Route 102 Ralts that rolled Trace copies a Trapinch lead's Arena Trap, so the reserve
+/// that the trap holds is judged against it: Bide, its only move with PP, cannot be the
+/// fallback.
+#[test]
+fn a_reserve_is_judged_against_an_arena_trap_the_opponent_traces() {
+    assert_a_tracing_ralts_judges_the_reserve_by_the_copied_trap(
+        &|| trapping_lead(TRAPINCH.0, assets::AbilityId::ARENA_TRAP),
+        assets::AbilityId::ARENA_TRAP,
+    );
+}
+
+/// The same for the other two traps a lead can hand a Trace holder.
+#[test]
+fn a_reserve_is_judged_against_every_trap_the_opponent_traces() {
+    assert_a_tracing_ralts_judges_the_reserve_by_the_copied_trap(
+        &|| trapping_lead(WOBBUFFET, assets::AbilityId::SHADOW_TAG),
+        assets::AbilityId::SHADOW_TAG,
+    );
+    assert_a_tracing_ralts_judges_the_reserve_by_the_copied_trap(
+        &|| trapping_lead(MAGNEMITE, assets::AbilityId::MAGNET_PULL),
+        assets::AbilityId::MAGNET_PULL,
+    );
+}
+
+/// A lead whose ability is no trap hands a Trace holder nothing to hold with: the reserve
+/// stays whichever Ralts rolled.
+#[test]
+fn a_reserve_is_kept_against_a_trace_that_copies_no_trap() {
+    for seed in 0..64u32 {
+        let mut phase = party_of(player_mon(PIDGEY, 50, vec![MoveId::POUND]), bide_aron());
+        phase.rng = Rng::new(seed);
+        phase.begin_wild_battle(Some(WildEncounter {
+            species: RALTS,
+            level: 5,
+            slot: 0,
+        }));
+        let Some(ActiveBattle::Wild(wild)) = phase.active_battle.as_ref() else {
+            panic!("seed {seed}: the encounter starts");
+        };
+        assert_eq!(wild.battle.player_members().count(), 2, "seed {seed}");
+    }
 }

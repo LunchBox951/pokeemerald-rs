@@ -565,10 +565,11 @@ fn walking_route_101s_real_grass_produces_an_encounter_from_its_own_table() {
     );
 }
 
-/// No lead is held out of a map by what its table can roll: every real species and both
-/// ability slots as the lead leave every map's table verdict where [`super::WildTableScreen`]
-/// put it. The table is the only input, so the trap abilities rolled on Mirage Tower 1F
-/// (Arena Trap) and the other trapping tables change nothing.
+/// No lead is held out of Mirage Tower 1F by what its table can roll: every real species and
+/// both ability slots as the lead leave the table verdict where [`super::WildTableScreen`]
+/// put it, which also guards the verdict against becoming lead-dependent. A lead whose only
+/// move is executable (Tackle) is admitted exactly when the shared lead screen admits it:
+/// Arena Trap, rolled there, leaves it no unexecutable move to refuse.
 #[test]
 fn no_lead_species_or_ability_slot_changes_a_map_tables_verdict() {
     let dex = Dex::new();
@@ -603,10 +604,16 @@ fn no_lead_species_or_ability_slot_changes_a_map_tables_verdict() {
                 Err(BattleError::PlaceholderSpecies) => continue,
                 lead => lead.expect("every real species can lead"),
             };
+            let screened = crate::flow::lead_screen::ensure_lead_can_battle(&lead).is_ok();
             phase.set_fresh_lead_for_test(lead);
             assert!(
                 phase.wild_table_fightable(),
                 "{species:?} personality {personality} leads into Mirage Tower 1F's table"
+            );
+            assert_eq!(
+                phase.wild_lead_admissible(),
+                screened,
+                "{species:?} personality {personality}: the trap adds no refusal"
             );
             leads += 1;
         }

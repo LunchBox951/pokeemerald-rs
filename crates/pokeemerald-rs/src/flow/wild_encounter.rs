@@ -24,7 +24,8 @@
 //! trapper ([`ensure_wild_action_available`]): the lead screen refuses the roll for such a
 //! lead, and a reserve like it is left out of the roster, both before any draw, and only on a
 //! map whose land table ([`WildTableScreen`]) can roll a trapping opponent that holds the
-//! member. Scripted and trainer battles use separate drivers because they require different
+//! member. A wild Trace holder counts as the trapper it copies off the lead
+//! ([`rolled_trapper`]). Scripted and trainer battles use separate drivers because they require different
 //! legal actions. A rolled encounter without a party lead is logged and dropped before
 //! construction, so it spends no battle-construction draws.
 //!
@@ -200,12 +201,15 @@ pub(super) const fn field_input_consumed(
 /// one unsupported entry disables encounter draws and bookkeeping for the whole map. A trap
 /// never disables the map: a trap that refuses the driver's Run is answered by
 /// [`take_run_turn`] mid-battle, and the trappers are kept only so a member can be checked
-/// against the opponents that can actually hold it ([`ensure_wild_action_available`]).
+/// against the opponents that can actually hold it ([`ensure_wild_action_available`]). A
+/// Trace holder in the table is kept too, since it holds a member only when the lead hands it
+/// a trap: [`Self::trappers_against`] settles that for one lead.
 #[derive(Debug)]
 pub(super) struct WildTableScreen {
     pub(super) map: assets::MapId,
     fightable: bool,
     trappers: Vec<BattlePokemon>,
+    tracers: Vec<BattlePokemon>,
 }
 
 impl WildTableScreen {
@@ -219,6 +223,7 @@ impl WildTableScreen {
 
         let dex = Dex::new();
         let mut trappers: Vec<BattlePokemon> = Vec::new();
+        let mut tracers: Vec<BattlePokemon> = Vec::new();
         for wild_slot in &land_encounters.mons {
             for level in wild_slot.min_level..=wild_slot.max_level {
                 if let Err(error) = battle::ensure_wild_startable(&dex, wild_slot.species, level) {
@@ -232,17 +237,27 @@ impl WildTableScreen {
                     return Self::with_verdict(map, false);
                 }
             }
-            for trapper in trapping_opponents(&dex, wild_slot.species, wild_slot.min_level) {
-                let known = trappers.iter().any(|known| {
-                    known.species() == trapper.species() && known.ability() == trapper.ability()
+            for opponent in opponents_by_ability_slot(&dex, wild_slot.species, wild_slot.min_level)
+            {
+                let kept = if has_trap_ability(&opponent) {
+                    &mut trappers
+                } else if opponent.native_ability() == assets::AbilityId::TRACE {
+                    &mut tracers
+                } else {
+                    continue;
+                };
+                let known = kept.iter().any(|known| {
+                    known.species() == opponent.species()
+                        && known.native_ability() == opponent.native_ability()
                 });
                 if !known {
-                    trappers.push(trapper);
+                    kept.push(opponent);
                 }
             }
         }
         Self {
             trappers,
+            tracers,
             ..Self::with_verdict(map, true)
         }
     }
@@ -252,6 +267,7 @@ impl WildTableScreen {
             map,
             fightable,
             trappers: Vec::new(),
+            tracers: Vec::new(),
         }
     }
 
@@ -259,25 +275,34 @@ impl WildTableScreen {
         self.fightable
     }
 
-    /// One opponent per rollable species and trapping ability in the table.
-    pub(super) fn trappers(&self) -> &[BattlePokemon] {
-        &self.trappers
+    /// The opponents this table can roll that would trap `lead` when its battle opens: one
+    /// per rollable species and trapping ability, and each rollable Trace holder that
+    /// copies a trap off `lead` ([`opening_trapper`]).
+    pub(super) fn trappers_against(&self, lead: &BattlePokemon) -> Vec<BattlePokemon> {
+        self.trappers
+            .iter()
+            .cloned()
+            .chain(
+                self.tracers
+                    .iter()
+                    .filter_map(|tracer| opening_trapper(lead, tracer.clone())),
+            )
+            .collect()
     }
 }
 
-/// One opponent per ability slot of `species` that carries a trap ability (Shadow Tag, Arena
-/// Trap, Magnet Pull). The ability slot follows the personality's low bit; neither it nor the
-/// typing depends on level, so one level stands for the species. A species the dex cannot
-/// build yields none: the caller's own screen owns that refusal.
-pub(super) fn trapping_opponents(
+/// One opponent per ability slot of `species`. The ability slot follows the personality's low
+/// bit; neither it nor the typing depends on level, so one level stands for the species. A
+/// species the dex cannot build yields none: the caller's own screen owns that refusal.
+fn opponents_by_ability_slot(
     dex: &Dex,
     species: assets::SpeciesId,
     level: u8,
-) -> Vec<BattlePokemon> {
+) -> impl Iterator<Item = BattlePokemon> + '_ {
     const ABILITY_SLOT_PERSONALITIES: [u32; 2] = [0, 1];
     ABILITY_SLOT_PERSONALITIES
         .into_iter()
-        .filter_map(|personality| {
+        .filter_map(move |personality| {
             BattlePokemon::new(
                 dex,
                 species,
@@ -288,8 +313,6 @@ pub(super) fn trapping_opponents(
             )
             .ok()
         })
-        .filter(has_trap_ability)
-        .collect()
 }
 
 fn has_trap_ability(opponent: &BattlePokemon) -> bool {
@@ -301,16 +324,45 @@ fn has_trap_ability(opponent: &BattlePokemon) -> bool {
     )
 }
 
-/// The trapping opponent `encounter` is about to build, when it will trap: the one
-/// [`battle::build_wild_pokemon`] makes from a copy of `rng`, so its personality, and with
+/// `opponent` as `lead`'s battle opens against it, when it then holds a trap ability: a
+/// native trapper as it is, a native Trace holder after it has copied the lead's ability,
+/// which it keeps for the whole battle (`battle_util.c:3018-3069`). Trace's copy is the
+/// engine's own, taken by opening a throwaway battle on the pair, so a lead that hands over
+/// Arena Trap, Shadow Tag or Magnet Pull makes the opponent trap with it, and one whose
+/// ability is no trap leaves the Trace holder harmless. `None` when the opponent does not trap
+/// then, and when that battle is refused, which the real start reports itself.
+fn opening_trapper(lead: &BattlePokemon, opponent: BattlePokemon) -> Option<BattlePokemon> {
+    let opened = if opponent.native_ability() == assets::AbilityId::TRACE && has_trap_ability(lead)
+    {
+        Battle::new(
+            Dex::new(),
+            lead.clone(),
+            opponent,
+            false,
+            &mut SharedRng::new(&mut Rng::new(0)),
+        )
+        .ok()?
+        .enemy()
+        .clone()
+    } else {
+        opponent
+    };
+    has_trap_ability(&opened).then_some(opened)
+}
+
+/// The trapping opponent `encounter` is about to build against `lead`, when it will trap: the
+/// one [`battle::build_wild_pokemon`] makes from a copy of `rng`, so its personality, and with
 /// it the ability slot, is the real battle's, and the shared stream is not advanced. A
 /// species with a trap ability in one slot and none in the other (Trapinch's Hyper Cutter)
 /// traps only when the roll lands on the trap slot, so a member is judged against this
-/// opponent rather than against every ability the species could have. Empty for any other
-/// opponent, and when the build is refused, which the real start reports itself.
+/// opponent rather than against every ability the species could have; a Trace holder (Ralts)
+/// traps when the roll lands on Trace and `lead` carries a trap to copy
+/// ([`opening_trapper`]). Empty for any other opponent, and when the build is refused, which
+/// the real start reports itself.
 ///
 /// Valid only until the stream is next drawn from, so the caller checks before its start.
 pub(super) fn rolled_trapper(
+    lead: &BattlePokemon,
     encounter: &WildEncounter,
     synchronize_nature: Option<Nature>,
     cute_charm_gender: Option<Gender>,
@@ -327,7 +379,7 @@ pub(super) fn rolled_trapper(
         &mut SharedRng::new(&mut copy),
     )
     .ok()
-    .filter(has_trap_ability)
+    .and_then(|opponent| opening_trapper(lead, opponent))
     .into_iter()
     .collect()
 }
@@ -386,7 +438,13 @@ pub(super) fn start_wild_battle_with_lead_effects(
     rng: &mut Rng,
 ) -> Result<Battle, BattleError> {
     ensure_lead_can_battle(&player_lead)?;
-    let rolled = rolled_trapper(&encounter, synchronize_nature, cute_charm_gender, rng);
+    let rolled = rolled_trapper(
+        &player_lead,
+        &encounter,
+        synchronize_nature,
+        cute_charm_gender,
+        rng,
+    );
     ensure_wild_action_available(&player_lead, &rolled)?;
     let player_lead = classify_traded_lead(player_lead, player_trainer_id);
     let dex = Dex::new();

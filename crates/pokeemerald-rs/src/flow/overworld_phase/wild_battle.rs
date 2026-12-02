@@ -68,19 +68,21 @@ impl OverworldPhase {
 
     /// Gates the encounter roll, since `Battle::new` refuses a fainted or inadmissible lead, or one
     /// holding an item with an unimplemented battle effect, only after `CreateWildMon`'s draws;
-    /// a lead a trapping opponent this map's table can roll would hold, with a move with PP
+    /// a lead a trapping opponent this map's table can roll (or a Trace holder that copies the
+    /// lead's trap) would hold, with a move with PP
     /// the engine cannot execute against it, is refused too, since the trap's refused Run would
     /// leave it no lasting action ([`wild_encounter::ensure_wild_action_available`]). A missing
     /// lead passes to `begin_wild_battle`.
     pub(in crate::flow) fn wild_lead_admissible(&mut self) -> bool {
         self.wild_table_screen_for_map();
-        let trappers = self
-            .wild_table_screen
-            .as_ref()
-            .map_or(&[][..], wild_encounter::WildTableScreen::trappers);
+        let screen = self.wild_table_screen.as_ref();
         let refusal = self.lead_battler().and_then(|lead| {
             ensure_lead_can_battle(lead)
-                .and_then(|()| wild_encounter::ensure_wild_action_available(lead, trappers))
+                .and_then(|()| {
+                    let trappers =
+                        screen.map_or_else(Vec::new, |screen| screen.trappers_against(lead));
+                    wild_encounter::ensure_wild_action_available(lead, &trappers)
+                })
                 .err()
         });
         if let Some(error) = refusal {
@@ -413,6 +415,7 @@ impl OverworldPhase {
             )
         };
         let rolled_trapper = wild_encounter::rolled_trapper(
+            &lead,
             &encounter,
             synchronize_nature,
             cute_charm_gender,
