@@ -34,6 +34,8 @@ mod defense_down_hit;
 mod defense_up_hit;
 #[path = "turn_engine/effect_spore_contact/mod.rs"]
 mod effect_spore_contact;
+#[path = "turn_engine/eruption.rs"]
+mod eruption;
 #[path = "turn_engine/escape.rs"]
 mod escape;
 #[path = "turn_engine/false_swipe.rs"]

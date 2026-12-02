@@ -14,6 +14,7 @@ use crate::defense_curl::is_defense_curl_effect;
 use crate::dex::Dex;
 use crate::drain::is_drain_effect;
 use crate::error::BattleError;
+use crate::eruption::is_eruption_effect;
 use crate::fixed_damage::is_fixed_damage_effect;
 use crate::flag_move::is_flag_move_effect;
 use crate::flail::is_flail_effect;
@@ -43,6 +44,7 @@ mod burn;
 mod color_change;
 mod cute_charm;
 mod effect_spore;
+mod eruption;
 mod flail;
 mod pipelines;
 mod refresh;
@@ -105,6 +107,7 @@ pub(super) enum MovePipeline {
     LeechSeed,
     Rollout,
     Flail,
+    Eruption,
     Attract,
     Yawn,
     RestoreHp,
@@ -161,6 +164,8 @@ impl MovePipeline {
             (Self::Rollout, crate::rollout::ensure_resolvable)
         } else if is_flail_effect(effect) {
             (Self::Flail, crate::flail::ensure_resolvable)
+        } else if is_eruption_effect(effect) {
+            (Self::Eruption, crate::eruption::ensure_resolvable)
         } else if is_attract_effect(effect) {
             (Self::Attract, crate::attract::ensure_resolvable)
         } else if yawn::is_yawn_effect(effect) {
@@ -510,6 +515,9 @@ impl Battle {
             }
             MovePipeline::Flail => {
                 self.execute_flail_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::Eruption => {
+                self.execute_eruption_move(attacker_is_player, move_id, rng, events)
             }
             MovePipeline::Attract => {
                 self.execute_attract_move(attacker_is_player, move_id, rng, events)
@@ -1389,6 +1397,7 @@ mod pipeline_agreement_tests {
         (&[84], MovePipeline::LeechSeed),
         (&[117], MovePipeline::Rollout),
         (&[99], MovePipeline::Flail),
+        (&[190], MovePipeline::Eruption),
         (&[120], MovePipeline::Attract),
         (&[187], MovePipeline::Yawn),
         (&[32], MovePipeline::RestoreHp),
@@ -1432,6 +1441,7 @@ mod pipeline_agreement_tests {
                     || crate::leech_seed::ensure_resolvable(dex, move_id).is_ok()
                     || crate::rollout::ensure_resolvable(dex, move_id).is_ok()
                     || crate::flail::ensure_resolvable(dex, move_id).is_ok()
+                    || crate::eruption::ensure_resolvable(dex, move_id).is_ok()
                     || crate::attract::ensure_resolvable(dex, move_id).is_ok()
                     || move_id == MoveId::TICKLE
                     || move_id == MoveId::YAWN
