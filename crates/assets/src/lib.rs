@@ -38,7 +38,9 @@
 //! Lady quiz, favor, and contest data (see [`lilycove_lady`]), the Frontier
 //! Brain appearance thresholds (see [`frontier_brain_thresholds`]), and the
 //! Battle Pyramid wild Pokémon rosters (see [`battle_pyramid_wild_mons`]), and the Petalburg Gym
-//! sliding-door frame metatiles and delays (see [`petalburg_gym_door_frames`]);
+//! sliding-door frame metatiles and delays (see [`petalburg_gym_door_frames`]),
+//! and the elevator window-light metatiles and trip advance
+//! counts (see [`elevator_window_lights`]);
 //! more data follows as the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
@@ -79,6 +81,7 @@ pub mod decorations;
 pub mod easy_chat;
 pub mod easy_chat_events;
 pub mod egg_moves;
+pub mod elevator_window_lights;
 pub mod enemy_elevation;
 pub mod error;
 pub mod event_scripts;
@@ -170,6 +173,11 @@ pub use easy_chat::{
 pub use egg_moves::{
     EggMoveList, EggMoveTable, EGG_MOVES_SPECIES_OFFSET, EGG_MOVES_TERMINATOR,
     EGG_MOVE_SPECIES_COUNT,
+};
+pub use elevator_window_lights::{
+    light_cycle_count, window_light_metatile, window_light_row, window_light_rows,
+    ElevatorDirection, ElevatorWindowLightError, WindowLightRow, FLOOR_DELTA_COUNT,
+    LIGHT_STAGE_COUNT, WINDOW_ROW_COUNT,
 };
 pub use enemy_elevation::{enemy_elevation, ENEMY_ELEVATED_SPECIES_COUNT};
 pub use error::AssetError;

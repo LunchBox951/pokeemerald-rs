@@ -33128,6 +33128,24 @@
           "spec": "S-5",
           "status": "rewritten"
         },
+        "sElevatorLightCycles": {
+          "reason": "src/field_specials.c:1915-1926 sElevatorLightCycles, the nine total light-stage advances 3, 6, 9, 12, 15, 18, 21, 24, 27 indexed by floor delta, behind assets::elevator_window_lights::light_cycle_count, which refuses a delta of 9 or more (MoveElevator, :1826-1860, clamps the delta to 0..=8 before the lookup; that clamp is NOT modelled). A delta of 0 still gives 3. Pinned for all nine entries by unit tests and an ignored test that re-parses src/field_specials.c. Data only: the elevator tasks, timing, sound, movement and floor selection are NOT modelled.",
+          "rust_target": "crates/assets/src/elevator_window_lights.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sElevatorWindowTiles_Ascending": {
+          "reason": "src/field_specials.c:1709-1726 sElevatorWindowTiles_Ascending, transcribed as the three window rows by three light stages of raw metatile ids (Top 0x329-0x32B, Mid 0x331-0x333, Bottom 0x339-0x33B, from METATILE_BattleFrontier_Elevator_* in include/constants/metatile_labels.h:17-25) behind assets::elevator_window_lights::window_light_rows/window_light_row/window_light_metatile, which refuse a row or stage index of 3 or more. A stage index is the upstream table position, not display order (the task increments its counter before it takes counter % 3). Pinned for all nine cells by unit tests and an ignored test that re-parses src/field_specials.c and metatile_labels.h. Data only: Task_MoveElevatorWindowLights (:1929-1962), timing, sound, movement, metatile writes and floor selection are NOT modelled.",
+          "rust_target": "crates/assets/src/elevator_window_lights.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sElevatorWindowTiles_Descending": {
+          "reason": "src/field_specials.c:1728-1745 sElevatorWindowTiles_Descending, transcribed as the three window rows by three light stages of raw metatile ids: the ascending rows with stages 1 and 2 swapped (Top 0x329,0x32B,0x32A; Mid 0x331,0x333,0x332; Bottom 0x339,0x33B,0x33A, from METATILE_BattleFrontier_Elevator_* in include/constants/metatile_labels.h:17-25), behind assets::elevator_window_lights::window_light_rows/window_light_row/window_light_metatile with ElevatorDirection::Descending, which refuse a row or stage index of 3 or more. Pinned for all nine cells by unit tests and an ignored test that re-parses src/field_specials.c and metatile_labels.h. Data only: Task_MoveElevatorWindowLights (:1929-1962), timing, sound, movement, metatile writes and floor selection are NOT modelled.",
+          "rust_target": "crates/assets/src/elevator_window_lights.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
         "sPetalburgGymSlidingDoorMetatiles": {
           "reason": "src/field_specials.c:786-792 sPetalburgGymSlidingDoorMetatiles, transcribed as the metatile id of each of the five sliding-door frames (0x218 to 0x21C, from METATILE_PetalburgGym_SlidingDoor_Frame0 to Frame4 in include/constants/metatile_labels.h:400-404), index-aligned with the delay in one DoorFrame, behind door_frames/door_frame, which refuses an out-of-range frame. Pinned for all five frames by unit tests and an ignored test that re-parses src/field_specials.c and include/constants/metatile_labels.h. Data only: the task (Task_PetalburgGymSlideOpenRoomDoors), room-door coordinates, map edits, sound and script resumption are NOT modelled.",
           "rust_target": "crates/assets/src/petalburg_gym_door_frames.rs",
