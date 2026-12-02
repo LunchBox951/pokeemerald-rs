@@ -33,7 +33,7 @@ enum Item {
 pub(super) fn fold_equivalent_contexts(events: &[SongEvent], points: &[Point]) -> Vec<SongEvent> {
     let graph = Graph {
         events,
-        identity: (0..events.len()).collect(),
+        landed: goto_landings(events, &mut 0),
     };
     let representative = graph.representatives(points);
     let landing: Vec<usize> = (0..events.len())
@@ -104,8 +104,8 @@ fn slot(target: u32) -> usize {
 /// The decoded events as a control-flow graph.
 struct Graph<'a> {
     events: &'a [SongEvent],
-    /// Every event standing for itself.
-    identity: Vec<usize>,
+    /// Each event's landing with every event standing for itself.
+    landed: Vec<usize>,
 }
 
 impl Graph<'_> {
@@ -119,21 +119,13 @@ impl Graph<'_> {
         }
     }
 
-    /// Skips the `Goto`s from `i` to the event that does something. A cycle of
-    /// nothing but `Goto`s lands on its lowest member.
+    /// Where `i` lands once `representative` stands in for each event it
+    /// reaches. A cycle of nothing but `Goto`s lands on its lowest member.
     fn landing(&self, representative: &[usize], i: usize) -> usize {
-        let mut chain: Vec<usize> = Vec::new();
-        let mut at = i;
-        loop {
-            at = representative[at];
-            let SongEvent::Goto(target) = &self.events[at] else {
-                return at;
-            };
-            if let Some(start) = chain.iter().position(|&seen| seen == at) {
-                return chain[start..].iter().copied().min().unwrap_or(at);
-            }
-            chain.push(at);
-            at = slot(*target);
+        let landed = self.landed[i];
+        match self.events[landed] {
+            SongEvent::Goto(_) => landed,
+            _ => representative[landed],
         }
     }
 
@@ -162,10 +154,7 @@ impl Graph<'_> {
     /// checked by merging the pairs they reach until one differs).
     fn equivalent(&self, a: usize, b: usize) -> bool {
         let mut merged: HashMap<usize, usize> = HashMap::new();
-        let mut pairs = vec![(
-            self.landing(&self.identity, a),
-            self.landing(&self.identity, b),
-        )];
+        let mut pairs = vec![(self.landed[a], self.landed[b])];
         while let Some((x, y)) = pairs.pop() {
             let (x, y) = (root(&mut merged, x), root(&mut merged, y));
             if x == y {
@@ -179,15 +168,49 @@ impl Graph<'_> {
                 return false;
             }
             merged.insert(x, y);
-            pairs.extend(next_x.into_iter().zip(next_y).map(|(p, q)| {
-                (
-                    self.landing(&self.identity, p),
-                    self.landing(&self.identity, q),
-                )
-            }));
+            pairs.extend(
+                next_x
+                    .into_iter()
+                    .zip(next_y)
+                    .map(|(p, q)| (self.landed[p], self.landed[q])),
+            );
         }
         true
     }
+}
+
+/// Skips the `Goto`s from every event to the event that does something, in
+/// work linear in `events.len()`: each `Goto` is stepped over once, and every
+/// event on a chain takes the landing the chain's end already has. A cycle of
+/// nothing but `Goto`s lands on its lowest member. `work` counts the events
+/// stepped over.
+fn goto_landings(events: &[SongEvent], work: &mut usize) -> Vec<usize> {
+    let mut landed: Vec<Option<usize>> = vec![None; events.len()];
+    let mut on_path: Vec<Option<usize>> = vec![None; events.len()];
+    for start in 0..events.len() {
+        let mut path: Vec<usize> = Vec::new();
+        let mut at = start;
+        let end = loop {
+            if let Some(end) = landed[at] {
+                break end;
+            }
+            *work += 1;
+            let SongEvent::Goto(target) = &events[at] else {
+                break at;
+            };
+            if let Some(first) = on_path[at] {
+                break path[first..].iter().copied().min().unwrap_or(at);
+            }
+            on_path[at] = Some(path.len());
+            path.push(at);
+            at = slot(*target);
+        };
+        for node in path {
+            landed[node] = Some(end);
+        }
+        landed[start] = Some(end);
+    }
+    landed.into_iter().flatten().collect()
 }
 
 fn root(merged: &mut HashMap<usize, usize>, mut node: usize) -> usize {
@@ -216,5 +239,94 @@ fn same_behaviour(a: &SongEvent, b: &SongEvent) -> bool {
             },
         ) => (c1, a1, d1) == (c2, a2, d2),
         _ => a == b,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Reference landing: walks the chain from `i` alone.
+    fn walked_landing(events: &[SongEvent], i: usize) -> usize {
+        let mut chain: Vec<usize> = Vec::new();
+        let mut at = i;
+        loop {
+            let SongEvent::Goto(target) = &events[at] else {
+                return at;
+            };
+            if let Some(start) = chain.iter().position(|&seen| seen == at) {
+                return chain[start..].iter().copied().min().unwrap_or(at);
+            }
+            chain.push(at);
+            at = slot(*target);
+        }
+    }
+
+    fn goto(target: usize) -> SongEvent {
+        SongEvent::Goto(index(target))
+    }
+
+    #[test]
+    fn a_goto_chain_lands_in_work_linear_in_its_length() {
+        let mut worked = Vec::new();
+        for length in [1_000, 2_000, 4_000] {
+            let mut events: Vec<SongEvent> = (1..=length).map(goto).collect();
+            events.push(SongEvent::Fine);
+            let mut work = 0;
+            let landed = goto_landings(&events, &mut work);
+            assert!(landed.iter().all(|&at| at == length));
+            assert!(work <= 2 * events.len(), "{work} steps for {length} gotos");
+            worked.push(work);
+        }
+        assert!(worked[2] < 5 * worked[0], "work grew faster than the chain");
+    }
+
+    #[test]
+    fn a_goto_cycle_with_a_long_lead_in_lands_in_linear_work() {
+        let length = 3_000;
+        let mut events: Vec<SongEvent> = (1..length).map(goto).collect();
+        events.push(goto(length / 2));
+        let mut work = 0;
+        let landed = goto_landings(&events, &mut work);
+        assert!(landed.iter().all(|&at| at == length / 2));
+        assert!(work <= 2 * events.len(), "{work} steps for {length} gotos");
+    }
+
+    #[test]
+    fn a_goto_chain_folds_to_the_event_it_ends_on() {
+        let length = 2_000;
+        let mut events: Vec<SongEvent> = (1..=length).map(goto).collect();
+        events.push(SongEvent::Fine);
+        let points: Vec<Point> = (0..events.len()).map(|at| (at, Vec::new())).collect();
+        assert_eq!(
+            fold_equivalent_contexts(&events, &points),
+            vec![SongEvent::Fine]
+        );
+    }
+
+    #[test]
+    fn landings_match_walking_each_chain_on_random_graphs() {
+        let mut state = 0x2545_f491_u64;
+        let mut next = |bound: usize| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            usize::try_from(state >> 33).expect("a 31-bit value fits in usize") % bound
+        };
+        for _ in 0..500 {
+            let count = 1 + next(12);
+            let events: Vec<SongEvent> = (0..count)
+                .map(|_| match next(4) {
+                    0 => SongEvent::Wait(1),
+                    _ => goto(next(count)),
+                })
+                .collect();
+            let expected: Vec<usize> = (0..count).map(|i| walked_landing(&events, i)).collect();
+            assert_eq!(
+                goto_landings(&events, &mut 0),
+                expected,
+                "events {events:?}"
+            );
+        }
     }
 }
