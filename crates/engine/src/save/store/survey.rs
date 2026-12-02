@@ -99,6 +99,10 @@ pub(super) struct SlotSurvey {
     counter: u32,
     head_valid_ids: u32,
     head_is_identity: bool,
+    /// The five-sector writer's rotation (modulo 5) each checksum-valid head
+    /// sector's id/position pairing implies, while they all imply the same one.
+    head_rotation: Option<usize>,
+    head_rotation_coherent: bool,
     tail_signature_seen: bool,
     tail_unusable_count: usize,
     tail_unusable_at_first_tail_position: bool,
@@ -135,6 +139,8 @@ impl SlotSurvey {
             counter: 0,
             head_valid_ids: 0,
             head_is_identity: true,
+            head_rotation: None,
+            head_rotation_coherent: true,
             tail_signature_seen: false,
             tail_unusable_count: 0,
             tail_unusable_at_first_tail_position: false,
@@ -206,6 +212,15 @@ impl SlotSurvey {
             self.head_valid_ids |= 1 << id;
             if usize::from(id) != i {
                 self.head_is_identity = false;
+            }
+            // The five-sector writer placed id `i` at `(i + rotation) % 5`
+            // for one rotation per write; `rotation` above is modulo 14.
+            let head_len = usize::from(SECTOR_ID_PKMN_STORAGE_START);
+            let head_rotation = (i + head_len - usize::from(id)) % head_len;
+            match self.head_rotation {
+                None => self.head_rotation = Some(head_rotation),
+                Some(r) if r == head_rotation => {}
+                Some(_) => self.head_rotation_coherent = false,
             }
             match self.legacy_counter {
                 None => self.legacy_counter = Some(counter),
@@ -334,7 +349,10 @@ impl SlotSurvey {
         let head_cannot_be_a_torn_full_write =
             !self.head_is_identity && !tail_shares_head_generation;
         let all_valid_mask = (1u32 << u32::from(NUM_SECTORS_PER_SLOT_U16)) - 1;
+        // The footer id is outside the checksum, so a head with ids exchanged
+        // still validates; only a layout the writer produced is a generation.
         let legacy_intact = self.legacy_consistent
+            && self.head_rotation_coherent
             && self.head_valid_ids == LEGACY_ERA_IDS_MASK
             && (!self.tail_signature_seen
                 || stale_tail_is_donor_only
