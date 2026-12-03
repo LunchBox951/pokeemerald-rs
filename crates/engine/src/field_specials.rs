@@ -1,16 +1,19 @@
-//! Field-script specials that read party state.
+//! Field-script specials, as pure functions of the values they read.
 //!
-//! Four pure predicates are modelled here: the friendship classifier, the
-//! starter-in-party membership check, the effort-value maxed-out predicate and
-//! the contest-condition threshold. Choosing the lead Pokemon, resolving the
-//! starter, decoding and counting the party, dispatching the special and
-//! branching on its result belong to callers.
+//! Five pure functions are modelled here: the friendship classifier, the
+//! starter-in-party membership check, the effort-value maxed-out predicate,
+//! the contest-condition threshold and the week count ([`week_count()`]).
+//! Choosing the lead Pokemon, resolving the starter, decoding and counting the
+//! party, reading the clock, dispatching the special and branching on its
+//! result belong to callers.
 
 mod contest_condition;
 mod effort;
+mod week_count;
 
 pub use contest_condition::is_condition_maxed;
 pub use effort::evs_are_maxed_out;
+pub use week_count::{week_count, MAX_WEEK_COUNT};
 
 /// Friendship category returned by upstream's `GetLeadMonFriendshipScore`
 /// (`src/field_specials.c:949-966`).
