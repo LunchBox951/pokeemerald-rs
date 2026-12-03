@@ -176,6 +176,31 @@ fn a_burn_and_a_fire_move_defrost_name_the_target_not_the_user() {
 }
 
 #[test]
+fn a_paralysis_cure_names_the_target_not_the_user() {
+    let fixture = Fixture::new(&[(59, "{B_DEF_NAME_WITH_PREFIX} cured marker")], SPECIALS);
+    let mut narrator = narrator(BattleKind::Trainer);
+
+    for (by_player, name) in [(true, "Foe RATTATA"), (false, "TORCHIC")] {
+        let requests = narrator
+            .requests(
+                &AssetNames,
+                &BattleEvent::TargetParalysisCured {
+                    by_player,
+                    move_id: MoveId::SMELLING_SALT,
+                },
+            )
+            .unwrap();
+
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].template, TemplateId::Table(59));
+        assert_eq!(
+            render(&expand(&fixture.table(), &AssetNames, &requests[0]).unwrap()),
+            format!("{name} cured marker")
+        );
+    }
+}
+
+#[test]
 fn a_loafing_user_prints_loafing_around_in_place_of_its_move() {
     let mut narrator = narrator(BattleKind::Trainer);
     let events = [
@@ -270,6 +295,32 @@ fn a_stat_change_expands_its_nested_stat_and_degree_buffers() {
         lines(&narrate(&mut narrator, &[fell])),
         ["Wild RATTATA's ATTACK\nharshly fell!"]
     );
+}
+
+#[test]
+fn tickles_failure_names_the_target_while_every_other_failure_stays_generic() {
+    let failed = |by_player, move_id| BattleEvent::ButItFailed { by_player, move_id };
+
+    for (by_player, target) in [(true, "Wild RATTATA"), (false, "TORCHIC")] {
+        let mut narrator = narrator(BattleKind::Wild);
+
+        assert_eq!(
+            lines(&narrate(
+                &mut narrator,
+                &[failed(by_player, MoveId::TICKLE)]
+            )),
+            [format!("{target}'s stats won't\ngo any lower!")],
+            "player={by_player}"
+        );
+        assert_eq!(
+            lines(&narrate(
+                &mut narrator,
+                &[failed(by_player, MoveId::ATTRACT)]
+            )),
+            ["But it failed!"],
+            "player={by_player}"
+        );
+    }
 }
 
 #[test]

@@ -112,7 +112,7 @@ const fn movement_type_has_range(movement_type: MovementType) -> bool {
 impl LiveObjectEvent {
     /// `range.rangeX` and `range.rangeY` as `InitObjectEventStateFromTemplate` leaves them
     /// (`:1315-1328`): the template's, with a zero raised to one for a type that has a range.
-    pub(super) fn admission_range(&self) -> (u8, u8) {
+    pub(in super::super) fn admission_range(&self) -> (u8, u8) {
         let clamp = |range: u8| {
             if range == 0 && movement_type_has_range(self.state.template_movement_type()) {
                 1
