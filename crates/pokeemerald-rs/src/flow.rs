@@ -63,7 +63,9 @@ use platform::{ButtonState, Buttons, Frame};
 
 use crate::game_save::{SaveSlot, SavedGame};
 use crate::intro::{self, IntroScene, IntroStatus};
-use crate::main_menu::{self, MainMenuItem, MainMenuScene, MainMenuSceneError, MainMenuType};
+use crate::main_menu::{
+    self, MainMenuItem, MainMenuScene, MainMenuSceneError, MainMenuType, SaveSummary,
+};
 use crate::new_game::{NewGameOptions, RngSeedSource};
 use crate::title::TitleScene;
 use fade_wait::{
@@ -204,6 +206,8 @@ mod start_menu_tests;
 /// `(oop-boundaries)`.
 #[cfg(test)]
 mod take_lead_held_item_tests;
+#[cfg(test)]
+mod take_lead_mail_tests;
 
 /// The main menu's B path back to the title (I-2): priority against A and
 /// the D-pad, the white fade with `WIN0` open, the gated hand-off. Its own
@@ -402,6 +406,16 @@ const fn menu_type_for(saved: &SavedGame) -> MainMenuType {
     } else {
         MainMenuType::NoSavedGame
     }
+}
+
+/// The CONTINUE window's summary lines, present exactly when the menu shows
+/// CONTINUE (`MainMenu_FormatSavegameText` runs only in the `HAS_SAVED_GAME`
+/// layouts, `main_menu.c:794-803`).
+fn summary_for(saved: &SavedGame) -> Option<SaveSummary> {
+    saved
+        .status
+        .menu_shows_continue()
+        .then(|| SaveSummary::from_save(&saved.block1, &saved.block2))
 }
 
 /// The boot load of `save_slot`, before the title's first frame: upstream's
@@ -613,6 +627,7 @@ fn load_menu_for(
         pack_source,
         menu_type_for(saved),
         window_frame_for(saved),
+        summary_for(saved).as_ref(),
     ) {
         Ok(menu) => Some(menu),
         Err(err) => {
