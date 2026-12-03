@@ -1092,15 +1092,16 @@ impl OverworldPhase {
         self.scene.reset_field_effects();
     }
 
-    /// Restart the field's animations and give every object event a new sprite, as
-    /// `CB2_ReturnToField` does after a battle (`src/battle_setup.c:602-616,950-954,
-    /// 1327-1345`; `src/overworld.c:1961-1971`).
+    /// Restart the field's animations, give every object event a new sprite and reset the
+    /// player avatar, as `CB2_ReturnToField` does after a battle (`src/battle_setup.c:602-616,
+    /// 950-954,1327-1345`; `src/overworld.c:1961-1971`).
     ///
     /// A loss's `white_out` warp has already loaded the new map's objects, which this
     /// leaves as loaded.
     pub(super) fn return_to_field_after_battle(&mut self) {
         self.reinit_field_tileset_animations();
         self.object_events.recreate_sprites_on_return_to_field();
+        self.player.recover_on_return_to_field();
     }
 
     /// Play one frame of whichever battle currently owns the overworld
