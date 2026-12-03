@@ -87,6 +87,15 @@ fn refuses_missing_duplicate_and_unmappable_definitions() {
 }
 
 #[test]
+fn a_spliced_line_comment_hides_a_definition_from_the_build() {
+    let hidden = STRINGS.replace(
+        "const u8 gText_PkmnFainted_FldPsn[] = _",
+        "// disabled \\\nconst u8 gText_PkmnFainted_FldPsn[] = _",
+    );
+    assert!(detail(build(CHARMAP, &hidden)).contains("has no definition"));
+}
+
+#[test]
 fn extractor_pushes_exactly_one_entry_and_nothing_on_failure() {
     let dir = std::env::temp_dir().join(format!("pokeemerald-rs-fmsg-{}", std::process::id()));
     for (path, text) in [(CHARMAP_PATH, CHARMAP), (STRINGS_PATH, STRINGS)] {
