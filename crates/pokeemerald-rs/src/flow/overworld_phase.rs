@@ -265,8 +265,8 @@ pub(crate) struct OverworldPhase {
     pub(super) wild: WildEncounterState,
     /// [`Self::wild_table_fightable`]'s memo: the last map screened, keyed on
     /// the map itself so the map change is the invalidation rather than a
-    /// call site having to remember to re-screen. It holds nothing about the
-    /// party.
+    /// call site having to remember to re-screen. It holds the map's table
+    /// verdict and the trapping opponents it can roll, nothing about the party.
     pub(super) wild_table_screen: Option<super::wild_encounter::WildTableScreen>,
     /// The refusal [`Self::wild_lead_admissible`] last reported, so the
     /// diagnostic prints once per refusal rather than once per step.
@@ -1292,6 +1292,8 @@ mod trainer_party_tests;
 mod warp_tests;
 #[cfg(test)]
 mod wild_battle_tests;
+#[cfg(test)]
+mod wild_reserve_roster_tests;
 
 #[cfg(test)]
 mod pinned_source_tests {
