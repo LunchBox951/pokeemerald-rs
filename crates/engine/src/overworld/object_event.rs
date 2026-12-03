@@ -455,8 +455,11 @@ impl ObjectEventState {
         self.step
     }
 
-    /// Runs one more frame of the running action; `true` once none is left to run, which for a
-    /// walk is the frame that also settles the previous tile.
+    /// Runs one more frame of the running action; `true` once none is left to run. Only a walk's
+    /// completing frame settles the previous tile (`UpdateMovementNormal`,
+    /// `event_object_movement.c:5116-5120`); a walk in place only counts down
+    /// (`MovementAction_WalkInPlace_Step1`, `:5704-5713`), so the tile an interrupted walk left
+    /// stays held through it.
     pub const fn advance_step(&mut self) -> bool {
         let Some(step) = &mut self.step else {
             return true;
@@ -464,8 +467,11 @@ impl ObjectEventState {
         if !step.advance() {
             return false;
         }
+        let settles = matches!(step.kind(), StepKind::Walk);
         self.step = None;
-        self.settle_previous_position();
+        if settles {
+            self.settle_previous_position();
+        }
         true
     }
 

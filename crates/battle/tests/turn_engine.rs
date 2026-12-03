@@ -30,6 +30,8 @@ mod confusion_explosion;
 mod cute_charm_contact;
 #[path = "turn_engine/defense_down_hit.rs"]
 mod defense_down_hit;
+#[path = "turn_engine/defense_up_hit.rs"]
+mod defense_up_hit;
 #[path = "turn_engine/effect_spore_contact/mod.rs"]
 mod effect_spore_contact;
 #[path = "turn_engine/escape.rs"]
@@ -76,6 +78,8 @@ mod poison_status_stats;
 mod poison_support;
 #[path = "turn_engine/poison_synchronize.rs"]
 mod poison_synchronize;
+#[path = "turn_engine/poison_tail.rs"]
+mod poison_tail;
 #[path = "turn_engine/poison_trainer_aftermath.rs"]
 mod poison_trainer_aftermath;
 #[path = "turn_engine/pressure.rs"]
