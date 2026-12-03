@@ -18,8 +18,8 @@
 //! the running game plays through `flow::battle_sequence` with the battle's text and
 //! [`advance_wild_battle`] plays with none. A trap that refuses the Run selection leaves the
 //! battle going: the same function takes the lead's first usable move for that turn instead,
-//! as upstream re-prompts the player (`pokeemerald/src/battle_main.c:4339-4346`), so no trap
-//! withholds encounters on any map. That fallback must last the whole battle, so a member a
+//! as upstream re-prompts the player (`pokeemerald/src/battle_main.c:4339-4346`), so holding
+//! the party alone withholds no encounter. That fallback must last the whole battle, so a member a
 //! rollable trap holds needs every move with PP to be one the engine can execute against that
 //! trapper ([`ensure_wild_action_available`]): the lead screen refuses the roll for such a
 //! lead, and a reserve like it is left out of the roster, both before any draw, and only on a
