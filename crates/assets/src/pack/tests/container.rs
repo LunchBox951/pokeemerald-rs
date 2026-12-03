@@ -1,7 +1,7 @@
 use super::super::{AssetPack, EntryKind, PackError, FORMAT_VERSION};
 use super::shared::{
-    image_meta, pack_bytes, synthetic_pack, write_pack, write_synthetic_pack, Entry,
-    EXPECTED_FRAME_HEIGHT, EXPECTED_FRAME_WIDTH, IMAGE_KIND_TAG, PALETTE_KIND_TAG,
+    image_meta, pack_bytes, synthetic_pack, write_pack, write_pack_with, write_synthetic_pack,
+    Entry, EXPECTED_FRAME_HEIGHT, EXPECTED_FRAME_WIDTH, IMAGE_KIND_TAG, PALETTE_KIND_TAG,
     TEXT_WINDOW_BIT_DEPTH, TEXT_WINDOW_PALETTE_COLOR_COUNT,
 };
 
@@ -283,6 +283,123 @@ fn write_pack_does_not_follow_a_preplanted_symlink() {
         "fixture reused the symlink path"
     );
     assert!(written == bytes, "fixture bytes differ");
+}
+
+/// Exclusive creation of an accepted candidate name. A leftover entry from an
+/// earlier run with this process id is unlinked first (`remove_file` never
+/// follows a symlink), so the expected name is free; the creation itself stays
+/// exclusive, so an entry planted after the unlink is refused, not written through.
+fn create_after_clearing_leftover(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    let _ = std::fs::remove_file(path);
+    super::shared::create_exclusive(path)
+}
+
+fn panic_message(outcome: std::thread::Result<std::path::PathBuf>) -> String {
+    *outcome
+        .expect_err("the writer must panic")
+        .downcast::<String>()
+        .unwrap()
+}
+
+#[test]
+fn write_pack_skips_a_name_that_answers_access_denied() {
+    const REFUSED_NAMES: usize = 2;
+    let bytes = synthetic_pack();
+    let mut asked = Vec::new();
+    let path = write_pack_with("access-denied-skip", &bytes, |path| {
+        asked.push(path.to_path_buf());
+        if asked.len() <= REFUSED_NAMES {
+            Err(std::io::ErrorKind::PermissionDenied.into())
+        } else {
+            create_after_clearing_leftover(path)
+        }
+    });
+
+    let written = std::fs::read(&path).unwrap();
+    let _ = std::fs::remove_file(&path);
+
+    assert_eq!(asked.len(), REFUSED_NAMES + 1, "names asked: {asked:?}");
+    assert_eq!(Some(&path), asked.last(), "returned a name not accepted");
+    assert!(
+        asked.windows(2).all(|pair| pair[0] != pair[1]),
+        "a refused name was asked again: {asked:?}"
+    );
+    assert!(written == bytes, "fixture bytes differ");
+}
+
+#[test]
+fn write_pack_tries_exactly_sixty_four_names_before_giving_up() {
+    const LIMIT: usize = 64;
+    let bytes = synthetic_pack();
+
+    let mut asked = Vec::new();
+    let path = write_pack_with("access-denied-limit-reached", &bytes, |path| {
+        asked.push(path.to_path_buf());
+        if asked.len() < LIMIT {
+            Err(std::io::ErrorKind::PermissionDenied.into())
+        } else {
+            create_after_clearing_leftover(path)
+        }
+    });
+    let written = std::fs::read(&path).unwrap();
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(asked.len(), LIMIT, "names asked: {asked:?}");
+    assert_eq!(Some(&path), asked.last(), "returned a name not accepted");
+    assert!(written == bytes, "fixture bytes differ");
+
+    let mut asked = Vec::new();
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        write_pack_with("access-denied-limit-exceeded", &[], |path| {
+            asked.push(path.to_path_buf());
+            Err(std::io::ErrorKind::PermissionDenied.into())
+        })
+    }));
+    let message = panic_message(outcome);
+    assert_eq!(asked.len(), LIMIT, "names asked: {asked:?}");
+    assert!(
+        message.contains(&asked[LIMIT - 1].display().to_string()),
+        "panic does not name the last path: {message}"
+    );
+}
+
+#[test]
+fn write_pack_gives_up_on_a_persistent_access_denied_naming_the_path() {
+    let mut asked = Vec::new();
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        write_pack_with("access-denied-persistent", &[], |path| {
+            asked.push(path.to_path_buf());
+            Err(std::io::ErrorKind::PermissionDenied.into())
+        })
+    }));
+
+    let message = panic_message(outcome);
+    let last = asked.last().expect("the writer asked for no name");
+    let mut distinct = asked.clone();
+    distinct.sort();
+    distinct.dedup();
+    assert_eq!(distinct.len(), asked.len(), "a name was asked twice");
+    assert!(
+        message.contains(&last.display().to_string()),
+        "panic does not name the last path: {message}"
+    );
+}
+
+#[test]
+fn write_pack_panics_at_once_on_an_error_that_is_not_a_taken_name() {
+    let mut asked = Vec::new();
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        write_pack_with("other-error", &[], |path| {
+            asked.push(path.to_path_buf());
+            Err(std::io::ErrorKind::NotFound.into())
+        })
+    }));
+
+    let message = panic_message(outcome);
+    assert_eq!(asked.len(), 1, "names asked: {asked:?}");
+    assert!(
+        message.contains(&asked[0].display().to_string()),
+        "panic does not name the path: {message}"
+    );
 }
 
 #[test]
