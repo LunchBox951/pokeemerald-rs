@@ -207,7 +207,13 @@ pub fn run() -> Result<ExtractReport, ExtractError> {
 }
 
 fn extract_to(output_path: &Path) -> Result<ExtractReport, ExtractError> {
-    let upstream = repo_root().join("pokeemerald");
+    extract_from(&repo_root().join("pokeemerald"), output_path)
+}
+
+/// Extracts the pack from the checkout at `upstream` and publishes it to
+/// `output_path`; any refusal returns before the existing pack is replaced.
+fn extract_from(upstream: &Path, output_path: &Path) -> Result<ExtractReport, ExtractError> {
+    let upstream = upstream.to_path_buf();
     if !upstream.join("graphics").is_dir() {
         return Err(ExtractError::MissingUpstreamCheckout(upstream));
     }

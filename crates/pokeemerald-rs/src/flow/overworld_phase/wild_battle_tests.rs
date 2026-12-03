@@ -7,6 +7,7 @@ use platform::ButtonState;
 use crate::flow::save_continue_support::new_game_phase;
 
 use super::test_support::{
+    arm_the_walking_streak_and_forced_movement, assert_the_avatar_is_reset,
     assert_the_npc_redraws_its_delay, object_event_stream_state, park_an_npc_mid_delay,
 };
 
@@ -147,6 +148,29 @@ fn a_started_wild_battle_holds_the_lead_on_loan() {
     }));
     assert!(phase.is_wild_battle_active(), "setup: the battle started");
     let _ = phase.take_lead_battler();
+}
+
+/// `CB2_EndWildBattle` returns through `CB2_ReturnToField` (`src/battle_setup.c:602-616`), whose
+/// `ReturnToFieldLocal` zeroes the player avatar (`src/event_object_movement.c:1719`).
+#[test]
+fn a_non_losing_wild_battle_resets_the_player_avatar() {
+    let mut phase = new_game_phase();
+    phase.set_fresh_lead_for_test(crate::new_game::provisional_starter());
+    phase.begin_wild_battle(Some(WildEncounter {
+        species: WURMPLE,
+        level: 2,
+        slot: 0,
+    }));
+    assert!(phase.is_wild_battle_active(), "setup: the battle starts");
+    arm_the_walking_streak_and_forced_movement(&mut phase);
+
+    let mut frames = 0_u32;
+    while phase.is_wild_battle_active() {
+        phase.step(ButtonState::default());
+        frames += 1;
+        assert!(frames < 10_000, "the headless battle must terminate");
+    }
+    assert_the_avatar_is_reset(&mut phase);
 }
 
 /// `CB2_EndWildBattle` returns through `CB2_ReturnToField` (`src/battle_setup.c:602-616`), whose
