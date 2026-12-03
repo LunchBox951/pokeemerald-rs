@@ -33134,6 +33134,12 @@
           "spec": "S-5",
           "status": "stubbed"
         },
+        "GetWeekCount": {
+          "reason": "field_specials.c:940-947: the computation half. engine::field_specials::week_count maps a caller-supplied signed 16-bit day count (gLocalTime.days, an s16, include/global.h:200) to a u16 week count: the quotient by 7 truncates toward zero, is stored as a u16, then is capped at 9999 (MAX_WEEK_COUNT), so days -6 through 6 give 0, 32767 gives 4681, and a negative quotient (-7, -32768) wraps and is capped at 9999. It is a pure function of the day count, with no mutation and no RNG draw. Not modelled: the real-time clock and gLocalTime (the day count is supplied by the caller), dispatching the special (crate::script::specials lists only its name), and the launch-count text in MossdeepCity_SpaceCenter_1F_EventScript_RocketLaunchCounter and its Magma variant (data/maps/MossdeepCity_SpaceCenter_1F/scripts.inc:51,71).",
+          "rust_target": "crates/engine/src/field_specials/week_count.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
         "IncrementBirthIslandRockStepCount": {
           "reason": "field_specials.c:3377-3387, called from ProcessPlayerFieldInput on tookStep right after IncrementGameStat(GAME_STAT_STEPS) and before TryStartStepBasedScript (field_control_avatar.c:155-160). OverworldPhase::increment_birth_island_rock_step_count, run from count_took_step, advances VAR_DEOXYS_ROCK_STEP_COUNT (vars.h:72, a saved event var) on MAP_BIRTH_ISLAND_EXTERIOR only, as a u16 wrapping increment that stores zero once the result passes 99, so a loaded value of 99 or more resets rather than climbing and 0xFFFF wraps to zero with no panic and no RNG draw. A landing a coord event or door-shaped warp then claims is still counted; the forced landing, the escalator arrival's held walk-off and an unfinished crossing are not (take_stepped_onto), as for GAME_STAT_STEPS. Not modelled: the rock movement and palette (SetDeoxysRockPalette, the Deoxys triangle scripts), the puzzle outcome, the Deoxys encounter and the trip to the island.",
           "rust_target": "crates/pokeemerald-rs/src/flow/overworld_phase/birth_island_rock.rs",
