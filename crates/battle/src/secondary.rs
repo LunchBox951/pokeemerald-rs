@@ -358,6 +358,22 @@ fn burn_could_ever_land(defender: &BattlePokemon) -> bool {
         && defender.ability() != AbilityId::SHIELD_DUST
 }
 
+/// Whether a defender's current primary status, read at an admission
+/// checkpoint, can clear on the defender's own action before the attacker's
+/// move executes: a sleeper can wake and a frozen defender thaw, and any other
+/// primary status is cured by a Refresh-effect move it knows
+/// (`battle_script_commands.c:9119-9133`). Move order is not decided at the
+/// checkpoint, so a slower defender's Refresh counts too.
+fn defender_status_may_clear(dex: &Dex, defender: &BattlePokemon) -> bool {
+    let status = defender.status1();
+    status.is_asleep()
+        || status.is_frozen()
+        || defender.moves().iter().any(|slot| {
+            dex.move_data(slot.move_id)
+                .is_ok_and(|mv| mv.effect == MoveEffect::REFRESH)
+        })
+}
+
 /// Whether the defender's primary status, as read at an admission checkpoint,
 /// can still clear before the attacker's move executes.
 fn status_may_clear(defender: &BattlePokemon) -> bool {
@@ -408,8 +424,10 @@ fn poison_can_land(move_type: Type, defender: &BattlePokemon) -> bool {
 /// ([`crate::status1::tick_sleep`], including Early Bird's two-turn
 /// decrement) before this attacker's move executes, and a frozen defender can
 /// thaw on its own canceller draw ([`crate::status1::draw_freeze_canceller`])
-/// the same way. Only a sleeper's or a frozen defender's status is skipped
-/// here, because no other primary status can clear mid-turn.
+/// the same way. A burned, paralysed or poisoned defender that knows a
+/// Refresh-effect move can cure itself on its own earlier action
+/// (`Cmd_cureifburnedparalyzedorpoisoned`, `battle_script_commands.c:9119-9133`),
+/// so [`defender_status_may_clear`] skips its status too.
 #[must_use]
 fn poison_can_land_ignoring_status(move_type: Type, defender: &BattlePokemon) -> bool {
     let types = defender.types();
@@ -595,8 +613,7 @@ pub fn ensure_admissible(
             .move_type
             .battle_type()
             .ok_or(BattleError::UnsupportedMoveType(move_id))?;
-        let status_can_clear = defender.status1().is_asleep() || defender.status1().is_frozen();
-        let could_land = if status_can_clear {
+        let could_land = if defender_status_may_clear(dex, defender) {
             poison_can_land_ignoring_status(move_type, defender)
         } else {
             poison_can_land(move_type, defender)

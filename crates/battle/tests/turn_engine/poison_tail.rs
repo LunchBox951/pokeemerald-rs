@@ -243,3 +243,62 @@ fn a_serene_grace_poison_tail_user_is_refused_before_any_draw() {
     );
     assert_eq!(rng.draws(), 0);
 }
+
+/// A burned target that knows Refresh can cure itself on its own earlier
+/// action (`Cmd_cureifburnedparalyzedorpoisoned`,
+/// `battle_script_commands.c:9119-9133`), after which a Serene Grace user's
+/// poison would land at the doubled chance (`:2912-2915`), which is
+/// unmodelled. Its burn therefore cannot admit the move: the selection is
+/// refused before any draw, for Poison Tail and Poison Sting alike.
+#[test]
+fn a_serene_grace_poison_hit_is_refused_against_a_statused_target_that_knows_refresh() {
+    for move_id in [POISON_TAIL, POISON_STING] {
+        let dex = Dex::new();
+        let player = max_iv_mon(&dex, DUNSPARCE, 5, vec![move_id]);
+        assert_eq!(player.ability(), AbilityId::SERENE_GRACE);
+        let mut enemy = max_iv_mon(&dex, ZIGZAGOON, 50, vec![MoveId::REFRESH]);
+        enemy.set_status1(Status1::Burned);
+
+        let mut rng = SequenceRng::new([0]);
+        let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+        let draws = rng.draws();
+        let refused = battle
+            .take_turn(PlayerAction::UseMove(0), &mut rng)
+            .expect_err("a faster Refresh would leave the doubled chance unmodelled");
+
+        assert_eq!(
+            refused.error(),
+            BattleError::UnportedAbilityInteraction(AbilityId::SERENE_GRACE),
+            "{move_id:?}"
+        );
+        assert!(refused.events().is_empty(), "{move_id:?}");
+        assert_eq!(rng.draws(), draws, "{move_id:?}");
+        assert_eq!(battle.enemy().status1(), Status1::Burned, "{move_id:?}");
+    }
+}
+
+/// The enemy-side screen reads the player's moveset the same way: a Serene
+/// Grace enemy's Poison Tail is refused at construction against a burned
+/// player that knows Refresh, and still admitted against one that does not.
+#[test]
+fn a_serene_grace_enemy_poison_tail_is_refused_only_when_the_burned_player_knows_refresh() {
+    let dex = Dex::new();
+    let enemy = max_iv_mon(&dex, DUNSPARCE, 10, vec![POISON_TAIL]);
+    let mut player = max_iv_mon(&dex, ZIGZAGOON, 10, vec![MoveId::REFRESH]);
+    player.set_status1(Status1::Burned);
+    let mut rng = SequenceRng::new([]);
+    assert_eq!(
+        Battle::new(dex, player, enemy, false, &mut rng).err(),
+        Some(BattleError::UnportedAbilityInteraction(
+            AbilityId::SERENE_GRACE
+        ))
+    );
+    assert_eq!(rng.draws(), 0);
+
+    let dex = Dex::new();
+    let enemy = max_iv_mon(&dex, DUNSPARCE, 10, vec![POISON_TAIL]);
+    let mut player = max_iv_mon(&dex, ZIGZAGOON, 10, vec![TACKLE]);
+    player.set_status1(Status1::Burned);
+    let mut rng = SequenceRng::new([0]);
+    assert!(Battle::new(dex, player, enemy, false, &mut rng).is_ok());
+}
