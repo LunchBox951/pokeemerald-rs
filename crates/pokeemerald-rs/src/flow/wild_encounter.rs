@@ -184,57 +184,120 @@ pub(super) const fn field_input_consumed(
     field_event_fired || warp_trigger.is_some()
 }
 
-/// Screens every possible land encounter before the map is allowed to roll.
+/// What one map's land table asks of the lead: whether the turn engine can fight every
+/// encounter it can roll, and the trapping opponents that can refuse the driver's Run.
 ///
 /// Upstream's `CreateWildMon` (`wild_encounter.c:379`) cannot reject an unsupported
 /// moveset. Rejecting one after this port rolled it would consume unmatched RNG draws, so
-/// one unsupported entry disables encounter draws and bookkeeping for the whole map.
-pub(super) fn map_wild_table_fightable(map: assets::MapId) -> bool {
-    let Some(land_encounters) = assets::WildEncounterTable::new()
-        .get_by_map(map)
-        .and_then(|header| header.land)
-    else {
-        return true;
-    };
+/// one unsupported entry disables encounter draws and bookkeeping for the whole map. A trap
+/// is judged against the party instead ([`Self::trapper_holding`]): the driver always selects
+/// Run, and the engine refuses that selection per runner, so a party the trap cannot hold
+/// escapes and the map keeps rolling.
+#[derive(Debug)]
+pub(super) struct WildTableScreen {
+    pub(super) map: assets::MapId,
+    fightable: bool,
+    trappers: Vec<BattlePokemon>,
+    /// The holder last logged, so the diagnostic prints once per trapper rather than once
+    /// per step.
+    pub(super) reported_holder: Option<assets::SpeciesId>,
+}
 
-    let dex = Dex::new();
-    for wild_slot in &land_encounters.mons {
-        // The driver's standing Run selection is refused by a trapping
-        // opponent (`battle::escape::ensure_admissible`), which would silently
-        // drop an ongoing encounter, so a table that can roll one is not
-        // fightable yet either.
-        if let Some(trapper) = dex.species(wild_slot.species).ok().and_then(|species| {
-            species.abilities.into_iter().find(|ability| {
-                matches!(
-                    *ability,
-                    assets::AbilityId::SHADOW_TAG
-                        | assets::AbilityId::ARENA_TRAP
-                        | assets::AbilityId::MAGNET_PULL
-                )
-            })
-        }) {
-            eprintln!(
-                "wild encounter: {}'s land table can roll species {:?} with {trapper:?}, \
-                 whose trap refuses the driver's Run -- no encounters will roll on this map",
-                map.name(),
-                wild_slot.species,
-            );
-            return false;
-        }
-        for level in wild_slot.min_level..=wild_slot.max_level {
-            if let Err(error) = battle::ensure_wild_startable(&dex, wild_slot.species, level) {
-                eprintln!(
-                    "wild encounter: {}'s land table can roll species {:?} at level {level}, \
-                     which the battle engine can't fight yet ({error:?}) -- \
-                     no encounters will roll on this map",
-                    map.name(),
-                    wild_slot.species,
-                );
-                return false;
+impl WildTableScreen {
+    pub(super) fn of(map: assets::MapId) -> Self {
+        let Some(land_encounters) = assets::WildEncounterTable::new()
+            .get_by_map(map)
+            .and_then(|header| header.land)
+        else {
+            return Self::fightable_with(map, Vec::new());
+        };
+
+        let dex = Dex::new();
+        let mut trappers = Vec::new();
+        for wild_slot in &land_encounters.mons {
+            for level in wild_slot.min_level..=wild_slot.max_level {
+                if let Err(error) = battle::ensure_wild_startable(&dex, wild_slot.species, level) {
+                    eprintln!(
+                        "wild encounter: {}'s land table can roll species {:?} at level {level}, \
+                         which the battle engine can't fight yet ({error:?}) -- \
+                         no encounters will roll on this map",
+                        map.name(),
+                        wild_slot.species,
+                    );
+                    return Self::with_verdict(map, false);
+                }
             }
+            trappers.extend(trapping_opponents(&dex, *wild_slot));
+        }
+        Self::fightable_with(map, trappers)
+    }
+
+    fn fightable_with(map: assets::MapId, trappers: Vec<BattlePokemon>) -> Self {
+        Self {
+            trappers,
+            ..Self::with_verdict(map, true)
         }
     }
-    true
+
+    pub(super) const fn with_verdict(map: assets::MapId, fightable: bool) -> Self {
+        Self {
+            map,
+            fightable,
+            trappers: Vec::new(),
+            reported_holder: None,
+        }
+    }
+
+    pub(super) const fn fightable(&self) -> bool {
+        self.fightable
+    }
+
+    pub(super) const fn can_trap(&self) -> bool {
+        !self.trappers.is_empty()
+    }
+
+    /// The species of the first opponent this table can roll whose trap refuses `lead`'s Run
+    /// (`battle::escape::ensure_admissible`).
+    pub(super) fn trapper_holding(&self, lead: &BattlePokemon) -> Option<assets::SpeciesId> {
+        self.trappers
+            .iter()
+            .find(|trapper| battle::escape::ensure_admissible(lead, trapper).is_err())
+            .map(BattlePokemon::species)
+    }
+
+    #[cfg(test)]
+    pub(super) fn trappers(&self) -> &[BattlePokemon] {
+        &self.trappers
+    }
+}
+
+/// One opponent per ability slot of `wild_slot`'s species that carries a trap ability.
+/// The ability slot follows the personality's low bit, and neither it nor the typing
+/// depends on level; the caller has already screened every level of the slot.
+fn trapping_opponents(dex: &Dex, wild_slot: assets::WildPokemon) -> Vec<BattlePokemon> {
+    const ABILITY_SLOT_PERSONALITIES: [u32; 2] = [0, 1];
+    ABILITY_SLOT_PERSONALITIES
+        .into_iter()
+        .map(|personality| {
+            BattlePokemon::new(
+                dex,
+                wild_slot.species,
+                wild_slot.min_level,
+                battle::Ivs::default(),
+                personality,
+                battle::initial_moveset(wild_slot.species, wild_slot.min_level),
+            )
+            .expect("a table that passed `ensure_wild_startable` builds an opponent")
+        })
+        .filter(|opponent| {
+            matches!(
+                opponent.ability(),
+                assets::AbilityId::SHADOW_TAG
+                    | assets::AbilityId::ARENA_TRAP
+                    | assets::AbilityId::MAGNET_PULL
+            )
+        })
+        .collect()
 }
 
 fn consume_unmodelled_wild_held_item_draw(rng: &mut Rng) {
