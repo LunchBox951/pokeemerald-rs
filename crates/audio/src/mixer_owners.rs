@@ -165,10 +165,10 @@ fn pcm_note_off_releases_only_its_own_owner() {
 fn cgb_note_off_releases_only_its_own_owner() {
     let mut mixer = cgb_pair();
 
-    mixer.note_off_track(TrackKey::new(SECOND, SHARED_TRACK), KEY);
+    mixer.note_off_track(TrackKey::new(FIRST, SHARED_TRACK), KEY);
 
-    assert!(!cgb_at(&mixer, CgbChannelNumber::Square1).is_stopping());
-    assert!(cgb_at(&mixer, CgbChannelNumber::Square2).is_stopping());
+    assert!(cgb_at(&mixer, CgbChannelNumber::Square1).is_stopping());
+    assert!(!cgb_at(&mixer, CgbChannelNumber::Square2).is_stopping());
 }
 
 #[test]
