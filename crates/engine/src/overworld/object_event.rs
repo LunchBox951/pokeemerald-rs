@@ -21,7 +21,7 @@ use crate::event_data::EventData;
 mod live_object_events;
 pub use live_object_events::{
     collision_in_direction, FrameContext, LiveObjectEvent, MovementRange, NpcCollision,
-    ObjectEventCollection, Occupant,
+    ObjectEventCollection, Occupant, SavedLiveObject,
 };
 
 #[path = "object_event_motion.rs"]
@@ -266,6 +266,28 @@ pub const fn trainer_facing_movement_type(facing: Direction) -> MovementType {
     }
 }
 
+/// What a save records of an active object's [`ObjectEventState`] (`SaveObjectEvents`,
+/// `load_save.c:180-186`): everything the field scheduler and a script can have changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SavedLiveState {
+    /// The current tile.
+    pub position: TilePos,
+    /// The tile occupied before the latest walk.
+    pub previous_position: TilePos,
+    /// `currentElevation`.
+    pub elevation: u8,
+    /// `previousElevation`.
+    pub previous_elevation: u8,
+    /// `facingDirection`.
+    pub facing: Direction,
+    /// The current movement type.
+    pub movement_type: MovementType,
+    /// `initialCoords`, the template tile the object was spawned for.
+    pub initial: TilePos,
+    /// `directionSequenceIndex` (`include/global.fieldmap.h:251`).
+    pub direction_sequence_index: u8,
+}
+
 /// Mutable position, previous-position, elevation, facing, and movement state copied from an
 /// object-event template.
 ///
@@ -421,14 +443,23 @@ impl ObjectEventState {
         self.step = Some(StepAction::begin(StepKind::WalkInPlace, direction));
     }
 
+    /// Drops the running normal-speed action without moving, as `ClearObjectEventMovement`
+    /// clears the object's movement action (`event_object_movement.c:4486-4493`).
+    pub const fn clear_step(&mut self) {
+        self.step = None;
+    }
+
     /// Returns the running normal-speed action, if any.
     #[must_use]
     pub const fn step(&self) -> Option<StepAction> {
         self.step
     }
 
-    /// Runs one more frame of the running action; `true` once none is left to run, which for a
-    /// walk is the frame that also settles the previous tile.
+    /// Runs one more frame of the running action; `true` once none is left to run. Only a walk's
+    /// completing frame settles the previous tile (`UpdateMovementNormal`,
+    /// `event_object_movement.c:5116-5120`); a walk in place only counts down
+    /// (`MovementAction_WalkInPlace_Step1`, `:5704-5713`), so the tile an interrupted walk left
+    /// stays held through it.
     pub const fn advance_step(&mut self) -> bool {
         let Some(step) = &mut self.step else {
             return true;
@@ -436,8 +467,11 @@ impl ObjectEventState {
         if !step.advance() {
             return false;
         }
+        let settles = matches!(step.kind(), StepKind::Walk);
         self.step = None;
-        self.settle_previous_position();
+        if settles {
+            self.settle_previous_position();
+        }
         true
     }
 
@@ -453,6 +487,22 @@ impl ObjectEventState {
         self.previous_elevation = self.template_elevation;
         self.movement_type = self.template_movement_type;
         self.facing = initial_facing_direction(self.template_movement_type);
+        self.step = None;
+    }
+
+    /// Puts back the live state a save recorded for an active object: both tiles, both
+    /// elevations, facing, and the current movement type, as `LoadObjectEvents` copies them
+    /// into `gObjectEvents` (`load_save.c:188-194`). Nothing the object was mid-way through
+    /// survives, since `ReturnToField` recreates its sprite and clears its movement
+    /// (`event_object_movement.c:1769-1809`, `:4895-4901`); the template snapshots, which a
+    /// respawn reads, are kept.
+    pub const fn restore_live(&mut self, saved: &SavedLiveState) {
+        self.position = saved.position;
+        self.previous_position = saved.previous_position;
+        self.elevation = saved.elevation;
+        self.previous_elevation = saved.previous_elevation;
+        self.facing = saved.facing;
+        self.movement_type = saved.movement_type;
         self.step = None;
     }
 
@@ -473,6 +523,13 @@ impl ObjectEventState {
             self.template_position.0.saturating_add(dx),
             self.template_position.1.saturating_add(dy),
         );
+    }
+
+    /// Puts the template-position snapshot at `tile`, for an object restored in a map's
+    /// coordinates other than its template's (one carried in across a connection): its next
+    /// spawn reads the snapshot, and [`Self::translate`] shifts it with the object.
+    pub const fn rebase_template_position(&mut self, tile: TilePos) {
+        self.template_position = tile;
     }
 
     /// Changes the current movement type.

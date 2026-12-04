@@ -10,6 +10,7 @@ mod battle_effect;
 mod battle_interface;
 mod battle_message;
 mod battler;
+mod door_animation;
 mod error;
 mod event_scripts;
 mod evolution_scene;
@@ -23,10 +24,13 @@ mod party_menu;
 mod pc_wallpaper;
 mod poke_ball;
 mod pokedex_graphics;
+mod sight_trainer_intro_speech;
 mod starter_chooser;
 mod text_printer;
 mod text_tokens;
 mod trainer_battler;
+mod trainer_class_names;
+mod trainer_defeat_speech;
 mod trainer_pic;
 
 use std::path::{Path, PathBuf};
@@ -50,6 +54,10 @@ pub use battle_message::{
     TABLE_START as BATTLE_MESSAGE_TABLE_START,
 };
 pub use battler::{BattlerDirection, BattlerHandle, PaletteVariant};
+pub use door_animation::{
+    DoorAnimationHandle, DoorAnimationRecord, DoorAnimationTable, DoorSize, DoorSound,
+    DoorTableError, DOOR_PALETTE_SLOTS,
+};
 pub use error::PackError;
 pub use evolution_scene::EvolutionSceneHandle;
 pub use field_message::{FieldMessage, FieldMessageError, FieldMessageTable, FIELD_MESSAGE_COUNT};
@@ -62,8 +70,14 @@ pub use party_menu::{PartyMenuBackground, PartyMenuButton, PartyMenuHandle, Part
 pub use pc_wallpaper::{PcWallpaperHandle, PcWallpaperId, PcWallpaperTile};
 pub use poke_ball::PokeBallHandle;
 pub use pokedex_graphics::PokedexGraphicsHandle;
+pub use sight_trainer_intro_speech::{
+    SightTrainerIntroSpeechError, SightTrainerIntroSpeechTable, SIGHT_TRAINER_INTRO_COUNT,
+    SIGHT_TRAINER_INTRO_SCRIPTS,
+};
 pub use starter_chooser::{StarterChooserHandle, StarterPreviewHandle, StarterSpecies};
 pub use text_printer::TextPrinterDownArrow;
+pub use trainer_class_names::TrainerClassNameError;
+pub use trainer_defeat_speech::TrainerDefeatSpeechError;
 
 pub use trainer_battler::TrainerBattlerHandle;
 pub use trainer_pic::TrainerPicHandle;

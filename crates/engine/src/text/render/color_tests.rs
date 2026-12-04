@@ -93,10 +93,10 @@ fn a_highlight_paints_glyph_backgrounds_from_then_on_even_back_to_white() {
     let mut paint = Vec::new();
     while !printer.is_finished() {
         if let TickEvent::Glyph(g) = printer.tick(PrinterInput::none()) {
-            paint.push((g.colors.background, g.paint_background, g.raster_height));
+            paint.push((g.colors.background, g.raster_height));
         }
     }
-    assert_eq!(paint, vec![(1, false, 15), (4, true, 15), (1, true, 15)]);
+    assert_eq!(paint, vec![(1, 15), (4, 15), (1, 15)]);
 }
 
 #[test]
@@ -218,10 +218,77 @@ fn configured_colors_apply_until_restart_resets_them() {
         panic!("expected a glyph")
     };
     assert_eq!(g.colors, colored(8, 6, 7));
-    assert!(g.paint_background);
     printer.restart(decode_tokens(&[ENCODED_A, eos]));
     let TickEvent::Glyph(g) = printer.tick(PrinterInput::none()) else {
         panic!("expected a glyph")
     };
     assert_eq!(g.colors, colored(5, 6, 7));
+}
+
+#[test]
+fn color_operands_truncate_to_four_bits_like_upstream_bitfields() {
+    // text.h:76-78 stores fgColor/bgColor/shadowColor as u8:4 bitfields, so
+    // text.c:980-1003 assignments keep only the low nibble.
+    let eos = super::super::EOS;
+    let cases: [(&[u8], TextColors); 4] = [
+        (&[0xFC, 0x01, 0x12, ENCODED_A, eos], colored(2, 1, 3)),
+        (&[0xFC, 0x02, 0x10, ENCODED_A, eos], colored(2, 0, 3)),
+        (&[0xFC, 0x03, 0x29, ENCODED_A, eos], colored(2, 1, 9)),
+        (
+            &[0xFC, 0x04, 0x18, 0x34, 0xF9, ENCODED_A, eos],
+            colored(8, 4, 9),
+        ),
+    ];
+    for (bytes, expected) in cases {
+        assert_eq!(
+            glyph_colors_of(bytes),
+            vec![((0, 1), expected)],
+            "{bytes:?}"
+        );
+    }
+}
+
+#[test]
+fn each_color_control_keeps_the_low_nibble_at_the_boundary_operands() {
+    let eos = super::super::EOS;
+    for (operand, kept) in [(0x0F, 15), (0x10, 0), (0x12, 2), (0xFF, 15)] {
+        for (code, expected) in [
+            (0x01, colored(kept, 1, 3)),
+            (0x02, colored(2, kept, 3)),
+            (0x03, colored(2, 1, kept)),
+        ] {
+            let bytes = [0xFC, code, operand, ENCODED_A, eos];
+            assert_eq!(
+                glyph_colors_of(&bytes),
+                vec![((0, 1), expected)],
+                "{bytes:?}"
+            );
+        }
+        let bytes = [0xFC, 0x04, operand, operand, operand, ENCODED_A, eos];
+        assert_eq!(
+            glyph_colors_of(&bytes),
+            vec![((0, 1), colored(kept, kept, kept))],
+            "{bytes:?}"
+        );
+    }
+}
+
+#[test]
+fn configured_colors_keep_the_low_nibble_and_survive_restart() {
+    let eos = super::super::EOS;
+    let pixels = blank_sheet_pixels();
+    let mut printer = Printer::new(
+        decode_tokens(&[ENCODED_A, eos]),
+        synthetic_sheet(&pixels, FontId::Normal),
+        TextSpeed::Instant,
+        (0, 1),
+    )
+    .with_text_colors(colored(0x12, 0x10, 0xFF));
+    assert_eq!(printer.colors(), colored(2, 0, 15));
+    let TickEvent::Glyph(g) = printer.tick(PrinterInput::none()) else {
+        panic!("expected a glyph")
+    };
+    assert_eq!(g.colors, colored(2, 0, 15));
+    printer.restart(decode_tokens(&[ENCODED_A, eos]));
+    assert_eq!(printer.colors(), colored(2, 0, 15));
 }

@@ -263,14 +263,15 @@ fn check_viability_admits_confusion_and_keeps_the_other_refusals() {
             "the first-turn setup script still rolls for confusion: {move_id:?}"
         );
     }
-    for move_id in [
-        MoveId::THUNDER_WAVE,
-        MoveId::STUN_SPORE,
-        MoveId::GLARE,
-        MoveId::LEECH_SEED,
-        MoveId::SWAGGER,
-        MoveId::FLATTER,
-    ] {
+    // `AI_CV_Paralyze` is ported as well.
+    for move_id in [MoveId::THUNDER_WAVE, MoveId::STUN_SPORE, MoveId::GLARE] {
+        assert_eq!(
+            ensure_scoreable(&dex, move_id, viability),
+            Ok(()),
+            "{move_id:?}"
+        );
+    }
+    for move_id in [MoveId::LEECH_SEED, MoveId::SWAGGER, MoveId::FLATTER] {
         assert_eq!(
             ensure_scoreable(&dex, move_id, viability),
             Err(BattleError::UnscoreableMoveEffect(move_id)),
