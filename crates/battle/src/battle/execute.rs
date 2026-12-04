@@ -232,13 +232,37 @@ impl Battle {
     }
 
     /// The move-end write for an action a canceller stopped before
-    /// `HITMARKER_OBEYS` was set: its target records `MOVE_UNAVAILABLE`.
+    /// `HITMARKER_OBEYS` was set: its target records `MOVE_UNAVAILABLE`
+    /// (`battle_script_commands.c:4433`). The one cancellation that
+    /// can run with the marker already set, Soundproof's on a disobedient
+    /// battler's alternate move, goes through
+    /// [`Battle::record_soundproof_block`] instead.
     pub(super) fn record_cancelled_move(
         &mut self,
         attacker_is_player: bool,
         move_id: MoveId,
     ) -> Result<(), BattleError> {
         self.record_move_end(attacker_is_player, move_id, LastLandedMove::Unavailable)
+    }
+
+    /// The move-end write for a move the target's Soundproof stopped. The
+    /// block sets no `gMoveResultFlags`, so `MOVEEND_UPDATE_LAST_MOVES`
+    /// follows `HITMARKER_OBEYS` alone (`battle_script_commands.c:4419`-
+    /// `:4433`): an alternate move re-entering the canceller after
+    /// `DISOBEDIENCE_OTHER` set the marker (`:951`-`:953`) records the move
+    /// itself, while any action stopped before the marker is set records
+    /// `MOVE_UNAVAILABLE` like [`Battle::record_cancelled_move`].
+    pub(super) fn record_soundproof_block(
+        &mut self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        obeys: bool,
+    ) -> Result<(), BattleError> {
+        if obeys {
+            self.record_move_end(attacker_is_player, move_id, LastLandedMove::Move(move_id))
+        } else {
+            self.record_cancelled_move(attacker_is_player, move_id)
+        }
     }
 
     /// `CancelMultiTurnMoves` for one battler (`src/battle_util.c:877`-
