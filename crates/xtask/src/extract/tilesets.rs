@@ -4,7 +4,10 @@
 use std::path::Path;
 
 use super::scope::TilesetSource;
-use super::{push_palette_entry, push_png_entry, push_raw_bytes, read_file, ExtractError};
+use super::{
+    build_image_entry, png, push_palette_entry, push_png_entry, push_raw_bytes, read_file,
+    ExtractError,
+};
 use pack_format::PackWriter;
 
 const TILESET_PALETTE_COUNT: u8 = 16;
@@ -12,6 +15,33 @@ const TILESET_PALETTE_COUNT: u8 = 16;
 const METATILE_RECORD_BYTES: usize = 16;
 /// One record in `metatile_attributes.bin`: a 16-bit attribute word.
 const METATILE_ATTRIBUTE_BYTES: usize = 2;
+
+/// Side of one tile in pixels.
+const TILE_SIDE: u32 = 8;
+
+/// Tiles each animation region replaces in its primary tileset, as
+/// `(tileset, animation, tiles)`.
+///
+/// The overworld loader (`AnimatedTileset::load`) refuses a packed frame whose
+/// tile count differs from its region's, so a frame of another size is refused
+/// here rather than published. A test pins this table to the loader's
+/// region specs.
+const ANIMATION_TILE_COUNTS: [(&str, &str, u32); 6] = [
+    ("general", "flower", 4),
+    ("general", "water", 30),
+    ("general", "sand_water_edge", 10),
+    ("general", "waterfall", 6),
+    ("general", "land_water_edge", 10),
+    ("building", "tv_turned_on", 4),
+];
+
+/// The tile count `anim` of `tileset` must have per frame.
+fn animation_tile_count(tileset: &str, anim: &str) -> Option<u32> {
+    ANIMATION_TILE_COUNTS
+        .iter()
+        .find(|&&(t, a, _)| t == tileset && a == anim)
+        .map(|&(_, _, tiles)| tiles)
+}
 
 /// Refuse a checkout missing any pinned animation frame PNG.
 fn require_animation_sources(anim_dir: &Path, source: TilesetSource) -> Result<(), ExtractError> {
@@ -80,6 +110,44 @@ fn check_metatile_tables(
     Ok(())
 }
 
+/// Decode one animation frame, refuse it unless it covers its region's tile
+/// count, and push it.
+fn push_animation_frame(
+    path: &Path,
+    source: TilesetSource,
+    anim: &'static str,
+    frame: u32,
+    writer: &mut PackWriter,
+) -> Result<(), ExtractError> {
+    let bytes = read_file(path)?;
+    let image = png::decode(&bytes).map_err(|e| ExtractError::Png(path.to_path_buf(), e))?;
+    let expected_tiles = animation_tile_count(source.name, anim).ok_or_else(|| {
+        ExtractError::TilesetAssetMismatch {
+            path: path.to_path_buf(),
+            detail: "belongs to an animation with no configured tile count".to_owned(),
+        }
+    })?;
+    let aligned = image.width.is_multiple_of(TILE_SIDE) && image.height.is_multiple_of(TILE_SIDE);
+    let tiles = u64::from(image.width / TILE_SIDE) * u64::from(image.height / TILE_SIDE);
+    if !aligned || tiles != u64::from(expected_tiles) {
+        return Err(ExtractError::TilesetAnimationFrameSize {
+            path: path.to_path_buf(),
+            tileset: source.name,
+            region: anim,
+            frame,
+            expected_tiles,
+            width: image.width,
+            height: image.height,
+        });
+    }
+    writer.push(build_image_entry(
+        path,
+        format!("tileset/{}/anim/{anim}/{frame}", source.name),
+        image,
+    )?);
+    Ok(())
+}
+
 pub(super) fn extract_tileset(
     upstream: &Path,
     source: TilesetSource,
@@ -96,9 +164,11 @@ pub(super) fn extract_tileset(
     require_animation_sources(&anim_dir, source)?;
     for &(anim, frames) in source.animations {
         for n in 0..frames {
-            push_png_entry(
+            push_animation_frame(
                 &anim_dir.join(anim).join(format!("{n}.png")),
-                format!("tileset/{}/anim/{anim}/{n}", source.name),
+                source,
+                anim,
+                n,
                 writer,
             )?;
         }
@@ -134,8 +204,23 @@ pub(super) fn extract_tileset(
 
 #[cfg(test)]
 mod tests {
-    use super::{extract_tileset, ExtractError, PackWriter, TILESET_PALETTE_COUNT};
+    use super::{
+        animation_tile_count, extract_tileset, ExtractError, PackWriter, ANIMATION_TILE_COUNTS,
+        TILESET_PALETTE_COUNT,
+    };
     use crate::extract::scope::{TilesetSource, TILESETS};
+
+    /// A decodable four-bit frame one tile wide and `tiles` tiles tall: the
+    /// size the overworld loader requires of `anim` in `tileset`.
+    fn animation_frame_png(tileset: &str, anim: &str) -> Vec<u8> {
+        let tiles = animation_tile_count(tileset, anim).expect("configured animation");
+        frame_png_of_tiles(tiles)
+    }
+
+    fn frame_png_of_tiles(tiles: u32) -> Vec<u8> {
+        let rows = vec![0u8; 32 * usize::try_from(tiles).expect("tiles")];
+        crate::extract::png::tests::tiny_indexed_png(4, 8, 8 * tiles, &rows)
+    }
 
     /// A synthetic checkout holding every source `extract_tileset` reads for
     /// `source`, each decodable.
@@ -161,8 +246,9 @@ mod tests {
         for &(name, frames) in source.animations {
             let dir = base.join("anim").join(name);
             std::fs::create_dir_all(&dir).expect("dir");
+            let frame = animation_frame_png(source.name, name);
             for n in 0..frames {
-                std::fs::write(dir.join(format!("{n}.png")), &png).expect("frame");
+                std::fs::write(dir.join(format!("{n}.png")), &frame).expect("frame");
             }
         }
         upstream
@@ -342,8 +428,9 @@ mod tests {
         std::fs::write(base.join("metatile_attributes.bin"), [0u8; 2]).expect("attrs");
         for &(name, frames) in general.animations {
             std::fs::create_dir_all(anim.join(name)).expect("dir");
+            let frame = animation_frame_png(general.name, name);
             for n in 0..frames {
-                std::fs::write(anim.join(name).join(format!("{n}.png")), &png).expect("frame");
+                std::fs::write(anim.join(name).join(format!("{n}.png")), &frame).expect("frame");
             }
         }
         extract_tileset(&upstream, general, &mut PackWriter::new()).expect("complete");
@@ -373,5 +460,193 @@ mod tests {
             matches!(&domain, ExtractError::ReadFailed(p, _) if p == &anim.join("flower/0.png")),
             "{domain:?}"
         );
+    }
+
+    #[test]
+    fn an_animation_frame_with_the_wrong_tile_count_is_refused() {
+        let general = TILESETS[0];
+        let upstream = synthetic_tileset_checkout("anim-wrong-size", general);
+        let flower0 = upstream
+            .join("data/tilesets")
+            .join(general.category)
+            .join(general.name)
+            .join("anim/flower/0.png");
+        // A valid indexed 4bpp 8x8 frame: one tile, where the runtime needs four.
+        let one_tile = crate::extract::png::tests::tiny_indexed_png(4, 8, 8, &[0u8; 32]);
+        std::fs::write(&flower0, one_tile).expect("frame");
+        let mut writer = PackWriter::new();
+        let result = extract_tileset(&upstream, general, &mut writer);
+        let _ = std::fs::remove_dir_all(&upstream);
+        assert!(
+            matches!(
+                &result,
+                Err(ExtractError::TilesetAnimationFrameSize {
+                    path, tileset: "general", region: "flower", frame: 0,
+                    expected_tiles: 4, width: 8, height: 8,
+                }) if path == &flower0
+            ),
+            "wrong-sized animation frame was published: {result:?}"
+        );
+    }
+
+    #[test]
+    fn every_animation_region_refuses_a_frame_of_another_size() {
+        for source in [TILESETS[0], TILESETS[1]] {
+            for &(anim, frames) in source.animations {
+                let expected = animation_tile_count(source.name, anim).expect("configured");
+                let last = frames - 1;
+                // Short, long, and a tile-count-matching frame that is not a
+                // whole number of tiles wide.
+                let cases = [
+                    (
+                        "short",
+                        frame_png_of_tiles(expected - 1),
+                        8,
+                        8 * (expected - 1),
+                    ),
+                    (
+                        "long",
+                        frame_png_of_tiles(expected + 1),
+                        8,
+                        8 * (expected + 1),
+                    ),
+                    (
+                        "ragged",
+                        crate::extract::png::tests::tiny_indexed_png(
+                            4,
+                            12,
+                            8 * expected,
+                            &vec![0u8; 6 * 8 * usize::try_from(expected).expect("tiles")],
+                        ),
+                        12,
+                        8 * expected,
+                    ),
+                ];
+                for (tag, png, width, height) in cases {
+                    let upstream = synthetic_tileset_checkout("anim-every-region", source);
+                    let frame = upstream
+                        .join("data/tilesets")
+                        .join(source.category)
+                        .join(source.name)
+                        .join("anim")
+                        .join(anim)
+                        .join(format!("{last}.png"));
+                    std::fs::write(&frame, png).expect("frame");
+                    let result = extract_tileset(&upstream, source, &mut PackWriter::new());
+                    let _ = std::fs::remove_dir_all(&upstream);
+                    let error = result.expect_err(tag);
+                    assert!(
+                        matches!(
+                            &error,
+                            ExtractError::TilesetAnimationFrameSize {
+                                path, tileset, region, frame: n,
+                                expected_tiles, width: w, height: h,
+                            } if path == &frame
+                                && *tileset == source.name
+                                && *region == anim
+                                && *n == last
+                                && *expected_tiles == expected
+                                && (*w, *h) == (width, height)
+                        ),
+                        "{} {anim} {tag}: {error:?}",
+                        source.name
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_refused_animation_frame_leaves_the_existing_pack_in_place() {
+        let general = TILESETS[0];
+        let upstream = synthetic_tileset_checkout("anim-keeps-pack", general);
+        std::fs::create_dir_all(upstream.join("graphics")).expect("graphics");
+        let flower0 = upstream
+            .join("data/tilesets")
+            .join(general.category)
+            .join(general.name)
+            .join("anim/flower/0.png");
+        std::fs::write(&flower0, frame_png_of_tiles(1)).expect("frame");
+        let output = upstream.join("out/assets.pack");
+        std::fs::create_dir_all(output.parent().expect("parent")).expect("out");
+        let existing = b"a usable pack from an earlier extraction".to_vec();
+        std::fs::write(&output, &existing).expect("existing pack");
+
+        let result = crate::extract::extract_from(&upstream, &output);
+        let kept = std::fs::read(&output);
+        let _ = std::fs::remove_dir_all(&upstream);
+
+        let error = result.expect_err("a wrong-sized frame is refused");
+        assert!(
+            matches!(
+                &error,
+                ExtractError::TilesetAnimationFrameSize { path, .. } if path == &flower0
+            ),
+            "{error:?}"
+        );
+        assert_eq!(kept.expect("pack still present"), existing);
+    }
+
+    #[test]
+    fn the_tile_counts_cover_exactly_the_manifest_animations() {
+        let mut manifest: Vec<(&str, &str)> = TILESETS
+            .iter()
+            .flat_map(|source| {
+                source
+                    .animations
+                    .iter()
+                    .map(|&(anim, _)| (source.name, anim))
+            })
+            .collect();
+        let mut counted: Vec<(&str, &str)> = ANIMATION_TILE_COUNTS
+            .iter()
+            .map(|&(tileset, anim, _)| (tileset, anim))
+            .collect();
+        manifest.sort_unstable();
+        counted.sort_unstable();
+        assert_eq!(counted, manifest);
+    }
+
+    /// Each `(asset_name, tile_count)` of the runtime's `const_name` region
+    /// table, read from its source text.
+    fn runtime_region_tile_counts(runtime: &str, const_name: &str) -> Vec<(String, u32)> {
+        let start = runtime
+            .find(&format!("const {const_name}:"))
+            .unwrap_or_else(|| panic!("runtime region table {const_name} moved"));
+        let table = &runtime[start..];
+        let table = &table[..table.find("];").expect("table end")];
+        let mut name = None;
+        let mut regions = Vec::new();
+        for line in table.lines().map(str::trim) {
+            if let Some(value) = line.strip_prefix("asset_name: \"") {
+                name = Some(value.trim_end_matches("\",").to_owned());
+            } else if let Some(value) = line.strip_prefix("tile_count: ") {
+                let count = value.trim_end_matches(',').parse().expect("tile count");
+                regions.push((name.take().expect("asset name precedes tile count"), count));
+            }
+        }
+        regions
+    }
+
+    #[test]
+    fn the_tile_counts_match_the_overworld_loaders_region_specs() {
+        let runtime = include_str!("../../../pokeemerald-rs/src/overworld/tileset_anims.rs");
+        let mut from_runtime: Vec<(String, String, u32)> = Vec::new();
+        for (tileset, table) in [
+            ("general", "GENERAL_REGIONS"),
+            ("building", "BUILDING_REGIONS"),
+        ] {
+            for (anim, tiles) in runtime_region_tile_counts(runtime, table) {
+                from_runtime.push((tileset.to_owned(), anim, tiles));
+            }
+        }
+        let mut here: Vec<(String, String, u32)> = ANIMATION_TILE_COUNTS
+            .iter()
+            .map(|&(tileset, anim, tiles)| (tileset.to_owned(), anim.to_owned(), tiles))
+            .collect();
+        from_runtime.sort();
+        here.sort();
+        assert!(!from_runtime.is_empty());
+        assert_eq!(here, from_runtime);
     }
 }
