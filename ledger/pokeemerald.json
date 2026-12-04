@@ -30512,6 +30512,24 @@
     },
     "src/berry.c": {
       "artifacts": {
+        "BerryTreeGetNumStagesWatered": {
+          "reason": "berry_yield::watered_stage_count counts the four watering flags once each in any order (src/berry.c:1187-1199) over an explicit [bool; 4] instead of the packed BerryTree bitfields; the tree save layout is not modelled.",
+          "rust_target": "crates/engine/src/berry_yield.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "CalcBerryYield": {
+          "reason": "Modelled: berry_yield::calculate_berry_yield takes the canonical assets::berries::BerryData row and four explicit watering flags instead of a BerryTree, reads the row's max_yield and min_yield, and applies the yield rule (src/berry.c:1236-1243). Not modelled: the save-provided Enigma Berry override that GetBerryInfo can return for type 43 (src/berry.c:982-985), whose yield bounds a caller cannot supply through BerryData.",
+          "rust_target": "crates/engine/src/berry_yield.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
+        "CalcBerryYieldInternal": {
+          "reason": "berry_yield::yield_for_water_count: zero watered stages returns the minimum with no draw; otherwise one RandomSource::next_u16 draw modulo the inclusive window width (max - min + 1) is added to the window start (max - min) * (water - 1), divided by NUM_WATER_STAGES (4, include/constants/berry.h:33) and rounded half up, then added to the minimum (src/berry.c:1210-1233). A draw is taken even when max equals min.",
+          "rust_target": "crates/engine/src/berry_yield.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "GetBerryInfo": {
           "reason": "BerryTable::get (strict item lookup) and BerryTable::by_type (the BERRY_NONE / past-last fallback to Cheri, src/berry.c:986-990) model the canonical-table branch only; the save-provided Enigma Berry override branch (src/berry.c:982-985, IsEnigmaBerryValid) is not modelled",
           "rust_target": "crates/assets/src/berries.rs",
@@ -33504,6 +33522,12 @@
           "spec": "S-5",
           "status": "stubbed"
         },
+        "TryUpdateRusturfTunnelState": {
+          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
+          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "UsedPokemonCenterWarp": {
           "reason": "Rewritten as used_pokemon_center_warp (field_specials.c:2008-2043): a pure predicate over the last-used warp's map id against upstream's 18-member Pokemon Center, Pokemon League and Union Room set; the list terminator is not a member. The caller must supply the map of gLastUsedWarp; this slice records no warp, heals nothing and reads no save state.",
           "rust_target": "crates/engine/src/overworld/last_warp.rs",
@@ -33521,12 +33545,6 @@
           "rust_target": "crates/assets/src/petalburg_gym_door_frames.rs",
           "spec": "S-4",
           "status": "ported"
-        },
-        "TryUpdateRusturfTunnelState": {
-          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
-          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
-          "spec": "S-5",
-          "status": "rewritten"
         }
       },
       "category": "code.source",
