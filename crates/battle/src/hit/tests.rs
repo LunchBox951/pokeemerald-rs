@@ -1,6 +1,7 @@
 use super::{
     classify_accuracy_failure, damage_before_roll, damage_core, ensure_resolvable,
-    is_ordinary_hit_effect, resolve_hit, HitOutcome,
+    facade_damage_multiplier, is_ordinary_hit_effect, resolve_hit, resolve_hit_at_power,
+    resolve_hit_with_multiplier, HitOutcome,
 };
 use crate::ability::{suppresses_critical_hits, GUTS, HUGE_POWER, MARVEL_SCALE, PURE_POWER};
 use crate::accuracy::always_hits;
@@ -23,6 +24,7 @@ const RATTATA: SpeciesId = SpeciesId(19);
 const ABRA: SpeciesId = SpeciesId(63);
 const SHELLDER: SpeciesId = SpeciesId(90);
 const GASTLY: SpeciesId = SpeciesId(92);
+const ZIGZAGOON: SpeciesId = SpeciesId(288);
 const MARILL: SpeciesId = SpeciesId(183);
 const MEDITITE: SpeciesId = SpeciesId(356);
 const ANORITH: SpeciesId = SpeciesId(390);
@@ -2184,5 +2186,203 @@ fn an_immune_recoil_hit_spends_a_fourth_discarded_draw() {
             assert_eq!(resolution.secondary_effect, SecondaryApplication::None);
             assert_eq!(rng.draws(), 4, "{move_id:?} {discarded}");
         }
+    }
+}
+
+/// `MOVE_FACADE`: `EFFECT_FACADE`, Normal, 70 power, 100 accuracy, contact.
+const FACADE: MoveId = MoveId::FACADE;
+
+/// L10 Rattata (Attack 19) against L20 Zigzagoon (Defense 27), best roll, no
+/// critical hit, Normal STAB: the rounding-sensitive Facade fixture.
+fn facade_fixture(dex: &Dex, status: Status1, guts: bool) -> (BattlePokemon, BattlePokemon) {
+    let mut attacker = mon(dex, RATTATA, 10, vec![FACADE]);
+    if guts {
+        attacker = attacker.with_ability_slot(1);
+        assert_eq!(attacker.ability(), GUTS);
+    }
+    attacker.set_status1(status);
+    (attacker, mon(dex, ZIGZAGOON, 20, vec![TACKLE]))
+}
+
+fn facade_damage(
+    status: Status1,
+    guts: bool,
+    draws: [u16; 4],
+    power_override: Option<u32>,
+) -> (HitOutcome, usize) {
+    let dex = Dex::new();
+    let (attacker, defender) = facade_fixture(&dex, status, guts);
+    let mut rng = SequenceRng::new(draws);
+    let resolution = match power_override {
+        Some(power) => {
+            resolve_hit_at_power(&dex, FACADE, power, &attacker, &defender, false, &mut rng)
+        }
+        None => resolve_hit_with_multiplier(
+            &dex,
+            FACADE,
+            facade_damage_multiplier(status),
+            &attacker,
+            &defender,
+            false,
+            &mut rng,
+        ),
+    }
+    .unwrap();
+    assert_eq!(resolution.secondary_effect, SecondaryApplication::None);
+    (resolution.outcome, rng.draws())
+}
+
+fn landed(damage: u32, is_critical: bool) -> HitOutcome {
+    HitOutcome::Hit {
+        damage,
+        is_critical,
+    }
+}
+
+#[test]
+fn facade_doubles_for_poison_toxic_burn_and_paralysis_only() {
+    for status in [
+        Status1::Poisoned,
+        Status1::BadPoisoned { counter: 0 },
+        Status1::BadPoisoned { counter: 7 },
+        Status1::Burned,
+        Status1::Paralysed,
+    ] {
+        assert_eq!(facade_damage_multiplier(status), 2, "{status:?}");
+    }
+    for status in [
+        Status1::Healthy,
+        Status1::Asleep { turns: 3 },
+        Status1::Asleep { turns: 0 },
+        Status1::Frozen,
+    ] {
+        assert_eq!(facade_damage_multiplier(status), 1, "{status:?}");
+    }
+}
+
+#[test]
+fn facade_doubles_the_damage_while_the_power_stays_seventy() {
+    let dex = Dex::new();
+    assert_eq!(dex.move_data(FACADE).unwrap().power, 70);
+
+    // Base damage at power 70 is 5 + 2 = 7, doubled to 14 and then 1.5x STAB
+    // to 21. Power 140 reaches 11 + 2 = 13 and 19 instead: the doubled power
+    // loses the +2 term and the rounding of its division by 50.
+    let (doubled, draws) =
+        facade_damage(Status1::Paralysed, false, ORDINARY_NON_CRITICAL_DRAWS, None);
+    assert_eq!(doubled, landed(21, false));
+    assert_eq!(draws, ORDINARY_NON_CRITICAL_DRAWS.len());
+    let (doubled_power, _) = facade_damage(
+        Status1::Healthy,
+        false,
+        ORDINARY_NON_CRITICAL_DRAWS,
+        Some(140),
+    );
+    assert_eq!(doubled_power, landed(19, false));
+    assert_eq!(dex.move_data(FACADE).unwrap().power, 70);
+}
+
+#[test]
+fn facade_multiplies_a_healthy_or_unqualified_user_by_one() {
+    for status in [
+        Status1::Healthy,
+        Status1::Asleep { turns: 2 },
+        Status1::Frozen,
+    ] {
+        let (outcome, _) = facade_damage(status, false, ORDINARY_NON_CRITICAL_DRAWS, None);
+        assert_eq!(outcome, landed(10, false), "{status:?}");
+    }
+    for status in [
+        Status1::Poisoned,
+        Status1::BadPoisoned { counter: 2 },
+        Status1::Paralysed,
+    ] {
+        let (outcome, _) = facade_damage(status, false, ORDINARY_NON_CRITICAL_DRAWS, None);
+        assert_eq!(outcome, landed(21, false), "{status:?}");
+    }
+}
+
+#[test]
+fn a_burned_facade_user_halves_before_the_multiply_unless_guts_lifts_it() {
+    // Without Guts: 5 / 2 + 2 = 4, doubled to 8, STAB 12. Doubling the power
+    // instead halves 11 to 5 + 2 = 7 and reaches 10.
+    let (burned, _) = facade_damage(Status1::Burned, false, ORDINARY_NON_CRITICAL_DRAWS, None);
+    assert_eq!(burned, landed(12, false));
+    let (burned_power, _) = facade_damage(
+        Status1::Burned,
+        false,
+        ORDINARY_NON_CRITICAL_DRAWS,
+        Some(140),
+    );
+    assert_eq!(burned_power, landed(10, false));
+
+    // With Guts: Attack 19 becomes 28, no burn halving, 8 + 2 = 10, doubled
+    // to 20, STAB 30. Doubling the power gives 17 + 2 = 19 and 28.
+    let (guts, _) = facade_damage(Status1::Burned, true, ORDINARY_NON_CRITICAL_DRAWS, None);
+    assert_eq!(guts, landed(30, false));
+    let (guts_power, _) = facade_damage(
+        Status1::Burned,
+        true,
+        ORDINARY_NON_CRITICAL_DRAWS,
+        Some(140),
+    );
+    assert_eq!(guts_power, landed(28, false));
+}
+
+#[test]
+fn a_critical_facade_doubles_after_the_critical_multiplier() {
+    // 7 * 2 (critical) * 2 (Facade) = 28, STAB 42; power 140 reaches 26 and 39.
+    let (outcome, draws) = facade_damage(Status1::Paralysed, false, ORDINARY_CRITICAL_DRAWS, None);
+    assert_eq!(outcome, landed(42, true));
+    assert_eq!(draws, ORDINARY_CRITICAL_DRAWS.len());
+    let (power, _) = facade_damage(Status1::Healthy, false, ORDINARY_CRITICAL_DRAWS, Some(140));
+    assert_eq!(power, landed(39, true));
+}
+
+#[test]
+fn facade_draws_exactly_like_an_ordinary_hit_on_every_path() {
+    let dex = Dex::new();
+    let (attacker, defender) = facade_fixture(&dex, Status1::Poisoned, false);
+    let ghost = mon(&dex, GASTLY, 20, vec![TACKLE]);
+    let mut suppressed = SequenceRng::new(CRITICAL_SUPPRESSED_DRAWS);
+    // Facade's 100 accuracy cannot miss at neutral stages; one stage down
+    // makes the roll of 99 fail.
+    let mut blind = attacker.clone();
+    blind.stages_mut().accuracy = StatStage::new(-1).unwrap();
+    let mut missed = SequenceRng::new([99]);
+    let mut immune = SequenceRng::new(ORDINARY_NON_CRITICAL_DRAWS);
+
+    let landed_suppressed =
+        resolve_hit_with_multiplier(&dex, FACADE, 2, &attacker, &defender, true, &mut suppressed)
+            .unwrap();
+    let miss = resolve_hit_with_multiplier(&dex, FACADE, 2, &blind, &defender, false, &mut missed)
+        .unwrap();
+    let no_effect =
+        resolve_hit_with_multiplier(&dex, FACADE, 2, &attacker, &ghost, false, &mut immune)
+            .unwrap();
+
+    assert_eq!(landed_suppressed.outcome, landed(21, false));
+    assert_eq!(suppressed.draws(), CRITICAL_SUPPRESSED_DRAWS.len());
+    assert_eq!(miss.outcome, HitOutcome::Miss);
+    assert_eq!(missed.draws(), 1);
+    assert_eq!(no_effect.outcome, HitOutcome::NoEffect);
+    assert_eq!(immune.draws(), ORDINARY_NON_CRITICAL_DRAWS.len());
+}
+
+#[test]
+fn a_scripted_multiplier_still_rejects_unknown_and_non_damaging_moves_before_drawing() {
+    let dex = Dex::new();
+    let (attacker, defender) = facade_fixture(&dex, Status1::Healthy, false);
+    for (move_id, expected) in [
+        (UNKNOWN_MOVE, BattleError::UnknownMove(UNKNOWN_MOVE)),
+        (GROWL, BattleError::NonDamagingMove(GROWL)),
+    ] {
+        let mut rng = SequenceRng::new([]);
+
+        let result =
+            resolve_hit_with_multiplier(&dex, move_id, 2, &attacker, &defender, false, &mut rng);
+
+        assert_eq!(result, Err(expected));
+        assert_eq!(rng.draws(), 0);
     }
 }
