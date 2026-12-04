@@ -850,15 +850,8 @@ impl Battle {
         });
     }
 
-    /// Whether a landed Overheat or Psycho Boost finds the user's Special
-    /// Attack already at the minimum stage. `BattleScript_SAtkDown2` passes
-    /// `STAT_CHANGE_ALLOW_PTR`, and `B_MSG_STAT_WONT_DECREASE` equals
-    /// `B_MSG_STAT_WONT_INCREASE`, so `ChangeStatBuffs` marks the move
-    /// `MOVE_RESULT_MISSED` (`battle_script_commands.c:7091`-`:7092`;
-    /// `include/constants/battle_string_ids.h:397,405`). That suppresses the
-    /// target's defrost, its contact abilities and its landed-move record
-    /// (`:4257`-`:4262`, `:4419`-`:4433`; `battle_util.c:2753`), all of which
-    /// run after the drop, so the answer is read before the stages move.
+    /// Whether a landed Overheat or Psycho Boost finds the user's Special Attack at the minimum
+    /// stage, which upstream marks as a miss (`battle_script_commands.c:7091`-`:7092`).
     fn user_drop_is_floored(
         &self,
         attacker_is_player: bool,
