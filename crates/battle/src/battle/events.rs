@@ -440,6 +440,24 @@ pub enum BattleEvent {
         /// The requested drop, which may exceed the actual clamped change.
         magnitude: u8,
     },
+    /// A move lowered its own user's stat stage, as Overheat and Psycho Boost
+    /// do with `BattleScript_SAtkDown2` (`data/battle_scripts_1.s:3698`-`:3707`).
+    ///
+    /// Distinct from [`BattleEvent::StatFell`], which names the move's
+    /// target. A user already at its minimum stage reports nothing, because
+    /// the script skips its message there.
+    UserStatFell {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that lowered the stat.
+        move_id: MoveId,
+        /// The user's affected stat.
+        stat: ChangedStat,
+        /// The user's resulting stage.
+        new_stage: StatStage,
+        /// The requested drop, which may exceed the actual clamped change.
+        magnitude: u8,
+    },
     /// A move could not lower a target stat already at its minimum stage.
     StatWontGoLower {
         /// Whether the player used the move.
