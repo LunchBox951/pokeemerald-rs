@@ -33182,6 +33182,12 @@
           "spec": "S-5",
           "status": "stubbed"
         },
+        "TryUpdateRusturfTunnelState": {
+          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
+          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "UsedPokemonCenterWarp": {
           "reason": "Rewritten as used_pokemon_center_warp (field_specials.c:2008-2043): a pure predicate over the last-used warp's map id against upstream's 18-member Pokemon Center, Pokemon League and Union Room set; the list terminator is not a member. The caller must supply the map of gLastUsedWarp; this slice records no warp, heals nothing and reads no save state.",
           "rust_target": "crates/engine/src/overworld/last_warp.rs",
@@ -33199,12 +33205,6 @@
           "rust_target": "crates/assets/src/petalburg_gym_door_frames.rs",
           "spec": "S-4",
           "status": "ported"
-        },
-        "TryUpdateRusturfTunnelState": {
-          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
-          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
-          "spec": "S-5",
-          "status": "rewritten"
         }
       },
       "category": "code.source",
@@ -36357,6 +36357,32 @@
       "status": "pending"
     },
     "src/time_events.c": {
+      "artifacts": {
+        "GetMirageRnd": {
+          "reason": "src/time_events.c:12-17 GetMirageRnd, re-expressed as mirage_rnd: reads VAR_MIRAGE_RND_H (0x4024) and VAR_MIRAGE_RND_L (0x4025) through EventData::var_get and joins them high half first into a u32. Pinned by the round-trip unit tests.",
+          "rust_target": "crates/engine/src/mirage_island.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "IsMirageIslandPresent": {
+          "reason": "src/time_events.c:42-52 IsMirageIslandPresent, re-expressed as is_mirage_island_present: true when any of the first six party slots has a nonzero species and a personality whose low 16 bits equal the high 16 bits of the daily value; fainted and Egg entries are not excluded. Takes the daily value and decoded (species, personality) slots, so reading the party and the script special binding stay with callers. Pinned for 0x12345678 against personalities 0xABCD1234 (match) and 0x1234ABCD (no match), empty slots, an Egg, and the sixth slot.",
+          "rust_target": "crates/engine/src/mirage_island.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "SetMirageRnd": {
+          "reason": "src/time_events.c:19-23 SetMirageRnd, re-expressed as set_mirage_rnd: writes the high 16 bits to VAR_MIRAGE_RND_H (0x4024) and the low 16 to VAR_MIRAGE_RND_L (0x4025) through EventData::var_set. Pinned by the round-trip and untouched-state unit tests.",
+          "rust_target": "crates/engine/src/mirage_island.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "UpdateMirageRnd": {
+          "reason": "src/time_events.c:31-40 UpdateMirageRnd, re-expressed as update_mirage_rnd: steps the stored value once per day with ISO_RANDOMIZE2 (random.h:17; multiplier 1103515245, increment 12345, wrapping at 32 bits; engine::rng::iso_randomize2), not the global RNG step, and writes it back; zero days is a read-and-store of the same value. Pinned for seed 0 after 0-3 days and seed 0xFFFFFFFF after one day. Not modelled: the clock policy and the daily orchestration that supplies the day count.",
+          "rust_target": "crates/engine/src/mirage_island.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
