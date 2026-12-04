@@ -1952,7 +1952,9 @@ impl Battle {
                 by_player: player_is_attacker,
                 move_id,
             });
-            self.record_cancelled_move(player_is_attacker, move_id)?;
+            // The block sets no no-effect flag, so the move-end write follows
+            // `HITMARKER_OBEYS` alone: a disobedient alternate move records itself.
+            self.record_soundproof_block(player_is_attacker, move_id, obeys)?;
             return Ok(());
         }
         match self.spend_pp_or_abort(player_is_attacker, move_id, slot, obeys, rng, events)? {

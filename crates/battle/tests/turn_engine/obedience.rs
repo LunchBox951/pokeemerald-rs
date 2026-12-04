@@ -873,3 +873,97 @@ fn a_disobedient_rollout_keeps_the_selected_slots_priority_while_locked() {
         "one gate draw"
     );
 }
+
+/// A level-20 Voltorb (Soundproof) outruns the level-20 Gastly, so the
+/// enemy's own action-finished clear of its landed-move entry happens
+/// before the player's move-end write onto it.
+fn soundproof_enemy_turn(
+    player: battle::BattlePokemon,
+    obedience: Option<PlayerObedience>,
+    player_script: &[u16],
+) -> (Battle, Vec<BattleEvent>) {
+    let dex = Dex::new();
+    let enemy = max_iv_mon(&dex, 100, 20, vec![TACKLE]).with_ability_slot(0);
+    assert_eq!(enemy.ability(), assets::AbilityId::SOUNDPROOF);
+    // Two turn-number draws, the enemy's selection and its Tackle's
+    // accuracy, crit and damage draws, then the player's script.
+    let mut values = vec![0; 7];
+    values.extend_from_slice(player_script);
+    values.extend([0; 32]);
+    let mut rng = SequenceRng::new(values);
+    let battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = match obedience {
+        Some(obedience) => battle.with_player_obedience(obedience),
+        None => battle,
+    };
+    let events = battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+    (battle, events)
+}
+
+/// `HITMARKER_OBEYS` is set by `DISOBEDIENCE_OTHER` before
+/// `jumptocalledmove` (`battle_script_commands.c:951`-`:953`), and the
+/// Soundproof block of the re-entered `attackcanceler` sets no
+/// `gMoveResultFlags`, so `MOVEEND_UPDATE_LAST_MOVES` takes its obeying
+/// branch and records the alternate Growl as the target's last landed move
+/// (`battle_script_commands.c:4419`-`:4427`).
+#[test]
+fn a_soundproof_blocked_alternate_move_keeps_the_obeys_marker() {
+    let dex = Dex::new();
+    let player = max_iv_mon(&dex, GASTLY, 20, vec![TACKLE, MoveId::GROWL])
+        .with_original_trainer_id(OTHER_ID);
+    // A=255 disobeys, B=0 picks the alternate branch; slot draws (% 4) 0
+    // then 1 settle on Growl, target draws (% 2) 0 then 1 on the foe.
+    let (battle, events) = soundproof_enemy_turn(player, Some(no_badges()), &[255, 0, 0, 1, 0, 1]);
+    let ignored = events
+        .iter()
+        .position(|event| *event == BattleEvent::IgnoredOrders)
+        .unwrap_or_else(|| panic!("fixture never ignored orders: {events:?}"));
+    assert_eq!(
+        events[ignored..],
+        [
+            BattleEvent::IgnoredOrders,
+            BattleEvent::UsedMove {
+                by_player: true,
+                move_id: MoveId::GROWL,
+            },
+            BattleEvent::SoundproofProtected {
+                by_player: true,
+                move_id: MoveId::GROWL,
+            },
+        ],
+        "{events:?}"
+    );
+    let enemy = battle.battler_state(BattlerSide::Enemy);
+    assert_eq!(
+        enemy.last_landed_move(),
+        battle::battle::LastLandedMove::Move(MoveId::GROWL),
+        "an obeying alternate blocked by Soundproof records the move, not MOVE_UNAVAILABLE"
+    );
+    assert_eq!(enemy.last_hitter(), Some(BattlerSide::Player));
+}
+
+/// The ordinary case beside it: a chosen Growl stopped by Soundproof
+/// (`battle_script_commands.c:932`-`:933`) never reaches the line that sets
+/// `HITMARKER_OBEYS` (`:960`), so `MOVEEND_UPDATE_LAST_MOVES` takes its
+/// other branch and writes `MOVE_UNAVAILABLE` (`:4433`).
+#[test]
+fn a_soundproof_blocked_chosen_move_still_records_the_unavailable_marker() {
+    let dex = Dex::new();
+    let player = max_iv_mon(&dex, GASTLY, 20, vec![MoveId::GROWL]);
+    let (battle, events) = soundproof_enemy_turn(player, None, &[]);
+    assert!(
+        events.contains(&BattleEvent::SoundproofProtected {
+            by_player: true,
+            move_id: MoveId::GROWL,
+        }),
+        "{events:?}"
+    );
+    let enemy = battle.battler_state(BattlerSide::Enemy);
+    assert_eq!(
+        enemy.last_landed_move(),
+        battle::battle::LastLandedMove::Unavailable
+    );
+    assert_eq!(enemy.last_hitter(), Some(BattlerSide::Player));
+}
