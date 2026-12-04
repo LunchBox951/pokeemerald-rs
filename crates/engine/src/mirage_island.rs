@@ -49,8 +49,9 @@ pub fn mirage_rnd(data: &EventData) -> Result<u32, EventDataError> {
 ///
 /// Returns the [`EventDataError`] of a failed variable write.
 pub fn set_mirage_rnd(data: &mut EventData, rnd: u32) -> Result<(), EventDataError> {
-    data.var_set(VAR_MIRAGE_RND_H, (rnd >> 16) as u16)?;
-    data.var_set(VAR_MIRAGE_RND_L, rnd as u16)
+    let [h0, h1, l0, l1] = rnd.to_be_bytes();
+    data.var_set(VAR_MIRAGE_RND_H, u16::from_be_bytes([h0, h1]))?;
+    data.var_set(VAR_MIRAGE_RND_L, u16::from_be_bytes([l0, l1]))
 }
 
 /// Advances the stored daily value by `days` steps (`UpdateMirageRnd`). Zero
@@ -173,7 +174,7 @@ mod tests {
 
         assert_eq!(data.flag_bytes(), before.flag_bytes());
         for (index, (after, prior)) in data.vars_raw().iter().zip(before.vars_raw()).enumerate() {
-            let id = 0x4000 + index as u16;
+            let id = 0x4000 + u16::try_from(index).unwrap();
             if id == VAR_MIRAGE_RND_H || id == VAR_MIRAGE_RND_L {
                 continue;
             }
