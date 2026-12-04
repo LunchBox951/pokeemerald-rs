@@ -537,3 +537,57 @@ fn serene_grace_shed_skin_fixture_first_turn_draws_an_exact_script() {
     );
     assert_eq!(battle.player().status1(), Status1::Healthy);
 }
+
+/// A guaranteed escape ends the turn before the enemy acts, so `Run` skips the
+/// pre-turn re-screen even though the cure left Flame Wheel's burn refused.
+#[test]
+fn a_guaranteed_run_bypasses_a_failing_serene_grace_burn_rescreen() {
+    let dex = Dex::new();
+    let mut player = max_iv_mon(&dex, DRATINI, 10, vec![TACKLE]);
+    player.set_status1(Status1::Poisoned);
+    let enemy = max_iv_mon(&dex, DUNSPARCE, 10, vec![MoveId::FLAME_WHEEL]);
+    assert!(player.stats().speed >= enemy.stats().speed);
+    let mut rng = SequenceRng::new([48u16; 256]);
+    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+    assert_eq!(battle.player().status1(), Status1::Healthy);
+    let ran = battle.take_turn(PlayerAction::Run, &mut rng);
+    assert!(ran.is_ok(), "a guaranteed escape is refused: {ran:?}");
+    assert_eq!(battle.outcome(), Some(BattleOutcome::PlayerRan));
+}
+
+/// A run that can fail lets the enemy act, so it is still re-screened and the
+/// refused Flame Wheel burn rejects the turn before any draw.
+#[test]
+fn a_run_that_can_fail_still_rescreens_a_serene_grace_burn() {
+    let dex = Dex::new();
+    let mut player = max_iv_mon(&dex, DRATINI, 10, vec![TACKLE]);
+    player.set_status1(Status1::Poisoned);
+    let mut enemy = max_iv_mon(&dex, DUNSPARCE, 10, vec![MoveId::FLAME_WHEEL]);
+    while enemy.stats().speed <= player.stats().speed {
+        enemy = max_iv_mon(
+            &dex,
+            DUNSPARCE,
+            enemy.level() + 5,
+            vec![MoveId::FLAME_WHEEL],
+        );
+    }
+    let mut rng = SequenceRng::new([48u16; 256]);
+    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+    assert_eq!(battle.player().status1(), Status1::Healthy);
+    let draws = rng.draws();
+    let err = battle
+        .take_turn(PlayerAction::Run, &mut rng)
+        .expect_err("a run that can fail must still be re-screened");
+    assert_eq!(rng.draws(), draws);
+    assert_eq!(
+        err.error(),
+        BattleError::UnportedAbilityInteraction(assets::AbilityId::SERENE_GRACE)
+    );
+    assert!(err.events().is_empty());
+}
