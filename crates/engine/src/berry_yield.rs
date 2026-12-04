@@ -15,7 +15,9 @@ use crate::rng::RandomSource;
 
 /// Number of growth stages that can be watered
 /// (`pokeemerald/include/constants/berry.h:33`).
-pub const NUM_WATER_STAGES: usize = 4;
+pub const NUM_WATER_STAGES: usize = WATER_STAGES_PER_BERRY as usize;
+
+const WATER_STAGES_PER_BERRY: u8 = 4;
 
 /// Counts how many of the four stage flags are set, each flag once and in any
 /// order (`pokeemerald/src/berry.c:1187-1199`).
@@ -51,7 +53,7 @@ fn yield_for_water_count(max: u8, min: u8, water: u8, rng: &mut impl RandomSourc
     if water == 0 {
         return min;
     }
-    let stages = NUM_WATER_STAGES as u32;
+    let stages = u32::from(WATER_STAGES_PER_BERRY);
     let spread = u32::from(max - min);
     let window_start = spread * u32::from(water - 1);
     let point = window_start + u32::from(rng.next_u16()) % (spread + 1);
@@ -59,7 +61,7 @@ fn yield_for_water_count(max: u8, min: u8, water: u8, rng: &mut impl RandomSourc
     if point % stages >= stages / 2 {
         extra += 1;
     }
-    (extra + u32::from(min)) as u8
+    u8::try_from(extra + u32::from(min)).unwrap_or(u8::MAX)
 }
 
 #[cfg(test)]
@@ -157,7 +159,11 @@ mod tests {
         for mask in 1u8..16 {
             let mut rng = ScriptedRng::new(&[1]);
             let got = calculate_berry_yield(cheri, flags(mask), &mut rng);
-            let want = if mask.count_ones() == 1 { 2 } else { 3 };
+            let want = if watered_stage_count(flags(mask)) == 1 {
+                2
+            } else {
+                3
+            };
             assert_eq!(got, want, "mask {mask:04b}");
             assert_eq!(rng.index, 1);
         }
