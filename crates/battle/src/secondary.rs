@@ -14,7 +14,8 @@
 //! and a direct call still fails closed after consuming exactly the draw
 //! Emerald consumes.
 //!
-//! [`EFFECT_POISON_HIT`] (`battle_script_commands.c:2299-2340`),
+//! [`EFFECT_POISON_HIT`] and [`MoveEffect::POISON_TAIL`]
+//! (`battle_script_commands.c:2299-2340`),
 //! [`EFFECT_CONFUSE_HIT`] (the `status2` `MOVE_EFFECT_CONFUSION` case,
 //! `:2528-2544`), [`EFFECT_SPEED_DOWN_HIT`] (the `MOVE_EFFECT_SPD_MINUS_1`
 //! case, `:2666-2683`), [`EFFECT_ACCURACY_DOWN_HIT`] (its
@@ -158,11 +159,16 @@ pub fn is_secondary_effect(effect: MoveEffect) -> bool {
     trampoline_for_effect(effect).is_some()
 }
 
-/// Returns whether `effect` is [`EFFECT_POISON_HIT`], one of the two
-/// [`SECONDARY_TRAMPOLINES`] entries [`spend_effect_chance_draw`] resolves.
+/// Returns whether `effect` is [`EFFECT_POISON_HIT`] or
+/// [`MoveEffect::POISON_TAIL`], the [`SECONDARY_TRAMPOLINES`] entries
+/// [`spend_effect_chance_draw`] resolves as `MOVE_EFFECT_POISON`.
+///
+/// Both use `BattleScript_EffectPoisonHit`
+/// (`data/battle_scripts_1.s:23`, `:230`, `:319-321`). Poison Tail keeps its own
+/// effect, which `crate::critical` reads for its extra critical stage.
 #[must_use]
 pub fn is_poison_hit_effect(effect: MoveEffect) -> bool {
-    effect == EFFECT_POISON_HIT
+    effect == EFFECT_POISON_HIT || effect == MoveEffect::POISON_TAIL
 }
 
 /// Returns whether `effect` is `EFFECT_RECOIL`, the [`SECONDARY_TRAMPOLINES`]
@@ -172,7 +178,7 @@ pub fn is_recoil_effect(effect: MoveEffect) -> bool {
     effect == MoveEffect::RECOIL
 }
 
-/// Returns whether `effect` is [`EFFECT_CONFUSE_HIT`], the other
+/// Returns whether `effect` is [`EFFECT_CONFUSE_HIT`], a
 /// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves.
 #[must_use]
 pub fn is_confuse_hit_effect(effect: MoveEffect) -> bool {
@@ -337,7 +343,7 @@ pub fn is_accuracy_down_hit_effect(effect: MoveEffect) -> bool {
     effect == EFFECT_ACCURACY_DOWN_HIT
 }
 
-/// Returns whether `effect` is [`EFFECT_THAW_HIT`], the fifth
+/// Returns whether `effect` is [`EFFECT_THAW_HIT`], a
 /// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves.
 /// `EFFECT_BURN_HIT` and Blaze Kick share its symbolic `MOVE_EFFECT_BURN`
 /// byte but stay unported.
@@ -366,6 +372,22 @@ fn burn_could_ever_land(defender: &BattlePokemon) -> bool {
     !defender.types().contains(&Type::Fire)
         && defender.ability() != AbilityId::WATER_VEIL
         && defender.ability() != AbilityId::SHIELD_DUST
+}
+
+/// Whether a defender's current primary status, read at an admission
+/// checkpoint, can clear on the defender's own action before the attacker's
+/// move executes: a sleeper can wake and a frozen defender thaw, and any other
+/// primary status is cured by a Refresh-effect move it knows
+/// (`battle_script_commands.c:9119-9133`). Move order is not decided at the
+/// checkpoint, so a slower defender's Refresh counts too.
+fn defender_status_may_clear(dex: &Dex, defender: &BattlePokemon) -> bool {
+    let status = defender.status1();
+    status.is_asleep()
+        || status.is_frozen()
+        || defender.moves().iter().any(|slot| {
+            dex.move_data(slot.move_id)
+                .is_ok_and(|mv| mv.effect == MoveEffect::REFRESH)
+        })
 }
 
 /// Whether the defender's primary status, as read at an admission checkpoint,
@@ -418,8 +440,10 @@ fn poison_can_land(move_type: Type, defender: &BattlePokemon) -> bool {
 /// ([`crate::status1::tick_sleep`], including Early Bird's two-turn
 /// decrement) before this attacker's move executes, and a frozen defender can
 /// thaw on its own canceller draw ([`crate::status1::draw_freeze_canceller`])
-/// the same way. Only a sleeper's or a frozen defender's status is skipped
-/// here, because no other primary status can clear mid-turn.
+/// the same way. A burned, paralysed or poisoned defender that knows a
+/// Refresh-effect move can cure itself on its own earlier action
+/// (`Cmd_cureifburnedparalyzedorpoisoned`, `battle_script_commands.c:9119-9133`),
+/// so [`defender_status_may_clear`] skips its status too.
 #[must_use]
 fn poison_can_land_ignoring_status(move_type: Type, defender: &BattlePokemon) -> bool {
     let types = defender.types();
@@ -542,7 +566,8 @@ fn confuse_hit_could_ever_land(defender: &BattlePokemon) -> bool {
     defender.ability() != AbilityId::OWN_TEMPO && defender.ability() != AbilityId::SHIELD_DUST
 }
 
-/// Rejects an [`EFFECT_POISON_HIT`] move when landing the status would
+/// Rejects an [`EFFECT_POISON_HIT`] or [`MoveEffect::POISON_TAIL`] move when
+/// landing the status would
 /// activate an unsupported ability interaction.
 ///
 /// A no-op whenever the poison guards already refuse the target. Upstream's
@@ -604,8 +629,7 @@ pub fn ensure_admissible(
             .move_type
             .battle_type()
             .ok_or(BattleError::UnsupportedMoveType(move_id))?;
-        let status_can_clear = defender.status1().is_asleep() || defender.status1().is_frozen();
-        let could_land = if status_can_clear {
+        let could_land = if defender_status_may_clear(dex, defender) {
             poison_can_land_ignoring_status(move_type, defender)
         } else {
             poison_can_land(move_type, defender)
@@ -786,15 +810,16 @@ impl SecondaryApplication {
 ///
 /// Returns [`BattleError::UnknownMove`] before drawing when `move_id` is not
 /// in `dex`. Returns [`BattleError::UnportedSecondaryEffect`] when a modeled
-/// trampoline effect other than [`EFFECT_POISON_HIT`], [`EFFECT_CONFUSE_HIT`],
+/// trampoline effect other than [`EFFECT_POISON_HIT`], [`MoveEffect::POISON_TAIL`],
+/// [`EFFECT_CONFUSE_HIT`],
 /// [`EFFECT_SPEED_DOWN_HIT`], [`EFFECT_ACCURACY_DOWN_HIT`],
 /// [`EFFECT_ATTACK_DOWN_HIT`], [`EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
 /// [`EFFECT_DEFENSE_DOWN_HIT`], [`EFFECT_DEFENSE_UP_HIT`], [`EFFECT_THAW_HIT`],
 /// [`MoveEffect::FLINCH_HIT`], [`MoveEffect::FLINCH_MINIMIZE_HIT`],
 /// `EFFECT_RECOIL` or [`MoveEffect::OVERHEAT`], or
 /// Struggle's certain recoil effect, would apply,
-/// or [`BattleError::UnsupportedMoveType`] for an [`EFFECT_POISON_HIT`] move
-/// whose type cannot participate in battle calculations; either way, any
+/// or [`BattleError::UnsupportedMoveType`] for an [`EFFECT_POISON_HIT`] or
+/// [`MoveEffect::POISON_TAIL`] move whose type cannot participate in battle calculations; either way, any
 /// required chance draw has already been consumed.
 pub fn spend_effect_chance_draw(
     dex: &Dex,

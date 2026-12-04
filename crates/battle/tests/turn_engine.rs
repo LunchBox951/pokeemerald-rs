@@ -80,6 +80,8 @@ mod poison_status_stats;
 mod poison_support;
 #[path = "turn_engine/poison_synchronize.rs"]
 mod poison_synchronize;
+#[path = "turn_engine/poison_tail.rs"]
+mod poison_tail;
 #[path = "turn_engine/poison_trainer_aftermath.rs"]
 mod poison_trainer_aftermath;
 #[path = "turn_engine/pressure.rs"]

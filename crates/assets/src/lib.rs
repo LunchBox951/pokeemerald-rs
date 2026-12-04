@@ -10,7 +10,8 @@
 //! level-up learnsets (see [`level_up_learnsets`]), the per-species
 //! egg-move lists (see [`egg_moves`]), the enemy battler elevation table (see
 //! [`enemy_elevation`]), the Battle Arena per-move mind ratings (see
-//! [`arena_mind_ratings`]), the Battle Frontier held-item index lookup (see
+//! [`arena_mind_ratings`]), the Battle Arena prize-item pools (see
+//! [`battle_arena_prizes`]), the Battle Frontier held-item index lookup (see
 //! [`frontier_held_items`]), the species/move/ability display text
 //! (see [`species_names`], [`move_names`], [`abilities`]), the Trainer and
 //! Greetings Easy Chat vocabulary groups (see [`easy_chat`]), the experience
@@ -37,6 +38,7 @@
 //! offers with their mail messages (see [`ingame_trades`]), and the Lilycove
 //! Lady quiz, favor, and contest data (see [`lilycove_lady`]), the Frontier
 //! Brain appearance thresholds (see [`frontier_brain_thresholds`]), and the
+//! Battle Frontier banned-species list (see [`frontier_banned_species`]), the
 //! Battle Pyramid wild Pokémon rosters (see [`battle_pyramid_wild_mons`]), and the Petalburg Gym
 //! sliding-door frame metatiles and delays (see [`petalburg_gym_door_frames`]);
 //! more data follows as the crate fills out.
@@ -65,6 +67,7 @@ pub mod arena_mind_ratings;
 pub mod audio;
 pub mod bard_events;
 pub mod battle_anim;
+pub mod battle_arena_prizes;
 pub mod battle_factory_styles;
 pub mod battle_moves;
 pub mod battle_palace;
@@ -86,6 +89,7 @@ pub mod evolution;
 pub mod experience;
 pub mod facility_classes;
 pub mod fonts;
+pub mod frontier_banned_species;
 pub mod frontier_brain_thresholds;
 pub mod frontier_exchange_corner;
 pub mod frontier_held_items;
@@ -184,6 +188,9 @@ pub use fonts::{
     OwnedGlyphSources, GLYPH_COLUMNS, GLYPH_COUNT, GLYPH_PIXELS, GLYPH_ROWS, GLYPH_SIZE,
     SHEET_HEIGHT, SHEET_WIDTH,
 };
+pub use frontier_banned_species::{
+    is_frontier_banned, FRONTIER_BANNED_SPECIES, FRONTIER_BANNED_SPECIES_COUNT,
+};
 pub use frontier_brain_thresholds::{
     frontier_brain_thresholds, FrontierBrainThresholds, FrontierBrainThresholdsError,
     FRONTIER_FACILITY_COUNT,
@@ -236,18 +243,20 @@ pub use battle_anim::{
     AnimCommand, AnimSymbol, AnimationSelector, AnimationTable, BattleAnimationCatalog,
     BattleAnimationError, BattleAnimationProgram, EffectSpriteId, PanSweep, ProgramId,
 };
+pub use battle_arena_prizes::{prize_items, ArenaPrizePool};
 pub use items::{
     BattleUsage, HoldEffect, ItemData, ItemDisplayData, ItemDisplayTable, ItemTable, ItemType,
     Pocket, ITEMS_COUNT,
 };
 pub use move_names::MoveNames;
 pub use pack::{
-    AssetPack, BagAssets, BattlerDirection, BattlerHandle, BirchSpeechHandle, EntryKind,
+    AssetPack, BagAssets, BattlerDirection, BattlerHandle, BirchSpeechHandle, DoorAnimationHandle,
+    DoorAnimationRecord, DoorAnimationTable, DoorSize, DoorSound, DoorTableError, EntryKind,
     EvolutionSceneHandle, ImageRef, PackError, PaletteRef, PaletteVariant, PalettedImage,
     PartyMenuBackground, PartyMenuButton, PartyMenuHandle, PartyMenuSlot, PcWallpaperHandle,
     PcWallpaperId, PcWallpaperTile, PokeBallHandle, PokedexGraphicsHandle, StarterChooserHandle,
     StarterPreviewHandle, StarterSpecies, TextPrinterDownArrow, TilesetHandle,
-    TrainerBattlerHandle, TrainerPicHandle, WallClockHandle,
+    TrainerBattlerHandle, TrainerPicHandle, WallClockHandle, DOOR_PALETTE_SLOTS,
 };
 pub use pack::{
     SightTrainerIntroSpeechTable, SIGHT_TRAINER_INTRO_COUNT, SIGHT_TRAINER_INTRO_SCRIPTS,
