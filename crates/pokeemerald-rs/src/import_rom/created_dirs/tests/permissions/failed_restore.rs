@@ -43,11 +43,19 @@ fn fail_restore_of(
         Ok((held, None))
     } else {
         rustix::thread::set_capabilities(None, bound_by_modes).unwrap();
-        // SAFETY: only this thread's table is unshared, and no descriptor
-        // crosses threads after it: the caller runs creation and rollback
-        // here and returns nothing that holds one. The leader's copies of
-        // what was open before stay open, unowned, until this child
-        // process exits.
+        // SAFETY: no safe form exists. `std` has no `unshare(2)`; rustix
+        // offers it only as `unshare_unsafe`, because `CLONE_FILES` can leave
+        // one thread unable to use descriptors another created. Its
+        // deprecated safe `unshare` is that same call, unsound by rustix's
+        // own account. A test seam in its place (`procfs_unavailable`, as
+        // `owner_access_restore` uses) would only simulate the failure this
+        // test exists to meet for real: the real `/proc/self/fd` route run
+        // against a table that lacks the descriptor.
+        // It is sound because only this thread's table is unshared, and no
+        // descriptor crosses threads after it: the caller runs creation and
+        // rollback here and returns nothing that holds one. The leader's
+        // copies of what was open before stay open, unowned, until this
+        // child process exits.
         unsafe { rustix::thread::unshare_unsafe(UnshareFlags::FILES) }?;
         Ok((held, Some(readable_open_refused::refuse())))
     }

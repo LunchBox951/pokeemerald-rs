@@ -409,32 +409,98 @@ pub(super) fn set_held_directory_mode(
     }
 }
 
+/// Test seam state: the set of threads a seam is switched on for, in a safe
+/// `Mutex`. A `thread_local!` would do the same, but its expansion carries
+/// `unsafe` blocks this crate does not author and cannot review; keyed by
+/// [`std::thread::ThreadId`], a seam on one test thread is invisible to
+/// every other, as before.
+#[cfg(all(test, unix))]
+pub(super) struct ThreadFlag(std::sync::Mutex<Vec<std::thread::ThreadId>>);
+
+#[cfg(all(test, unix))]
+impl ThreadFlag {
+    const fn new() -> Self {
+        Self(std::sync::Mutex::new(Vec::new()))
+    }
+
+    fn threads(&self) -> std::sync::MutexGuard<'_, Vec<std::thread::ThreadId>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Whether the seam is on for the calling thread.
+    pub(super) fn get(&self) -> bool {
+        self.threads().contains(&std::thread::current().id())
+    }
+
+    /// Switches the seam on or off for the calling thread alone.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    pub(super) fn set(&self, on: bool) {
+        let id = std::thread::current().id();
+        let mut threads = self.threads();
+        threads.retain(|&thread| thread != id);
+        if on {
+            threads.push(id);
+        }
+    }
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "android")))]
+mod thread_flag_tests {
+    use super::ThreadFlag;
+
+    #[test]
+    fn a_flag_set_on_one_thread_is_clear_on_every_other_and_clears_on_reset() {
+        let flag = ThreadFlag::new();
+        assert!(!flag.get());
+        flag.set(true);
+        assert!(flag.get());
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    assert!(!flag.get(), "another thread saw this thread's seam");
+                    flag.set(true);
+                    flag.set(false);
+                    assert!(!flag.get());
+                })
+                .join()
+                .unwrap();
+        });
+        assert!(
+            flag.get(),
+            "another thread's reset cleared this thread's seam"
+        );
+        flag.set(true);
+        flag.set(false);
+        assert!(!flag.get());
+    }
+}
+
 /// Test seam: makes [`set_held_directory_mode`]'s `/proc/self/fd` route
 /// fail on this thread, as it does where procfs is not mounted.
 #[cfg(all(test, any(target_os = "linux", target_os = "android")))]
 pub(super) mod procfs_unavailable {
-    use std::cell::Cell;
+    use super::ThreadFlag;
 
-    thread_local! {
-        static UNAVAILABLE: Cell<bool> = const { Cell::new(false) };
-    }
+    static UNAVAILABLE: ThreadFlag = ThreadFlag::new();
 
     pub(super) fn get() -> bool {
-        UNAVAILABLE.with(Cell::get)
+        UNAVAILABLE.get()
     }
 
     /// Holds the route unavailable until dropped.
     pub(in crate::import_rom) struct Guard(());
 
     pub(in crate::import_rom) fn make_unavailable() -> Guard {
-        UNAVAILABLE.with(|flag| flag.set(true));
+        UNAVAILABLE.set(true);
         Guard(())
     }
 
     #[cfg(target_os = "linux")]
     impl Drop for Guard {
         fn drop(&mut self) {
-            UNAVAILABLE.with(|flag| flag.set(false));
+            UNAVAILABLE.set(false);
         }
     }
 }
@@ -497,14 +563,12 @@ pub(super) fn open_readable_created_at(
 /// whose read bit the runner still holds.
 #[cfg(all(test, unix))]
 pub(super) mod readable_open_refused {
-    use std::cell::Cell;
+    use super::ThreadFlag;
 
-    thread_local! {
-        static REFUSED: Cell<bool> = const { Cell::new(false) };
-    }
+    static REFUSED: ThreadFlag = ThreadFlag::new();
 
     pub(super) fn get() -> bool {
-        REFUSED.with(Cell::get)
+        REFUSED.get()
     }
 
     /// Holds the open refused until dropped.
@@ -513,14 +577,14 @@ pub(super) mod readable_open_refused {
 
     #[cfg(target_os = "linux")]
     pub(in crate::import_rom) fn refuse() -> Guard {
-        REFUSED.with(|flag| flag.set(true));
+        REFUSED.set(true);
         Guard(())
     }
 
     #[cfg(target_os = "linux")]
     impl Drop for Guard {
         fn drop(&mut self) {
-            REFUSED.with(|flag| flag.set(false));
+            REFUSED.set(false);
         }
     }
 }
