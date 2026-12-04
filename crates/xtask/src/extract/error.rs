@@ -278,6 +278,24 @@ pub enum ExtractError {
         /// What differs from the expected shape.
         detail: String,
     },
+    /// A tileset animation frame does not cover the tile count its animation
+    /// region needs, which the overworld loader requires of the packed frame.
+    TilesetAnimationFrameSize {
+        /// Source path of the frame.
+        path: PathBuf,
+        /// Tileset the animation belongs to.
+        tileset: &'static str,
+        /// Animation region name.
+        region: &'static str,
+        /// Frame number within the region.
+        frame: u32,
+        /// Tiles the region's range holds.
+        expected_tiles: u32,
+        /// Frame width in pixels.
+        width: u32,
+        /// Frame height in pixels.
+        height: u32,
+    },
     /// A battle-message source does not parse as the pinned upstream shape.
     BattleMessageSource {
         /// Source path.
@@ -617,6 +635,21 @@ impl fmt::Display for ExtractError {
             Self::TilesetAssetMismatch { path, detail } => {
                 write!(f, "tileset asset `{}` {detail}", path.display())
             }
+            Self::TilesetAnimationFrameSize {
+                path,
+                tileset,
+                region,
+                frame,
+                expected_tiles,
+                width,
+                height,
+            } => write!(
+                f,
+                "tileset `{tileset}` animation `{region}` frame {frame} (`{}`) is {width}x{height} pixels \
+                 ({} whole 8x8 tiles), but the region needs {expected_tiles} tiles",
+                path.display(),
+                u64::from(width / 8) * u64::from(height / 8)
+            ),
             Self::BattleMessageSource { path, line, detail } => {
                 write!(f, "battle-message source `{}` line {line}: {detail}", path.display())
             }
