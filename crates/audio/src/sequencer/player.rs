@@ -1,0 +1,250 @@
+//! One music player's song state, advanced against a mixer it does not own.
+//!
+//! A [`Player`] is upstream's `MusicPlayerInfo` and its tracks: tempo
+//! accumulator, per-track state, fade latch and pause status. The mixer is the
+//! shared sound engine every player allocates from and that mixes once per
+//! frame (`m4a_1.s:20-62`), so every operation that touches voices takes it
+//! as an argument. [`Sequencer`] pairs one player with its own mixer;
+//! [`MultiSequencer`](super::MultiSequencer) pairs several with one.
+
+use super::{
+    BurstProbe, MemAccArea, Mixer, Sequencer, Song, TempoControl, TrackState, TEMPO_UNIT,
+    TRACK_VOLUME_SCALE,
+};
+use crate::mixer::{TrackKey, TrackOwner};
+
+/// Song and track state of one player.
+///
+/// Fields are visible to the `sequencer` module and its test modules only;
+/// the type is never named outside this crate.
+#[derive(Debug)]
+pub struct Player {
+    /// The key namespace this player's tracks use in a shared mixer.
+    pub(super) owner: TrackOwner,
+    pub(super) song: Song,
+    pub(super) tracks: Vec<TrackState>,
+    pub(super) bursts: Vec<BurstProbe>,
+    /// Base tempo, player multiplier and the effective tempo that drives the
+    /// tick accumulator.
+    pub(super) tempo: TempoControl,
+    /// The tick accumulator (`tempoC`). It is wider than upstream's 16 bits
+    /// so a frame's addition of any 16-bit effective tempo cannot overflow.
+    pub(super) tempo_c: u32,
+    pub(super) mem_acc: MemAccArea,
+    pub(super) paused: bool,
+    /// The track whose zero-wait run yielded mid-tick. That logical tick is
+    /// unfinished: the next frame resumes it at this track before anything
+    /// else (`MPlayMain` walks every track within one tick,
+    /// `m4a_1.s:1173`-`:1355`).
+    pub(super) suspended_tick: Option<usize>,
+    /// A fade step handed to a frame whose tick was suspended. `FadeOutBody`
+    /// runs only when the next `MPlayMain` begins (`m4a_1.s:1152`-`:1169`),
+    /// after `SoundMain` has mixed the completed tick (`m4a_1.s:51`-`:62`),
+    /// so the step waits for the yielded frame's ticks, propagation and mix
+    /// to complete and `render_completed_frame` applies it then, through
+    /// either render path; a later step replaces it.
+    pub(super) pending_fade: Option<u8>,
+}
+
+impl Player {
+    pub(super) fn new(song: Song, owner: TrackOwner) -> Self {
+        let tracks = (0..song.track_count()).map(|_| TrackState::new()).collect();
+        let bursts = (0..song.track_count()).map(|_| BurstProbe::new()).collect();
+        let tempo = TempoControl::new(song.initial_tempo());
+        Self {
+            owner,
+            song,
+            tracks,
+            bursts,
+            tempo,
+            tempo_c: 0,
+            mem_acc: MemAccArea::default(),
+            paused: false,
+            suspended_tick: None,
+            pending_fade: None,
+        }
+    }
+
+    fn key(&self, track_id: usize) -> TrackKey {
+        TrackKey::new(self.owner, track_id)
+    }
+
+    /// Whether every track has ended.
+    pub(super) fn tracks_ended(&self) -> bool {
+        self.tracks.iter().all(|track| track.ended)
+    }
+
+    /// Whether a frame ending now must not be mixed: a tick yielded and a
+    /// running player has not yet completed it.
+    pub(super) fn holds_mix(&self) -> bool {
+        self.suspended_tick.is_some() && !self.paused
+    }
+
+    /// Stops every not-yet-ended track's voices outright and latches
+    /// `paused`, matching `TrackStop` (`m4a_1.s:1469`-`:1506`) and
+    /// `MUSICPLAYER_STATUS_PAUSE` (`m4a.c:720`-`:740`).
+    pub(super) fn pause(&mut self, mixer: &mut Mixer) {
+        if self.paused {
+            return;
+        }
+        self.paused = true;
+        for (track_id, track) in self.tracks.iter().enumerate() {
+            if !track.ended {
+                mixer.stop_track(TrackKey::new(self.owner, track_id));
+            }
+        }
+    }
+
+    pub(super) fn stage_fade_volume(&mut self, vol_x: u8) {
+        for track in &mut self.tracks {
+            if !track.ended && track.vol_x != vol_x {
+                track.vol_x = vol_x;
+                track.vol_dirty = true;
+            }
+        }
+    }
+
+    /// Returns every live track's `volX` to full scale; see
+    /// [`Sequencer::restore_full_volume`].
+    pub(super) fn restore_full_volume(&mut self) {
+        if self.holds_mix() {
+            self.pending_fade = Some(TRACK_VOLUME_SCALE);
+            return;
+        }
+        self.pending_fade = None;
+        self.stage_fade_volume(TRACK_VOLUME_SCALE);
+    }
+
+    /// Run the tempo accumulator for one frame, firing ticks as it crosses
+    /// [`TEMPO_UNIT`] (`m4a_1.s:1169`..`:1359`).
+    ///
+    /// A paused player does nothing: `MPlayMain` returns at once while the
+    /// pause bit of its status is set (`m4a_1.s:1154`-`:1157`), without
+    /// advancing tempo, gates or tracks, and the mixer keeps rendering the
+    /// voices it holds.
+    ///
+    /// # Overflow
+    ///
+    /// `tempo_c += effective tempo` never overflows: the loop below leaves
+    /// `tempo_c < TEMPO_UNIT` unless a tick is suspended, a frame that
+    /// resumes a suspended tick adds no tempo, and the effective tempo is a
+    /// 16-bit value ([`TempoControl`]), which the 32-bit accumulator holds
+    /// with room to spare. A zero effective tempo adds nothing, so no tick
+    /// fires and the accumulator keeps its value.
+    pub(super) fn advance_frame(&mut self, mixer: &mut Mixer) {
+        if self.paused {
+            return;
+        }
+        if let Some(track_id) = self.suspended_tick {
+            // This frame continues the frame whose tick yielded: its tempo
+            // was already added, so only that frame's remaining ticks run.
+            if !self.finish_tick(mixer, track_id, false) {
+                return;
+            }
+        } else {
+            debug_assert!(self.tempo_c < u32::from(TEMPO_UNIT));
+            self.tempo_c += u32::from(self.tempo.effective());
+        }
+        while self.tempo_c >= u32::from(TEMPO_UNIT) {
+            self.tempo_c -= u32::from(TEMPO_UNIT);
+            if !self.finish_tick(mixer, 0, true) {
+                return;
+            }
+        }
+        // Once per frame after every tick, matching `MPlayMain`'s single
+        // pass after its tempo loop (`m4a_1.s:1169`-`:1175`, `:1341`-`:1360`).
+        // A suspended tick returns above, so a half-run burst's volume or
+        // pitch never reaches a voice.
+        self.propagate_dirty_tracks(mixer);
+    }
+
+    /// Stages the fade step that waited on a suspended tick, or pauses on its
+    /// terminal step. Runs after the completed frame's mix.
+    pub(super) fn apply_pending_fade(&mut self, mixer: &mut Mixer) {
+        match self.pending_fade.take() {
+            Some(0) => self.pause(mixer),
+            Some(vol_x) => self.stage_fade_volume(vol_x),
+            None => {}
+        }
+    }
+
+    /// Runs the tick from `first` onward. `first_ticks_gates` is `false`
+    /// when `first` resumes a yielded run whose gates already expired this
+    /// tick. Returns `false` if a run yielded, recording where the tick
+    /// resumes.
+    pub(super) fn finish_tick(
+        &mut self,
+        mixer: &mut Mixer,
+        first: usize,
+        first_ticks_gates: bool,
+    ) -> bool {
+        self.suspended_tick = None;
+        for track_id in first..self.tracks.len() {
+            self.step_track(mixer, track_id, first_ticks_gates || track_id != first);
+            if self.bursts[track_id].yielded {
+                self.suspended_tick = Some(track_id);
+                return false;
+            }
+        }
+        true
+    }
+
+    fn step_track(&mut self, mixer: &mut Mixer, track_id: usize, tick_gates: bool) {
+        let key = self.key(track_id);
+        let Self {
+            song,
+            tracks,
+            bursts,
+            tempo,
+            mem_acc,
+            ..
+        } = self;
+        // Per-track gate expiry precedes that track's commands, as in
+        // `MPlayMain`'s per-track chain walk (`m4a_1.s:1191`-`:1212`).
+        if tick_gates && !tracks[track_id].ended {
+            mixer.tick_gates(key);
+        }
+        let before = mem_acc.clone();
+        Sequencer::process_track(
+            song,
+            &mut tracks[track_id],
+            &mut bursts[track_id],
+            mixer,
+            key,
+            tempo,
+            mem_acc,
+        );
+        // The accumulator is shared: a write here invalidates every other
+        // track's yielded snapshot, which compared against older contents.
+        if *mem_acc != before {
+            for (other, probe) in bursts.iter_mut().enumerate() {
+                if other != track_id && probe.snapshot.is_some() {
+                    probe.snapshot = None;
+                    probe.next_snapshot = Some(probe.steps.saturating_add(1));
+                }
+            }
+        }
+    }
+
+    /// The deferred recompute behind `MPT_FLG_VOLCHG`/`MPT_FLG_PITCHG`:
+    /// pushes each dirty, live track's volume and pitch into its voices and
+    /// clears both flags (`m4a_1.s:1361`-`:1441`). A track ended by `Fine`
+    /// this frame has no flags left to apply.
+    fn propagate_dirty_tracks(&mut self, mixer: &mut Mixer) {
+        let owner = self.owner;
+        for (track_id, track) in self.tracks.iter_mut().enumerate() {
+            if track.ended {
+                continue;
+            }
+            let key = TrackKey::new(owner, track_id);
+            if track.vol_dirty {
+                Sequencer::apply_track_volume(track, mixer, key);
+                track.vol_dirty = false;
+            }
+            if track.pitch_dirty {
+                Sequencer::apply_track_pitch(track, mixer, key);
+                track.pitch_dirty = false;
+            }
+        }
+    }
+}
