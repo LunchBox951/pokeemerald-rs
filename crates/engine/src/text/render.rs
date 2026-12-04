@@ -884,10 +884,11 @@ impl<S: GlyphSource> Printer<S> {
             // `text.c:1007-1010`: changes only the font later glyphs draw
             // from, then repeats. The line and scroll metrics keep the
             // template font, and the clear height waits for the next glyph
-            // (see `tick_handle_char`).
+            // (see `tick_handle_char`). The operand lands in the four-bit
+            // `fontId` field (`text.h:55`), so only its low nibble counts.
             ext_ctrl::FONT => {
                 if let Some(&raw) = arguments.first() {
-                    self.active_font = font_for_upstream_id(raw);
+                    self.active_font = font_for_upstream_id(raw & 0x0F);
                 }
             }
             // `text.c:1091-1092`: records the minimum advance the following
