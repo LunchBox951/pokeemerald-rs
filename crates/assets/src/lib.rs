@@ -38,6 +38,7 @@
 //! offers with their mail messages (see [`ingame_trades`]), and the Lilycove
 //! Lady quiz, favor, and contest data (see [`lilycove_lady`]), the Frontier
 //! Brain appearance thresholds (see [`frontier_brain_thresholds`]), and the
+//! Battle Frontier banned-species list (see [`frontier_banned_species`]), the
 //! Battle Pyramid wild Pokémon rosters (see [`battle_pyramid_wild_mons`]), and the Petalburg Gym
 //! sliding-door frame metatiles and delays (see [`petalburg_gym_door_frames`]);
 //! more data follows as the crate fills out.
@@ -88,6 +89,7 @@ pub mod evolution;
 pub mod experience;
 pub mod facility_classes;
 pub mod fonts;
+pub mod frontier_banned_species;
 pub mod frontier_brain_thresholds;
 pub mod frontier_exchange_corner;
 pub mod frontier_held_items;
@@ -185,6 +187,9 @@ pub use fonts::{
     FontGlyphSheet, FontId, FontImageRef, Glyph, GlyphSource, GlyphSources, OwnedFontGlyphSheet,
     OwnedGlyphSources, GLYPH_COLUMNS, GLYPH_COUNT, GLYPH_PIXELS, GLYPH_ROWS, GLYPH_SIZE,
     SHEET_HEIGHT, SHEET_WIDTH,
+};
+pub use frontier_banned_species::{
+    is_frontier_banned, FRONTIER_BANNED_SPECIES, FRONTIER_BANNED_SPECIES_COUNT,
 };
 pub use frontier_brain_thresholds::{
     frontier_brain_thresholds, FrontierBrainThresholds, FrontierBrainThresholdsError,

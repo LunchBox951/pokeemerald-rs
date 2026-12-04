@@ -33411,6 +33411,12 @@
     },
     "src/frontier_util.c": {
       "artifacts": {
+        "gFrontierBannedSpecies": {
+          "reason": "src/frontier_util.c:679-683 gFrontierBannedSpecies, transcribed as the ten banned species in upstream order (Mew, Mewtwo, Ho-Oh, Lugia, Celebi, Kyogre, Groudon, Rayquaza, Jirachi, Deoxys) behind frontier_banned_species::FRONTIER_BANNED_SPECIES, with is_frontier_banned as the membership check that the readers at src/frontier_util.c:1981-1984 and src/party_menu.c:5611-5613 perform. The 0xFFFF terminator is not a row. Pinned by literal unit tests. NOT modelled: the egg, duplicate-species and held-item eligibility checks, the caught-banned-species name list (src/frontier_util.c:2072-2082), and the party-menu wiring.",
+          "rust_target": "crates/assets/src/frontier_banned_species.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
         "sFrontierBrainStreakAppearances": {
           "reason": "src/frontier_util.c:86-95 sFrontierBrainStreakAppearances, transcribed as the seven facility rows of four bytes (silver streak, gold streak, repeat interval, streak adjustment), behind frontier_brain_thresholds, which refuses a facility id outside the table. The Dome's and Pyramid's zero adjustment stays distinct from the other facilities' one. Pinned field by field by unit tests and, with the battle_pike.c copy, by an ignored test that re-parses both source files. NOT modelled: GetFrontierBrainStatus (src/frontier_util.c:1659-1689) and the Brain status check at :2595-2600, symbol awarding, the Brain teams and speeches, and battle wiring.",
           "rust_target": "crates/assets/src/frontier_brain_thresholds.rs",
