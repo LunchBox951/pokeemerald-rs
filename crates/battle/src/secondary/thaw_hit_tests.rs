@@ -57,7 +57,14 @@ fn resolve(
     defender: &BattlePokemon,
 ) -> Result<SecondaryApplication, BattleError> {
     let mut rng = SequenceRng::new([roll]);
-    let result = spend_effect_chance_draw(&Dex::new(), move_id, hit_had_effect, defender, &mut rng);
+    let result = spend_effect_chance_draw(
+        &Dex::new(),
+        move_id,
+        hit_had_effect,
+        AbilityId::NONE,
+        defender,
+        &mut rng,
+    );
     assert_eq!(rng.draws(), 1, "exactly one chance draw");
     result
 }

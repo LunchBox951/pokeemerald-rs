@@ -61,8 +61,9 @@
 //! different number of `Random()` calls, and a shared stream that advanced
 //! the wrong number of steps is wrong for the rest of the battle.
 //!
-//! [`secondary::ensure_admissible`]'s Serene Grace screen is status-dependent
-//! rather than static, so a residual that cures a primary status can flip a
+//! [`secondary::ensure_admissible`]'s Serene Grace screen for a burn is
+//! status-dependent rather than static (a poison hit is admitted outright and
+//! doubles its chance at execution), so a residual that cures a primary status can flip a
 //! verdict construction already gave. `Battle` re-screens the enemy's
 //! admissible moves once at the start of every turn, before that turn's own
 //! RNG, restoring the guarantee above for the life of the battle. The one
@@ -261,7 +262,8 @@
 //! attacker ability that still reaches an unported chance-doubling for a
 //! landed secondary effect — Serene Grace (see
 //! [`secondary::ensure_admissible`], which screens the *defender*'s primary
-//! status for a poison or burn landing and the *defender*'s Own
+//! status for a burn landing, admits a poison hit, which doubles its chance
+//! at execution, and the *defender*'s Own
 //! Tempo and Shield Dust — never a primary status — for a confusion
 //! landing, and Leech Seed's defender against Liquid Ooze, whose inverted
 //! drain is unmodelled) —

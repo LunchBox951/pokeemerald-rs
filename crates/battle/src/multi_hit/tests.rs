@@ -167,6 +167,7 @@ fn epilogue_discards_exactly_one_effect_chance_draw_per_move() {
                     &dex,
                     DOUBLE_SLAP,
                     had_effect,
+                    AbilityId::NONE,
                     &defender,
                     &mut rng
                 ),

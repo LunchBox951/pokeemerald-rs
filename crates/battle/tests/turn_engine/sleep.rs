@@ -1,6 +1,6 @@
 use crate::common::{max_iv_mon, max_iv_mon_with_personality, SequenceRng};
 use assets::{AbilityId, MoveId, SpeciesId};
-use battle::{Battle, BattleError, BattleEvent, BattlePokemon, Dex, PlayerAction, Status1};
+use battle::{Battle, BattleEvent, BattlePokemon, Dex, PlayerAction, Status1};
 
 const TACKLE: MoveId = MoveId::TACKLE;
 const EARLY_BIRD_KANGASKHAN: u16 = SpeciesId::KANGASKHAN.0;
@@ -238,14 +238,17 @@ fn a_waking_battler_goes_on_to_tick_its_confusion_in_the_same_action() {
     rng.assert_exhausted();
 }
 
+/// Admission no longer depends on sleep duration: a Serene Grace poisoner is
+/// admitted against any sleeping target, and the doubled 60% chance
+/// (`src/battle_script_commands.c:2912-2930`) poisons exactly the target that
+/// has woken by the time the poison lands (`src/battle_script_commands.c:2334-2335`).
 #[test]
-fn serene_grace_poison_is_rejected_for_short_and_long_sleep_before_any_draw() {
-    // Admission ignores sleep duration because an earlier action can wake the target.
-    // Upstream: `src/battle_util.c:2030-2053`; `src/battle_script_commands.c:2334-2335,2912-2913`.
-    for (species, turns) in [
-        (SpeciesId::ZIGZAGOON, 1),
-        (SpeciesId::KANGASKHAN, 2),
-        (SpeciesId::ZIGZAGOON, 5),
+fn serene_grace_poison_is_admitted_and_lands_only_on_a_target_that_woke() {
+    // The player is faster; it either wakes and Tackles, or stays asleep.
+    for (species, turns, wakes) in [
+        (SpeciesId::ZIGZAGOON, 1, true),
+        (SpeciesId::KANGASKHAN, 2, true),
+        (SpeciesId::ZIGZAGOON, 5, false),
     ] {
         let dex = Dex::new();
         let mut player = max_iv_mon(&dex, species.0, 10, vec![TACKLE]);
@@ -253,16 +256,38 @@ fn serene_grace_poison_is_rejected_for_short_and_long_sleep_before_any_draw() {
         let enemy = max_iv_mon(&dex, SpeciesId::DUNSPARCE.0, 10, vec![MoveId::POISON_STING]);
         assert_eq!(enemy.ability(), AbilityId::SERENE_GRACE);
 
-        let mut rng = SequenceRng::new([]);
-        let refusal = Battle::new(dex, player, enemy, false, &mut rng).err();
-        assert_eq!(
-            refusal,
-            Some(BattleError::UnportedAbilityInteraction(
-                AbilityId::SERENE_GRACE
-            )),
-            "Serene Grace poison admission must conservatively reject {species:?} with {turns} sleep turns before drawing"
-        );
+        // Construction, turn number and enemy selection, an optional Tackle,
+        // then Poison Sting's accuracy, critical, damage and a 59 < 60 chance.
+        let mut script = vec![0, 0, 0];
+        if wakes {
+            script.extend([0, 1, 0, 0]);
+        }
+        script.extend([0, 1, 0, 59]);
+        let expected_draws = script.len();
+        let mut rng = SequenceRng::new(script);
+        let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+        let events = battle
+            .take_turn(PlayerAction::UseMove(0), &mut rng)
+            .unwrap();
         rng.assert_exhausted();
+
+        assert_eq!(
+            rng.draws(),
+            expected_draws,
+            "{species:?} with {turns} turns"
+        );
+        if wakes {
+            assert_eq!(
+                battle.player().status1(),
+                Status1::Poisoned,
+                "{species:?} with {turns} turns: {events:?}"
+            );
+        } else {
+            assert!(
+                matches!(battle.player().status1(), Status1::Asleep { .. }),
+                "{species:?} with {turns} turns: {events:?}"
+            );
+        }
     }
 }
 

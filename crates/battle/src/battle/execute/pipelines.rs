@@ -273,11 +273,12 @@ impl Battle {
             });
         }
 
-        let defender = self.battlers(attacker_is_player).1;
+        let (attacker, defender) = self.battlers(attacker_is_player);
         spend_multi_hit_effect_chance_draw(
             &self.dex,
             move_id,
             result.conclusion.permits_secondary_effect(),
+            attacker.ability(),
             defender,
             rng,
         )?;

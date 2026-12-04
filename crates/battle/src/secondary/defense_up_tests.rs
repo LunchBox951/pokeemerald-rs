@@ -78,7 +78,14 @@ fn the_roll_below_ten_raises_the_user_and_ten_does_not() {
     ] {
         let mut rng = SequenceRng::new([roll]);
         assert_eq!(
-            spend_effect_chance_draw(&dex, MoveId::STEEL_WING, true, &defender, &mut rng),
+            spend_effect_chance_draw(
+                &dex,
+                MoveId::STEEL_WING,
+                true,
+                AbilityId::NONE,
+                &defender,
+                &mut rng
+            ),
             Ok(expected),
             "roll {roll}"
         );
@@ -92,7 +99,14 @@ fn an_ineffective_hit_still_spends_one_discarded_draw() {
     let defender = mon(&dex, SpeciesId(ZIGZAGOON));
     let mut rng = SequenceRng::new([9]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, MoveId::STEEL_WING, false, &defender, &mut rng),
+        spend_effect_chance_draw(
+            &dex,
+            MoveId::STEEL_WING,
+            false,
+            AbilityId::NONE,
+            &defender,
+            &mut rng
+        ),
         Ok(SecondaryApplication::None)
     );
     rng.assert_exhausted();
@@ -107,7 +121,14 @@ fn no_target_ability_stops_the_user_rise() {
         let defender = mon(&dex, SpeciesId(species));
         let mut rng = SequenceRng::new([0]);
         assert_eq!(
-            spend_effect_chance_draw(&dex, MoveId::STEEL_WING, true, &defender, &mut rng),
+            spend_effect_chance_draw(
+                &dex,
+                MoveId::STEEL_WING,
+                true,
+                AbilityId::NONE,
+                &defender,
+                &mut rng
+            ),
             Ok(DEFENSE_RISE),
             "into {:?}",
             defender.ability()
@@ -177,7 +198,7 @@ fn the_other_user_side_effects_stay_refused() {
     for move_id in [MoveId::METAL_CLAW, MoveId::METEOR_MASH] {
         let mut rng = SequenceRng::new([0]);
         assert_eq!(
-            spend_effect_chance_draw(&dex, move_id, true, &defender, &mut rng),
+            spend_effect_chance_draw(&dex, move_id, true, AbilityId::NONE, &defender, &mut rng),
             Err(BattleError::UnportedSecondaryEffect(move_id)),
             "{move_id:?}"
         );

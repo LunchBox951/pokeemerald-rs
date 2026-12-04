@@ -105,6 +105,7 @@ impl Battle {
             &self.dex,
             move_id,
             true,
+            self.battlers(attacker_is_player).0.ability(),
             self.battlers(attacker_is_player).1,
             rng,
         )?;

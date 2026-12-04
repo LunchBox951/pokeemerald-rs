@@ -4,7 +4,7 @@
 
 use crate::poison_support::*;
 use assets::{AbilityId, MoveId};
-use battle::{Battle, BattleError, BattleEvent, Dex, PlayerAction, Status1};
+use battle::{Battle, BattleEvent, Dex, PlayerAction, Status1};
 
 const POISON_TAIL: MoveId = MoveId::POISON_TAIL;
 /// `SPECIES_DUNSPARCE`: Serene Grace in its primary ability slot.
@@ -225,80 +225,101 @@ fn a_poison_tail_user_is_poisoned_back_by_synchronize_without_a_draw() {
     assert_eq!(rng.draws(), 11, "the reflection consumes no RNG");
 }
 
+/// The enemy Serene Grace user's Poison Tail is admitted and rolls against the
+/// doubled 20% (`battle_script_commands.c:2912-2930`): draw 19 poisons the
+/// player and draw 20 does not, with the same eleven draws as an ordinary user.
+/// The player is faster, so the enemy's chance draw is the script's last
+/// element but one (index 10).
 #[test]
-fn a_serene_grace_poison_tail_user_is_refused_before_any_draw() {
-    let dex = Dex::new();
-    let player = max_iv_mon(&dex, ZIGZAGOON, 10, vec![TACKLE]);
-    let enemy = max_iv_mon(&dex, DUNSPARCE, 10, vec![POISON_TAIL]);
-    assert_eq!(enemy.ability(), AbilityId::SERENE_GRACE);
-
-    let mut rng = SequenceRng::new([]);
-    let refused = Battle::new(dex, player, enemy, false, &mut rng).err();
-
-    assert_eq!(
-        refused,
-        Some(BattleError::UnportedAbilityInteraction(
-            AbilityId::SERENE_GRACE
-        ))
-    );
-    assert_eq!(rng.draws(), 0);
-}
-
-/// A burned target that knows Refresh can cure itself on its own earlier
-/// action (`Cmd_cureifburnedparalyzedorpoisoned`,
-/// `battle_script_commands.c:9119-9133`), after which a Serene Grace user's
-/// poison would land at the doubled chance (`:2912-2915`), which is
-/// unmodelled. Its burn therefore cannot admit the move: the selection is
-/// refused before any draw, for Poison Tail and Poison Sting alike.
-#[test]
-fn a_serene_grace_poison_hit_is_refused_against_a_statused_target_that_knows_refresh() {
-    for move_id in [POISON_TAIL, POISON_STING] {
+fn a_serene_grace_poison_tail_user_rolls_the_doubled_chance() {
+    for (roll, poisoned) in [(19, true), (20, false), (9, true), (10, true)] {
         let dex = Dex::new();
-        let player = max_iv_mon(&dex, DUNSPARCE, 5, vec![move_id]);
-        assert_eq!(player.ability(), AbilityId::SERENE_GRACE);
-        let mut enemy = max_iv_mon(&dex, ZIGZAGOON, 50, vec![MoveId::REFRESH]);
-        enemy.set_status1(Status1::Burned);
+        let player = max_iv_mon(&dex, ZIGZAGOON, 10, vec![TACKLE]);
+        let enemy = max_iv_mon(&dex, DUNSPARCE, 10, vec![POISON_TAIL]);
+        assert_eq!(enemy.ability(), AbilityId::SERENE_GRACE);
 
-        let mut rng = SequenceRng::new([0]);
+        let mut script = both_attack(0);
+        script[10] = roll;
+        let mut rng = SequenceRng::new(script);
         let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
-        let draws = rng.draws();
-        let refused = battle
+        let events = battle
             .take_turn(PlayerAction::UseMove(0), &mut rng)
-            .expect_err("a faster Refresh would leave the doubled chance unmodelled");
+            .unwrap();
+        rng.assert_exhausted();
 
+        let expected = if poisoned {
+            Status1::Poisoned
+        } else {
+            Status1::Healthy
+        };
+        assert_eq!(battle.player().status1(), expected, "roll {roll}");
         assert_eq!(
-            refused.error(),
-            BattleError::UnportedAbilityInteraction(AbilityId::SERENE_GRACE),
-            "{move_id:?}"
+            events.iter().any(|event| matches!(
+                event,
+                BattleEvent::Poisoned {
+                    by_player: false,
+                    ..
+                }
+            )),
+            poisoned,
+            "roll {roll}: {events:?}"
         );
-        assert!(refused.events().is_empty(), "{move_id:?}");
-        assert_eq!(rng.draws(), draws, "{move_id:?}");
-        assert_eq!(battle.enemy().status1(), Status1::Burned, "{move_id:?}");
+        assert_eq!(rng.draws(), 11, "roll {roll}");
     }
 }
 
-/// The enemy-side screen reads the player's moveset the same way: a Serene
-/// Grace enemy's Poison Tail is refused at construction against a burned
-/// player that knows Refresh, and still admitted against one that does not.
+/// A burned target that knows Refresh cures itself on its faster earlier
+/// action (`Cmd_cureifburnedparalyzedorpoisoned`,
+/// `battle_script_commands.c:9119-9133`); the Serene Grace user's poison then
+/// rolls against the doubled chance on the healthy target. Both poison-hit
+/// moves are admitted at selection, and Refresh spends no draw.
 #[test]
-fn a_serene_grace_enemy_poison_tail_is_refused_only_when_the_burned_player_knows_refresh() {
-    let dex = Dex::new();
-    let enemy = max_iv_mon(&dex, DUNSPARCE, 10, vec![POISON_TAIL]);
-    let mut player = max_iv_mon(&dex, ZIGZAGOON, 10, vec![MoveId::REFRESH]);
-    player.set_status1(Status1::Burned);
-    let mut rng = SequenceRng::new([]);
-    assert_eq!(
-        Battle::new(dex, player, enemy, false, &mut rng).err(),
-        Some(BattleError::UnportedAbilityInteraction(
-            AbilityId::SERENE_GRACE
-        ))
-    );
-    assert_eq!(rng.draws(), 0);
+fn a_serene_grace_poison_hit_after_a_refresh_cure_rolls_the_doubled_chance() {
+    for (move_id, boundary) in [(POISON_TAIL, 20), (POISON_STING, 60)] {
+        for (roll, poisoned) in [(boundary - 1, true), (boundary, false)] {
+            let dex = Dex::new();
+            let player = max_iv_mon(&dex, DUNSPARCE, 5, vec![move_id]);
+            assert_eq!(player.ability(), AbilityId::SERENE_GRACE);
+            let mut enemy = max_iv_mon(&dex, ZIGZAGOON, 50, vec![MoveId::REFRESH]);
+            enemy.set_status1(Status1::Burned);
 
-    let dex = Dex::new();
-    let enemy = max_iv_mon(&dex, DUNSPARCE, 10, vec![POISON_TAIL]);
-    let mut player = max_iv_mon(&dex, ZIGZAGOON, 10, vec![TACKLE]);
-    player.set_status1(Status1::Burned);
-    let mut rng = SequenceRng::new([0]);
-    assert!(Battle::new(dex, player, enemy, false, &mut rng).is_ok());
+            // Construction, the turn's two setup draws, then the player's
+            // accuracy, critical, damage and effect-chance draws.
+            let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, roll]);
+            let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+            let events = battle
+                .take_turn(PlayerAction::UseMove(0), &mut rng)
+                .unwrap_or_else(|failure| panic!("{move_id:?} roll {roll}: {failure:?}"));
+
+            let expected = if poisoned {
+                Status1::Poisoned
+            } else {
+                Status1::Healthy
+            };
+            assert_eq!(
+                battle.enemy().status1(),
+                expected,
+                "{move_id:?} roll {roll}: {events:?}"
+            );
+            assert_eq!(rng.draws(), 7, "{move_id:?} roll {roll}");
+        }
+    }
+}
+
+/// The enemy-side selection no longer reads the player's moveset: a Serene
+/// Grace enemy's Poison Tail is admitted at construction against a burned
+/// player whether or not it knows Refresh.
+#[test]
+fn a_serene_grace_enemy_poison_tail_is_admitted_against_a_burned_player() {
+    for player_move in [MoveId::REFRESH, TACKLE] {
+        let dex = Dex::new();
+        let enemy = max_iv_mon(&dex, DUNSPARCE, 10, vec![POISON_TAIL]);
+        let mut player = max_iv_mon(&dex, ZIGZAGOON, 10, vec![player_move]);
+        player.set_status1(Status1::Burned);
+        let mut rng = SequenceRng::new([0]);
+        let battle = Battle::new(dex, player, enemy, false, &mut rng)
+            .unwrap_or_else(|error| panic!("{player_move:?}: {error:?}"));
+        assert_eq!(battle.player().status1(), Status1::Burned);
+        assert_eq!(rng.draws(), 1);
+    }
 }

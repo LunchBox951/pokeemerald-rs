@@ -27,7 +27,7 @@
 //! user-side `MOVE_EFFECT_DEF_PLUS_1 | MOVE_EFFECT_AFFECTS_USER` case,
 //! `:2644-2664`) and the two flinch wrappers are the ported trampolines.
 
-use assets::{AbilityId, Effectiveness, MoveEffect, MoveId, Type};
+use assets::{AbilityId, Effectiveness, MoveData, MoveEffect, MoveId, Type};
 
 use crate::damage::{aggregate_type_effectiveness, BattleRng, STRUGGLE};
 use crate::dex::Dex;
@@ -358,22 +358,6 @@ fn burn_could_ever_land(defender: &BattlePokemon) -> bool {
         && defender.ability() != AbilityId::SHIELD_DUST
 }
 
-/// Whether a defender's current primary status, read at an admission
-/// checkpoint, can clear on the defender's own action before the attacker's
-/// move executes: a sleeper can wake and a frozen defender thaw, and any other
-/// primary status is cured by a Refresh-effect move it knows
-/// (`battle_script_commands.c:9119-9133`). Move order is not decided at the
-/// checkpoint, so a slower defender's Refresh counts too.
-fn defender_status_may_clear(dex: &Dex, defender: &BattlePokemon) -> bool {
-    let status = defender.status1();
-    status.is_asleep()
-        || status.is_frozen()
-        || defender.moves().iter().any(|slot| {
-            dex.move_data(slot.move_id)
-                .is_ok_and(|mv| mv.effect == MoveEffect::REFRESH)
-        })
-}
-
 /// Whether the defender's primary status, as read at an admission checkpoint,
 /// can still clear before the attacker's move executes.
 fn status_may_clear(defender: &BattlePokemon) -> bool {
@@ -414,27 +398,12 @@ fn stat_drop_can_land(stat: ChangedStat, defender: &BattlePokemon) -> bool {
 /// (`battle_script_commands.c:1409-1418`).
 #[must_use]
 fn poison_can_land(move_type: Type, defender: &BattlePokemon) -> bool {
-    defender.status1().is_healthy() && poison_can_land_ignoring_status(move_type, defender)
-}
-
-/// [`poison_can_land`] without the primary-status guard, for the screen in
-/// [`ensure_admissible`]: that screen runs at construction and at each
-/// turn's start, before move order is decided, and a sleeping defender can
-/// wake on its own earlier action the same turn
-/// ([`crate::status1::tick_sleep`], including Early Bird's two-turn
-/// decrement) before this attacker's move executes, and a frozen defender can
-/// thaw on its own canceller draw ([`crate::status1::draw_freeze_canceller`])
-/// the same way. A burned, paralysed or poisoned defender that knows a
-/// Refresh-effect move can cure itself on its own earlier action
-/// (`Cmd_cureifburnedparalyzedorpoisoned`, `battle_script_commands.c:9119-9133`),
-/// so [`defender_status_may_clear`] skips its status too.
-#[must_use]
-fn poison_can_land_ignoring_status(move_type: Type, defender: &BattlePokemon) -> bool {
     let types = defender.types();
     let is_poison_or_steel_type = types.contains(&Type::Poison) || types.contains(&Type::Steel);
     let wonder_guard_blocks = defender.ability() == AbilityId::WONDER_GUARD
         && aggregate_type_effectiveness(move_type, types) != Effectiveness::SuperEffective;
-    !is_poison_or_steel_type
+    defender.status1().is_healthy()
+        && !is_poison_or_steel_type
         && !wonder_guard_blocks
         && defender.ability() != AbilityId::IMMUNITY
         && defender.ability() != AbilityId::SHIELD_DUST
@@ -518,6 +487,22 @@ pub(crate) fn resolve_synchronize_burn_reflection(
 /// is chosen by a prepared `MOVE_EFFECT_CERTAIN` flag, never by this chance.
 const GUARANTEED_EFFECT_CHANCE: u8 = 100;
 
+/// The chance `Cmd_seteffectwithchance` compares its roll against: the move's
+/// `secondaryEffectChance`, doubled when the attacker's current ability is
+/// Serene Grace (`battle_script_commands.c:2912-2915`).
+///
+/// Widened to `u32` so a doubled chance never wraps. A result of 100 or more
+/// still takes the chance branch and spends its one draw; only a prepared
+/// `MOVE_EFFECT_CERTAIN` flag skips it (`:2917`).
+fn effective_effect_chance(mv: &MoveData, attacker_ability: AbilityId) -> u32 {
+    let base = u32::from(mv.secondary_effect_chance);
+    if attacker_ability == AbilityId::SERENE_GRACE {
+        base * 2
+    } else {
+        base
+    }
+}
+
 /// `SetMoveEffect`'s `MOVE_EFFECT_CONFUSION` guards for the trampoline path:
 /// Own Tempo and an already-active confusion volatile both leave the byte
 /// silently discarded (`battle_script_commands.c:2531-2538`), and Shield
@@ -532,9 +517,9 @@ fn confuse_hit_can_land(defender: &BattlePokemon) -> bool {
         && !defender.volatiles().confused()
 }
 
-/// Whether Serene Grace's unported chance-doubling
-/// (`battle_script_commands.c:2912-2915`) could still matter for an
-/// [`EFFECT_CONFUSE_HIT`] move landing on `defender`.
+/// Whether Serene Grace's chance-doubling (`battle_script_commands.c:2912-2915`),
+/// unported for this effect, could still matter for an [`EFFECT_CONFUSE_HIT`]
+/// move landing on `defender`.
 ///
 /// Unlike [`poison_can_land`], this intentionally omits the defender's
 /// current confusion volatile: [`ensure_admissible`] runs at construction and
@@ -550,11 +535,16 @@ fn confuse_hit_could_ever_land(defender: &BattlePokemon) -> bool {
     defender.ability() != AbilityId::OWN_TEMPO && defender.ability() != AbilityId::SHIELD_DUST
 }
 
-/// Rejects an [`EFFECT_POISON_HIT`] or [`MoveEffect::POISON_TAIL`] move when
-/// landing the status would
-/// activate an unsupported ability interaction.
+/// Rejects a move whose secondary effect would activate an unsupported ability
+/// interaction.
 ///
-/// A no-op whenever the poison guards already refuse the target. Upstream's
+/// [`EFFECT_POISON_HIT`] and [`MoveEffect::POISON_TAIL`] never refuse the
+/// attacker's Serene Grace: [`spend_effect_chance_draw`] doubles the chance
+/// its single roll is compared against (`battle_script_commands.c:2912-2930`),
+/// which is all the ability does to a poison hit. Poison's landing guards
+/// (`poison_can_land`) run at that execution site against the defender's
+/// status at that moment, so a status that clears, or is cured, before the
+/// move lands needs no screen. Upstream's
 /// poison case admits Guts and Marvel Scale
 /// (`battle_script_commands.c:2299-2340`); their status-dependent damage
 /// reads (`pokemon.c:3211-3214`) are modelled by
@@ -565,7 +555,8 @@ fn confuse_hit_could_ever_land(defender: &BattlePokemon) -> bool {
 /// [`resolve_synchronize_poison_reflection`] models the move-end reflection
 /// onto the original attacker, so there is nothing left here to refuse.
 ///
-/// [`EFFECT_CONFUSE_HIT`] gets the same Serene Grace screen, through
+/// Every other effect keeps its Serene Grace refusal. [`EFFECT_CONFUSE_HIT`]
+/// is screened through
 /// `confuse_hit_could_ever_land` rather than `poison_can_land`'s full
 /// landing check -- see that function's docs for why the defender's current
 /// confusion volatile is deliberately not read here.
@@ -587,7 +578,7 @@ fn confuse_hit_could_ever_land(defender: &BattlePokemon) -> bool {
 /// [`BattleError::UnsupportedMoveType`] when its type cannot participate in
 /// battle calculations, or [`BattleError::UnportedAbilityInteraction`] for
 /// the attacker's Serene Grace, when the move's secondary effect could land on
-/// the defender (poison, confusion, a stat drop, a flinch or, for
+/// the defender (confusion, a stat drop, a flinch or, for
 /// [`EFFECT_THAW_HIT`], a burn) or is Steel Wing's user-side Defense raise,
 /// which no defender can stop; for the defender's Synchronize, when an
 /// [`EFFECT_THAW_HIT`] burn could land on it; or for the defender's Liquid
@@ -609,20 +600,13 @@ pub fn ensure_admissible(
         return Ok(());
     }
     if is_poison_hit_effect(mv.effect) {
-        let move_type = mv
-            .move_type
+        // Serene Grace only doubles the chance that `spend_effect_chance_draw`
+        // compares its single roll against, so it needs no screen here; only
+        // the type check stays, which that function would otherwise raise
+        // after its draw.
+        mv.move_type
             .battle_type()
             .ok_or(BattleError::UnsupportedMoveType(move_id))?;
-        let could_land = if defender_status_may_clear(dex, defender) {
-            poison_can_land_ignoring_status(move_type, defender)
-        } else {
-            poison_can_land(move_type, defender)
-        };
-        if attacker.ability() == AbilityId::SERENE_GRACE && could_land {
-            return Err(BattleError::UnportedAbilityInteraction(
-                AbilityId::SERENE_GRACE,
-            ));
-        }
         return Ok(());
     }
     if is_thaw_hit_effect(mv.effect) {
@@ -781,7 +765,14 @@ impl SecondaryApplication {
 
 /// Spends the post-damage effect-chance draw for `move_id`.
 ///
-/// A certain effect on a successful hit skips the draw. Every other path
+/// A certain effect on a successful hit skips the draw. The roll is compared
+/// against the move's chance, doubled when `attacker_ability` is
+/// [`AbilityId::SERENE_GRACE`] (`battle_script_commands.c:2912-2930`); pass the
+/// attacker's current [`BattlePokemon::ability`] so a Traced copy counts. Only
+/// [`EFFECT_POISON_HIT`] and [`MoveEffect::POISON_TAIL`] are admitted with
+/// Serene Grace, so for every other effect the doubled chance is only
+/// reachable through a base chance of 100, which already clears every roll.
+/// Every other path
 /// spends one draw, even when the hit had no effect or the move has no
 /// modeled trampoline. A successful Take Down or Submission hit returns
 /// [`SecondaryApplication::Recoil`], to be applied to the attacker.
@@ -805,6 +796,7 @@ pub fn spend_effect_chance_draw(
     dex: &Dex,
     move_id: MoveId,
     hit_had_effect: bool,
+    attacker_ability: AbilityId,
     defender: &BattlePokemon,
     rng: &mut impl BattleRng,
 ) -> Result<SecondaryApplication, BattleError> {
@@ -822,7 +814,8 @@ pub fn spend_effect_chance_draw(
     }
 
     let effect_chance_roll = u32::from(rng.next_u16()) % 100;
-    let effect_chance_succeeded = effect_chance_roll < u32::from(mv.secondary_effect_chance);
+    let effect_chance_succeeded =
+        effect_chance_roll < effective_effect_chance(mv, attacker_ability);
 
     if !(hit_had_effect && has_modeled_effect && effect_chance_succeeded) {
         return Ok(SecondaryApplication::None);

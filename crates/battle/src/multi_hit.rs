@@ -7,7 +7,7 @@
 //! [`spend_multi_hit_effect_chance_draw`] spends one trailing draw for the
 //! move, regardless of how many hits ran.
 
-use assets::{MoveEffect, MoveId};
+use assets::{AbilityId, MoveEffect, MoveId};
 
 use crate::damage::BattleRng;
 use crate::dex::Dex;
@@ -124,10 +124,18 @@ pub fn spend_multi_hit_effect_chance_draw(
     dex: &Dex,
     move_id: MoveId,
     any_hit_had_effect: bool,
+    attacker_ability: AbilityId,
     defender: &BattlePokemon,
     rng: &mut impl BattleRng,
 ) -> Result<(), BattleError> {
-    spend_effect_chance_draw(dex, move_id, any_hit_had_effect, defender, rng)?;
+    spend_effect_chance_draw(
+        dex,
+        move_id,
+        any_hit_had_effect,
+        attacker_ability,
+        defender,
+        rng,
+    )?;
     Ok(())
 }
 

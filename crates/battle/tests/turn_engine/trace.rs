@@ -217,26 +217,42 @@ fn a_status_the_copied_ability_would_cure_is_refused_before_any_draw() {
     rng.assert_exhausted();
 }
 
+/// The copied Serene Grace is read at execution (`Battle::ability()` includes
+/// Trace), so Poison Sting rolls against the doubled 60%
+/// (`battle_script_commands.c:2912-2930`): 59 poisons, 60 does not.
 #[test]
-fn a_copied_serene_grace_on_a_poison_hit_move_is_refused_before_any_draw() {
-    let dex = Dex::new();
-    let player = mon(
-        &dex,
-        SpeciesId::TOGEPI,
-        20,
-        &[MoveId::SPLASH],
-        SECONDARY_ABILITY_PERSONALITY,
-    );
-    assert_eq!(player.ability(), AbilityId::SERENE_GRACE);
-    let enemy = trace_holder(&dex, SpeciesId::PORYGON2, 20, &[MoveId::POISON_STING]);
-    let mut rng = SequenceRng::new([]);
-    assert_eq!(
-        Battle::new(dex, player, enemy, false, &mut rng).err(),
-        Some(BattleError::UnportedAbilityInteraction(
-            AbilityId::SERENE_GRACE
-        ))
-    );
-    rng.assert_exhausted();
+fn a_copied_serene_grace_doubles_a_poison_hit_chance() {
+    for (roll, poisoned) in [(59, true), (60, false)] {
+        let dex = Dex::new();
+        let player = mon(
+            &dex,
+            SpeciesId::TOGEPI,
+            20,
+            &[MoveId::SPLASH],
+            SECONDARY_ABILITY_PERSONALITY,
+        );
+        assert_eq!(player.ability(), AbilityId::SERENE_GRACE);
+        let enemy = trace_holder(&dex, SpeciesId::PORYGON2, 20, &[MoveId::POISON_STING]);
+        let mut rng = SequenceRng::new([&C[..], &W, &[0, 1, 0, roll]].concat());
+        let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+        assert_eq!(battle.enemy().ability(), AbilityId::SERENE_GRACE);
+        assert_eq!(battle.enemy().native_ability(), AbilityId::TRACE);
+        let events = battle
+            .take_turn(PlayerAction::UseMove(0), &mut rng)
+            .unwrap();
+        rng.assert_exhausted();
+
+        assert_eq!(rng.draws(), 7, "roll {roll}");
+        assert_eq!(
+            battle.player().status1(),
+            if poisoned {
+                Status1::Poisoned
+            } else {
+                Status1::Healthy
+            },
+            "roll {roll}: {events:?}"
+        );
+    }
 }
 
 #[test]

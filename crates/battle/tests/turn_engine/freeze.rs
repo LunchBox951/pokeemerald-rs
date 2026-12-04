@@ -10,7 +10,7 @@
 
 use crate::common::{max_iv_mon, SequenceRng};
 use assets::{AbilityId, MoveId, SpeciesId};
-use battle::{Battle, BattleError, BattleEvent, BattlePokemon, Dex, PlayerAction, Status1};
+use battle::{Battle, BattleEvent, BattlePokemon, Dex, PlayerAction, Status1};
 
 const TACKLE: MoveId = MoveId::TACKLE;
 
@@ -262,24 +262,42 @@ fn a_failed_shed_skin_draw_leaves_the_holder_frozen() {
 }
 
 #[test]
-fn a_frozen_defender_does_not_unlock_the_serene_grace_poison_screen() {
-    // A frozen defender can thaw on its own earlier canceller draw, so its
-    // starting status cannot justify admitting Serene Grace's unported
-    // chance-doubling (`battle_script_commands.c:2334-2335,2912-2913`).
-    let dex = Dex::new();
-    let mut player = max_iv_mon(&dex, SpeciesId::ZIGZAGOON.0, 10, vec![TACKLE]);
-    player.set_status1(Status1::Frozen);
-    let foe = max_iv_mon(&dex, SpeciesId::DUNSPARCE.0, 10, vec![MoveId::POISON_STING]);
-    assert_eq!(foe.ability(), AbilityId::SERENE_GRACE);
+fn a_frozen_defender_is_admitted_to_serene_grace_poison_and_poisoned_only_after_thawing() {
+    // A frozen defender can thaw on its own earlier canceller draw; the
+    // doubled chance (`battle_script_commands.c:2912-2930`) then poisons it,
+    // while a defender that stays frozen takes nothing (`:2334-2335`).
+    for (thaw_draw, thaws) in [(0, true), (1, false)] {
+        let dex = Dex::new();
+        let mut player = max_iv_mon(&dex, SpeciesId::ZIGZAGOON.0, 10, vec![TACKLE]);
+        player.set_status1(Status1::Frozen);
+        let foe = max_iv_mon(&dex, SpeciesId::DUNSPARCE.0, 10, vec![MoveId::POISON_STING]);
+        assert_eq!(foe.ability(), AbilityId::SERENE_GRACE);
 
-    let mut rng = SequenceRng::new([]);
-    let refusal = Battle::new(dex, player, foe, false, &mut rng).err();
+        // Construction, turn number and enemy selection, the thaw draw, an
+        // optional Tackle, then Poison Sting with a 59 < 60 chance.
+        let mut script = vec![0, 0, 0, thaw_draw];
+        if thaws {
+            script.extend(HIT);
+        }
+        script.extend([0, 1, 0, 59]);
+        let expected_draws = script.len();
+        let mut rng = SequenceRng::new(script);
+        let mut battle = Battle::new(dex, player, foe, false, &mut rng).unwrap();
+        let events = battle
+            .take_turn(PlayerAction::UseMove(0), &mut rng)
+            .unwrap();
 
-    assert_eq!(
-        refusal,
-        Some(BattleError::UnportedAbilityInteraction(
-            AbilityId::SERENE_GRACE
-        ))
-    );
-    rng.assert_exhausted();
+        rng.assert_exhausted();
+        assert_eq!(rng.draws(), expected_draws, "thaw draw {thaw_draw}");
+        let expected = if thaws {
+            Status1::Poisoned
+        } else {
+            Status1::Frozen
+        };
+        assert_eq!(
+            battle.player().status1(),
+            expected,
+            "thaw draw {thaw_draw}: {events:?}"
+        );
+    }
 }
