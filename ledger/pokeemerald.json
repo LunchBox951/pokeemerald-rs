@@ -32098,6 +32098,14 @@
       "status": "pending"
     },
     "src/daycare.c": {
+      "artifacts": {
+        "AlterEggSpeciesWithIncenseItem": {
+          "reason": "src/daycare.c:731-748. engine::daycare_incense::alter_egg_species_with_incense takes the proposed egg assets::species::SpeciesId and the ItemId held by each of the two Day Care parents (slot order is irrelevant) and returns the final species. SPECIES_WYNAUT (360, species.h:366) becomes SPECIES_WOBBUFFET (202, species.h:206) unless either parent holds ITEM_LAX_INCENSE (221, items.h:251); SPECIES_AZURILL (350, species.h:356) becomes SPECIES_MARILL (183, species.h:187) unless either parent holds ITEM_SEA_INCENSE (220, items.h:250). The wrong incense never qualifies, and every other species, including Wobbuffet and Marill, is returned unchanged. It makes no RNG draw and touches no save data. Pinned by unit tests for the item on the first parent, the second and both, for neither, for the wrong incense, and for every other species id. Not modelled: reading the held items out of struct DayCare, and the caller at daycare.c:811-815 (DetermineEggSpeciesAndParentSlots, SetInitialEggData, InheritIVs, BuildEggMoveset, Volt Tackle).",
+          "rust_target": "crates/engine/src/daycare_incense.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
@@ -33182,6 +33190,12 @@
           "spec": "S-5",
           "status": "stubbed"
         },
+        "TryUpdateRusturfTunnelState": {
+          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
+          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "UsedPokemonCenterWarp": {
           "reason": "Rewritten as used_pokemon_center_warp (field_specials.c:2008-2043): a pure predicate over the last-used warp's map id against upstream's 18-member Pokemon Center, Pokemon League and Union Room set; the list terminator is not a member. The caller must supply the map of gLastUsedWarp; this slice records no warp, heals nothing and reads no save state.",
           "rust_target": "crates/engine/src/overworld/last_warp.rs",
@@ -33199,12 +33213,6 @@
           "rust_target": "crates/assets/src/petalburg_gym_door_frames.rs",
           "spec": "S-4",
           "status": "ported"
-        },
-        "TryUpdateRusturfTunnelState": {
-          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
-          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
-          "spec": "S-5",
-          "status": "rewritten"
         }
       },
       "category": "code.source",
