@@ -5,6 +5,7 @@
 //! dialogue presentation ([`text`]), bag-menu selection state ([`bag_menu`]), field-special classifiers
 //! ([`field_specials`]), save data and file persistence ([`save`]), and
 //! overworld rules ([`overworld`]).
+//! The Day Care held-incense egg-species correction is [`daycare_incense`].
 //!
 //! Typed game assets come from `assets`; shared data-directory resolution
 //! comes from `pack-format`. Callers supply script hosts, input, and frame
@@ -12,6 +13,7 @@
 //! outside this crate.
 
 pub mod bag_menu;
+pub mod daycare_incense;
 pub mod event_data;
 pub mod field_specials;
 pub mod overworld;
