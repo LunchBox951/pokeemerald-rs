@@ -128,7 +128,10 @@ mod tests {
     }
 
     // The expectation narrows `int` to `s16` on purpose, as upstream does.
-    #[allow(clippy::cast_possible_truncation)]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "upstream narrows the int magnitude to s16"
+    )]
     #[test]
     fn increment_covers_the_full_s16_domain() {
         for increment in i16::MIN..=i16::MAX {
