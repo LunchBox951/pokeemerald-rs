@@ -169,9 +169,9 @@ impl<'a> BgLayer<'a> {
         self.sample_tile_pixel(tile_col, tile_row, tile_x, src_y % DIM)
     }
 
-    /// Whether this layer's tiles are 8bpp, the depth whose mosaic path
-    /// prefetches a span's first texel (see
-    /// [`Self::sample_8bpp_mosaic_prefetch`]).
+    /// Whether this layer's tiles are 8bpp, which selects the mosaic
+    /// prefetch variant (see [`Self::sample_8bpp_mosaic_prefetch`] and
+    /// [`Self::sample_4bpp_mosaic_prefetch`]).
     pub(crate) fn is_8bpp(&self) -> bool {
         matches!(self.tileset.bit_depth(), BitDepth::Bpp8)
     }
@@ -205,20 +205,77 @@ impl<'a> BgLayer<'a> {
         let scroll_y = usize::from(scroll_y & Self::SCROLL_REGISTER_MASK);
         let scrolled = start_x + scroll_x;
         let pixel_column = scrolled % DIM;
-        let wait_offset = start_x % h;
-        // Signed distance from the block origin's in-tile column.
-        let origin_offset = pixel_column.cast_signed() - wait_offset.cast_signed();
-        let tile_source = if origin_offset >= 0 {
-            scrolled.cast_signed()
-        } else {
-            let tiles_back = (16 + origin_offset) >> 3;
-            scrolled.cast_signed() - tiles_back * 8
-        };
+        let tile_source = Self::mosaic_prefetch_tile_source(scrolled, start_x % h);
         let bg_width_px = width_tiles.checked_mul(DIM)?;
         let tile_col =
             usize::try_from(tile_source.rem_euclid(bg_width_px.cast_signed())).ok()? / DIM;
         let src_y = (y + scroll_y) % height_tiles.checked_mul(DIM)?;
         self.sample_tile_pixel(tile_col, src_y / DIM, pixel_column, src_y % DIM)
+    }
+
+    /// The texel mGBA's 4bpp mosaic macro prefetches and holds when a draw
+    /// call starts mid-block at screen column `start_x` (`h` is the decoded
+    /// horizontal mosaic size, `y` the already vertically snapped row)
+    /// `(behavioral-fidelity)`.
+    ///
+    /// The tile is chosen by the same `(16 + offset) >> 3` rule as
+    /// [`Self::sample_8bpp_mosaic_prefetch`]
+    /// (`mgba/src/gba/renderers/software-mode0.c:66-105`): the block origin's
+    /// tile when the origin is at most one tile behind the span start, but the
+    /// span-start tile itself once the origin is more than eight pixels
+    /// before that tile's first column (horizontal mosaic of 10 or more).
+    ///
+    /// Unverified: the pixel column within the chosen tile. mGBA shifts the
+    /// tile word by `4 * baseX` with `baseX < 0` whenever the origin lies
+    /// before the span-start tile, which is undefined behaviour in C, and no
+    /// stock-desktop mGBA oracle was available. This keeps the block
+    /// origin's in-tile column (what the global snap samples) and pins only
+    /// the tile choice; where the origin shares the span-start tile
+    /// (`baseX >= 0`) mGBA's column is defined and equals that column.
+    pub(crate) fn sample_4bpp_mosaic_prefetch(
+        &self,
+        start_x: usize,
+        y: usize,
+        scroll_x: u16,
+        scroll_y: u16,
+        h: usize,
+    ) -> Option<Rgb888> {
+        const DIM: usize = BitDepth::TILE_DIM;
+        let width_tiles = self.tilemap.width_tiles();
+        let height_tiles = self.tilemap.height_tiles();
+        if width_tiles == 0 || height_tiles == 0 || h == 0 {
+            return None;
+        }
+        let scroll_x = usize::from(scroll_x & Self::SCROLL_REGISTER_MASK);
+        let scroll_y = usize::from(scroll_y & Self::SCROLL_REGISTER_MASK);
+        let scrolled = start_x + scroll_x;
+        let wait_offset = start_x % h;
+        let tile_source = Self::mosaic_prefetch_tile_source(scrolled, wait_offset);
+        let origin_column = (scrolled.cast_signed() - wait_offset.cast_signed())
+            .rem_euclid(DIM.cast_signed())
+            .cast_unsigned();
+        let bg_width_px = width_tiles.checked_mul(DIM)?;
+        let tile_col =
+            usize::try_from(tile_source.rem_euclid(bg_width_px.cast_signed())).ok()? / DIM;
+        let src_y = (y + scroll_y) % height_tiles.checked_mul(DIM)?;
+        self.sample_tile_pixel(tile_col, src_y / DIM, origin_column, src_y % DIM)
+    }
+
+    /// The scrolled coordinate whose tile mGBA's mosaic prefetch selects.
+    ///
+    /// `scrolled` is the span-start column plus scroll; `wait_offset` is how
+    /// far the span start lies past its block origin. A negative origin
+    /// offset steps back `(16 + baseX) >> 3` tiles, which is one tile for
+    /// `baseX >= -8` and none below that (`software-mode0.c:71-74,325-328`).
+    fn mosaic_prefetch_tile_source(scrolled: usize, wait_offset: usize) -> isize {
+        const DIM: usize = BitDepth::TILE_DIM;
+        let origin_offset = (scrolled % DIM).cast_signed() - wait_offset.cast_signed();
+        if origin_offset >= 0 {
+            scrolled.cast_signed()
+        } else {
+            let tiles_back = (16 + origin_offset) >> 3;
+            scrolled.cast_signed() - tiles_back * 8
+        }
     }
 
     fn sample_tile_pixel(

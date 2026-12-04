@@ -30260,7 +30260,7 @@
           "status": "rewritten"
         },
         "mosaic": {
-          "reason": "BgSlot::with_mosaic (compositor.rs) plus crate::mosaic::MosaicSize/MosaicConfig port BGxCNT's mosaic bit and the shared MOSAIC register's BG H/V block-size fields, verified against mgba's BACKGROUND_BITMAP_INIT mosaic macros (S-2 slice 4, issue #99). Stateless top-left snapping (coord - coord % size at composite time) covers regular 4bpp BGs and affine layers with wrap overflow, which additionally bypass horizontal snapping at decoded block sizes 1 and 2 (BgSlot::wrap_affine_bypasses_horizontal_mosaic). An affine layer with transparent overflow is not stateless: it runs the per-column AffineMosaicHold in bg_affine.rs, which retries past a rejected origin instead of blanking the block, holds the accepted texel for the rest of the block, holds nothing at decoded sizes 1 and 2, and seeds a mid-block reopened span from the snapped origin behind the preceding-column gate; compose_frame resets that hold at every surviving window span start on the scanline (issue #872). A regular 8bpp BG with horizontal size above 1 is per-span, not stateless: a window span starting mid-block holds the span-start pixel column of the scrolled start (BgLayer::sample_8bpp_mosaic_prefetch, selecting the tile by mGBA's (16 + offset) >> 3 rule) until the next block boundary, restarting at every pass start, verified against mgba's DRAW_BACKGROUND_MODE_0_MOSAIC_256 (software-mode0.c:320-408; issue #2026). Complements regular_tile_layer/affine_tile_layer/scroll_wrapping.",
+          "reason": "BgSlot::with_mosaic (compositor.rs) plus crate::mosaic::MosaicSize/MosaicConfig port BGxCNT's mosaic bit and the shared MOSAIC register's BG H/V block-size fields, verified against mgba's BACKGROUND_BITMAP_INIT mosaic macros (S-2 slice 4, issue #99). Stateless top-left snapping (coord - coord % size at composite time) covers affine layers with wrap overflow, which additionally bypass horizontal snapping at decoded block sizes 1 and 2 (BgSlot::wrap_affine_bypasses_horizontal_mosaic). An affine layer with transparent overflow is not stateless: it runs the per-column AffineMosaicHold in bg_affine.rs, which retries past a rejected origin instead of blanking the block, holds the accepted texel for the rest of the block, holds nothing at decoded sizes 1 and 2, and seeds a mid-block reopened span from the snapped origin behind the preceding-column gate; compose_frame resets that hold at every surviving window span start on the scanline (issue #872). A regular 8bpp BG with horizontal size above 1 is per-span, not stateless: a window span starting mid-block holds the span-start pixel column of the scrolled start (BgLayer::sample_8bpp_mosaic_prefetch, selecting the tile by mGBA's (16 + offset) >> 3 rule) until the next block boundary, restarting at every pass start, verified against mgba's DRAW_BACKGROUND_MODE_0_MOSAIC_256 (software-mode0.c:320-408; issue #2026). A regular 4bpp BG with horizontal size above 1 is per-span too (BgLayer::sample_4bpp_mosaic_prefetch): a window span starting mid-block holds one texel to the block end, restarting at every pass start, with the tile chosen by the same (16 + offset) >> 3 rule, verified against DRAW_BACKGROUND_MODE_0_MOSAIC_16 (software-mode0.c:66-142; issue #4103). Only the tile choice is pinned when the span starts more than 8 pixels past the block origin's tile (horizontal size 10 or more): mGBA's in-tile shift is then a negative count, undefined behaviour in C, and no stock-desktop mGBA oracle was available, so the in-tile pixel column there keeps the block origin's column unverified. Complements regular_tile_layer/affine_tile_layer/scroll_wrapping.",
           "rust_target": "crates/rendering/src/mosaic.rs",
           "spec": "S-2",
           "status": "rewritten"
@@ -33182,6 +33182,12 @@
           "spec": "S-5",
           "status": "stubbed"
         },
+        "TryUpdateRusturfTunnelState": {
+          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
+          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "UsedPokemonCenterWarp": {
           "reason": "Rewritten as used_pokemon_center_warp (field_specials.c:2008-2043): a pure predicate over the last-used warp's map id against upstream's 18-member Pokemon Center, Pokemon League and Union Room set; the list terminator is not a member. The caller must supply the map of gLastUsedWarp; this slice records no warp, heals nothing and reads no save state.",
           "rust_target": "crates/engine/src/overworld/last_warp.rs",
@@ -33199,12 +33205,6 @@
           "rust_target": "crates/assets/src/petalburg_gym_door_frames.rs",
           "spec": "S-4",
           "status": "ported"
-        },
-        "TryUpdateRusturfTunnelState": {
-          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
-          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
-          "spec": "S-5",
-          "status": "rewritten"
         }
       },
       "category": "code.source",
