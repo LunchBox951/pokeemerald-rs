@@ -11,7 +11,8 @@
 //! egg-move lists (see [`egg_moves`]), the enemy battler elevation table (see
 //! [`enemy_elevation`]), the Battle Arena per-move mind ratings (see
 //! [`arena_mind_ratings`]), the Battle Arena prize-item pools (see
-//! [`battle_arena_prizes`]), the Battle Frontier held-item index lookup (see
+//! [`battle_arena_prizes`]), the Battle Palace prize-item pools (see
+//! [`palace_prizes`]), the Battle Frontier held-item index lookup (see
 //! [`frontier_held_items`]), the species/move/ability display text
 //! (see [`species_names`], [`move_names`], [`abilities`]), the Trainer and
 //! Greetings Easy Chat vocabulary groups (see [`easy_chat`]), the experience
@@ -107,6 +108,7 @@ pub mod move_names;
 pub mod new_game_flags;
 pub mod object_event_flags;
 pub mod pack;
+pub mod palace_prizes;
 pub mod petalburg_gym_door_frames;
 pub mod pickup;
 pub mod pokeblock_flavors;
@@ -260,6 +262,10 @@ pub use pack::{
 };
 pub use pack::{
     SightTrainerIntroSpeechTable, SIGHT_TRAINER_INTRO_COUNT, SIGHT_TRAINER_INTRO_SCRIPTS,
+};
+pub use palace_prizes::{
+    BATTLE_PALACE_EARLY_PRIZES, BATTLE_PALACE_EARLY_PRIZE_COUNT, BATTLE_PALACE_LATE_PRIZES,
+    BATTLE_PALACE_LATE_PRIZE_COUNT,
 };
 pub use petalburg_gym_door_frames::{
     door_frame, door_frames, DoorFrame, DoorFrameError, DOOR_FRAME_COUNT,

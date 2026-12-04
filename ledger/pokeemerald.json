@@ -29925,6 +29925,20 @@
       "status": "pending"
     },
     "src/battle_palace.c": {
+      "artifacts": {
+        "sBattlePalaceEarlyPrizes": {
+          "reason": "src/battle_palace.c:43-51 sBattlePalaceEarlyPrizes, transcribed as the six ItemId values (HP Up 63, Protein 64, Iron 65, Calcium 67, Carbos 66, Zinc 70, in upstream order, not id order) as BATTLE_PALACE_EARLY_PRIZES. Pinned slot by slot against raw ITEM_* values by unit tests, which also check every id resolves through the item table. Data only: the streak test that picks the pool (SetRandomPalacePrize, :189-197), the random draw, streak and save state, the bag award and Palace battles are NOT modelled.",
+          "rust_target": "crates/assets/src/palace_prizes.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sBattlePalaceLatePrizes": {
+          "reason": "src/battle_palace.c:53-64 sBattlePalaceLatePrizes, transcribed as the nine ItemId values (Bright Powder 179, White Herb 180, Quick Claw 183, Leftovers 200, Mental Herb 185, King's Rock 187, Focus Band 196, Scope Lens 198, Choice Band 186, in upstream order, not id order) as BATTLE_PALACE_LATE_PRIZES. Pinned slot by slot against raw ITEM_* values by unit tests, which also check every id resolves through the item table. Data only: the above-41-streak test that selects this pool (SetRandomPalacePrize, :189-197), the random draw, streak and save state, the bag award and Palace battles are NOT modelled.",
+          "rust_target": "crates/assets/src/palace_prizes.rs",
+          "spec": "S-4",
+          "status": "ported"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
@@ -33504,6 +33518,12 @@
           "spec": "S-5",
           "status": "stubbed"
         },
+        "TryUpdateRusturfTunnelState": {
+          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
+          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "UsedPokemonCenterWarp": {
           "reason": "Rewritten as used_pokemon_center_warp (field_specials.c:2008-2043): a pure predicate over the last-used warp's map id against upstream's 18-member Pokemon Center, Pokemon League and Union Room set; the list terminator is not a member. The caller must supply the map of gLastUsedWarp; this slice records no warp, heals nothing and reads no save state.",
           "rust_target": "crates/engine/src/overworld/last_warp.rs",
@@ -33521,12 +33541,6 @@
           "rust_target": "crates/assets/src/petalburg_gym_door_frames.rs",
           "spec": "S-4",
           "status": "ported"
-        },
-        "TryUpdateRusturfTunnelState": {
-          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
-          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
-          "spec": "S-5",
-          "status": "rewritten"
         }
       },
       "category": "code.source",
