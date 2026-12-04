@@ -37,12 +37,13 @@
 //! and trainer-class lookups (see [`facility_classes`]), the four NPC trade
 //! offers with their mail messages (see [`ingame_trades`]), and the Lilycove
 //! Lady quiz, favor, and contest data (see [`lilycove_lady`]), the Frontier
-//! Brain appearance thresholds (see [`frontier_brain_thresholds`]), and the
+//! Brain appearance thresholds (see [`frontier_brain_thresholds`]), the
 //! Battle Frontier banned-species list (see [`frontier_banned_species`]), the
 //! Battle Pyramid wild Pokémon rosters (see [`battle_pyramid_wild_mons`]), the Petalburg Gym
 //! sliding-door frame metatiles and delays (see [`petalburg_gym_door_frames`]),
-//! and the type-boosting hold-effect table (see [`hold_effect_types`]); more
-//! data follows as the crate fills out.
+//! the type-boosting hold-effect table (see [`hold_effect_types`]), and the
+//! Pokémon Lottery prize items (see [`lottery_prizes`]); more data follows as
+//! the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
 //! audio-extraction backends emit into (S-4) live in [`audio`].
@@ -101,6 +102,7 @@ pub mod items;
 pub mod keypad_icons;
 pub mod level_up_learnsets;
 pub mod lilycove_lady;
+pub mod lottery_prizes;
 pub mod map_events;
 pub mod map_headers;
 pub mod map_layouts;
@@ -212,6 +214,7 @@ pub use lilycove_lady::{
     LilycoveLadyKind, QuizLadyQuiz, CONTEST_CATEGORY_COUNT, EC_EMPTY_WORD, FAVOR_REQUEST_COUNT,
     LILYCOVE_LADY_COUNT, QUIZ_COUNT, QUIZ_QUESTION_LEN,
 };
+pub use lottery_prizes::{lottery_prize, LotteryPrizeError, LOTTERY_PRIZE_TIER_COUNT};
 pub use map_events::{
     BgEvent, BgEventKind, CoordEvent, CoordEventKind, CoordWeather, FacingDirection, MapEvents,
     MapEventsTable, MovementType, ObjectEvent, SecretBaseId, TrainerType, WarpDestination,

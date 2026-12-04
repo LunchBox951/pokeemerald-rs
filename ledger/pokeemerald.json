@@ -34088,6 +34088,12 @@
     },
     "src/lottery_corner.c": {
       "artifacts": {
+        "sLotteryPrizes": {
+          "reason": "src/lottery_corner.c:14-20 sLotteryPrizes, read at :106 as sLotteryPrizes[tier - 1] where the tier in gSpecialVar_0x8004 is the best matching-digit count minus one (:72, :96; two to five matching digits give tiers 1 to 4), transcribed as the four prize ItemId values in order (PP Up, Exp. Share, Max Revive, Master Ball) behind lottery_prize, which takes a tier 1 to 4 and refuses tier 0 and any tier above 4 instead of clamping. Pinned by unit tests. Data only: the digit matching, ticket draw, party and box scan and script binding of src/lottery_corner.c stay pending with the parent file.",
+          "rust_target": "crates/assets/src/lottery_prizes.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
         "GetLotteryNumber": {
           "reason": "lottery_corner.c:154-160. lottery_corner::get_lottery_number: joins VAR_POKELOT_RND2 (0x404C, vars.h:96) as the high word and VAR_POKELOT_RND1 (0x404B, vars.h:95) as the low word into a u32 through EventData::var_get; round-trips every value SetLotteryNumber stores. The 16-bit truncating caller and script binding are not modelled.",
           "rust_target": "crates/engine/src/overworld/lottery_corner.rs",
