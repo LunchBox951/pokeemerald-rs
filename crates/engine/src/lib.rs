@@ -4,7 +4,8 @@
 //! execution ([`script`]), flags and variables ([`event_data`]), text and
 //! dialogue presentation ([`text`]), bag-menu selection state ([`bag_menu`]), field-special classifiers
 //! ([`field_specials`]), save data and file persistence ([`save`]), and
-//! overworld rules ([`overworld`]).
+//! overworld rules ([`overworld`]). Battle Frontier gambler wagers settle in
+//! [`frontier_gambler`].
 //!
 //! Typed game assets come from `assets`; shared data-directory resolution
 //! comes from `pack-format`. Callers supply script hosts, input, and frame
@@ -14,6 +15,7 @@
 pub mod bag_menu;
 pub mod event_data;
 pub mod field_specials;
+pub mod frontier_gambler;
 pub mod overworld;
 pub mod rng;
 pub mod save;

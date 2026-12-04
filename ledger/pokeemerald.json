@@ -33128,6 +33128,12 @@
           "spec": "S-5",
           "status": "rewritten"
         },
+        "FrontierGamblerSetWonOrLost": {
+          "reason": "field_specials.c:2868-2899, called from frontier_util.c:801,805,809: the whole function. engine::frontier_gambler::EventData::frontier_gambler_set_won_or_lost reads VAR_FRONTIER_GAMBLER_STATE (0x4033), VAR_FRONTIER_GAMBLER_SET_CHALLENGE (0x4031, the accepted challenge, not the rotating VAR_FRONTIER_GAMBLER_CHALLENGE 0x4030), VAR_FRONTIER_FACILITY (0x40CF) and VAR_FRONTIER_BATTLE_MODE (0x40CE) from EventData, as upstream does, so the only argument is won. With the state at FRONTIER_GAMBLER_PLACED_BET (1) and the packed (facility << 8) + mode equal to the sFrontierChallenges entry the accepted index selects (0x0000, 0x0001, 0x0002, 0x0100, 0x0101, 0x0400, 0x0401, 0x0200, 0x0201, 0x0300, 0x0500, 0x0600; battle_frontier.h:6,9-25), the state becomes FRONTIER_GAMBLER_WON (2) on a win and FRONTIER_GAMBLER_LOST (3) on a loss; any other state, facility or mode changes nothing. Only 0x4033 is written, and nothing draws from the RNG. Divergence: an accepted index of 12 or more makes upstream read past the end of sFrontierChallenges (undefined behaviour in C); the Rust settles nothing and returns false. The facility, mode and gambler-state ids are local constants because the engine and assets crates hold no typed Frontier facility or mode ids yet. Not modelled: script dispatch from frontier_util.c, the challenge rotation, placing a wager, amounts and payouts, messages and Battle Point arithmetic.",
+          "rust_target": "crates/engine/src/frontier_gambler.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "GetDaysUntilPacifidlogTMAvailable": {
           "reason": "field_specials.c:1555-1564, read by data/maps/PacifidlogTown_House2/scripts.inc:20-23. EventData::days_until_pacifidlog_tm_available reads VAR_PACIFIDLOG_TM_RECEIVED_DAY (vars.h:214) as a u16 and keeps upstream's branch order on the signed difference (the s16 gLocalTime.days minus the u16 day, as C's promoted int): zero once seven days passed, then 8 for a negative local day, otherwise 7 minus the difference truncated to the u16 return. A recorded day ahead of the local day is not clamped (9 after recording 10 gives 8, 3 gives 14) and a recorded day of 0xFFFF wraps (day 0 gives 6, day 6 gives 0), as does a negative day already stored as its u16 image. The local day count is a caller-supplied i16 and makes no RNG draw. Not modelled: where gLocalTime.days comes from (the real-time clock policy, issue #2396), the GetDaysUntilPacifidlogTMAvailable special's dispatch (crate::script::specials lists it by name only), and the PacifidlogTown_House2 script's VAR_RESULT branch that clears FLAG_RECEIVED_FANCLUB_TM_THIS_WEEK.",
           "rust_target": "crates/engine/src/event_data.rs",
@@ -33182,6 +33188,12 @@
           "spec": "S-5",
           "status": "stubbed"
         },
+        "TryUpdateRusturfTunnelState": {
+          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
+          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "UsedPokemonCenterWarp": {
           "reason": "Rewritten as used_pokemon_center_warp (field_specials.c:2008-2043): a pure predicate over the last-used warp's map id against upstream's 18-member Pokemon Center, Pokemon League and Union Room set; the list terminator is not a member. The caller must supply the map of gLastUsedWarp; this slice records no warp, heals nothing and reads no save state.",
           "rust_target": "crates/engine/src/overworld/last_warp.rs",
@@ -33199,12 +33211,6 @@
           "rust_target": "crates/assets/src/petalburg_gym_door_frames.rs",
           "spec": "S-4",
           "status": "ported"
-        },
-        "TryUpdateRusturfTunnelState": {
-          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
-          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
-          "spec": "S-5",
-          "status": "rewritten"
         }
       },
       "category": "code.source",
