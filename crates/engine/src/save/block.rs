@@ -39,7 +39,10 @@
 //! [`SaveStore::load`]: super::store::SaveStore::load
 
 use super::bag::{Bag, BAG_LEN};
+use super::coins::Coins;
 use super::game_stats::GameStats;
+use super::mail::{Mail, MAIL_COUNT};
+use super::npc_objects::SavedNpcObjects;
 use super::pokemon::{Pokemon, POKEMON_LEN};
 use crate::event_data::{self, EventData};
 use crate::overworld::ELEVATION_MULTI_LEVEL;
@@ -88,18 +91,27 @@ const LAST_HEAL_LOCATION_OFFSET: usize = 0x1C;
 const PARTY_COUNT_OFFSET: usize = 0x234;
 const PARTY_OFFSET: usize = 0x238;
 const MONEY_OFFSET: usize = 0x490;
+const COINS_OFFSET: usize = 0x494;
 // `SaveBlock1::registeredItem` follows `money` (u32 at 0x490) and `coins` (u16
-// at 0x494) as a plain, unencrypted u16 (`pokeemerald/include/global.h:1002-1004`).
+// at 0x494, key-encrypted) as a plain, unencrypted u16
+// (`pokeemerald/include/global.h:1002-1004`).
 const REGISTERED_ITEM_OFFSET: usize = 0x496;
 const BAG_ITEMS_OFFSET: usize = 0x560;
 const POKEBLOCKS_OFFSET: usize = 0x848;
+// `SaveBlock1::trainerRematchStepCounter`, a plain u16 between the unused bytes
+// and the rematch array (`pokeemerald/include/global.h:1013-1017`).
+const TRAINER_REMATCH_STEP_COUNTER_OFFSET: usize = 0x9C8;
 const FLAGS_OFFSET: usize = 0x1270;
 const VARS_OFFSET: usize = 0x139C;
 // `SaveBlock1::gameStats` (`pokeemerald/include/global.h:1022`).
 const GAME_STATS_OFFSET: usize = 0x159C;
-const OBJECT_EVENTS_OFFSET: usize = 0xA30;
-const OBJECT_EVENT_LEN: usize = 0x24;
-const OBJECT_EVENT_DIRECTIONS_OFFSET: usize = 0x18;
+/// `SaveBlock1::mail` (`pokeemerald/include/global.h:1053`); the array ends
+/// where `unlockedTrendySayings` begins, at `0x2E20` (`:1054`).
+const MAIL_OFFSET: usize = 0x2BE0;
+const _: () = assert!(MAIL_OFFSET + MAIL_COUNT * Mail::LEN == 0x2E20);
+pub(super) const OBJECT_EVENTS_OFFSET: usize = 0xA30;
+pub(super) const OBJECT_EVENT_LEN: usize = 0x24;
+pub(super) const OBJECT_EVENT_DIRECTIONS_OFFSET: usize = 0x18;
 // Reset clears every slot, then local initialization spawns the player before
 // map objects; first-inactive allocation therefore assigns slot 0
 // (event_object_movement.c:1199-1204,1358-1375; overworld.c:2163-2177).
@@ -109,7 +121,7 @@ const PLAYER_OBJECT_EVENT_DIRECTIONS_OFFSET: usize = OBJECT_EVENTS_OFFSET
     + OBJECT_EVENT_DIRECTIONS_OFFSET;
 // `ObjectEvent`'s packed `currentElevation:4` / `previousElevation:4` byte
 // (include/global.fieldmap.h:232-233).
-const OBJECT_EVENT_ELEVATIONS_OFFSET: usize = 0x0B;
+pub(super) const OBJECT_EVENT_ELEVATIONS_OFFSET: usize = 0x0B;
 const PLAYER_OBJECT_EVENT_ELEVATIONS_OFFSET: usize = OBJECT_EVENTS_OFFSET
     + PLAYER_OBJECT_EVENT_INDEX * OBJECT_EVENT_LEN
     + OBJECT_EVENT_ELEVATIONS_OFFSET;
@@ -117,7 +129,7 @@ const PLAYER_OBJECT_EVENT_ELEVATIONS_OFFSET: usize = OBJECT_EVENTS_OFFSET
 // (include/global.fieldmap.h:196).
 const PLAYER_OBJECT_EVENT_ACTIVE_OFFSET: usize =
     OBJECT_EVENTS_OFFSET + PLAYER_OBJECT_EVENT_INDEX * OBJECT_EVENT_LEN;
-const OBJECT_EVENT_ACTIVE_BIT: u8 = 0x01;
+pub(super) const OBJECT_EVENT_ACTIVE_BIT: u8 = 0x01;
 // The top bit of `ObjectEvent`'s third bitfield byte, inside the
 // `u32 padding:4` upstream leaves unused (include/global.fieldmap.h:224).
 // Only this port's writer sets it. Set, it is the strong signal that the
@@ -125,7 +137,7 @@ const OBJECT_EVENT_ACTIVE_BIT: u8 = 0x01;
 // only by the pristine-upstream rule ([`pristine_upstream_player_object`]).
 const PLAYER_OBJECT_EVENT_MARKER_OFFSET: usize =
     OBJECT_EVENTS_OFFSET + PLAYER_OBJECT_EVENT_INDEX * OBJECT_EVENT_LEN + 0x03;
-const OBJECT_EVENT_MARKER_BIT: u8 = 0x80;
+pub(super) const OBJECT_EVENT_MARKER_BIT: u8 = 0x80;
 // The whole `u32 padding:4` field: the high nibble of the third bitfield byte
 // (include/global.fieldmap.h:224). Upstream never writes it, so a real
 // upstream record reads zero here.
@@ -135,26 +147,26 @@ const OBJECT_EVENT_PADDING_MASK: u8 = 0xF0;
 // `InitPlayerAvatar` (field_player_avatar.c:1401).
 const PLAYER_OBJECT_EVENT_IS_PLAYER_OFFSET: usize =
     OBJECT_EVENTS_OFFSET + PLAYER_OBJECT_EVENT_INDEX * OBJECT_EVENT_LEN + 0x02;
-const OBJECT_EVENT_IS_PLAYER_BIT: u8 = 0x01;
+pub(super) const OBJECT_EVENT_IS_PLAYER_BIT: u8 = 0x01;
 // `ObjectEvent::currentCoords` (include/global.fieldmap.h:235), map-local plus
 // `MAP_OFFSET` (include/fieldmap.h:18), as upstream keeps it against
 // `SaveBlock1::pos`. Written from `pos` with the elevation pair, so a writer
 // that moves `pos` but preserves the entry leaves the two disagreeing.
-const OBJECT_EVENT_CURRENT_COORDS_OFFSET: usize = 0x10;
+pub(super) const OBJECT_EVENT_CURRENT_COORDS_OFFSET: usize = 0x10;
 const PLAYER_OBJECT_EVENT_COORDS_OFFSET: usize = OBJECT_EVENTS_OFFSET
     + PLAYER_OBJECT_EVENT_INDEX * OBJECT_EVENT_LEN
     + OBJECT_EVENT_CURRENT_COORDS_OFFSET;
-const MAP_OFFSET: i16 = 7;
+pub(super) const MAP_OFFSET: i16 = 7;
 // `ObjectEvent::initialCoords` (include/global.fieldmap.h:234): four bytes
 // the model never reads and an earlier port writer never touched, reused to hold
 // the save counter of the write that stored the pair. Every writer advances
 // the counter, so a save by a build that does not stamp it leaves a stale one.
-const OBJECT_EVENT_INITIAL_COORDS_OFFSET: usize = 0x0C;
+pub(super) const OBJECT_EVENT_INITIAL_COORDS_OFFSET: usize = 0x0C;
 const PLAYER_OBJECT_EVENT_GENERATION_OFFSET: usize = OBJECT_EVENTS_OFFSET
     + PLAYER_OBJECT_EVENT_INDEX * OBJECT_EVENT_LEN
     + OBJECT_EVENT_INITIAL_COORDS_OFFSET;
-const DIRECTION_NIBBLE_MASK: u8 = 0x0F;
-const MOVEMENT_DIRECTION_SHIFT: u32 = 4;
+pub(super) const DIRECTION_NIBBLE_MASK: u8 = 0x0F;
+pub(super) const MOVEMENT_DIRECTION_SHIFT: u32 = 4;
 const SERIALIZED_U16_LEN: usize = std::mem::size_of::<u16>();
 const SERIALIZED_U32_LEN: usize = std::mem::size_of::<u32>();
 const SAVE_BLOCK1_FULL_SECTOR_COUNT: usize = 3;
@@ -219,9 +231,9 @@ fn object_event_coords(pos: Coords16) -> Coords16 {
 impl Coords16 {
     const X_OFFSET: usize = 0;
     const Y_OFFSET: usize = Self::X_OFFSET + SERIALIZED_U16_LEN;
-    const LEN: usize = Self::Y_OFFSET + SERIALIZED_U16_LEN;
+    pub(super) const LEN: usize = Self::Y_OFFSET + SERIALIZED_U16_LEN;
 
-    fn to_bytes(self) -> [u8; Self::LEN] {
+    pub(super) fn to_bytes(self) -> [u8; Self::LEN] {
         let mut out = [0u8; Self::LEN];
         out[Self::X_OFFSET..Self::X_OFFSET + SERIALIZED_U16_LEN]
             .copy_from_slice(&self.x.to_le_bytes());
@@ -388,7 +400,8 @@ pub enum BattleStyle {
 
 /// `playTimeHours`/`Minutes`/`Seconds`/`VBlanks`
 /// (`pokeemerald/include/global.h:514-517`), stored as loaded: ticking and
-/// clamping belong to the play-time producer (`pokeemerald/src/play_time.c`).
+/// clamping belong to [`super::play_time::PlayTimeCounter`]
+/// (`pokeemerald/src/play_time.c`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PlayTime {
     /// `playTimeHours`.
@@ -670,18 +683,32 @@ pub struct SaveBlock1 {
     pub player_party: [Pokemon; PARTY_SIZE],
     /// Plaintext money.
     pub money: u32,
+    /// Plaintext Game Corner coin balance, stored at 0x494 as a `u16` xor-ed
+    /// with the key's low 16 bits (`coins`,
+    /// `pokeemerald/include/global.h:1003`, `pokeemerald/src/coins.c:41-49`).
+    pub coins: Coins,
     /// Item registered for use with SELECT, stored unencrypted at 0x496
     /// (`registeredItem`, `pokeemerald/include/global.h:1004`);
     /// [`ItemId::NONE`] means nothing is registered.
     pub registered_item: ItemId,
+    /// Steps taken since the last rematch roll, stored unencrypted at 0x9C8
+    /// (`trainerRematchStepCounter`, `pokeemerald/include/global.h:1015`); a
+    /// loaded value is kept as stored.
+    pub trainer_rematch_step_counter: u16,
     /// Plaintext bag contents.
     pub bag: Bag,
     /// Persistent flags and variables.
     pub event_data: EventData,
     /// Saved directions from the player object entry.
     pub player_object_event: SavedObjectEvent,
+    /// The active non-player objects saved in `objectEvents` slots 1 to 15
+    /// ([`SavedNpcObjects`]); `None` when the save holds no snapshot of this port's
+    /// (a legacy or foreign write), so the map's templates are seeded instead.
+    pub npc_objects: Option<SavedNpcObjects>,
     /// Plaintext `gameStats` counters.
     pub game_stats: GameStats,
+    /// `mail`: six party slots, then the PC mailbox's ten (see [`super::mail`]).
+    pub mail: [Mail; MAIL_COUNT],
 }
 
 impl Default for SaveBlock1 {
@@ -694,11 +721,15 @@ impl Default for SaveBlock1 {
             player_party_count: 0,
             player_party: [Pokemon::default(); PARTY_SIZE],
             money: 0,
+            coins: Coins::default(),
             registered_item: ItemId::NONE,
+            trainer_rematch_step_counter: 0,
             bag: Bag::default(),
             event_data: EventData::default(),
             player_object_event: SavedObjectEvent::default(),
+            npc_objects: None,
             game_stats: GameStats::default(),
+            mail: [Mail::default(); MAIL_COUNT],
         }
     }
 }
@@ -711,6 +742,7 @@ impl SaveBlock1 {
             bytes[PLAYER_OBJECT_EVENT_GENERATION_OFFSET..][..SERIALIZED_U32_LEN]
                 .copy_from_slice(&counter.to_le_bytes());
         }
+        SavedNpcObjects::stamp(self.npc_objects.as_ref(), bytes, counter);
     }
 
     /// Withdraws trust in a marked saved elevation pair unless the stamp in
@@ -725,13 +757,16 @@ impl SaveBlock1 {
         if marked && read_u32(bytes, PLAYER_OBJECT_EVENT_GENERATION_OFFSET) != counter {
             self.player_object_event.active = false;
         }
+        if SavedNpcObjects::is_stale(bytes, counter) {
+            self.npc_objects = None;
+        }
     }
 
     /// Serialized byte length of a complete primary block.
     pub const PAYLOAD_LEN: usize = 0x3D88;
 
     /// Serializes modeled fields over a zero-filled payload.
-    /// Money and bag quantities are encrypted with `encryption_key`.
+    /// Money, coins and bag quantities are encrypted with `encryption_key`.
     #[must_use]
     pub fn to_bytes(&self, encryption_key: u32) -> [u8; Self::PAYLOAD_LEN] {
         let mut out = [0u8; Self::PAYLOAD_LEN];
@@ -741,7 +776,7 @@ impl SaveBlock1 {
 
     /// Writes modeled fields at their fixed offsets, preserving every other byte.
     ///
-    /// Money and bag quantities are encrypted with `encryption_key`. The base
+    /// Money, coins and bag quantities are encrypted with `encryption_key`. The base
     /// must share that key's save lineage because unmodeled encrypted fields
     /// remain untouched; use [`Self::to_bytes`] for a zero-filled base.
     pub fn patch_bytes(&self, base: &mut [u8; Self::PAYLOAD_LEN], encryption_key: u32) {
@@ -757,8 +792,12 @@ impl SaveBlock1 {
         }
         base[MONEY_OFFSET..MONEY_OFFSET + SERIALIZED_U32_LEN]
             .copy_from_slice(&(self.money ^ encryption_key).to_le_bytes());
+        base[COINS_OFFSET..COINS_OFFSET + SERIALIZED_U16_LEN]
+            .copy_from_slice(&(self.coins.get() ^ key_low16(encryption_key)).to_le_bytes());
         base[REGISTERED_ITEM_OFFSET..REGISTERED_ITEM_OFFSET + SERIALIZED_U16_LEN]
             .copy_from_slice(&self.registered_item.index().to_le_bytes());
+        base[TRAINER_REMATCH_STEP_COUNTER_OFFSET..][..SERIALIZED_U16_LEN]
+            .copy_from_slice(&self.trainer_rematch_step_counter.to_le_bytes());
         base[BAG_ITEMS_OFFSET..BAG_ITEMS_OFFSET + BAG_LEN]
             .copy_from_slice(&self.bag.to_bytes(encryption_key));
         base[FLAGS_OFFSET..FLAGS_OFFSET + event_data::NUM_FLAG_BYTES]
@@ -769,6 +808,10 @@ impl SaveBlock1 {
         }
         base[GAME_STATS_OFFSET..GAME_STATS_OFFSET + GameStats::LEN]
             .copy_from_slice(&self.game_stats.to_bytes(encryption_key));
+        for (index, mail) in self.mail.iter().enumerate() {
+            let offset = MAIL_OFFSET + index * Mail::LEN;
+            base[offset..offset + Mail::LEN].copy_from_slice(&mail.to_bytes());
+        }
         base[PLAYER_OBJECT_EVENT_DIRECTIONS_OFFSET] = self.player_object_event.to_direction_byte();
         base[PLAYER_OBJECT_EVENT_ELEVATIONS_OFFSET] = self.player_object_event.to_elevation_byte();
         // Only bit 0 is modeled; the byte's other bitfields stay as loaded.
@@ -782,9 +825,10 @@ impl SaveBlock1 {
             base[PLAYER_OBJECT_EVENT_COORDS_OFFSET..][..Coords16::LEN]
                 .copy_from_slice(&object_event_coords(self.pos).to_bytes());
         }
+        SavedNpcObjects::patch(self.npc_objects.as_ref(), base);
     }
 
-    /// Decodes modeled fields and decrypts money and bag quantities.
+    /// Decodes modeled fields and decrypts money, coins and bag quantities.
     ///
     /// # Errors
     ///
@@ -809,6 +853,12 @@ impl SaveBlock1 {
             *value = read_u16(bytes, VARS_OFFSET + index * SERIALIZED_U16_LEN);
         }
 
+        let mail = std::array::from_fn(|index| {
+            let offset = MAIL_OFFSET + index * Mail::LEN;
+            let mut raw = [0u8; Mail::LEN];
+            raw.copy_from_slice(&bytes[offset..offset + Mail::LEN]);
+            Mail::from_bytes(&raw)
+        });
         let pos = Coords16::from_bytes(&bytes[POSITION_OFFSET..POSITION_OFFSET + Coords16::LEN]);
         Ok(Self {
             pos,
@@ -824,7 +874,9 @@ impl SaveBlock1 {
             player_party_count: bytes[PARTY_COUNT_OFFSET],
             player_party,
             money: read_u32(bytes, MONEY_OFFSET) ^ encryption_key,
+            coins: Coins::new(read_u16(bytes, COINS_OFFSET) ^ key_low16(encryption_key)),
             registered_item: ItemId(read_u16(bytes, REGISTERED_ITEM_OFFSET)),
+            trainer_rematch_step_counter: read_u16(bytes, TRAINER_REMATCH_STEP_COUNTER_OFFSET),
             bag: Bag::from_bytes(bag_bytes, encryption_key),
             event_data: EventData::from_saved_state(flags, vars),
             game_stats: GameStats::from_bytes(
@@ -836,6 +888,8 @@ impl SaveBlock1 {
             )
             .with_elevation_byte(bytes[PLAYER_OBJECT_EVENT_ELEVATIONS_OFFSET])
             .with_active(trusted_player_object(bytes, pos)),
+            npc_objects: SavedNpcObjects::from_bytes(bytes),
+            mail,
         })
     }
 }
@@ -899,15 +953,23 @@ fn write_warp(out: &mut [u8], offset: usize, warp: WarpData) {
         .copy_from_slice(&bytes[WarpData::Y_OFFSET..WarpData::Y_OFFSET + SERIALIZED_U16_LEN]);
 }
 
-fn read_i16(bytes: &[u8], offset: usize) -> i16 {
+pub(super) fn read_i16(bytes: &[u8], offset: usize) -> i16 {
     i16::from_le_bytes([bytes[offset], bytes[offset + 1]])
+}
+
+/// The key's low 16 bits, which encrypt `coins`
+/// (`pokeemerald/src/coins.c:41-49`: the `u16` field XOR the `u32` key,
+/// narrowed back to 16 bits).
+fn key_low16(key: u32) -> u16 {
+    let [low, high, ..] = key.to_le_bytes();
+    u16::from_le_bytes([low, high])
 }
 
 fn read_u16(bytes: &[u8], offset: usize) -> u16 {
     u16::from_le_bytes([bytes[offset], bytes[offset + 1]])
 }
 
-fn read_u32(bytes: &[u8], offset: usize) -> u32 {
+pub(super) fn read_u32(bytes: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes([
         bytes[offset],
         bytes[offset + 1],
@@ -1424,9 +1486,12 @@ mod tests {
                 block.patch_bytes(base, key);
             },
             // The player object's first byte shares `active` (bit 0) with
-            // unmodeled bitfields, which patching preserves.
+            // unmodeled bitfields, which patching preserves. The first non-player
+            // object's third bitfield byte likewise shares the snapshot marker
+            // (`npc_objects`' tests check it, and its sibling bits, at bit level).
             &[
                 PLAYER_OBJECT_EVENT_ACTIVE_OFFSET,
+                PLAYER_OBJECT_EVENT_ACTIVE_OFFSET + OBJECT_EVENT_LEN + 0x03,
                 PLAYER_OBJECT_EVENT_MARKER_OFFSET,
                 PLAYER_OBJECT_EVENT_COORDS_OFFSET,
                 PLAYER_OBJECT_EVENT_COORDS_OFFSET + 1,
@@ -1638,9 +1703,13 @@ mod tests {
             .event_data
             .var_set(event_data::VARS_END, 0xBEEF)
             .unwrap();
+        block.mail[0] = sample_mail(1);
+        block.mail[MAIL_COUNT - 1] = sample_mail(2);
 
         let bytes = block.to_bytes(key);
         assert_eq!(bytes.len(), 0x3D88);
+        assert_eq!(&bytes[0x2BE0..0x2BE0 + 0x24], &sample_mail(1).to_bytes());
+        assert_eq!(&bytes[0x2E20 - 0x24..0x2E20], &sample_mail(2).to_bytes());
         assert_eq!(&bytes[0x00..0x04], &block.pos.to_bytes());
         assert_eq!(&bytes[0x04..0x0C], &block.location.to_bytes());
         assert_eq!(&bytes[0x0C..0x14], &block.continue_game_warp.to_bytes());
@@ -1687,6 +1756,47 @@ mod tests {
             Ok(0xBEEF)
         );
         assert_eq!(restored.player_object_event, block.player_object_event);
+        assert_eq!(restored.mail, block.mail);
+    }
+
+    fn sample_mail(seed: u8) -> Mail {
+        Mail {
+            words: [u16::from(seed) << 8 | 0x34; 9],
+            player_name: [seed; 8],
+            trainer_id: [seed + 1; 4],
+            species: 0x0100 + u16::from(seed),
+            item_id: ItemId::ORANGE_MAIL,
+            padding: [seed + 2, seed + 3],
+        }
+    }
+
+    #[test]
+    fn patching_the_mail_array_leaves_its_neighbours_alone() {
+        let key = 0xA1B2_C3D4;
+        let mut block = SaveBlock1::default();
+        block.mail[3] = sample_mail(7);
+        let mut base = [0x5A_u8; SaveBlock1::PAYLOAD_LEN];
+        block.patch_bytes(&mut base, key);
+        assert_eq!(base[0x2BDF], 0x5A, "easyChatBattleLost's last byte");
+        assert_eq!(base[0x2E20], 0x5A, "unlockedTrendySayings");
+        assert_eq!(
+            &base[0x2BE0 + 3 * 0x24..0x2BE0 + 4 * 0x24],
+            &sample_mail(7).to_bytes()
+        );
+        assert_eq!(
+            SaveBlock1::from_bytes(&base, key).unwrap().mail[3],
+            sample_mail(7)
+        );
+    }
+
+    #[test]
+    fn a_zeroed_mail_region_loads_as_sixteen_empty_slots() {
+        let block = SaveBlock1::from_bytes(&[0; SaveBlock1::PAYLOAD_LEN], 0).unwrap();
+        assert!(block.mail.iter().all(Mail::is_empty));
+        assert_eq!(
+            block.mail[0].words, [0; 9],
+            "loaded zeros are not rewritten"
+        );
     }
 
     #[test]
@@ -1762,6 +1872,137 @@ mod tests {
             &[0, 0],
             "clearing the registration writes the empty item"
         );
+    }
+
+    #[test]
+    fn save_block1_rematch_step_counter_round_trips_at_0x9c8_under_any_key() {
+        assert_eq!(SaveBlock1::default().trainer_rematch_step_counter, 0);
+        for key in [0, 0xA1B2_C3D4] {
+            for counter in [0_u16, 254, 255, 256, 0x1234, u16::MAX] {
+                let block = SaveBlock1 {
+                    trainer_rematch_step_counter: counter,
+                    ..SaveBlock1::default()
+                };
+                let bytes = block.to_bytes(key);
+                assert_eq!(&bytes[0x9C8..0x9CA], &counter.to_le_bytes());
+                assert_eq!(
+                    SaveBlock1::from_bytes(&bytes, key)
+                        .unwrap()
+                        .trainer_rematch_step_counter,
+                    counter,
+                    "key {key:#X}, counter {counter}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn save_block1_patch_bytes_writes_only_the_rematch_step_counter_bytes() {
+        let key = 0xA1B2_C3D4;
+        let mut bytes = SaveBlock1::default().to_bytes(key);
+        bytes[0x9BC..0xA30].fill(0x5A);
+        let mut block = SaveBlock1::from_bytes(&bytes, key).unwrap();
+        assert_eq!(block.trainer_rematch_step_counter, 0x5A5A);
+
+        block.trainer_rematch_step_counter = 0x1234;
+        let mut patched = bytes;
+        block.patch_bytes(&mut patched, key);
+
+        let changed: Vec<usize> = (0..bytes.len())
+            .filter(|&i| bytes[i] != patched[i])
+            .collect();
+        assert_eq!(changed, [0x9C8, 0x9C9]);
+        assert_eq!(&patched[0x9C8..0x9CA], &[0x34, 0x12]);
+    }
+
+    #[test]
+    fn coins_encode_at_0x494_xored_with_the_keys_low_sixteen_bits() {
+        let key = 0xA1B2_C3D4;
+        let mut block = SaveBlock1::default();
+        block.coins.set(0x1234);
+        let bytes = block.to_bytes(key);
+        // 0x1234 ^ 0xC3D4 = 0xD1E0, little-endian; the key's high half is unused.
+        assert_eq!(&bytes[0x494..0x496], &[0xE0, 0xD1]);
+        assert_eq!(&bytes[0x490..0x494], &key.to_le_bytes());
+        assert_eq!(&bytes[0x496..0x498], &[0, 0]);
+
+        let decoded = SaveBlock1::from_bytes(&bytes, key).unwrap();
+        assert_eq!(decoded.coins.get(), 0x1234);
+    }
+
+    #[test]
+    fn a_new_game_holds_zero_coins_which_serialize_as_the_bare_key() {
+        let key = 0xA1B2_C3D4;
+        assert_eq!(SaveBlock1::default().coins.get(), 0);
+        let bytes = SaveBlock1::default().to_bytes(key);
+        assert_eq!(&bytes[0x494..0x496], &[0xD4, 0xC3]);
+        assert_eq!(SaveBlock1::from_bytes(&bytes, key).unwrap().coins.get(), 0);
+        assert_eq!(&SaveBlock1::default().to_bytes(0)[0x494..0x496], &[0, 0]);
+    }
+
+    #[test]
+    fn coin_balances_round_trip_under_a_nonzero_key() {
+        let key = 0x89AB_CDEF;
+        for amount in [0, 1, 9999, 0x7FFF, 0xFFFF] {
+            let mut block = SaveBlock1::default();
+            block.coins.set(amount);
+            let bytes = block.to_bytes(key);
+            assert_eq!(
+                &bytes[0x494..0x496],
+                &(amount ^ 0xCDEF).to_le_bytes(),
+                "balance {amount}"
+            );
+            assert_eq!(
+                SaveBlock1::from_bytes(&bytes, key).unwrap().coins.get(),
+                amount
+            );
+        }
+    }
+
+    #[test]
+    fn an_out_of_range_imported_balance_decodes_unnormalised() {
+        let key = 0x0000_1111;
+        let mut bytes = [0u8; SaveBlock1::PAYLOAD_LEN];
+        bytes[0x494..0x496].copy_from_slice(&(0xFFFF_u16 ^ 0x1111).to_le_bytes());
+        let block = SaveBlock1::from_bytes(&bytes, key).unwrap();
+        assert_eq!(block.coins.get(), 0xFFFF);
+        block.patch_bytes(&mut bytes, key);
+        assert_eq!(&bytes[0x494..0x496], &(0xFFFF_u16 ^ 0x1111).to_le_bytes());
+    }
+
+    #[test]
+    fn patching_the_coin_balance_leaves_its_neighbouring_bytes_unchanged() {
+        let key = 0xDEAD_BEEF;
+        let mut image = SaveBlock1::default().to_bytes(key);
+        image[0x480..0x4A0].fill(0x77);
+        let before = image;
+        let mut block = SaveBlock1::from_bytes(&image, key).unwrap();
+        let (money, registered) = (block.money, block.registered_item);
+        block.coins.set(0x0141);
+        block.patch_bytes(&mut image, key);
+
+        assert_eq!(&image[0x494..0x496], &(0x0141_u16 ^ 0xBEEF).to_le_bytes());
+        assert_eq!(block.money, money);
+        assert_eq!(block.registered_item, registered);
+        let changed: Vec<usize> = (0..image.len())
+            .filter(|&i| image[i] != before[i])
+            .collect();
+        assert!(
+            changed.iter().all(|i| (0x494..0x496).contains(i)),
+            "only the coin bytes may change, got {changed:#X?}"
+        );
+        assert!(!changed.is_empty());
+    }
+
+    #[test]
+    fn coin_operations_survive_a_serialize_and_reload() {
+        let key = 0x0102_0304;
+        let mut block = SaveBlock1::default();
+        assert!(block.coins.add(9998));
+        assert!(block.coins.add(5));
+        assert!(block.coins.remove(99));
+        let reloaded = SaveBlock1::from_bytes(&block.to_bytes(key), key).unwrap();
+        assert_eq!(reloaded.coins.get(), 9900);
     }
 
     #[test]

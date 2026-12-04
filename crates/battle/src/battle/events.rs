@@ -271,25 +271,28 @@ pub enum BattleEvent {
         /// move without boosting (`B_MSG_FLASH_FIRE_NO_BOOST`).
         boosted: bool,
     },
-    /// A move dealt damage.
+    /// A move connected. A False Swipe that connects with a target at one HP
+    /// removes none (`damage` is zero).
     Hit {
         /// Whether the player used the move.
         by_player: bool,
         /// The move that dealt damage.
         move_id: MoveId,
-        /// HP removed from the target, capped at its HP before the hit.
+        /// HP removed from the target, capped at its HP before the hit (and at
+        /// one HP fewer for False Swipe).
         damage: u32,
         /// Whether the hit was critical.
         is_critical: bool,
     },
-    /// Struggle's certain quarter-HP recoil, after its [`BattleEvent::Hit`]
-    /// and before either battler's [`BattleEvent::Fainted`]
-    /// (`MOVE_EFFECT_RECOIL_25`, `data/battle_scripts_1.s:897-901`,
-    /// `:3938-3949`).
+    /// The certain quarter-HP recoil of Struggle, Take Down or Submission,
+    /// after its [`BattleEvent::Hit`] and before either battler's
+    /// [`BattleEvent::Fainted`] (`MOVE_EFFECT_RECOIL_25`,
+    /// `data/battle_scripts_1.s:897-901`, `:3938-3949`). A Rock Head user
+    /// emits none for Take Down or Submission.
     Recoil {
-        /// Whether the player used Struggle.
+        /// Whether the player used the recoil move.
         by_player: bool,
-        /// The move that caused the recoil. Currently always [`STRUGGLE`](crate::damage::STRUGGLE).
+        /// The move that caused the recoil: Struggle, Take Down or Submission.
         move_id: MoveId,
         /// HP removed from the user, capped at its HP before the recoil.
         damage: u32,
@@ -361,6 +364,35 @@ pub enum BattleEvent {
         /// Whether the player used the move.
         by_player: bool,
         /// The move that applied the effect.
+        move_id: MoveId,
+    },
+    /// A restore-HP move healed its user (`STRINGID_PKMNREGAINEDHEALTH`,
+    /// `BattleScript_EffectRestoreHp`, `data/battle_scripts_1.s:672`-`:684`).
+    RegainedHealth {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that healed.
+        move_id: MoveId,
+        /// HP the user actually regained, after the cap at maximum HP.
+        healed: u32,
+    },
+    /// A restore-HP move found its user at maximum HP and healed nothing
+    /// (`STRINGID_PKMNHPFULL`, `BattleScript_AlreadyAtFullHp`,
+    /// `data/battle_scripts_1.s:2042`-`:2046`). The move still spent its PP.
+    HpAlreadyFull {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that failed to heal.
+        move_id: MoveId,
+    },
+    /// Refresh cleared its user's burn, paralysis, poison or bad poison
+    /// (`STRINGID_PKMNSTATUSNORMAL`, `BattleScript_EffectRefresh`,
+    /// `data/battle_scripts_1.s:2520`-`:2530`). Any other primary status fails
+    /// with [`BattleEvent::ButItFailed`] instead.
+    StatusNormal {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that cured the status.
         move_id: MoveId,
     },
     /// The target's Insomnia or Vital Spirit made Yawn ineffective
@@ -538,6 +570,19 @@ pub enum BattleEvent {
         /// The Fire move that thawed the target.
         move_id: MoveId,
     },
+    /// `SmellingSalt` cured a paralysed target that survived the hit
+    /// (`MOVE_EFFECT_REMOVE_PARALYSIS`, `battle_script_commands.c:2822`-`:2838`;
+    /// `BattleScript_TargetPRLZHeal`, `data/battle_scripts_1.s:3863`-`:3867`,
+    /// `STRINGID_PKMNHEALEDPARALYSIS`). It follows the move's
+    /// [`BattleEvent::Hit`] and any [`BattleEvent::TypeEffectiveness`], precedes
+    /// the target's faint check, and consumes no RNG.
+    TargetParalysisCured {
+        /// Whether the player used `SmellingSalt`; the cured battler is its
+        /// target.
+        by_player: bool,
+        /// The move that cured the target.
+        move_id: MoveId,
+    },
     /// A [`BattleEvent::Poisoned`] target's Synchronize reflected the status
     /// back onto the original attacker after the target's own faint settlement
     /// (`MOVEEND_SYNCHRONIZE_TARGET`, `battle_util.c:2971`-`:2986`;
@@ -658,6 +703,49 @@ pub enum BattleEvent {
         /// Whether the player used the contact move and so was infatuated.
         by_player: bool,
         /// The contact move that triggered Cute Charm.
+        move_id: MoveId,
+    },
+    /// The target's [`AbilityId::FLAME_BODY`] burned the attacker after a
+    /// damaging contact hit (`MOVEEND_ON_DAMAGE_ABILITIES`,
+    /// `battle_script_commands.c:4280`; `ABILITY_FLAME_BODY`,
+    /// `battle_util.c:2836`-`:2850`; `STATUS1_BURN`,
+    /// `battle_script_commands.c:2341`-`:2379`).
+    ///
+    /// The roll is one `Random() % 3` draw taken after the target's faint
+    /// settlement, whether or not the holder survived the hit; only a zero
+    /// roll on an attacker that the burn guards allow emits this event. A
+    /// Fire type, Water Veil and an existing primary status keep the attacker
+    /// unchanged and emit nothing.
+    BurnedByFlameBody {
+        /// Whether the player used the contact move and so was burned.
+        by_player: bool,
+        /// The contact move that triggered Flame Body.
+        move_id: MoveId,
+    },
+    /// A [`BattleEvent::BurnedByFlameBody`] burn on the attacker was reflected
+    /// by the attacker's own Synchronize onto the surviving holder
+    /// (`MOVEEND_SYNCHRONIZE_ATTACKER`, `battle_script_commands.c:4291`-
+    /// `:4294`; `ABILITYEFFECT_ATK_SYNCHRONIZE`, `battle_util.c:2987`-`:3001`).
+    ///
+    /// This follows the burn event it reflects and consumes no RNG.
+    BurnedByAttackerSynchronize {
+        /// Whether the player used the contact move; the opposing holder is
+        /// the battler burned.
+        by_player: bool,
+        /// The contact move that triggered Flame Body.
+        move_id: MoveId,
+    },
+    /// An attacker's Synchronize reflected a Flame Body burn (see
+    /// [`BattleEvent::BurnedByAttackerSynchronize`]), and the holder's own
+    /// Fire typing protected it (`BattleScript_BRNPrevention`,
+    /// `battle_script_commands.c:2361`-`:2370`).
+    ///
+    /// This follows the burn event it reflects.
+    AttackerSynchronizeFireTypeProtected {
+        /// Whether the player used the contact move; the opposing holder was
+        /// the protected battler.
+        by_player: bool,
+        /// The contact move that triggered Flame Body.
         move_id: MoveId,
     },
     /// The holder's [`AbilityId::COLOR_CHANGE`] changed both of its types to
