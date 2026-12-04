@@ -521,7 +521,7 @@ impl SaveStore {
 
         let mut block1 =
             SaveBlock1::from_bytes(&copied.block1[..], block2.encryption_key).unwrap_or_default();
-        block1.require_generation(&copied.block1[..], self.save_counter);
+        block1.require_generation(&copied.block1[..], resolution.payload_generation);
 
         if !copied.block2_valid {
             clear_key_encrypted_fields(&mut block1);

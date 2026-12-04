@@ -843,3 +843,84 @@ fn a_save_after_an_upward_damaged_footer_of_the_same_parity_wins_the_next_load()
     store.save(&saved, &outcome.block2);
     assert_eq!(store.load().block1.money, saved.money);
 }
+
+/// Full slot 0 generation 4 with its last footer damaged to 7 beside legacy
+/// generation 3: the save after the mixed load writes generation 5 into slot
+/// 1, and the following load must keep that save's stamped object state.
+#[test]
+fn a_save_after_an_odd_upward_damaged_footer_keeps_its_stamped_state() {
+    let (older, newer) = distinct_progress();
+    let block2 = sample_block2();
+    let storage = vec![0xAB; PKMN_STORAGE_PAYLOAD_LEN];
+
+    let mut store = SaveStore::new();
+    write_full_slot(&mut store, 0, &newer, &block2, &storage, 4);
+    write_legacy_slot_rotated(&mut store, 1, &older, &block2, 3, 1);
+    flip_footer_counter_bits(&mut store, 0, NUM_SECTORS_PER_SLOT - 1, 0x03);
+    assert_eq!(
+        store.read_physical(0, NUM_SECTORS_PER_SLOT - 1).counter(),
+        7
+    );
+    assert_eq!(store.scan_slot(0).majority_counter, Some(4));
+
+    let outcome = store.load();
+    assert_eq!(outcome.block1.money, newer.money);
+    let mut saved = SaveBlock1 {
+        money: 333,
+        ..newer
+    };
+    saved.player_object_event.active = true;
+    store.save(&saved, &outcome.block2);
+    assert_eq!(store.save_counter(), 5);
+
+    let reloaded = store.load();
+    assert_eq!(reloaded.block1.money, saved.money);
+    assert!(
+        reloaded.block1.player_object_event.active,
+        "the generation-5 save's stamped player object must survive"
+    );
+}
+
+/// A full slot that wins on its majority generation 4 with a last footer
+/// damaged to 0 must keep the objects stamped with generation 4.
+#[test]
+fn a_full_slot_with_a_zeroed_last_footer_keeps_its_generation_stamped_objects() {
+    let (older, mut newer) = distinct_progress();
+    newer.player_object_event.active = true;
+    let block2 = sample_block2();
+    let storage = vec![0xAB; PKMN_STORAGE_PAYLOAD_LEN];
+    let last = NUM_SECTORS_PER_SLOT - 1;
+
+    let mut block1_bytes = newer.to_bytes(block2.encryption_key);
+    newer.stamp_generation(&mut block1_bytes, 4);
+    let block2_bytes = block2.to_bytes();
+    let mut store = SaveStore::new();
+    for id in 0..NUM_SECTORS_PER_SLOT_U16 {
+        let len = sector_payload_len(id).unwrap();
+        let payload: &[u8] = if id == SECTOR_ID_SAVEBLOCK2 {
+            &block2_bytes[..len]
+        } else if id < SECTOR_ID_PKMN_STORAGE_START {
+            let offset = usize::from(id - SECTOR_ID_SAVEBLOCK1_START) * SECTOR_DATA_SIZE;
+            &block1_bytes[offset..offset + len]
+        } else {
+            let offset = usize::from(id - SECTOR_ID_PKMN_STORAGE_START) * SECTOR_DATA_SIZE;
+            &storage[offset..offset + len]
+        };
+        store.write_physical(0, usize::from(id), &Sector::write(id, payload, 4));
+    }
+    write_legacy_slot_rotated(&mut store, 1, &older, &block2, 3, 1);
+    flip_footer_counter_bits(&mut store, 0, last, 0x04);
+    assert_eq!(store.read_physical(0, last).counter(), 0);
+    assert_eq!(store.scan_slot(0).majority_counter, Some(4));
+
+    let outcome = store.load();
+    assert_eq!(
+        outcome.block1.money, newer.money,
+        "full slot payload adopted"
+    );
+    assert!(
+        outcome.block1.player_object_event.active,
+        "objects stamped with the payload generation 4 must survive (save_counter={})",
+        store.save_counter()
+    );
+}

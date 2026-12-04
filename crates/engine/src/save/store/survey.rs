@@ -79,6 +79,10 @@ pub(super) struct Resolution {
     /// The adopted generation number, which picks the next save's slot and
     /// the slot fields copy from.
     pub(super) counter: u32,
+    /// The generation the copied payload was written under, which the
+    /// stamps inside it are checked against. It equals `counter` unless a
+    /// damaged footer made the adopted counter an outlier.
+    pub(super) payload_generation: u32,
     /// Scanned slot index donating `PokemonStorage` when the adopted
     /// generation carries none ([`storage_donor`]).
     pub(super) storage_from_slot: Option<usize>,
@@ -428,6 +432,7 @@ pub(super) fn resolve(slot0: &SlotScan, slot1: &SlotScan) -> Resolution {
     Resolution {
         status,
         counter,
+        payload_generation: counter,
         storage_from_slot,
         legacy,
         copy_from_slot: None,
@@ -442,9 +447,23 @@ fn resolve_both_ok(slot0: &SlotScan, slot1: &SlotScan) -> Resolution {
         } else {
             slot0.counter
         };
+        // `load` copies the counter's parity slot, which a damaged footer can
+        // make the slot the counter did not come from; its stamps follow the
+        // generation that slot carries.
+        let payload_generation = if slot0.legacy {
+            counter
+        } else {
+            let copied = if physical_slot_for_counter(counter) == 0 {
+                slot0
+            } else {
+                slot1
+            };
+            copied.majority_counter.unwrap_or(copied.counter)
+        };
         return Resolution {
             status: SaveStatus::Ok,
             counter,
+            payload_generation,
             storage_from_slot: storage_donor(slot0.legacy, slot0, slot1),
             legacy: slot0.legacy,
             copy_from_slot: None,
@@ -472,6 +491,7 @@ fn resolve_both_ok(slot0: &SlotScan, slot1: &SlotScan) -> Resolution {
         Resolution {
             status: SaveStatus::Ok,
             counter: legacy.counter,
+            payload_generation: legacy.counter,
             storage_from_slot: newest_storage_set(left, right),
             legacy: true,
             copy_from_slot: None,
@@ -488,6 +508,7 @@ fn resolve_both_ok(slot0: &SlotScan, slot1: &SlotScan) -> Resolution {
         Resolution {
             status: SaveStatus::Ok,
             counter,
+            payload_generation: full_generation,
             storage_from_slot: None,
             legacy: false,
             copy_from_slot: Some(full_index),
