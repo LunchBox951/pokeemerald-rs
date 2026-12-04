@@ -15,6 +15,7 @@ pub mod object_event;
 pub(crate) mod object_event_harness;
 pub mod player;
 pub mod rusturf_tunnel;
+pub mod shoal_tide;
 pub mod trainer_sight;
 pub mod warp;
 pub mod wild_encounter;
