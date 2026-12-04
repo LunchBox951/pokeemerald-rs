@@ -39,9 +39,10 @@
 //! Lady quiz, favor, and contest data (see [`lilycove_lady`]), the Frontier
 //! Brain appearance thresholds (see [`frontier_brain_thresholds`]), and the
 //! Battle Frontier banned-species list (see [`frontier_banned_species`]), the
-//! Battle Pyramid wild Pokémon rosters (see [`battle_pyramid_wild_mons`]), and the Petalburg Gym
-//! sliding-door frame metatiles and delays (see [`petalburg_gym_door_frames`]);
-//! more data follows as the crate fills out.
+//! Battle Pyramid wild Pokémon rosters (see [`battle_pyramid_wild_mons`]), the Petalburg Gym
+//! sliding-door frame metatiles and delays (see [`petalburg_gym_door_frames`]),
+//! and the type-boosting hold-effect table (see [`hold_effect_types`]); more
+//! data follows as the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
 //! audio-extraction backends emit into (S-4) live in [`audio`].
@@ -94,6 +95,7 @@ pub mod frontier_brain_thresholds;
 pub mod frontier_exchange_corner;
 pub mod frontier_held_items;
 pub mod hidden_item_flags;
+pub mod hold_effect_types;
 pub mod ingame_trades;
 pub mod items;
 pub mod keypad_icons;
@@ -198,6 +200,7 @@ pub use frontier_brain_thresholds::{
 pub use frontier_held_items::{
     frontier_held_item, FrontierHeldItemError, FrontierItemIndex, FRONTIER_HELD_ITEM_COUNT,
 };
+pub use hold_effect_types::{boosted_type, HOLD_EFFECT_TYPES, HOLD_EFFECT_TYPE_COUNT};
 pub use ingame_trades::{
     InGameTrade, InGameTradeError, InGameTradeId, InGameTradeMail, InGameTradeTable, TradeOtGender,
     INGAME_TRADES_COUNT, INGAME_TRADE_MAIL_COUNT, INGAME_TRADE_MAIL_WORDS_COUNT,
