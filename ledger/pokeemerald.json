@@ -33182,6 +33182,12 @@
           "spec": "S-5",
           "status": "stubbed"
         },
+        "TryUpdateRusturfTunnelState": {
+          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
+          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "UsedPokemonCenterWarp": {
           "reason": "Rewritten as used_pokemon_center_warp (field_specials.c:2008-2043): a pure predicate over the last-used warp's map id against upstream's 18-member Pokemon Center, Pokemon League and Union Room set; the list terminator is not a member. The caller must supply the map of gLastUsedWarp; this slice records no warp, heals nothing and reads no save state.",
           "rust_target": "crates/engine/src/overworld/last_warp.rs",
@@ -33199,12 +33205,6 @@
           "rust_target": "crates/assets/src/petalburg_gym_door_frames.rs",
           "spec": "S-4",
           "status": "ported"
-        },
-        "TryUpdateRusturfTunnelState": {
-          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
-          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
-          "spec": "S-5",
-          "status": "rewritten"
         }
       },
       "category": "code.source",
@@ -33481,6 +33481,20 @@
       "status": "pending"
     },
     "src/hall_of_fame.c": {
+      "artifacts": {
+        "HallofFameMon": {
+          "reason": "struct HallofFameMon (hall_of_fame.c:41-48) as engine::save::HallOfFameMon, a 20-byte little-endian record: tid at 0x00, personality at 0x04, one u16 at 0x08 holding species:9 in bits 0-8 and lvl:7 in bits 9-15 (species | level << 9), and ten raw nickname bytes at 0x0A (BOX_NICKNAME_LEN, no terminator slot or scan). SPECIES_EGG (412) is representable. The checked constructor rejects species over 511 and level over 127 where upstream has no validation; decode keeps every 16-bit metadata word. The layout is pinned from the source and a compiled host gcc probe of the struct declarations; no agbcc or ARM cross compiler was available to repeat the probe and no real save was inspected. Not modelled: filling the record from the party (Task_Hof_InitMonData, :443-464) and the Hall of Fame runtime, which stay pending.",
+          "rust_target": "crates/engine/src/save/hall_of_fame.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "HallofFameTeam": {
+          "reason": "struct HallofFameTeam (hall_of_fame.c:50-53) as engine::save::HallOfFameTeam, six HallOfFameMon records in order (PARTY_SIZE, global.h:33), exactly 120 bytes with no header or padding, whole-struct copies per Task_Hof_InitTeamSaveData and Task_HofPC_CopySaveData (:485-513, :870-881). from_slice rejects truncated and over-long input. Layout pinned from the source and a compiled host gcc probe; no agbcc or ARM probe was possible. Not modelled: the fifty-team list, its insert and evict rule, flash sectors and checksums, and the Hall of Fame runtime, which stay pending.",
+          "rust_target": "crates/engine/src/save/hall_of_fame.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"

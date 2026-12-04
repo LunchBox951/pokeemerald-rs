@@ -6,6 +6,7 @@ pub mod checksum;
 pub mod coins;
 pub mod file;
 pub mod game_stats;
+pub mod hall_of_fame;
 pub mod mail;
 pub mod npc_objects;
 pub mod play_time;
@@ -24,6 +25,10 @@ pub use file::{
     default_save_path, SaveFile, SaveFileError, SaveFileGuard, LOCK_FILE_NAME, SAVE_PATH_ENV,
 };
 pub use game_stats::{GameStat, GameStats};
+pub use hall_of_fame::{
+    HallOfFameError, HallOfFameMon, HallOfFameTeam, HALL_OF_FAME_MAX_LEVEL,
+    HALL_OF_FAME_MAX_SPECIES, HALL_OF_FAME_TEAM_SIZE,
+};
 pub use mail::{item_is_mail, Mail, MAIL_COUNT, MAIL_NONE, MAIL_PARTY_SLOTS};
 pub use npc_objects::{SavedNpcObject, SavedNpcObjects, NPC_OBJECT_CAPACITY};
 pub use play_time::PlayTimeCounter;
