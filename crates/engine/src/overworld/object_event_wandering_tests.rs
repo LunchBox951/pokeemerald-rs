@@ -10,6 +10,7 @@ use super::super::Lifecycle;
 use crate::overworld::direction::Direction;
 use crate::overworld::object_event::FrameContext;
 use crate::overworld::object_event::StepKind;
+use crate::overworld::object_event::NORMAL_STEP_FRAMES;
 use crate::overworld::object_event_harness::{template, Neighbours, Rig, ScriptedRng, Terrain};
 
 const NEVER_HIDDEN: &str = "0";
@@ -742,6 +743,13 @@ fn a_frozen_frame_lets_the_named_object_finish_its_step_and_start_nothing_after(
 
     let mut frames_to_finish = 0;
     while step(&rig, 1).is_some() {
+        // The step began at frame 5 of `NORMAL_STEP_FRAMES`, so it ends within one step's worth
+        // of frames; a regression that stops the frozen frame advancing it fails here instead of
+        // spinning forever.
+        assert!(
+            frames_to_finish < NORMAL_STEP_FRAMES,
+            "the in-flight step did not finish within {NORMAL_STEP_FRAMES} frozen frames"
+        );
         let context = FrameContext {
             player_position: rig.player,
             event_data: &rig.event_data,

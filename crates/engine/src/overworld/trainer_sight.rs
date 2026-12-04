@@ -213,6 +213,15 @@ mod tests {
     use crate::overworld::object_event_harness::{admit, admitted};
     use assets::{MapConnection, MapEvents, MapHeader, MapId, MovementType, ObjectEvent};
 
+    /// Frames a test lets one tile step run before failing instead of hanging. An ordinary
+    /// object step ([`crate::overworld::object_event::NORMAL_STEP_FRAMES`]) and a player
+    /// crossing ([`crate::overworld::player::WALK_FRAMES_PER_TILE`]) both take sixteen frames.
+    const STEP_SETTLE_BUDGET: u8 = 20;
+    const _: () = assert!(
+        STEP_SETTLE_BUDGET > crate::overworld::object_event::NORMAL_STEP_FRAMES
+            && STEP_SETTLE_BUDGET > crate::overworld::player::WALK_FRAMES_PER_TILE
+    );
+
     fn cell(metatile_id: u16, collision: u8, elevation: u8) -> u16 {
         assets::MetatileCell {
             metatile_id,
@@ -855,7 +864,10 @@ mod tests {
         };
         let settled = |s: &mut crate::overworld::object_event::ObjectEventState| {
             s.begin_normal_walk(Direction::East);
-            while !s.advance_step() {}
+            assert!(
+                (0..STEP_SETTLE_BUDGET).any(|_| s.advance_step()),
+                "the walk did not settle within {STEP_SETTLE_BUDGET} frames"
+            );
         };
 
         assert!(
@@ -891,9 +903,16 @@ mod tests {
         };
         assert!(!live_sees(vec![t], turn_south, 1, &player));
 
-        while player.in_transit() {
+        for _ in 0..STEP_SETTLE_BUDGET {
+            if !player.in_transit() {
+                break;
+            }
             player.tick();
         }
+        assert!(
+            !player.in_transit(),
+            "the crossing did not settle within {STEP_SETTLE_BUDGET} frames"
+        );
         assert_eq!(player.previous_position(), (5, 8));
         assert!(live_sees(vec![t], turn_south, 1, &player));
     }
