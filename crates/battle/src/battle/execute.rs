@@ -43,6 +43,7 @@ mod burn;
 mod color_change;
 mod cute_charm;
 mod effect_spore;
+mod facade;
 mod flail;
 mod pipelines;
 mod refresh;
@@ -110,6 +111,7 @@ pub(super) enum MovePipeline {
     RestoreHp,
     Refresh,
     Smellingsalt,
+    Facade,
     OrdinaryHit,
 }
 
@@ -171,6 +173,8 @@ impl MovePipeline {
             (Self::Refresh, refresh::ensure_resolvable)
         } else if smellingsalt::is_smellingsalt_effect(effect) {
             (Self::Smellingsalt, smellingsalt::ensure_resolvable)
+        } else if facade::is_facade_effect(effect) {
+            (Self::Facade, facade::ensure_resolvable)
         } else {
             (Self::OrdinaryHit, crate::hit::ensure_resolvable)
         }
@@ -528,6 +532,9 @@ impl Battle {
             }
             MovePipeline::Smellingsalt => {
                 self.execute_smellingsalt_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::Facade => {
+                self.execute_facade_move(attacker_is_player, move_id, rng, events)
             }
             MovePipeline::OrdinaryHit => {
                 self.execute_hit_move(attacker_is_player, move_id, rng, events)
@@ -1394,6 +1401,7 @@ mod pipeline_agreement_tests {
         (&[32], MovePipeline::RestoreHp),
         (&[193], MovePipeline::Refresh),
         (&[171], MovePipeline::Smellingsalt),
+        (&[169], MovePipeline::Facade),
         (
             &[
                 0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 69, 70, 71, 73,
@@ -1439,7 +1447,8 @@ mod pipeline_agreement_tests {
                         move_id,
                         MoveId::RECOVER | MoveId::SLACK_OFF | MoveId::REFRESH
                     )
-                    || move_id == MoveId::SMELLING_SALT;
+                    || move_id == MoveId::SMELLING_SALT
+                    || move_id == MoveId::FACADE;
                 if accepted {
                     Ok(())
                 } else {

@@ -29,6 +29,7 @@ use crate::secondary::{
     is_poison_hit_effect, is_recoil_effect, is_special_attack_down_hit_effect,
     is_speed_down_hit_effect, is_thaw_hit_effect, spend_effect_chance_draw, SecondaryApplication,
 };
+use crate::status1::Status1;
 
 const ORDINARY_HIT_EFFECTS: [MoveEffect; 22] = [
     MoveEffect::HIT,
@@ -59,6 +60,9 @@ const ORDINARY_HIT_EFFECTS: [MoveEffect; 22] = [
 
 const CRITICAL_DAMAGE_MULTIPLIER: u32 = 2;
 const CHARGE_DAMAGE_MULTIPLIER: u32 = 2;
+/// `sDMG_MULTIPLIER` for a Facade user with a qualifying primary status
+/// (`data/battle_scripts_1.s:2256`).
+const FACADE_STATUS_DAMAGE_MULTIPLIER: u32 = 2;
 
 /// The result of resolving one move against one target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -721,7 +725,10 @@ pub fn resolve_hit(
     resolve_admitted_hit(
         dex,
         move_id,
-        power,
+        ScriptedDamage {
+            power,
+            multiplier: 1,
+        },
         attacker,
         defender,
         critical_hits_suppressed,
@@ -753,7 +760,10 @@ pub(crate) fn resolve_hit_at_power(
     resolve_admitted_hit(
         dex,
         move_id,
-        power,
+        ScriptedDamage {
+            power,
+            multiplier: 1,
+        },
         attacker,
         defender,
         critical_hits_suppressed,
@@ -761,10 +771,57 @@ pub(crate) fn resolve_hit_at_power(
     )
 }
 
+/// [`resolve_hit`] for a move whose script reaches the ordinary hit with a
+/// calculated-damage multiplier (`gBattleScripting.dmgMultiplier`), whatever
+/// its effect; the move's own power is untouched.
+///
+/// The caller has already admitted the move's effect and chosen the
+/// multiplier. Only the checks every damaging hit shares run here, before any
+/// draw, and the draws are an ordinary hit's.
+///
+/// # Errors
+///
+/// Returns [`BattleError::UnknownMove`], [`BattleError::NonDamagingMove`],
+/// or [`BattleError::UnsupportedMoveType`] before drawing, and otherwise the
+/// errors of [`resolve_hit`].
+pub(crate) fn resolve_hit_with_multiplier(
+    dex: &Dex,
+    move_id: MoveId,
+    multiplier: u32,
+    attacker: &BattlePokemon,
+    defender: &BattlePokemon,
+    critical_hits_suppressed: bool,
+    rng: &mut impl BattleRng,
+) -> Result<HitResolution, BattleError> {
+    let power = u32::from(ensure_damaging_hit(dex, move_id)?.power);
+    resolve_admitted_hit(
+        dex,
+        move_id,
+        ScriptedDamage { power, multiplier },
+        attacker,
+        defender,
+        critical_hits_suppressed,
+        rng,
+    )
+}
+
+/// `BattleScript_EffectFacade`'s `sDMG_MULTIPLIER` for a user with
+/// `status1` (`data/battle_scripts_1.s:2252-2258`): two for poison, toxic
+/// poison, burn and paralysis, one for a healthy, sleeping or frozen user.
+/// Sleep and freeze are not in the script's status mask.
+#[must_use]
+pub(crate) fn facade_damage_multiplier(status1: Status1) -> u32 {
+    if status1.is_poisoned_any() || status1.is_burned() || status1.is_paralysed() {
+        FACADE_STATUS_DAMAGE_MULTIPLIER
+    } else {
+        1
+    }
+}
+
 fn resolve_admitted_hit(
     dex: &Dex,
     move_id: MoveId,
-    power: u32,
+    scripted: ScriptedDamage,
     attacker: &BattlePokemon,
     defender: &BattlePokemon,
     critical_hits_suppressed: bool,
@@ -777,10 +834,10 @@ fn resolve_admitted_hit(
         });
     }
 
-    let outcome = damage_core_with_power(
+    let outcome = damage_core_scaled(
         dex,
         move_id,
-        power,
+        scripted,
         attacker,
         defender,
         critical_hits_suppressed,

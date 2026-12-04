@@ -176,6 +176,12 @@
           "spec": "S-6",
           "status": "stubbed"
         },
+        "BattleScript_EffectFacade": {
+          "reason": "data/battle_scripts_1.s:2252-2254 (BattleScript_EffectFacade). Modelled by crate::battle::execute::Battle::execute_facade_move after the shared attackcanceler and ppreduce steps: the user's primary status (jumpifstatus BS_ATTACKER, STATUS1_POISON | STATUS1_BURN | STATUS1_PARALYSIS | STATUS1_TOXIC_POISON) selects hit::facade_damage_multiplier, two for poison, toxic poison (any counter), burn and paralysis and one for a healthy, sleeping or frozen user, then hit::resolve_hit_with_multiplier joins the ordinary hit (goto BattleScript_EffectHit; ledger data/battle_scripts_1.s#BattleScript_EffectHit). The multiplier applies to the calculated damage after the crit multiply and before STAB and typecalc (ledger src/battle_script_commands.c#Cmd_damagecalc), never to the base power, so the move keeps power 70; the ordinary burn halving of CalculateBaseDamage, or Guts' lift of it (crate::ability::burn_halves_damage), runs before the multiply. Draws are the ordinary hit's: accuracy, critical hit (skipped in the first battle), variance and the discarded effect-chance draw for a landed hit including a landed immunity, accuracy alone for a miss; Facade makes contact, so the target's contact abilities run after a damaging hit exactly as for any other contact move: Rough Skin draws nothing, while Static, Poison Point, Effect Spore, Flame Body and Cute Charm spend their own chance draws (and Effect Spore any status and sleep-duration draws) through the shared Battle::apply_contact_abilities, none of them Facade-specific and none added to the hit's own draws. The user's status is read when the move executes, and the target's status never counts. NOT modelled: the animation and string instructions of BattleScript_EffectHit, trainer AI scoring (AI_CV_Facade, data/battle_ai_scripts.s:2279; a trainer with scoring flags still refuses the move), and presentation coverage.",
+          "rust_target": "crates/battle/src/battle/execute/facade.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
         "BattleScript_EffectFlail": {
           "reason": "data/battle_scripts_1.s:1345-1347 (remaininghptopower, then goto BattleScript_EffectHit). Battle::execute_flail_move reads the power through ledger src/battle_script_commands.c#Cmd_remaininghptopower and resolves the ordinary hit at it (hit::resolve_hit_at_power), then shares the ordinary hit's damage, reporting, secondary-effect and faint tail (Battle::apply_hit_resolution) with BattleScript_EffectHit, including its draw order: accuracy, critical, variance and the discarded effect-chance draw for a landed hit, accuracy alone for a miss. Flail and Reversal share the effect. NOT modelled: the animation and string instructions, and the limitations recorded under ledger data/battle_scripts_1.s#BattleScript_EffectHit and src/battle_script_commands.c#Cmd_damagecalc. The trainer AI does not score EFFECT_FLAIL (AI_CBM_HighRiskForDamage, data/battle_ai_scripts.s:160; AI_CV_Flail, :1817-:1838), so a scoring trainer holding either move is still refused while a flagless one may use it.",
           "rust_target": "crates/battle/src/battle/execute/flail.rs",
@@ -319,6 +325,12 @@
           "rust_target": "crates/battle/src/battle/execute/yawn.rs",
           "spec": "S-6",
           "status": "stubbed"
+        },
+        "BattleScript_FacadeDoubleDmg": {
+          "reason": "data/battle_scripts_1.s:2256-2258 (BattleScript_FacadeDoubleDmg). setbyte sDMG_MULTIPLIER, 2 then goto BattleScript_EffectHit: hit::facade_damage_multiplier returns the two for a poisoned, badly poisoned, burned or paralysed user, which Battle::execute_facade_move hands to hit::resolve_hit_with_multiplier (ledger data/battle_scripts_1.s#BattleScript_EffectFacade carries the full account).",
+          "rust_target": "crates/battle/src/battle/execute/facade.rs",
+          "spec": "S-6",
+          "status": "rewritten"
         },
         "BattleScript_FlinchEffect": {
           "reason": "data/battle_scripts_1.s:1830-1832. setmoveeffect MOVE_EFFECT_FLINCH then goto BattleScript_EffectHit, the tail shared by BattleScript_EffectStomp (EFFECT_FLINCH_MINIMIZE_HIT) and the Twister script; the flinch application is identical to ledger data/battle_scripts_1.s#BattleScript_EffectFlinchHit. Only the EFFECT_FLINCH_MINIMIZE_HIT entry is reached; Twister's own script, which sets HITMARKER_IGNORE_ON_AIR and a doubled sDMG_MULTIPLIER ahead of this label (:1826-1829), stays unported.",
@@ -29786,7 +29798,7 @@
           "status": "rewritten"
         },
         "Cmd_damagecalc": {
-          "reason": "battle_script_commands.c:1290-:1303. Modelled (hit::damage_before_roll): the CalculateBaseDamage call, the gCritMultiplier x2 multiply at :1296, and -- since issue #321 gave the engine Charge -- the STATUS3_CHARGED_UP Electric doubling at :1298-:1299, applied after the crit multiply and before typecalc, reading crate::volatile::Volatiles::charge_timer. gDynamicBasePower is modelled for two of its producers (hit::damage_before_roll_with_power takes Cmd_rolloutdamagecalculation's or Cmd_remaininghptopower's power in place of the move's static one). The SmellingSalt script's dmgMultiplier of two for a paralysed target (data/battle_scripts_1.s:2268-2275) is modelled by hit::damage_core_with_multiplier, which multiplies the damage after the crit multiply and before the Charge doubling, STAB and typecalc, never the base power. NOT modelled: every other gBattleScripting.dmgMultiplier producer (doubles/spread moves), gBattleStruct->dynamicMoveType (no move this engine executes sets it), every other gDynamicBasePower producer, and Helping Hand's x1.5 at :1301-:1302 (a double-battle move). None of the unmodelled terms draws.",
+          "reason": "battle_script_commands.c:1290-:1303. Modelled (hit::damage_before_roll): the CalculateBaseDamage call, the gCritMultiplier x2 multiply at :1296, and -- since issue #321 gave the engine Charge -- the STATUS3_CHARGED_UP Electric doubling at :1298-:1299, applied after the crit multiply and before typecalc, reading crate::volatile::Volatiles::charge_timer. gDynamicBasePower is modelled for two of its producers (hit::damage_before_roll_with_power takes Cmd_rolloutdamagecalculation's or Cmd_remaininghptopower's power in place of the move's static one). The gBattleScripting.dmgMultiplier of two is modelled for two of its producers, the SmellingSalt script for a paralysed target (data/battle_scripts_1.s:2268-2275, hit::damage_core_with_multiplier) and the Facade script for a poisoned, badly poisoned, burned or paralysed user (data/battle_scripts_1.s:2252-2258, hit::resolve_hit_with_multiplier); both multiply the damage after the crit multiply and before the Charge doubling, STAB and typecalc, never the base power. NOT modelled: every other gBattleScripting.dmgMultiplier producer (doubles/spread moves), gBattleStruct->dynamicMoveType (no move this engine executes sets it), every other gDynamicBasePower producer, and Helping Hand's x1.5 at :1301-:1302 (a double-battle move). None of the unmodelled terms draws.",
           "rust_target": "crates/battle/src/hit.rs",
           "spec": "S-6",
           "status": "stubbed"
@@ -33182,6 +33194,12 @@
           "spec": "S-5",
           "status": "stubbed"
         },
+        "TryUpdateRusturfTunnelState": {
+          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
+          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "UsedPokemonCenterWarp": {
           "reason": "Rewritten as used_pokemon_center_warp (field_specials.c:2008-2043): a pure predicate over the last-used warp's map id against upstream's 18-member Pokemon Center, Pokemon League and Union Room set; the list terminator is not a member. The caller must supply the map of gLastUsedWarp; this slice records no warp, heals nothing and reads no save state.",
           "rust_target": "crates/engine/src/overworld/last_warp.rs",
@@ -33199,12 +33217,6 @@
           "rust_target": "crates/assets/src/petalburg_gym_door_frames.rs",
           "spec": "S-4",
           "status": "ported"
-        },
-        "TryUpdateRusturfTunnelState": {
-          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
-          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
-          "spec": "S-5",
-          "status": "rewritten"
         }
       },
       "category": "code.source",
