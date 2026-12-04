@@ -45,6 +45,7 @@
 //! | [`rollout`] | `BattleScript_EffectRollout` ([`rollout::is_rollout_effect`]) |
 //! | [`flail`] | `BattleScript_EffectFlail` ([`flail::is_flail_effect`]) |
 //! | `battle::execute::tickle` | `BattleScript_EffectTickle` |
+//! | `battle::execute::paired_stat_raise` | `BattleScript_EffectBulkUp` / `_EffectCalmMind` / `_EffectCosmicPower` |
 //! | `battle::execute::yawn` | `BattleScript_EffectYawn` |
 //! | `battle::execute::restore_hp` | `BattleScript_EffectRestoreHp` |
 //! | `battle::execute::refresh` | `BattleScript_EffectRefresh` |

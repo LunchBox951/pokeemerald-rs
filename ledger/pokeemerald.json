@@ -146,6 +146,18 @@
           "spec": "S-6",
           "status": "stubbed"
         },
+        "BattleScript_EffectBulkUp": {
+          "reason": "data/battle_scripts_1.s:2716-2739, dispatched from EFFECT_BULK_UP (208). crate::battle::execute::Battle::execute_paired_stat_raise_move runs after the shared attackcanceler, attackstring and ppreduce steps, so PP is spent first: UsedMove precedes the outcome and the self-targeted move spends one PP even against a Pressure holder. The script jumps to BattleScript_CantRaiseMultipleStats only when both Attack and Defense sit at +6 (ButItFailed, STRINGID_STATSWONTINCREASE2); otherwise ChangeStatBuffs (src/battle_script_commands.c:6937-7098) raises Attack then Defense by one stage, each resolved on its own through stat_change::resolve_stage_change, and a stat already at +6 is skipped silently (no StatWontGoHigher) without undoing the other. The script has no accuracycheck, so the move draws nothing from the RNG, and the opponent's stages are untouched. Tests pin neutral stages, the (+6,0), (0,+6), (+6,+6) and (+5,+5) pairs, PP, exact draw counts, and either side as the user. NOT modelled: attackanimation, playstatchangeanimation, the waitmessage delays and the stat-rise strings (no presentation coverage is claimed), the Snatch steal at Cmd_attackcanceler, trainer AI scoring, and double battles.",
+          "rust_target": "crates/battle/src/battle/execute/paired_stat_raise.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
+        "BattleScript_EffectCalmMind": {
+          "reason": "data/battle_scripts_1.s:2741-2771, dispatched from EFFECT_CALM_MIND (211). crate::battle::execute::Battle::execute_paired_stat_raise_move runs after the shared attackcanceler, attackstring and ppreduce steps, so PP is spent first: UsedMove precedes the outcome and the self-targeted move spends one PP even against a Pressure holder. The script jumps to BattleScript_CantRaiseMultipleStats only when both Special Attack and Special Defense sit at +6 (ButItFailed, STRINGID_STATSWONTINCREASE2); otherwise ChangeStatBuffs (src/battle_script_commands.c:6937-7098) raises Special Attack then Special Defense by one stage, each resolved on its own through stat_change::resolve_stage_change, and a stat already at +6 is skipped silently (no StatWontGoHigher) without undoing the other. The script has no accuracycheck, so the move draws nothing from the RNG, and the opponent's stages are untouched. Tests pin neutral stages, the (+6,0), (0,+6), (+6,+6) and (+5,+5) pairs, PP, exact draw counts, and either side as the user. NOT modelled: attackanimation, playstatchangeanimation, the waitmessage delays and the stat-rise strings (no presentation coverage is claimed), the Snatch steal at Cmd_attackcanceler, trainer AI scoring, and double battles.",
+          "rust_target": "crates/battle/src/battle/execute/paired_stat_raise.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
         "BattleScript_EffectConfuse": {
           "reason": "data/battle_scripts_1.s:903-925. ppreduce (:905) spends PP before any guard, matching BattleScript_EffectParalyze's identical ordering. jumpifability BS_TARGET, ABILITY_OWN_TEMPO (:907) exits through the distinct BattleScript_OwnTempoPrevents script (:4152-4156) before the already-confused jump, so confuse::ConfuseOutcome::OwnTempoProtected is checked first and draws nothing; jumpifstatus2 BS_TARGET, STATUS2_CONFUSION (:909) is next (ConfuseOutcome::AlreadyConfused, BattleScript_AlreadyConfused :918-922), then accuracycheck BattleScript_ButItFailed, ACC_CURR_MOVE (:910) is the first and only draw before a landed hit's own duration roll. seteffectprimary's own MOVE_EFFECT_CONFUSION case (battle_script_commands.c:2531-2544, ledger src/battle_script_commands.c#SetMoveEffect) draws exactly one more bit -- confuse::draw_confusion_duration, (Random() % 4) + 2 -- once reached, since the script's own guards already excluded Own Tempo and an existing confusion volatile; crate::battle::execute::Battle::execute_confuse_move writes the result to Volatiles::set_confusion unconditionally on ConfuseOutcome::Applied. There is no typecalc: confusion is a status2 volatile, not gated by move type. NOT modelled: jumpifstatus2 BS_TARGET, STATUS2_SUBSTITUTE (:908, BattleScript_ButItFailed) and jumpifsideaffecting BS_TARGET, SIDE_STATUS_SAFEGUARD (:912, BattleScript_SafeguardProtected) -- no Substitute, no side conditions, matching paralyze.rs's identical boundary.",
           "rust_target": "crates/battle/src/confuse.rs",
@@ -155,6 +167,12 @@
         "BattleScript_EffectConfuseHit": {
           "reason": "data/battle_scripts_1.s:1071-1073. setmoveeffect MOVE_EFFECT_CONFUSION then goto BattleScript_EffectHit: EFFECT_CONFUSE_HIT shares the ordinary damage script and reaches secondary::spend_effect_chance_draw's trailing chance draw exactly like EFFECT_POISON_HIT does. A landed roll returns SecondaryApplication::Confuse once secondary::confuse_hit_can_land clears the same SetMoveEffect MOVE_EFFECT_CONFUSION guards the direct script reaches (Own Tempo or an already-active confusion volatile silently discard the byte, battle_script_commands.c:2531-2538) plus Shield Dust's generic chance-effect block (:2253-2255, MOVE_EFFECT_CONFUSION's byte value 7 is <= 9). crate::battle::execute::Battle::execute_hit_move draws the 2..=5 duration (confuse::draw_confusion_duration) only once the target is confirmed to have survived this same hit, mirroring the hp == 0 guard poison's own infliction already respects. secondary::ensure_admissible now also screens the attacker's Serene Grace for this trampoline (battle_script_commands.c:2912-2915), except for a move whose secondaryEffectChance is already 100 (Dynamic Punch), where the doubling to 200 leaves it in the same chance branch, spending the same Random() % 100 draw and clearing the same comparison (:2923-2930), and so is admitted; probabilistic EFFECT_CONFUSE_HIT moves stay refused. The screen reads only Own Tempo and Shield Dust rather than the full landing check poison uses, since the defender's confusion volatile can still change before this move executes if it snaps out on its own earlier action the same turn.",
           "rust_target": "crates/battle/src/secondary.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
+        "BattleScript_EffectCosmicPower": {
+          "reason": "data/battle_scripts_1.s:2687-2710, dispatched from EFFECT_COSMIC_POWER (206). crate::battle::execute::Battle::execute_paired_stat_raise_move runs after the shared attackcanceler, attackstring and ppreduce steps, so PP is spent first: UsedMove precedes the outcome and the self-targeted move spends one PP even against a Pressure holder. The script jumps to BattleScript_CantRaiseMultipleStats only when both Defense and Special Defense sit at +6 (ButItFailed, STRINGID_STATSWONTINCREASE2); otherwise ChangeStatBuffs (src/battle_script_commands.c:6937-7098) raises Defense then Special Defense by one stage, each resolved on its own through stat_change::resolve_stage_change, and a stat already at +6 is skipped silently (no StatWontGoHigher) without undoing the other. The script has no accuracycheck, so the move draws nothing from the RNG, and the opponent's stages are untouched. Tests pin neutral stages, the (+6,0), (0,+6), (+6,+6) and (+5,+5) pairs, PP, exact draw counts, and either side as the user. NOT modelled: attackanimation, playstatchangeanimation, the waitmessage delays and the stat-rise strings (no presentation coverage is claimed), the Snatch steal at Cmd_attackcanceler, trainer AI scoring, and double battles.",
+          "rust_target": "crates/battle/src/battle/execute/paired_stat_raise.rs",
           "spec": "S-6",
           "status": "stubbed"
         },
@@ -33182,6 +33200,12 @@
           "spec": "S-5",
           "status": "stubbed"
         },
+        "TryUpdateRusturfTunnelState": {
+          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
+          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "UsedPokemonCenterWarp": {
           "reason": "Rewritten as used_pokemon_center_warp (field_specials.c:2008-2043): a pure predicate over the last-used warp's map id against upstream's 18-member Pokemon Center, Pokemon League and Union Room set; the list terminator is not a member. The caller must supply the map of gLastUsedWarp; this slice records no warp, heals nothing and reads no save state.",
           "rust_target": "crates/engine/src/overworld/last_warp.rs",
@@ -33199,12 +33223,6 @@
           "rust_target": "crates/assets/src/petalburg_gym_door_frames.rs",
           "spec": "S-4",
           "status": "ported"
-        },
-        "TryUpdateRusturfTunnelState": {
-          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
-          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
-          "spec": "S-5",
-          "status": "rewritten"
         }
       },
       "category": "code.source",

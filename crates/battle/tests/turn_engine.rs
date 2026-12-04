@@ -60,6 +60,8 @@ mod move_selection;
 mod obedience;
 #[path = "turn_engine/oran_berry.rs"]
 mod oran_berry;
+#[path = "turn_engine/paired_stat_raise.rs"]
+mod paired_stat_raise;
 #[path = "turn_engine/paralysis.rs"]
 mod paralysis;
 #[path = "turn_engine/participant_admission.rs"]
