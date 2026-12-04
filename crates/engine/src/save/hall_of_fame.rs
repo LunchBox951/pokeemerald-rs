@@ -386,16 +386,15 @@ mod tests {
     #[test]
     fn arbitrary_bytes_round_trip() {
         let mut bytes = [0u8; HallOfFameMon::LEN];
-        for (index, byte) in bytes.iter_mut().enumerate() {
-            *byte = (index as u8).wrapping_mul(37).wrapping_add(11);
+        for (index, byte) in (0u8..).zip(bytes.iter_mut()) {
+            *byte = index.wrapping_mul(37).wrapping_add(11);
         }
         assert_eq!(HallOfFameMon::from_bytes(&bytes).to_bytes(), bytes);
     }
 
     fn team() -> HallOfFameTeam {
         let mut team = HallOfFameTeam::default();
-        for (slot, entry) in team.mons.iter_mut().enumerate() {
-            let tag = slot as u8 + 1;
+        for (tag, entry) in (1u8..).zip(team.mons.iter_mut()) {
             *entry = HallOfFameMon::new(
                 0x1111_1111 * u32::from(tag),
                 0x0101_0101 * u32::from(tag),
@@ -413,9 +412,8 @@ mod tests {
         let team = team();
         let bytes = team.to_bytes();
         assert_eq!(bytes.len(), 120);
-        for (slot, chunk) in bytes.chunks_exact(20).enumerate() {
+        for ((slot, tag), chunk) in (0usize..).zip(1u8..).zip(bytes.chunks_exact(20)) {
             assert_eq!(chunk, team.mons[slot].to_bytes(), "slot {slot}");
-            let tag = slot as u8 + 1;
             assert_eq!(chunk[0], 0x11u8.wrapping_mul(tag), "slot {slot} tid");
             assert_eq!(chunk[10], tag, "slot {slot} nickname");
         }
@@ -426,9 +424,9 @@ mod tests {
         }
         let decoded = HallOfFameTeam::from_bytes(&bytes);
         assert_eq!(decoded, team);
-        for slot in 0..6 {
-            assert_eq!(decoded.mons[slot].species(), 101 + slot as u16);
-            assert_eq!(decoded.mons[slot].level(), 10 * (slot as u8 + 1));
+        for (tag, entry) in (1u8..).zip(&decoded.mons) {
+            assert_eq!(entry.species(), 100 + u16::from(tag));
+            assert_eq!(entry.level(), 10 * tag);
         }
         assert_eq!(HallOfFameTeam::from_slice(&bytes), Ok(team));
     }
