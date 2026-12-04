@@ -602,7 +602,7 @@ impl OverworldPhase {
             }
         }
         self.settle_trainer_party(outcome, filed);
-        self.reinit_field_tileset_animations();
+        self.return_to_field_after_battle();
         // The slot emptied, an abort included: `trainer_id` goes with the variant.
         None
     }

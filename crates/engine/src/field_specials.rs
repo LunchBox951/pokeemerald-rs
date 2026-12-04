@@ -1,7 +1,19 @@
-//! Field-script specials that read party state.
+//! Field-script specials, as pure functions of the values they read.
 //!
-//! Only the friendship classifier is modelled here. Choosing the lead Pokemon,
-//! dispatching the special and branching on its result belong to callers.
+//! Five pure functions are modelled here: the friendship classifier, the
+//! starter-in-party membership check, the effort-value maxed-out predicate,
+//! the contest-condition threshold and the week count ([`week_count()`]).
+//! Choosing the lead Pokemon, resolving the starter, decoding and counting the
+//! party, reading the clock, dispatching the special and branching on its
+//! result belong to callers.
+
+mod contest_condition;
+mod effort;
+mod week_count;
+
+pub use contest_condition::is_condition_maxed;
+pub use effort::evs_are_maxed_out;
+pub use week_count::{week_count, MAX_WEEK_COUNT};
 
 /// Friendship category returned by upstream's `GetLeadMonFriendshipScore`
 /// (`src/field_specials.c:949-966`).
@@ -43,9 +55,114 @@ pub const fn friendship_score(friendship: u8) -> FriendshipScore {
     }
 }
 
+/// Whether any party entry equals `starter`, the membership check inside
+/// upstream's `IsStarterInParty` (`src/field_specials.c:1437-1448`).
+///
+/// The caller resolves `starter` and decodes the party into one
+/// `MON_DATA_SPECIES_OR_EGG` value per occupied slot, so counting is its job.
+/// Matching is on that value alone: an Egg is `SPECIES_EGG`, never its species.
+/// Returns `true` when an entry equals `starter`.
+#[must_use]
+pub fn is_starter_in_party(starter: u16, party_species_or_egg: &[u16]) -> bool {
+    party_species_or_egg.contains(&starter)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const TREECKO: u16 = 277;
+    const GROVYLE: u16 = 278;
+    const SCEPTILE: u16 = 279;
+    const TORCHIC: u16 = 280;
+    const COMBUSKEN: u16 = 281;
+    const BLAZIKEN: u16 = 282;
+    const MUDKIP: u16 = 283;
+    const MARSHTOMP: u16 = 284;
+    const SWAMPERT: u16 = 285;
+    const WURMPLE: u16 = 290;
+    const SPECIES_NONE: u16 = 0;
+    const SPECIES_EGG: u16 = 412;
+    const STARTERS: [u16; 3] = [TREECKO, TORCHIC, MUDKIP];
+    const PARTY_SIZE: usize = 6;
+
+    #[test]
+    fn each_starter_matches_a_party_holding_it() {
+        for starter in STARTERS {
+            assert!(is_starter_in_party(starter, &[starter]), "{starter}");
+        }
+    }
+
+    #[test]
+    fn an_empty_party_never_matches() {
+        for starter in STARTERS {
+            assert!(!is_starter_in_party(starter, &[]), "{starter}");
+        }
+    }
+
+    #[test]
+    fn a_match_is_found_at_every_party_position() {
+        for starter in STARTERS {
+            for position in 0..PARTY_SIZE {
+                let mut party = [WURMPLE; PARTY_SIZE];
+                party[position] = starter;
+                assert!(
+                    is_starter_in_party(starter, &party),
+                    "starter {starter} at position {position}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn duplicates_of_the_starter_still_match() {
+        assert!(is_starter_in_party(MUDKIP, &[MUDKIP, MUDKIP]));
+        assert!(is_starter_in_party(
+            TORCHIC,
+            &[WURMPLE, TORCHIC, WURMPLE, TORCHIC]
+        ));
+    }
+
+    #[test]
+    fn a_full_party_without_the_starter_does_not_match() {
+        let party = [WURMPLE, TORCHIC, MUDKIP, GROVYLE, WURMPLE, SPECIES_EGG];
+        assert!(!is_starter_in_party(TREECKO, &party));
+    }
+
+    #[test]
+    fn only_the_chosen_starter_matches_among_the_three() {
+        let party = [MUDKIP];
+        assert!(is_starter_in_party(MUDKIP, &party));
+        assert!(!is_starter_in_party(TREECKO, &party));
+        assert!(!is_starter_in_party(TORCHIC, &party));
+    }
+
+    #[test]
+    fn evolved_forms_do_not_match_their_starter() {
+        let evolutions = [
+            (TREECKO, [GROVYLE, SCEPTILE]),
+            (TORCHIC, [COMBUSKEN, BLAZIKEN]),
+            (MUDKIP, [MARSHTOMP, SWAMPERT]),
+        ];
+        for (starter, forms) in evolutions {
+            assert!(!is_starter_in_party(starter, &forms), "{starter}");
+        }
+    }
+
+    #[test]
+    fn a_starters_own_evolution_does_not_match_another_starter() {
+        assert!(!is_starter_in_party(TREECKO, &[BLAZIKEN, SWAMPERT]));
+    }
+
+    #[test]
+    fn empty_slot_and_egg_values_do_not_match_a_starter() {
+        for starter in STARTERS {
+            assert!(
+                !is_starter_in_party(starter, &[SPECIES_NONE, SPECIES_EGG]),
+                "{starter}"
+            );
+        }
+    }
 
     #[test]
     fn category_ids_match_the_upstream_constants() {
