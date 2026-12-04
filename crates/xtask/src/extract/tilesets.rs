@@ -1,9 +1,10 @@
 //! Extracts tile sheets, animations, palettes, and metatile tables for the
 //! pinned tilesets.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
-use super::scope::TilesetSource;
+use super::scope::{TilesetSource, TILESETS};
 use super::{push_palette_entry, push_png_entry, push_raw_bytes, read_file, ExtractError};
 use pack_format::PackWriter;
 
@@ -34,7 +35,9 @@ fn require_animation_sources(anim_dir: &Path, source: TilesetSource) -> Result<(
 ///
 /// The pack carries both tables as opaque bytes and the runtime leaves a cell
 /// blank when its record is missing, so extraction is the only place a
-/// malformed pair can be refused rather than published.
+/// malformed pair can be refused rather than published. A pair that agrees
+/// with itself may still lack records the bundled layouts use; that needs the
+/// layouts and is refused by `layouts::check_metatile_coverage`.
 fn check_metatile_tables(
     metatiles_path: &Path,
     metatiles: &[u8],
@@ -130,6 +133,26 @@ pub(super) fn extract_tileset(
     );
 
     Ok(())
+}
+
+/// Whole metatile records each tileset's `metatiles.bin` holds, by tileset
+/// name, for checking against the metatile ids the bundled layouts use.
+///
+/// Read after [`extract_tileset`] has refused a malformed pair, so the length
+/// is a whole number of records.
+pub(super) fn metatile_record_counts(
+    upstream: &Path,
+) -> Result<BTreeMap<&'static str, usize>, ExtractError> {
+    let mut counts = BTreeMap::new();
+    for source in TILESETS {
+        let path = upstream
+            .join("data/tilesets")
+            .join(source.category)
+            .join(source.name)
+            .join("metatiles.bin");
+        counts.insert(source.name, read_file(&path)?.len() / METATILE_RECORD_BYTES);
+    }
+    Ok(counts)
 }
 
 #[cfg(test)]
