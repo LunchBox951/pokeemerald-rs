@@ -293,6 +293,7 @@ pub(super) const SLOTS: &[(u16, &str)] = &[
     (329, ""),
     (330, " a boosted"),
     (339, "{B_ATK_NAME_WITH_PREFIX} fled\nusing {B_ATK_ABILITY}!\\p"),
+    (25, "{B_ATK_NAME_WITH_PREFIX}'s stats won't\ngo any higher!"),
     (229, "But it failed!"),
     (349, "{B_DEF_NAME_WITH_PREFIX}'s stats won't\ngo any lower!"),
     (306, "{B_DEF_NAME_WITH_PREFIX}'s {B_DEF_ABILITY}\nblocks {B_CURRENT_MOVE}!"),

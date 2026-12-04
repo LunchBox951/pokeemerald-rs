@@ -236,12 +236,21 @@ fn disobedience_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<
 
 /// The line for a failed move: Tickle's both-stats-at-minimum failure names
 /// the target's stats (`BattleScript_CantLowerMultipleStats`,
-/// `data/battle_scripts_1.s:2679`-`:2684`), every other failure is the generic
-/// line.
+/// `data/battle_scripts_1.s:2679`-`:2684`), the paired raises' both-stats-at-
+/// maximum failure names the user's stats (`BattleScript_CantRaiseMultipleStats`,
+/// `:2766`-`:2771`), and every other failure is the generic line.
 fn failure(base: NarrationContext, by_player: bool, move_id: MoveId) -> NarrationRequest {
     if move_id == MoveId::TICKLE {
         table(
             id::STATSWONTDECREASE2,
+            base.user_vs_target(Side::user(by_player)),
+        )
+    } else if matches!(
+        move_id,
+        MoveId::BULK_UP | MoveId::CALM_MIND | MoveId::COSMIC_POWER
+    ) {
+        table(
+            id::STATSWONTINCREASE2,
             base.user_vs_target(Side::user(by_player)),
         )
     } else {

@@ -41,6 +41,10 @@ pub(super) const PKMNISALREADYPARALYZED: u16 = 58;
 pub(super) const PKMNHEALEDPARALYSIS: u16 = 59;
 pub(super) const STATSWONTINCREASE: u16 = 61;
 pub(super) const STATSWONTDECREASE: u16 = 62;
+/// `STRINGID_STATSWONTINCREASE2`: the user's stats cannot rise further, the
+/// line `BattleScript_CantRaiseMultipleStats` prints for Bulk Up, Calm Mind and
+/// Cosmic Power (`src/battle_message.c:309`, `:532`).
+pub(super) const STATSWONTINCREASE2: u16 = 25;
 /// `STRINGID_STATSWONTDECREASE2`: the defender's stats cannot fall further, the
 /// line `BattleScript_CantLowerMultipleStats` prints for Tickle
 /// (`src/battle_message.c:310`, `:856`).

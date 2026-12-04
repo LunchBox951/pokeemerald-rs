@@ -324,6 +324,22 @@ fn tickles_failure_names_the_target_while_every_other_failure_stays_generic() {
 }
 
 #[test]
+fn a_paired_raise_with_both_stats_maxed_names_the_users_stats() {
+    let failed = |by_player, move_id| BattleEvent::ButItFailed { by_player, move_id };
+
+    for (by_player, user) in [(true, "TORCHIC"), (false, "Wild RATTATA")] {
+        for move_id in [MoveId::BULK_UP, MoveId::CALM_MIND, MoveId::COSMIC_POWER] {
+            let mut narrator = narrator(BattleKind::Wild);
+            assert_eq!(
+                lines(&narrate(&mut narrator, &[failed(by_player, move_id)])),
+                [format!("{user}'s stats won't\ngo any higher!")],
+                "player={by_player} move={move_id:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_critical_hit_prints_but_a_plain_hit_prints_nothing() {
     let mut narrator = narrator(BattleKind::Wild);
     let hit = |is_critical| BattleEvent::Hit {
