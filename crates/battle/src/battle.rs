@@ -487,7 +487,8 @@ impl Battle {
     /// [`BattleError::AmbiguousPlayerAbility`] for a two-ability player
     /// member without a trapping ability when the trainer scores with
     /// `CheckBadMove` and some non-fainted party member still has a
-    /// PP-positive move. Errors leave the RNG untouched.
+    /// PP-positive move. A fainted bench member can never act, so only its
+    /// move data is validated. Errors leave the RNG untouched.
     pub fn new_trainer_with_player_reserves(
         dex: Dex,
         mut player: BattlePokemon,
@@ -519,12 +520,13 @@ impl Battle {
                 // A depleted slot must still be real move data, but the AI
                 // discards zero-PP slots before scoring and the no-PP abort
                 // precedes any effect, so executable/scoreable admission
-                // applies only to slots with PP remaining.
+                // applies only to slots with PP remaining. A fainted member
+                // can never act, so it is spared that admission too.
                 if slot.move_id == MOVE_NONE {
                     return Err(BattleError::PlaceholderMove(index));
                 }
                 dex.move_data(slot.move_id)?;
-                if slot.pp > 0 {
+                if slot.pp > 0 && !mon.is_fainted() {
                     trainer::ensure_move_playable(&dex, slot.move_id, data.ai_flags)?;
                     for defender in std::iter::once(&player).chain(
                         player_reserves
