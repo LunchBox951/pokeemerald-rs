@@ -342,10 +342,13 @@ impl OverworldPhase {
     /// animation counters in state 1 (`src/overworld.c:1965-1977,2131-2134,
     /// 2180-2185`). Nothing counts, draws or runs any of them until
     /// `CB2_Overworld` runs again on the frame after the fade in begins
-    /// (`:1465-1475,1638-1645`), so all are restarted here.
+    /// (`:1465-1475,1638-1645`), so all are restarted here. The player's
+    /// moving streak and forced-movement arming go with them; the rest of
+    /// the avatar reset is recorded as not modelled in the ledger.
     fn reload_field(&mut self) -> BagTrip {
         self.reinit_field_tileset_animations();
         self.object_events.recreate_sprites_on_return_to_field();
+        self.player.recover_on_return_to_field();
         let menu_items = self
             .start_menu
             .as_ref()
@@ -407,6 +410,8 @@ fn bag_frame(screen: &BagScreen, palette: PaletteStage<'_>) -> Box<Frame> {
     crate::frame::to_platform_frame(&screen.compose_over(Framebuffer::new(), palette))
 }
 
+#[cfg(test)]
+mod avatar_return_tests;
 #[cfg(test)]
 mod fade_tests;
 #[cfg(test)]

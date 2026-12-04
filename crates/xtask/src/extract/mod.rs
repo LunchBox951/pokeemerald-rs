@@ -46,8 +46,8 @@
 //!   and PP text palettes;
 //! - the raw 4bpp tiles of the thirteen `gHealthboxElementsGfxTable` sheets and of
 //!   the battle bar built from `hpbar_anim_unused`, `numbers1`, and `numbers2`;
-//! - every checkpoint song in the song manifest (`midi::manifest`), plus
-//!   `mus_title`'s transitive voicegroup tree and every sample that tree
+//! - every checkpoint song in the song manifest (`midi::manifest`), plus the
+//!   transitive voicegroup closure of those songs and every sample that closure
 //!   references;
 //! - the battle-message token table (`gBattleStringsTable` plus the special
 //!   templates `BufferStringBattle` selects); and
@@ -101,6 +101,7 @@
 //! - `trainer-class-name/table`
 //! - `naming-screen/{image,palette,raw}/<stem>`
 //! - `party-menu/{image,palette,raw}/<name>`
+//! - `door-animation/image/<sheet>` and `door-animation/table`
 //! - `battle-anim/catalog`
 //! - `battle-effect/<NNN>/{image,palette}`, `NNN` the three-digit effect sprite index
 //!
@@ -119,12 +120,14 @@ mod bundled_inventory_tests;
 #[cfg(test)]
 mod checkpoint_maps_tests;
 pub(crate) mod cry;
+pub(crate) mod door_animation;
 mod error;
 mod evolution_scene;
 mod field_effect;
 mod field_message;
 mod fonts;
 pub mod inflate;
+
 mod interface;
 pub mod jasc_pal;
 mod layouts;
@@ -207,7 +210,13 @@ pub fn run() -> Result<ExtractReport, ExtractError> {
 }
 
 fn extract_to(output_path: &Path) -> Result<ExtractReport, ExtractError> {
-    let upstream = repo_root().join("pokeemerald");
+    extract_from(&repo_root().join("pokeemerald"), output_path)
+}
+
+/// Extracts the pack from the checkout at `upstream` and publishes it to
+/// `output_path`; any refusal returns before the existing pack is replaced.
+fn extract_from(upstream: &Path, output_path: &Path) -> Result<ExtractReport, ExtractError> {
+    let upstream = upstream.to_path_buf();
     if !upstream.join("graphics").is_dir() {
         return Err(ExtractError::MissingUpstreamCheckout(upstream));
     }
@@ -235,9 +244,9 @@ fn extract_to(output_path: &Path) -> Result<ExtractReport, ExtractError> {
     pokedex_graphics::extract_pokedex_graphics(&upstream, &mut writer)?;
     battle_interface::extract_battle_interface(&upstream, &mut writer)?;
     battle_interface::extract_healthbox_elements(&upstream, &mut writer)?;
-    audio_samples::extract_audio_samples(&upstream, &mut writer)?;
+    let sample_ids = voicegroups::extract_voicegroups(&upstream, &mut writer)?;
+    audio_samples::extract_audio_samples(&upstream, &sample_ids, &mut writer)?;
     cry::extract_cries(&upstream, &mut writer)?;
-    voicegroups::extract_voicegroups(&upstream, &mut writer)?;
     midi::extract_songs(&upstream, &mut writer)?;
     battle_message::extract_battle_message(&upstream, &mut writer)?;
     field_message::extract_field_message(&upstream, &mut writer)?;
@@ -250,6 +259,7 @@ fn extract_to(output_path: &Path) -> Result<ExtractReport, ExtractError> {
     naming_screen::extract_naming_screen(&upstream, &mut writer)?;
     party_menu::extract_party_menu(&upstream, &mut writer)?;
     poke_ball::extract_poke_ball(&upstream, &mut writer)?;
+    door_animation::extract_door_animation(&upstream, &mut writer)?;
     pc_wallpaper::extract_pc_wallpapers(&upstream, &mut writer)?;
 
     let entry_count = writer.len();
