@@ -135,7 +135,7 @@ fn ensure_damaging_hit(dex: &Dex, move_id: MoveId) -> Result<&MoveData, BattleEr
 /// move property.
 pub fn ensure_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> {
     let move_data = ensure_damaging_hit(dex, move_id)?;
-    // `EFFECT_POISON_HIT`, `EFFECT_CONFUSE_HIT`, `EFFECT_SPEED_DOWN_HIT`,
+    // `EFFECT_POISON_HIT`, `EFFECT_POISON_TAIL`, `EFFECT_CONFUSE_HIT`, `EFFECT_SPEED_DOWN_HIT`,
     // `EFFECT_ACCURACY_DOWN_HIT`, `EFFECT_ATTACK_DOWN_HIT`,
     // `EFFECT_SPECIAL_ATTACK_DOWN_HIT`, `EFFECT_DEFENSE_DOWN_HIT`,
     // `EFFECT_DEFENSE_UP_HIT`, `EFFECT_THAW_HIT`, `EFFECT_RECOIL` and the two
