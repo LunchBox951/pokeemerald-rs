@@ -215,3 +215,74 @@ fn regular_8bpp_mosaic_prefetch_wraps_within_a_non_power_of_two_tilemap() {
         vec![held; 3]
     );
 }
+
+/// Flat-colour 4bpp tiles `1..=4`, one per map column, each tile's palette
+/// colour red channel equal to its tile number, so only the tile choice (not
+/// the in-tile pixel column) decides the composited colour.
+fn flat_4bpp_mosaic_row(scroll_x: u16, mosaic_h: u8, span: (u8, u8)) -> Vec<u8> {
+    const TILE_COUNT: usize = 4;
+    let tile_byte_len = BitDepth::Bpp4.tile_byte_len();
+    let mut bytes = vec![0u8; tile_byte_len * TILE_COUNT];
+    for (tile, chunk) in bytes.chunks_exact_mut(tile_byte_len).enumerate() {
+        let c = u8::try_from(tile + 1).unwrap();
+        chunk.fill(c | (c << 4));
+    }
+    let tileset = Tileset::decode(BitDepth::Bpp4, &bytes).unwrap();
+    let mut colors = [Bgr555::default(); Palette::LEN];
+    for (index, color) in colors[1..=TILE_COUNT].iter_mut().enumerate() {
+        *color = Bgr555::from_channels(u8::try_from(index + 1).unwrap(), 0, 0);
+    }
+    let palette = Palette::new(colors);
+    let entries = (0..TILE_COUNT)
+        .map(|tile| ScreenEntry::new(u16::try_from(tile).unwrap(), false, false, 0))
+        .collect();
+    let tilemap = Tilemap::new(TILE_COUNT, 1, entries).unwrap();
+    let layer = crate::bg::BgLayer::new(&tileset, &palette, &tilemap);
+    let slot = BgSlot::new(layer, 0, 0, scroll_x, 0, true).with_mosaic(true);
+    let sprite_entries: [OamEntry; 0] = [];
+    let no_sprite_tiles = Tileset::decode(BitDepth::Bpp4, &[]).unwrap();
+    let sprites = empty_sprite_layer(&sprite_entries, &no_sprite_tiles);
+    let effects = FrameEffects {
+        windows: bg0_spans(span, None),
+        mosaic: crate::mosaic::MosaicConfig {
+            bg: MosaicSize::new(mosaic_h, 1),
+            obj: MosaicSize::NONE,
+        },
+        ..FrameEffects::default()
+    };
+    let fb = compose_frame_with_effects(&sprites, &[slot], &effects);
+    (usize::from(span.0)..usize::from(span.1))
+        .map(|x| fb.pixel(x, 0).map_or(0, |rgb| rgb.r / 8))
+        .collect()
+}
+
+#[test]
+fn regular_4bpp_mosaic_window_span_far_into_a_wide_block_prefetches_mgba_tile() {
+    // mGBA `DRAW_BACKGROUND_MODE_0_MOSAIC_16` (software-mode0.c:66-105):
+    // h=16, HOFS=7, span start x=9 -> inX=16, mosaicWait=7, baseX=-9,
+    // disturbX=(16-9)>>3=0, so the prefetch reads tile column 2, not the
+    // block origin's tile column 0 (scrolled x=7).
+    //
+    // Unverified: which pixel column of that tile mGBA displays. The C shifts
+    // the tile word by `4 * baseX` with `baseX < 0`, which is undefined
+    // behaviour, and no stock-desktop mGBA oracle was available. Only the
+    // tile choice is pinned, hence the flat-colour tiles.
+    assert_eq!(flat_4bpp_mosaic_row(7, 16, (9, 16)), vec![3; 7]);
+}
+
+// The next two tests are boundary guards, not regressions: they pass on the
+// unfixed global snap too, and pin that the prefetch rule leaves the defined
+// `baseX >= -8` cases (origin tile unchanged) alone.
+#[test]
+fn regular_4bpp_mosaic_prefetch_keeps_the_origin_tile_when_the_origin_is_one_tile_back() {
+    // h=16, HOFS=7, span start x=8: baseX=-1, disturbX=1, so the prefetch
+    // steps back one tile to scrolled x=7, the block origin's tile 0.
+    assert_eq!(flat_4bpp_mosaic_row(7, 16, (8, 16)), vec![1; 8]);
+}
+
+#[test]
+fn regular_4bpp_mosaic_prefetch_matches_the_snap_when_the_origin_is_in_the_start_tile() {
+    // h=8, HOFS=0, span start x=3: baseX=3 >= 0, so the prefetch tile is the
+    // block origin's tile 0 and the span holds it to the block end.
+    assert_eq!(flat_4bpp_mosaic_row(0, 8, (3, 8)), vec![1; 5]);
+}
