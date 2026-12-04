@@ -269,3 +269,23 @@ fn the_table_codec_round_trips_and_refuses_what_the_schema_forbids() {
     bytes[5] = 0;
     assert!(DoorAnimationTable::decode(&bytes).is_err());
 }
+
+/// A version-15 pack (written before `door-animation/table` existed) is
+/// refused at load as stale, not accepted and failed at lookup.
+#[test]
+fn a_pack_from_before_the_door_table_is_refused_on_load() {
+    const PREVIOUS_FORMAT_VERSION: u32 = 15;
+    let path = super::shared::write_synthetic_pack("door-animation-previous-version");
+    let mut bytes = std::fs::read(&path).unwrap();
+    bytes[8..12].copy_from_slice(&PREVIOUS_FORMAT_VERSION.to_le_bytes());
+    std::fs::write(&path, bytes).unwrap();
+    let loaded = AssetPack::load(&path);
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        matches!(
+            loaded,
+            Err(PackError::UnsupportedVersion(PREVIOUS_FORMAT_VERSION))
+        ),
+        "a version-15 pack must be refused at load"
+    );
+}
