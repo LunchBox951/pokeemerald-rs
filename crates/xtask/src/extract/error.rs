@@ -113,6 +113,27 @@ pub enum ExtractError {
         /// Actual byte length.
         actual: usize,
     },
+    /// A layout names a tileset that [`super::scope::TILESETS`] does not extract,
+    /// so its metatile ids cannot be checked against a table.
+    LayoutTilesetNotExtracted {
+        /// Layout ID.
+        layout_id: String,
+        /// Tileset label the layout manifest names, such as `gTileset_General`.
+        tileset: String,
+    },
+    /// A layout's grid or border uses a metatile id past the end of the
+    /// extracted table for its tileset.
+    LayoutMetatileBeyondTable {
+        /// Layout ID.
+        layout_id: &'static str,
+        /// Extracted tileset whose table is too short.
+        tileset: &'static str,
+        /// Metatile id as stored in the grid, with the collision and elevation
+        /// bits removed.
+        metatile_id: u16,
+        /// Whole records the tileset's `metatiles.bin` holds.
+        records: usize,
+    },
     /// A required text-window path is missing or is not a regular file.
     MissingTextWindowAsset(
         /// Required path.
@@ -511,6 +532,19 @@ impl fmt::Display for ExtractError {
             Self::LayoutBorderWrongSize { layout_id, actual } => write!(
                 f,
                 "layout `{layout_id}`: border.bin wrong size: expected exactly 8 bytes, got {actual}"
+            ),
+            Self::LayoutTilesetNotExtracted { layout_id, tileset } => write!(
+                f,
+                "layout `{layout_id}` uses tileset `{tileset}`, which the extraction manifest does not carry: add it to the manifest before extracting"
+            ),
+            Self::LayoutMetatileBeyondTable {
+                layout_id,
+                tileset,
+                metatile_id,
+                records,
+            } => write!(
+                f,
+                "layout `{layout_id}` uses metatile id {metatile_id}, but the `{tileset}` tileset's metatile tables hold only {records} records"
             ),
             Self::MissingTextWindowAsset(path) => write!(
                 f,

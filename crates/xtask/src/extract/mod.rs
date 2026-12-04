@@ -223,6 +223,9 @@ fn extract_from(upstream: &Path, output_path: &Path) -> Result<ExtractReport, Ex
     for tileset in TILESETS {
         tilesets::extract_tileset(&upstream, tileset, &mut writer)?;
     }
+    // Before any other domain reads a source: the tables are final here, and a
+    // layout using a record they lack is refused before the pack is assembled.
+    layouts::check_metatile_coverage(&upstream, &tilesets::metatile_record_counts(&upstream)?)?;
     title::extract_title_screen(&upstream, &mut writer)?;
     sprites::extract_sprites(&upstream, &mut writer)?;
     field_effect::extract_field_effects(&upstream, &mut writer)?;
