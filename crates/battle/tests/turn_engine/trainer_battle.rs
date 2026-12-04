@@ -102,6 +102,8 @@ const SAND_ATTACK: MoveId = MoveId::SAND_ATTACK;
 const FIRE_SPIN: MoveId = MoveId::FIRE_SPIN;
 const QUICK_ATTACK: MoveId = MoveId::QUICK_ATTACK;
 const SLASH: MoveId = MoveId::SLASH;
+const SUPERSONIC: MoveId = MoveId::SUPERSONIC;
+const LEECH_SEED: MoveId = MoveId::LEECH_SEED;
 /// `MOVE_MEGA_KICK` (`include/constants/moves.h:25`): a plain-hit Normal
 /// move with far more power than Tackle's.
 const MEGA_KICK: MoveId = MoveId::MEGA_KICK;
@@ -1458,9 +1460,9 @@ fn a_healthy_player_reserve_survives_a_trainer_battle_lead_faint_and_is_itself_e
     rng.assert_exhausted();
 }
 
-/// `AI_CheckViability` routes `EFFECT_HIGH_CRITICAL` — an otherwise ordinary
-/// hit script ([`battle::is_ordinary_hit_effect`]) — to `AI_CV_HighCrit`
-/// (`data/battle_ai_scripts.s:1449`), an unmodelled branch that draws RNG;
+/// `AI_CheckViability` routes `EFFECT_LEECH_SEED`, a move the turn engine
+/// executes ([`battle::is_leech_seed_effect`]), to `AI_CV_Toxic`
+/// (`data/battle_ai_scripts.s:711`), an unmodelled branch that draws RNG;
 /// admitting it would desynchronise the shared stream rather than merely
 /// mis-score it.
 #[test]
@@ -1468,21 +1470,21 @@ fn an_unscoreable_party_moveset_is_rejected_before_any_draw() {
     let dex = Dex::new();
     let player = max_iv_mon(&dex, MUDKIP, 5, vec![TACKLE]);
     assert!(
-        battle::is_ordinary_hit_effect(dex.move_data(SLASH).unwrap().effect),
-        "Slash must be executable, or this test proves nothing"
+        battle::is_leech_seed_effect(dex.move_data(LEECH_SEED).unwrap().effect),
+        "Leech Seed must be executable, or this test proves nothing"
     );
-    let party = vec![max_iv_mon(&dex, TORCHIC, 34, vec![SCRATCH, SLASH])];
+    let party = vec![max_iv_mon(&dex, TORCHIC, 34, vec![SCRATCH, LEECH_SEED])];
 
     let mut rng = SequenceRng::new([]);
     let error =
         Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap_err();
-    assert_eq!(error, BattleError::UnscoreableMoveEffect(SLASH));
+    assert_eq!(error, BattleError::UnscoreableMoveEffect(LEECH_SEED));
 }
 
 /// `TRAINER_GRUNT_AQUA_HIDEOUT_1` scores with `AI_SCRIPT_CHECK_BAD_MOVE` alone
 /// (`src/data/trainers.h`), so the `AI_CheckBadMove` no-`if_effect` row
-/// `EFFECT_HIGH_CRITICAL` is admitted for it, where the Route 103 rival's
-/// `AI_CheckViability` still refuses it. The prologue draws nothing: the draws
+/// `EFFECT_HIGH_CRITICAL` is admitted for it without the `AI_CV_HighCrit` draws
+/// the Route 103 rival's `AI_CheckViability` spends. The prologue draws nothing: the draws
 /// are the four simulated-damage rolls and the final tie-break, whose nonzero
 /// value picks Slash over its tied Scratch.
 const GRUNT_AQUA_HIDEOUT_1: TrainerId = TrainerId(2);
@@ -1520,14 +1522,36 @@ fn a_check_bad_move_only_trainer_scores_slash_with_four_damage_draws_and_a_tie_b
 }
 
 #[test]
-fn the_same_party_is_refused_for_a_check_viability_trainer_before_any_draw() {
+fn a_leech_seed_party_is_refused_for_a_check_viability_trainer_before_any_draw() {
     let dex = Dex::new();
     let player = max_iv_mon(&dex, MEOWTH, 50, vec![GROWL]);
-    let enemy = max_iv_mon(&dex, TORCHIC, 34, vec![SCRATCH, SLASH]);
+    let enemy = max_iv_mon(&dex, TORCHIC, 34, vec![SCRATCH, LEECH_SEED]);
     let mut rng = SequenceRng::new([]);
     let error =
         Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, vec![enemy], &mut rng).unwrap_err();
-    assert_eq!(error, BattleError::UnscoreableMoveEffect(SLASH));
+    assert_eq!(error, BattleError::UnscoreableMoveEffect(LEECH_SEED));
+}
+
+/// `AI_CV_Confuse` is ported, so a `CHECK_VIABILITY` trainer admits Supersonic.
+#[test]
+fn a_confusing_party_is_admitted_for_a_check_viability_trainer() {
+    let dex = Dex::new();
+    let player = max_iv_mon(&dex, MEOWTH, 50, vec![GROWL]);
+    let enemy = max_iv_mon(&dex, TORCHIC, 34, vec![SCRATCH, SUPERSONIC]);
+    let mut rng = SequenceRng::new(script(&[MAX_CONSTRUCTION_SEED]));
+    Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, vec![enemy], &mut rng).unwrap();
+    assert_eq!(rng.draws(), 1);
+}
+
+/// `AI_CV_HighCrit` is ported, so a `CHECK_VIABILITY` trainer admits Slash.
+#[test]
+fn a_high_critical_party_is_admitted_for_a_check_viability_trainer() {
+    let dex = Dex::new();
+    let player = max_iv_mon(&dex, MEOWTH, 50, vec![GROWL]);
+    let enemy = max_iv_mon(&dex, TORCHIC, 34, vec![SCRATCH, SLASH]);
+    let mut rng = SequenceRng::new(script(&[MAX_CONSTRUCTION_SEED]));
+    Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, vec![enemy], &mut rng).unwrap();
+    assert_eq!(rng.draws(), 1);
 }
 
 /// `BattleAI_DoAIProcessing` skips a zero-PP slot before its script runs, so
