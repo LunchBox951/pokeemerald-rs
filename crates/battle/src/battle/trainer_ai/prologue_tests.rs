@@ -320,8 +320,8 @@ fn admission_is_flag_aware() {
 
 #[test]
 fn chooser_refuses_an_unported_branch_before_any_draw() {
-    // `AI_CV_Confuse` (`data/battle_ai_scripts.s:687`) is not ported.
-    let enemy = mon(TREECKO, &[MoveId::SUPERSONIC, MoveId::POUND]);
+    // Leech Seed's `AI_CV_Toxic` (`data/battle_ai_scripts.s:711`) is not ported.
+    let enemy = mon(TREECKO, &[MoveId::LEECH_SEED, MoveId::POUND]);
     let player = mon(MUDKIP, &[MoveId::POUND]);
     let mut rng = draws();
     let refused = choose_trainer_action(
@@ -334,7 +334,7 @@ fn chooser_refuses_an_unported_branch_before_any_draw() {
     );
     assert_eq!(
         refused,
-        Err(BattleError::UnscoreableMoveEffect(MoveId::SUPERSONIC))
+        Err(BattleError::UnscoreableMoveEffect(MoveId::LEECH_SEED))
     );
     assert_eq!(rng.draws(), 0);
 }
@@ -661,8 +661,16 @@ fn status_handler_admission_is_flag_aware_and_exact() {
     );
     assert_eq!(
         ensure_scoreable(&dex, MoveId::CONFUSE_RAY, viability),
-        Err(BattleError::UnscoreableMoveEffect(MoveId::CONFUSE_RAY))
+        Ok(()),
+        "AI_CV_Confuse is ported"
     );
+    for move_id in [MoveId::THUNDER_WAVE, MoveId::STUN_SPORE, MoveId::GLARE] {
+        assert_eq!(
+            ensure_scoreable(&dex, move_id, viability),
+            Ok(()),
+            "AI_CV_Paralyze is ported: {move_id:?}"
+        );
+    }
     for move_id in [
         MoveId::SAFEGUARD,
         MoveId::TOXIC,
