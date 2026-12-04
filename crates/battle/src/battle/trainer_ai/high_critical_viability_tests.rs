@@ -1,4 +1,5 @@
-//! `AI_CV_HighCrit` (`data/battle_ai_scripts.s:1449`-`:1460`) scoring.
+//! `AI_CV_HighCrit` (`data/battle_ai_scripts.s:1449`-`:1460`) scoring, reached
+//! from `EFFECT_HIGH_CRITICAL` (`:686`) and `EFFECT_POISON_TAIL` (`:772`).
 
 use super::{choose_trainer_action, ensure_scoreable, score_viability, MoveScores};
 use crate::battle::opponent_ai::EnemyAction;
@@ -28,6 +29,8 @@ const ZIGZAGOON: SpeciesId = SpeciesId::ZIGZAGOON;
 /// Bug/Flying: Grass is quartered.
 const NINJASK: SpeciesId = SpeciesId(302);
 const DUSKULL: SpeciesId = SpeciesId(361);
+/// Poison: Poison Tail gets STAB.
+const SEVIPER: SpeciesId = SpeciesId::SEVIPER;
 
 fn mon(species: SpeciesId, moves: &[MoveId]) -> BattlePokemon {
     BattlePokemon::new(
@@ -255,5 +258,137 @@ fn the_chooser_spends_the_viability_draws_between_initialisation_and_the_tie_bre
     assert_eq!(
         choose(&[AT_THRESHOLD, AT_THRESHOLD], 1),
         (EnemyAction::Move(0), INIT_DRAWS + 3)
+    );
+}
+
+fn poison_tail_vs(user: SpeciesId, target: SpeciesId, rolls: &[u16]) -> (i8, usize) {
+    viability(
+        MoveId::POISON_TAIL,
+        &mon(user, &[MoveId::POISON_TAIL]),
+        &mon(target, &[MoveId::POUND]),
+        rolls,
+    )
+}
+
+#[test]
+fn poison_tail_is_scored_by_the_high_critical_handler() {
+    // `if_effect EFFECT_POISON_TAIL, AI_CV_HighCrit` (`:772`); Poison is
+    // super effective on Grass, resisted by Ground and neutral on Normal.
+    assert_eq!(
+        Dex::new().move_data(MoveId::POISON_TAIL).unwrap().effect,
+        MoveEffect::POISON_TAIL
+    );
+    for user in [MUDKIP, SEVIPER] {
+        // Water/Ground resists Poison, with or without STAB: no draw.
+        assert_eq!(
+            poison_tail_vs(user, MARSHTOMP, &[]),
+            (UNCHANGED_SCORE, 0),
+            "{user:?} resisted"
+        );
+        // Super effective: one roll, +1 from 128.
+        assert_eq!(
+            poison_tail_vs(user, TREECKO, &[BELOW_THRESHOLD]),
+            (UNCHANGED_SCORE, 1),
+            "{user:?} super effective, low roll"
+        );
+        assert_eq!(
+            poison_tail_vs(user, TREECKO, &[AT_THRESHOLD]),
+            (BONUS_SCORE, 1),
+            "{user:?} super effective, high roll"
+        );
+        // Neutral: a gate roll, then a second roll only when the gate passes.
+        assert_eq!(
+            poison_tail_vs(user, ZIGZAGOON, &[BELOW_THRESHOLD]),
+            (UNCHANGED_SCORE, 1),
+            "{user:?} neutral, failed gate"
+        );
+        assert_eq!(
+            poison_tail_vs(user, ZIGZAGOON, &[AT_THRESHOLD, BELOW_THRESHOLD]),
+            (UNCHANGED_SCORE, 2),
+            "{user:?} neutral, failed second roll"
+        );
+        assert_eq!(
+            poison_tail_vs(user, ZIGZAGOON, &[AT_THRESHOLD, AT_THRESHOLD]),
+            (BONUS_SCORE, 2),
+            "{user:?} neutral, both rolls"
+        );
+    }
+}
+
+#[test]
+fn poison_tail_is_admitted_by_check_bad_move_alone_and_beside_check_viability() {
+    let dex = Dex::new();
+    let cbm = AiFlags::CHECK_BAD_MOVE;
+    for flags in [
+        cbm,
+        cbm.union(AiFlags::CHECK_VIABILITY),
+        cbm.union(AiFlags::TRY_TO_FAINT),
+        cbm.union(AiFlags::SETUP_FIRST_TURN),
+        cbm.union(AiFlags::TRY_TO_FAINT)
+            .union(AiFlags::CHECK_VIABILITY)
+            .union(AiFlags::SETUP_FIRST_TURN),
+    ] {
+        assert_eq!(
+            ensure_scoreable(&dex, MoveId::POISON_TAIL, flags),
+            Ok(()),
+            "{flags:?}"
+        );
+    }
+}
+
+#[test]
+fn the_chooser_spends_exact_poison_tail_draws_per_script() {
+    let dex = Dex::new();
+    let enemy = mon(MUDKIP, &[MoveId::POISON_TAIL, MoveId::POUND]);
+    let player = mon(TREECKO, &[MoveId::POUND]);
+    let choose_on = |turn: u8, flags: AiFlags, rolls: &[u16], tie_break: u16| {
+        let script = [0, 0, 0, 0]
+            .into_iter()
+            .chain(rolls.iter().copied())
+            .chain([tie_break]);
+        let mut rng = SequenceRng::new(script);
+        let action = choose_trainer_action(&dex, &enemy, &player, flags, turn, &mut rng).unwrap();
+        rng.assert_exhausted();
+        (action, rng.draws())
+    };
+    let choose =
+        |flags: AiFlags, rolls: &[u16], tie_break: u16| choose_on(1, flags, rolls, tie_break);
+    // `AI_CheckBadMove` has no row for the effect (`:105-214`): both moves
+    // keep 100, so only the tie-break draw follows initialisation.
+    assert_eq!(
+        choose(AiFlags::CHECK_BAD_MOVE, &[], 0),
+        (EnemyAction::Move(0), INIT_DRAWS + 1)
+    );
+    assert_eq!(
+        choose(AiFlags::CHECK_BAD_MOVE, &[], 1),
+        (EnemyAction::Move(1), INIT_DRAWS + 1)
+    );
+    // Scripts that do not mention the effect leave its score and draws alone:
+    // `AI_SetupFirstTurn` lists no `EFFECT_POISON_TAIL` (`:2650-2693`), so
+    // the first turn rolls nothing and Pound ties with it; `AI_TryToFaint`
+    // does not name it either.
+    for turn in [0, 1] {
+        assert_eq!(
+            choose_on(turn, AiFlags::SETUP_FIRST_TURN, &[], 1),
+            (EnemyAction::Move(1), INIT_DRAWS + 1),
+            "turn {turn}"
+        );
+    }
+    // The 50-power move is the most powerful, so Pound takes the generic -1
+    // (`:2620-2622`) and Poison Tail wins without a script draw.
+    assert_eq!(
+        choose(AiFlags::TRY_TO_FAINT, &[], 1),
+        (EnemyAction::Move(0), INIT_DRAWS + 1)
+    );
+    // `AI_CheckViability` spends the super-effective roll on Poison Tail only:
+    // a high roll scores it 101, a low roll leaves a tie.
+    let viability = AiFlags::CHECK_BAD_MOVE.union(AiFlags::CHECK_VIABILITY);
+    assert_eq!(
+        choose(viability, &[AT_THRESHOLD], 1),
+        (EnemyAction::Move(0), INIT_DRAWS + 2)
+    );
+    assert_eq!(
+        choose(viability, &[BELOW_THRESHOLD], 1),
+        (EnemyAction::Move(1), INIT_DRAWS + 2)
     );
 }

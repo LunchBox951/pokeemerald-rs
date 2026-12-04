@@ -158,7 +158,7 @@ fn is_ignored_powerful_move_effect(effect: MoveEffect) -> bool {
 /// passes: none appears in its `if_effect` chain
 /// (`data/battle_ai_scripts.s:105-214`). `EFFECT_HIT` has its own variant. Any
 /// other effect is never an implicit no-op.
-const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 18] = [
+const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 19] = [
     MoveEffect::ABSORB,
     MoveEffect::POISON_HIT,
     MoveEffect::THAW_HIT,
@@ -166,6 +166,7 @@ const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 18] = [
     MoveEffect::MULTI_HIT,
     MoveEffect::DRAGON_RAGE,
     MoveEffect::HIGH_CRITICAL,
+    MoveEffect::POISON_TAIL,
     MoveEffect::SPEED_DOWN_HIT,
     MoveEffect::ACCURACY_DOWN_HIT,
     MoveEffect::EVASION_DOWN_HIT,
@@ -315,7 +316,7 @@ impl ScoreableEffect {
             }
             Self::HighRiskForDamage => flags == AiFlags::CHECK_BAD_MOVE,
             // Every unchanged-after-prologue row either has no `AI_CheckViability` branch
-            // or has its branch ported (`data/battle_ai_scripts.s:686,706,708`).
+            // or has its branch ported (`data/battle_ai_scripts.s:686,706,708,772`).
             Self::UnchangedAfterPrologue(_)
             | Self::Hit
             | Self::AttackDown
@@ -1124,7 +1125,9 @@ fn score_viability(
         ScoreableEffect::UnchangedAfterPrologue(MoveEffect::ABSORB) => {
             score_drain_viability(dex, scores, slot, move_id, user, target, rng)?;
         }
-        ScoreableEffect::UnchangedAfterPrologue(MoveEffect::HIGH_CRITICAL) => {
+        ScoreableEffect::UnchangedAfterPrologue(
+            MoveEffect::HIGH_CRITICAL | MoveEffect::POISON_TAIL,
+        ) => {
             score_high_critical_viability(dex, scores, slot, move_id, user, target, rng)?;
         }
         ScoreableEffect::UnchangedAfterPrologue(MoveEffect::SPEED_DOWN_HIT) => {
@@ -1326,7 +1329,8 @@ fn score_drain_viability(
     Ok(())
 }
 
-/// `AI_CV_HighCrit` (`data/battle_ai_scripts.s:1449`-`:1460`). Immunity takes
+/// `AI_CV_HighCrit` (`data/battle_ai_scripts.s:1449`-`:1460`), reached from
+/// `EFFECT_HIGH_CRITICAL` (`:686`) and `EFFECT_POISON_TAIL` (`:772`). Immunity takes
 /// the neutral path: the handler tests no x0 class.
 fn score_high_critical_viability(
     dex: &Dex,
