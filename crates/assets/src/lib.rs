@@ -10,7 +10,9 @@
 //! level-up learnsets (see [`level_up_learnsets`]), the per-species
 //! egg-move lists (see [`egg_moves`]), the enemy battler elevation table (see
 //! [`enemy_elevation`]), the Battle Arena per-move mind ratings (see
-//! [`arena_mind_ratings`]), the species/move/ability display text
+//! [`arena_mind_ratings`]), the Battle Arena prize-item pools (see
+//! [`battle_arena_prizes`]), the Battle Frontier held-item index lookup (see
+//! [`frontier_held_items`]), the species/move/ability display text
 //! (see [`species_names`], [`move_names`], [`abilities`]), the Trainer and
 //! Greetings Easy Chat vocabulary groups (see [`easy_chat`]), the experience
 //! growth curves (see [`experience`]), the per-map wild encounter tables (see
@@ -27,15 +29,20 @@
 //! tables (see [`battle_pike_rooms`]), the Battle Pyramid floor-item and Pickup
 //! distributions (see [`battle_pyramid_items`]), the Trainer Hill prize
 //! lists (see [`trainer_hill_prizes`]), the slot-machine reel strips and
-//! starting positions (see [`slot_machine_reels`]), the region-map section
+//! starting positions (see [`slot_machine_reels`]), the Reel Time number
+//! strip (see [`slot_machine_reel_time`]), the region-map section
 //! grid (see [`region_map_layout`]), the Battle Palace per-nature
 //! move-group, target and flavor tables (see [`battle_palace`]), the Easy Chat
 //! Events word group (see [`easy_chat_events`]), the facility-class portrait
 //! and trainer-class lookups (see [`facility_classes`]), the four NPC trade
 //! offers with their mail messages (see [`ingame_trades`]), and the Lilycove
-//! Lady quiz, favor, and contest data (see [`lilycove_lady`]), and the Frontier
-//! Brain appearance thresholds (see [`frontier_brain_thresholds`]); more data
-//! follows as the crate fills out.
+//! Lady quiz, favor, and contest data (see [`lilycove_lady`]), the Frontier
+//! Brain appearance thresholds (see [`frontier_brain_thresholds`]), and the
+//! Battle Frontier banned-species list (see [`frontier_banned_species`]), the
+//! Battle Pyramid wild Pokémon rosters (see [`battle_pyramid_wild_mons`]), the Petalburg Gym
+//! sliding-door frame metatiles and delays (see [`petalburg_gym_door_frames`]),
+//! and the type-boosting hold-effect table (see [`hold_effect_types`]); more
+//! data follows as the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
 //! audio-extraction backends emit into (S-4) live in [`audio`].
@@ -61,12 +68,14 @@ pub mod arena_mind_ratings;
 pub mod audio;
 pub mod bard_events;
 pub mod battle_anim;
+pub mod battle_arena_prizes;
 pub mod battle_factory_styles;
 pub mod battle_moves;
 pub mod battle_palace;
 pub mod battle_pike_rooms;
 pub mod battle_pike_wild_mons;
 pub mod battle_pyramid_items;
+pub mod battle_pyramid_wild_mons;
 pub mod berries;
 pub mod bundled_overworld;
 pub mod credits;
@@ -81,9 +90,12 @@ pub mod evolution;
 pub mod experience;
 pub mod facility_classes;
 pub mod fonts;
+pub mod frontier_banned_species;
 pub mod frontier_brain_thresholds;
 pub mod frontier_exchange_corner;
+pub mod frontier_held_items;
 pub mod hidden_item_flags;
+pub mod hold_effect_types;
 pub mod ingame_trades;
 pub mod items;
 pub mod keypad_icons;
@@ -97,6 +109,7 @@ pub mod move_names;
 pub mod new_game_flags;
 pub mod object_event_flags;
 pub mod pack;
+pub mod petalburg_gym_door_frames;
 pub mod pickup;
 pub mod pokeblock_flavors;
 pub mod pokedex;
@@ -104,6 +117,7 @@ pub mod pokenav_city_maps;
 pub mod region_map_layout;
 pub mod ribbon_descriptions;
 pub mod script_refs;
+pub mod slot_machine_reel_time;
 pub mod slot_machine_reels;
 pub mod species;
 pub mod species_names;
@@ -150,6 +164,11 @@ pub use battle_pyramid_items::{
     FLOOR_ITEM_ROWS_PER_FLOOR, FLOOR_ITEM_ROW_COUNT, PICKUP_ITEMS_PER_ROUND, PYRAMID_FLOORS,
     PYRAMID_ROUNDS,
 };
+pub use battle_pyramid_wild_mons::{
+    pyramid_round, pyramid_wild_mon, PyramidAbilitySelector, PyramidLevelMode, PyramidLevelOffset,
+    PyramidMonLevel, PyramidRosterPosition, PyramidWildLevel, PyramidWildMon, PyramidWildMonError,
+    PYRAMID_WILD_MON_MOVES, PYRAMID_WILD_MON_SLOTS,
+};
 pub use easy_chat::{
     EasyChatError, GreetingsGroup, GreetingsWord, GreetingsWordIndex, TrainerGroup, TrainerWord,
     TrainerWordIndex, GREETINGS_WORD_COUNT, TRAINER_WORD_COUNT,
@@ -171,10 +190,17 @@ pub use fonts::{
     OwnedGlyphSources, GLYPH_COLUMNS, GLYPH_COUNT, GLYPH_PIXELS, GLYPH_ROWS, GLYPH_SIZE,
     SHEET_HEIGHT, SHEET_WIDTH,
 };
+pub use frontier_banned_species::{
+    is_frontier_banned, FRONTIER_BANNED_SPECIES, FRONTIER_BANNED_SPECIES_COUNT,
+};
 pub use frontier_brain_thresholds::{
     frontier_brain_thresholds, FrontierBrainThresholds, FrontierBrainThresholdsError,
     FRONTIER_FACILITY_COUNT,
 };
+pub use frontier_held_items::{
+    frontier_held_item, FrontierHeldItemError, FrontierItemIndex, FRONTIER_HELD_ITEM_COUNT,
+};
+pub use hold_effect_types::{boosted_type, HOLD_EFFECT_TYPES, HOLD_EFFECT_TYPE_COUNT};
 pub use ingame_trades::{
     InGameTrade, InGameTradeError, InGameTradeId, InGameTradeMail, InGameTradeTable, TradeOtGender,
     INGAME_TRADES_COUNT, INGAME_TRADE_MAIL_COUNT, INGAME_TRADE_MAIL_WORDS_COUNT,
@@ -220,21 +246,26 @@ pub use battle_anim::{
     AnimCommand, AnimSymbol, AnimationSelector, AnimationTable, BattleAnimationCatalog,
     BattleAnimationError, BattleAnimationProgram, EffectSpriteId, PanSweep, ProgramId,
 };
+pub use battle_arena_prizes::{prize_items, ArenaPrizePool};
 pub use items::{
     BattleUsage, HoldEffect, ItemData, ItemDisplayData, ItemDisplayTable, ItemTable, ItemType,
     Pocket, ITEMS_COUNT,
 };
 pub use move_names::MoveNames;
 pub use pack::{
-    AssetPack, BagAssets, BattlerDirection, BattlerHandle, BirchSpeechHandle, EntryKind,
+    AssetPack, BagAssets, BattlerDirection, BattlerHandle, BirchSpeechHandle, DoorAnimationHandle,
+    DoorAnimationRecord, DoorAnimationTable, DoorSize, DoorSound, DoorTableError, EntryKind,
     EvolutionSceneHandle, ImageRef, PackError, PaletteRef, PaletteVariant, PalettedImage,
     PartyMenuBackground, PartyMenuButton, PartyMenuHandle, PartyMenuSlot, PcWallpaperHandle,
     PcWallpaperId, PcWallpaperTile, PokeBallHandle, PokedexGraphicsHandle, StarterChooserHandle,
     StarterPreviewHandle, StarterSpecies, TextPrinterDownArrow, TilesetHandle,
-    TrainerBattlerHandle, TrainerPicHandle, WallClockHandle,
+    TrainerBattlerHandle, TrainerPicHandle, WallClockHandle, DOOR_PALETTE_SLOTS,
 };
 pub use pack::{
     SightTrainerIntroSpeechTable, SIGHT_TRAINER_INTRO_COUNT, SIGHT_TRAINER_INTRO_SCRIPTS,
+};
+pub use petalburg_gym_door_frames::{
+    door_frame, door_frames, DoorFrame, DoorFrameError, DOOR_FRAME_COUNT,
 };
 pub use pokedex::{
     NationalDexNo, PokedexData, PokedexEntry, PokedexError, PokedexOrderKind, PokedexOrders,
@@ -242,6 +273,9 @@ pub use pokedex::{
 };
 pub use ribbon_descriptions::{
     NormalRibbonId, RibbonDescription, RibbonDescriptionTable, RibbonError, NORMAL_RIBBON_COUNT,
+};
+pub use slot_machine_reel_time::{
+    reel_time_number_at, reel_time_strip, ReelTimeError, ReelTimeNumber, REEL_TIME_POSITIONS,
 };
 pub use slot_machine_reels::{
     initial_position, reel_strip, symbol_at, Reel, ReelSymbol, SlotMachineError, StartKind,
