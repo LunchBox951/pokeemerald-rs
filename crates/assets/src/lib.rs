@@ -26,7 +26,8 @@
 //! Factory move-style lists and required counts (see
 //! [`battle_factory_styles`]), the Battle Pike wild Pokémon rosters (see
 //! [`battle_pike_wild_mons`]), the Battle Pike room hint and Queen-healing
-//! tables (see [`battle_pike_rooms`]), the Battle Pyramid floor-item and Pickup
+//! tables (see [`battle_pike_rooms`]), the Battle Pike NPC graphics and
+//! speech-index records (see [`battle_pike_npcs`]), the Battle Pyramid floor-item and Pickup
 //! distributions (see [`battle_pyramid_items`]), the Trainer Hill prize
 //! lists (see [`trainer_hill_prizes`]), the slot-machine reel strips and
 //! starting positions (see [`slot_machine_reels`]), the Reel Time number
@@ -71,6 +72,7 @@ pub mod battle_arena_prizes;
 pub mod battle_factory_styles;
 pub mod battle_moves;
 pub mod battle_palace;
+pub mod battle_pike_npcs;
 pub mod battle_pike_rooms;
 pub mod battle_pike_wild_mons;
 pub mod battle_pyramid_items;
@@ -147,6 +149,10 @@ pub use battle_moves::{
 pub use battle_palace::{
     battle_palace_flavor_text, battle_palace_move_group_likelihood, battle_palace_move_target,
     BattlePalaceError, MoveGroupLikelihood, PalaceFlavorText, PalaceTarget, NATURES_COUNT,
+};
+pub use battle_pike_npcs::{
+    pike_npc, pike_npcs, PikeNpc, PikeNpcError, PIKE_NPC_COUNT, PIKE_NPC_FIRST_SPEECH_LAST_BATTLE,
+    PIKE_NPC_SECOND_SPEECH_LAST_BATTLE, PIKE_NPC_SPEECHES, PIKE_NPC_SPEECH_TABLE_LEN,
 };
 pub use battle_pike_rooms::{
     queen_heal_count, room_hint, PikeHint, PikeRoomError, PikeRoomType, PIKE_QUEEN_HEAL_ROWS,

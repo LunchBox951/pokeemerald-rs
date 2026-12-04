@@ -29955,6 +29955,12 @@
           "spec": "S-4",
           "status": "ported"
         },
+        "sNPCTable": {
+          "reason": "src/battle_pike.c:27-32 struct PikeRoomNPC and :267-419 sNPCTable, transcribed as 25 records in upstream order, each a numeric OBJ_EVENT_GFX_* graphics id (u16, from include/constants/event_objects.h) and three speech-table indices, behind pike_npc, pike_npcs and PikeNpc::speech_index; pike_npc refuses an index of 25 or more. The three speech columns serve challenge battle numbers up to 4, up to 10 and later (BufferNPCMessage, src/battle_pike.c:762-772). Every speech index is below the 42 entries of sNPCSpeeches. GetNPCRoomGraphicsId (src/battle_pike.c:1094-1097) reads the table with a random draw modulo the row count; the draw is not modelled. Pinned by unit tests against hand-laid numeric rows and by an ignored test that re-parses src/battle_pike.c and event_objects.h. NOT modelled: sNPCSpeeches, the Easy Chat payloads, any dialogue text, room generation, healing and Pike gameplay.",
+          "rust_target": "crates/assets/src/battle_pike_npcs.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
         "sNumMonsToHealBeforePikeQueen": {
           "reason": "src/battle_pike.c:524-532 sNumMonsToHealBeforePikeQueen, transcribed as 6 rows of 3 counts, each row a permutation of 0, 1 and 2, behind queen_heal_count, which refuses a hinted room index of 6 or more and a room position of 3 or more. The row is the saved pikeHintedRoomIndex and the column is gSpecialVar_0x8007, set by the Queen scripts to a room position (data/scripts/battle_pike.inc:73-83); HealSomeMonsBeforePikeQueen (src/battle_pike.c:1538-1544) reads the table. Pinned by unit tests against a column-wise hand layout and by an ignored test that re-parses src/battle_pike.c. NOT modelled: TryHealMons, the party healing, SetHintedRoom's RNG draws, the speeches and the Queen battle.",
           "rust_target": "crates/assets/src/battle_pike_rooms.rs",
@@ -33504,6 +33510,12 @@
           "spec": "S-5",
           "status": "stubbed"
         },
+        "TryUpdateRusturfTunnelState": {
+          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
+          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "UsedPokemonCenterWarp": {
           "reason": "Rewritten as used_pokemon_center_warp (field_specials.c:2008-2043): a pure predicate over the last-used warp's map id against upstream's 18-member Pokemon Center, Pokemon League and Union Room set; the list terminator is not a member. The caller must supply the map of gLastUsedWarp; this slice records no warp, heals nothing and reads no save state.",
           "rust_target": "crates/engine/src/overworld/last_warp.rs",
@@ -33521,12 +33533,6 @@
           "rust_target": "crates/assets/src/petalburg_gym_door_frames.rs",
           "spec": "S-4",
           "status": "ported"
-        },
-        "TryUpdateRusturfTunnelState": {
-          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
-          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
-          "spec": "S-5",
-          "status": "rewritten"
         }
       },
       "category": "code.source",
