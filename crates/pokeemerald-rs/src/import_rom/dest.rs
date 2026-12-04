@@ -364,16 +364,23 @@ pub(super) fn restore_owner_access(file: &File) -> io::Result<()> {
 /// through `owner_access`; which umasks each target covers is the contract
 /// in the `created_dirs` module docs.
 ///
+/// `set_mode` is the setter, [`set_held_directory_mode`] in production; a
+/// test passes another to make the restore fail as it does where its route
+/// is unavailable.
+///
 /// # Errors
 ///
 /// Whatever `fstat(2)` or the setter reports.
 #[cfg(unix)]
-pub(super) fn restore_directory_owner_access(level: &std::os::fd::OwnedFd) -> io::Result<()> {
+pub(super) fn restore_directory_owner_access(
+    level: &std::os::fd::OwnedFd,
+    set_mode: &dyn Fn(&std::os::fd::OwnedFd, rustix::fs::Mode) -> io::Result<()>,
+) -> io::Result<()> {
     let mode = rustix::fs::Mode::from_raw_mode(rustix::fs::fstat(level)?.st_mode);
     if mode.contains(rustix::fs::Mode::RWXU) {
         return Ok(());
     }
-    set_held_directory_mode(level, mode | rustix::fs::Mode::RWXU)
+    set_mode(level, mode | rustix::fs::Mode::RWXU)
 }
 
 /// [`restore_directory_owner_access`]'s setter on Linux and Android, where
@@ -391,12 +398,23 @@ pub(super) fn set_held_directory_mode(
     level: &std::os::fd::OwnedFd,
     mode: rustix::fs::Mode,
 ) -> io::Result<()> {
+    set_held_directory_mode_through(level, mode, procfs_route_open())
+}
+
+/// [`set_held_directory_mode`] with the `/proc/self/fd` fallback taken or
+/// not: `procfs` false answers `EACCES` where that route would have run, as
+/// where procfs is not mounted.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn set_held_directory_mode_through(
+    level: &std::os::fd::OwnedFd,
+    mode: rustix::fs::Mode,
+    procfs: bool,
+) -> io::Result<()> {
     use std::os::fd::AsRawFd as _;
 
     match rustix::fs::chmodat(level, ".", mode, rustix::fs::AtFlags::empty()) {
         Err(rustix::io::Errno::ACCESS) => {
-            #[cfg(test)]
-            if procfs_unavailable::get() {
+            if !procfs {
                 return Err(rustix::io::Errno::ACCESS.into());
             }
             rustix::fs::chmod(
@@ -409,100 +427,39 @@ pub(super) fn set_held_directory_mode(
     }
 }
 
-/// Test seam state: the set of threads a seam is switched on for, in a safe
-/// `Mutex`. A `thread_local!` would do the same, but its expansion carries
-/// `unsafe` blocks this crate does not author and cannot review; keyed by
-/// [`std::thread::ThreadId`], a seam on one test thread is invisible to
-/// every other, as before.
-#[cfg(all(test, unix))]
-pub(super) struct ThreadFlag(std::sync::Mutex<Vec<std::thread::ThreadId>>);
-
-#[cfg(all(test, unix))]
-impl ThreadFlag {
-    const fn new() -> Self {
-        Self(std::sync::Mutex::new(Vec::new()))
-    }
-
-    fn threads(&self) -> std::sync::MutexGuard<'_, Vec<std::thread::ThreadId>> {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    /// Whether the seam is on for the calling thread.
-    pub(super) fn get(&self) -> bool {
-        self.threads().contains(&std::thread::current().id())
-    }
-
-    /// Switches the seam on or off for the calling thread alone.
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    pub(super) fn set(&self, on: bool) {
-        let id = std::thread::current().id();
-        let mut threads = self.threads();
-        threads.retain(|&thread| thread != id);
-        if on {
-            threads.push(id);
-        }
-    }
+/// Whether [`set_held_directory_mode`] may take the `/proc/self/fd` route.
+#[cfg(all(not(test), any(target_os = "linux", target_os = "android")))]
+#[expect(
+    clippy::missing_const_for_fn,
+    reason = "the test twin reads the process environment"
+)]
+fn procfs_route_open() -> bool {
+    true
 }
 
+/// Set in a test child process to withhold the `/proc/self/fd` route from
+/// everything it runs, so a whole import can be driven as it behaves without
+/// procfs. The parent sets it on the child's command; nothing in this
+/// process ever writes it.
 #[cfg(all(test, any(target_os = "linux", target_os = "android")))]
-mod thread_flag_tests {
-    use super::ThreadFlag;
+pub(super) const PROCFS_WITHHELD_ENV: &str = "POKEEMERALD_IMPORT_PROCFS_WITHHELD";
 
-    #[test]
-    fn a_flag_set_on_one_thread_is_clear_on_every_other_and_clears_on_reset() {
-        let flag = ThreadFlag::new();
-        assert!(!flag.get());
-        flag.set(true);
-        assert!(flag.get());
-        std::thread::scope(|scope| {
-            scope
-                .spawn(|| {
-                    assert!(!flag.get(), "another thread saw this thread's seam");
-                    flag.set(true);
-                    flag.set(false);
-                    assert!(!flag.get());
-                })
-                .join()
-                .unwrap();
-        });
-        assert!(
-            flag.get(),
-            "another thread's reset cleared this thread's seam"
-        );
-        flag.set(true);
-        flag.set(false);
-        assert!(!flag.get());
-    }
+/// Whether [`set_held_directory_mode`] may take the `/proc/self/fd` route:
+/// not in a child [`PROCFS_WITHHELD_ENV`] was set for.
+#[cfg(all(test, any(target_os = "linux", target_os = "android")))]
+fn procfs_route_open() -> bool {
+    std::env::var_os(PROCFS_WITHHELD_ENV).is_none()
 }
 
-/// Test seam: makes [`set_held_directory_mode`]'s `/proc/self/fd` route
-/// fail on this thread, as it does where procfs is not mounted.
+/// [`set_held_directory_mode`] as it answers where procfs is not mounted,
+/// for a test to pass as the setter where only its own call may lose the
+/// route.
 #[cfg(all(test, any(target_os = "linux", target_os = "android")))]
-pub(super) mod procfs_unavailable {
-    use super::ThreadFlag;
-
-    static UNAVAILABLE: ThreadFlag = ThreadFlag::new();
-
-    pub(super) fn get() -> bool {
-        UNAVAILABLE.get()
-    }
-
-    /// Holds the route unavailable until dropped.
-    pub(in crate::import_rom) struct Guard(());
-
-    pub(in crate::import_rom) fn make_unavailable() -> Guard {
-        UNAVAILABLE.set(true);
-        Guard(())
-    }
-
-    #[cfg(target_os = "linux")]
-    impl Drop for Guard {
-        fn drop(&mut self) {
-            UNAVAILABLE.set(false);
-        }
-    }
+pub(super) fn set_held_directory_mode_without_procfs(
+    level: &std::os::fd::OwnedFd,
+    mode: rustix::fs::Mode,
+) -> io::Result<()> {
+    set_held_directory_mode_through(level, mode, false)
 }
 
 /// [`set_held_directory_mode`] on FreeBSD, where `fchmodat(2)` takes the
@@ -543,10 +500,6 @@ pub(super) fn open_readable_created_at(
     parent: &std::os::fd::OwnedFd,
     name: &OsStr,
 ) -> io::Result<std::os::fd::OwnedFd> {
-    #[cfg(test)]
-    if readable_open_refused::get() {
-        return Err(rustix::io::Errno::ACCESS.into());
-    }
     Ok(rustix::fs::openat(
         parent,
         name,
@@ -556,37 +509,6 @@ pub(super) fn open_readable_created_at(
             | rustix::fs::OFlags::NOFOLLOW,
         rustix::fs::Mode::empty(),
     )?)
-}
-
-/// Test seam: makes [`open_readable_created_at`] refuse on this thread with
-/// `EACCES`, as the mode bits do once the owner's read is gone, for a level
-/// whose read bit the runner still holds.
-#[cfg(all(test, unix))]
-pub(super) mod readable_open_refused {
-    use super::ThreadFlag;
-
-    static REFUSED: ThreadFlag = ThreadFlag::new();
-
-    pub(super) fn get() -> bool {
-        REFUSED.get()
-    }
-
-    /// Holds the open refused until dropped.
-    #[cfg(target_os = "linux")]
-    pub(in crate::import_rom) struct Guard(());
-
-    #[cfg(target_os = "linux")]
-    pub(in crate::import_rom) fn refuse() -> Guard {
-        REFUSED.set(true);
-        Guard(())
-    }
-
-    #[cfg(target_os = "linux")]
-    impl Drop for Guard {
-        fn drop(&mut self) {
-            REFUSED.set(false);
-        }
-    }
 }
 
 /// [`restore_directory_owner_access`] for a descriptor that is a real open
