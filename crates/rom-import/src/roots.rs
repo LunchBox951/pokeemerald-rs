@@ -29,8 +29,10 @@
 
 use crate::reader::GbaPtr;
 
+mod door_animation;
 mod poke_ball;
 
+pub use door_animation::{DoorAnimationRoots, DoorAnimationRow};
 pub use poke_ball::{PokeBallRoot, PokeBallRoots};
 
 /// How a root's bytes sit in the ROM.
@@ -363,7 +365,7 @@ pub struct CryRoots {
     pub samples: &'static [SampleRoot],
 }
 
-/// The audio roots `MUS_TITLE` and the species cries need.
+/// The audio roots the checkpoint songs and the species cries need.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AudioRoots {
     /// `gSongTable`, an array of 8-byte `{header, ms, me}` entries.
@@ -769,7 +771,7 @@ pub struct Roots {
     pub text_window: TextWindowRoots,
     /// Interface images and palettes.
     pub interface: InterfaceRoots,
-    /// `MUS_TITLE` and everything it plays through.
+    /// The checkpoint songs and everything they play through.
     pub audio: AudioRoots,
     /// The battle-message token table.
     pub battle_messages: BattleMessageRoots,
@@ -803,6 +805,8 @@ pub struct Roots {
     pub battlers: BattlerRoots,
     /// The Poké Ball's sheet, palette, and opened-ball sheet.
     pub poke_ball: PokeBallRoots,
+    /// The door animations' table and sheets.
+    pub door_animation: DoorAnimationRoots,
     /// The Birch-speech trainer front pictures.
     pub trainer_front: TrainerFrontRoots,
     /// The Brendan and May trainer battlers.
@@ -865,6 +869,7 @@ impl Roots {
         party_menu: PartyMenuRoots::NONE,
         battlers: BattlerRoots::NONE,
         poke_ball: PokeBallRoots::NONE,
+        door_animation: DoorAnimationRoots::NONE,
         trainer_front: TrainerFrontRoots::NONE,
         trainer_battlers: TrainerBattlerRoots::NONE,
     };
@@ -905,6 +910,7 @@ impl Roots {
                     .iter()
                     .flat_map(|ball| [&ball.sheet, &ball.open_sheet]),
             )
+            .chain(self.door_animation.images.iter())
             .chain(self.trainer_front.trainers.iter().map(|pic| &pic.front))
             .chain(
                 self.trainer_battlers

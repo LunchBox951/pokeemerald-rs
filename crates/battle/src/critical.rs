@@ -98,8 +98,8 @@ pub fn crit_adjusted_stages(
 #[cfg(test)]
 mod tests {
     use super::{
-        crit_adjusted_stages, crit_roll, crit_stage_for_effect, CRIT_ROLL_DIVISORS_BY_STAGE,
-        HIGH_CRIT_EFFECTS, MAX_CRIT_STAGE,
+        crit_adjusted_stages, crit_roll, crit_stage, crit_stage_for_effect,
+        CRIT_ROLL_DIVISORS_BY_STAGE, HIGH_CRIT_EFFECTS, MAX_CRIT_STAGE,
     };
     use crate::damage::BattleRng;
     use crate::stat_stage::StatStage;
@@ -131,6 +131,22 @@ mod tests {
             assert_eq!(crit_stage_for_effect(effect), 1, "{effect:?}");
         }
         assert_eq!(crit_stage_for_effect(MoveEffect::HIT), 0);
+    }
+
+    #[test]
+    fn poison_tail_rolls_at_stage_one_with_a_denominator_of_eight() {
+        assert_eq!(crit_stage_for_effect(MoveEffect::POISON_TAIL), 1);
+        assert_eq!(crit_stage(MoveEffect::POISON_TAIL, false), 1);
+        assert_eq!(crit_stage(MoveEffect::POISON_TAIL, true), 3);
+        for (draw, expected) in [(0, true), (8, true), (1, false), (7, false)] {
+            let mut rng = CountingRng {
+                value: draw,
+                draws: 0,
+            };
+            let stage = crit_stage(MoveEffect::POISON_TAIL, false);
+            assert_eq!(crit_roll(stage, &mut rng), expected, "draw {draw}");
+            assert_eq!(rng.draws, 1);
+        }
     }
 
     #[test]
