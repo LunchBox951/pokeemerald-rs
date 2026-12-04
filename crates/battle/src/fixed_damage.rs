@@ -183,7 +183,14 @@ pub fn resolve_fixed_damage_move(
     let hit_had_effect = !defender_is_immune && !defender_wonder_guard_blocked;
     // No `FIXED_DAMAGE_EFFECTS` entry is `EFFECT_POISON_HIT`, so the poison
     // signal is always `false` here.
-    spend_effect_chance_draw(dex, move_id, hit_had_effect, defender, rng)?;
+    spend_effect_chance_draw(
+        dex,
+        move_id,
+        hit_had_effect,
+        attacker.ability(),
+        defender,
+        rng,
+    )?;
 
     if defender_wonder_guard_blocked {
         // Wonder Guard's `B_MSG_AVOIDED_DMG` (index 3) outranks the ordinary

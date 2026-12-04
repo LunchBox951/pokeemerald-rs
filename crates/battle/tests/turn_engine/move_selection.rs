@@ -17,7 +17,9 @@ const POUND: MoveId = MoveId::POUND;
 const CUT: MoveId = MoveId::CUT;
 const LEER: MoveId = MoveId::LEER;
 const GROWL: MoveId = MoveId::GROWL;
-const POISON_STING: MoveId = MoveId::POISON_STING;
+/// A 20% confusion secondary: still a Serene Grace conflict, which only the
+/// poison-hit effects are exempt from.
+const PSYBEAM: MoveId = MoveId::PSYBEAM;
 const SUPERSONIC: MoveId = MoveId::SUPERSONIC;
 const HYPER_VOICE: MoveId = MoveId::HYPER_VOICE;
 const HORN_DRILL: MoveId = MoveId::HORN_DRILL;
@@ -954,10 +956,10 @@ fn a_soundproof_block_is_not_reported_as_a_prevented_stat_loss() {
 /// A depleted slot's no-PP abort (`battle_script_commands.c:934-939`)
 /// precedes the Serene-Grace-conflict admissibility check.
 #[test]
-fn a_depleted_serene_grace_poison_slot_still_selects_and_fails_no_pp() {
+fn a_depleted_serene_grace_conflicting_slot_still_selects_and_fails_no_pp() {
     let dex = Dex::new();
     let player = slow_runner_rattata(&dex);
-    let mut enemy = max_iv_mon(&dex, DUNSPARCE, 10, vec![POISON_STING, TACKLE]);
+    let mut enemy = max_iv_mon(&dex, DUNSPARCE, 10, vec![PSYBEAM, TACKLE]);
     assert_eq!(enemy.ability(), AbilityId::SERENE_GRACE);
     let tackle_pp = enemy.moves()[1].pp;
     for _ in 0..enemy.moves()[0].pp {
@@ -969,7 +971,7 @@ fn a_depleted_serene_grace_poison_slot_still_selects_and_fails_no_pp() {
         "fixture sanity: the slot is drained"
     );
 
-    // Draw 0 selects the drained Poison Sting slot.
+    // Draw 0 selects the drained Psybeam slot.
     let mut rng = SequenceRng::new([0, 0, 0, FAILED_ESCAPE_ROLL]);
     let mut battle = Battle::new(dex.clone(), player, enemy, false, &mut rng)
         .expect("a depleted Serene-Grace-conflicting slot must not block construction");
@@ -984,11 +986,11 @@ fn a_depleted_serene_grace_poison_slot_still_selects_and_fails_no_pp() {
             },
             BattleEvent::UsedMove {
                 by_player: false,
-                move_id: POISON_STING
+                move_id: PSYBEAM
             },
             BattleEvent::FailedNoPp {
                 by_player: false,
-                move_id: POISON_STING,
+                move_id: PSYBEAM,
             }
         ]
     );

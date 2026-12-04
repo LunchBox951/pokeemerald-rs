@@ -116,7 +116,7 @@ fn each_move_lands_only_below_its_own_threshold() {
         ] {
             let mut rng = SequenceRng::new([roll]);
             assert_eq!(
-                spend_effect_chance_draw(&dex, move_id, true, &defender, &mut rng),
+                spend_effect_chance_draw(&dex, move_id, true, AbilityId::NONE, &defender, &mut rng),
                 Ok(expected),
                 "{move_id:?} roll {roll}"
             );
@@ -132,7 +132,7 @@ fn an_ineffective_hit_still_spends_one_discarded_draw() {
     for (move_id, _) in DEFENSE_DROP_MOVES {
         let mut rng = SequenceRng::new([0]);
         assert_eq!(
-            spend_effect_chance_draw(&dex, move_id, false, &defender, &mut rng),
+            spend_effect_chance_draw(&dex, move_id, false, AbilityId::NONE, &defender, &mut rng),
             Ok(SecondaryApplication::None),
             "{move_id:?}"
         );
@@ -147,7 +147,7 @@ fn clear_body_white_smoke_and_shield_dust_stop_the_drop_but_still_draw() {
         for defender in defense_drop_guards(&dex) {
             let mut rng = SequenceRng::new([0]);
             assert_eq!(
-                spend_effect_chance_draw(&dex, move_id, true, &defender, &mut rng),
+                spend_effect_chance_draw(&dex, move_id, true, AbilityId::NONE, &defender, &mut rng),
                 Ok(SecondaryApplication::None),
                 "{move_id:?} into {:?}",
                 defender.ability()
@@ -168,7 +168,7 @@ fn hyper_cutter_and_keen_eye_do_not_protect_defense() {
         for (move_id, _) in DEFENSE_DROP_MOVES {
             let mut rng = SequenceRng::new([0]);
             assert_eq!(
-                spend_effect_chance_draw(&dex, move_id, true, &holder, &mut rng),
+                spend_effect_chance_draw(&dex, move_id, true, AbilityId::NONE, &holder, &mut rng),
                 Ok(SecondaryApplication::DefenseDown),
                 "{move_id:?} into {:?}",
                 holder.ability()
@@ -250,7 +250,7 @@ fn the_special_defense_siblings_stay_refused() {
     for move_id in [MoveId::PSYCHIC, MoveId::CRUNCH, MoveId::LUSTER_PURGE] {
         let mut rng = SequenceRng::new([0]);
         assert_eq!(
-            spend_effect_chance_draw(&dex, move_id, true, &defender, &mut rng),
+            spend_effect_chance_draw(&dex, move_id, true, AbilityId::NONE, &defender, &mut rng),
             Err(BattleError::UnportedSecondaryEffect(move_id)),
             "{move_id:?}"
         );

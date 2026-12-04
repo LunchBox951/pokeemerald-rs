@@ -95,7 +95,14 @@ fn aurora_beam_lands_only_below_its_ten_percent_threshold() {
     ] {
         let mut rng = SequenceRng::new([roll]);
         assert_eq!(
-            spend_effect_chance_draw(&dex, AURORA_BEAM, true, &defender, &mut rng),
+            spend_effect_chance_draw(
+                &dex,
+                AURORA_BEAM,
+                true,
+                AbilityId::NONE,
+                &defender,
+                &mut rng
+            ),
             Ok(expected),
             "roll {roll}"
         );
@@ -109,7 +116,14 @@ fn an_ineffective_aurora_beam_hit_still_spends_one_discarded_draw() {
     let defender = mon(&dex, SpeciesId(ZIGZAGOON));
     let mut rng = SequenceRng::new([0]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, AURORA_BEAM, false, &defender, &mut rng),
+        spend_effect_chance_draw(
+            &dex,
+            AURORA_BEAM,
+            false,
+            AbilityId::NONE,
+            &defender,
+            &mut rng
+        ),
         Ok(SecondaryApplication::None)
     );
     rng.assert_exhausted();
@@ -121,7 +135,14 @@ fn clear_body_white_smoke_shield_dust_and_hyper_cutter_stop_the_drop_but_still_d
     for defender in attack_drop_guards(&dex) {
         let mut rng = SequenceRng::new([0]);
         assert_eq!(
-            spend_effect_chance_draw(&dex, AURORA_BEAM, true, &defender, &mut rng),
+            spend_effect_chance_draw(
+                &dex,
+                AURORA_BEAM,
+                true,
+                AbilityId::NONE,
+                &defender,
+                &mut rng
+            ),
             Ok(SecondaryApplication::None),
             "{:?}",
             defender.ability()
@@ -142,7 +163,7 @@ fn hyper_cutter_and_keen_eye_guard_only_their_own_stat() {
     ] {
         let mut rng = SequenceRng::new([0]);
         assert_eq!(
-            spend_effect_chance_draw(&dex, move_id, true, &pinsir, &mut rng),
+            spend_effect_chance_draw(&dex, move_id, true, AbilityId::NONE, &pinsir, &mut rng),
             Ok(expected),
             "{move_id:?}"
         );
@@ -151,7 +172,14 @@ fn hyper_cutter_and_keen_eye_guard_only_their_own_stat() {
     assert_eq!(hitmonchan.ability(), AbilityId::KEEN_EYE);
     let mut rng = SequenceRng::new([0]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, AURORA_BEAM, true, &hitmonchan, &mut rng),
+        spend_effect_chance_draw(
+            &dex,
+            AURORA_BEAM,
+            true,
+            AbilityId::NONE,
+            &hitmonchan,
+            &mut rng
+        ),
         Ok(SecondaryApplication::AttackDown)
     );
 }
@@ -181,7 +209,7 @@ fn a_defender_holding_ability_none_takes_the_speed_and_attack_drops() {
     ] {
         let mut rng = SequenceRng::new([0]);
         assert_eq!(
-            spend_effect_chance_draw(&dex, move_id, true, &defender, &mut rng),
+            spend_effect_chance_draw(&dex, move_id, true, AbilityId::NONE, &defender, &mut rng),
             Ok(expected),
             "{move_id:?}"
         );
@@ -238,7 +266,14 @@ fn an_unported_sibling_stat_drop_effect_stays_refused() {
     let defender = mon(&dex, SpeciesId(ZIGZAGOON));
     let mut rng = SequenceRng::new([0]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, MoveId::LUSTER_PURGE, true, &defender, &mut rng),
+        spend_effect_chance_draw(
+            &dex,
+            MoveId::LUSTER_PURGE,
+            true,
+            AbilityId::NONE,
+            &defender,
+            &mut rng
+        ),
         Err(BattleError::UnportedSecondaryEffect(MoveId::LUSTER_PURGE))
     );
     rng.assert_exhausted();

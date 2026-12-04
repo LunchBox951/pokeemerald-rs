@@ -280,7 +280,14 @@ fn a_plain_move_discards_one_draw_even_when_the_hit_has_no_effect() {
         for value in [0u16, 29, 30, 99, u16::MAX] {
             let mut rng = SequenceRng::new([value]);
             assert_eq!(
-                spend_effect_chance_draw(&dex, TACKLE, had_effect, &defender, &mut rng),
+                spend_effect_chance_draw(
+                    &dex,
+                    TACKLE,
+                    had_effect,
+                    AbilityId::NONE,
+                    &defender,
+                    &mut rng
+                ),
                 Ok(SecondaryApplication::None)
             );
             assert_eq!(rng.draws(), 1, "value {value}, had_effect {had_effect}");
@@ -305,6 +312,7 @@ fn a_successful_unported_effect_chance_fails_closed_after_drawing() {
             &dex,
             THUNDER_SHOCK,
             true,
+            AbilityId::NONE,
             &defender,
             &mut successful_roll_rng
         ),
@@ -314,7 +322,14 @@ fn a_successful_unported_effect_chance_fails_closed_after_drawing() {
 
     let mut failed_roll_rng = SequenceRng::new([10]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, THUNDER_SHOCK, true, &defender, &mut failed_roll_rng),
+        spend_effect_chance_draw(
+            &dex,
+            THUNDER_SHOCK,
+            true,
+            AbilityId::NONE,
+            &defender,
+            &mut failed_roll_rng
+        ),
         Ok(SecondaryApplication::None)
     );
     assert_eq!(failed_roll_rng.draws(), 1);
@@ -325,6 +340,7 @@ fn a_successful_unported_effect_chance_fails_closed_after_drawing() {
             &dex,
             THUNDER_SHOCK,
             false,
+            AbilityId::NONE,
             &defender,
             &mut ineffective_hit_rng
         ),
@@ -352,7 +368,14 @@ fn poison_tail_poisons_on_roll_nine_and_not_on_roll_ten() {
     ] {
         let mut rng = SequenceRng::new([roll]);
         assert_eq!(
-            spend_effect_chance_draw(&dex, POISON_TAIL, true, &defender, &mut rng),
+            spend_effect_chance_draw(
+                &dex,
+                POISON_TAIL,
+                true,
+                AbilityId::NONE,
+                &defender,
+                &mut rng
+            ),
             Ok(expected),
             "roll {roll}"
         );
@@ -361,7 +384,14 @@ fn poison_tail_poisons_on_roll_nine_and_not_on_roll_ten() {
 
     let mut ineffective_hit = SequenceRng::new([9]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, POISON_TAIL, false, &defender, &mut ineffective_hit),
+        spend_effect_chance_draw(
+            &dex,
+            POISON_TAIL,
+            false,
+            AbilityId::NONE,
+            &defender,
+            &mut ineffective_hit
+        ),
         Ok(SecondaryApplication::None)
     );
     assert_eq!(ineffective_hit.draws(), 1);
@@ -374,7 +404,14 @@ fn poison_tail_keeps_every_poison_guard_but_still_draws() {
         let defender = mon(&dex, species);
         let mut rng = SequenceRng::new([9]);
         assert_eq!(
-            spend_effect_chance_draw(&dex, POISON_TAIL, true, &defender, &mut rng),
+            spend_effect_chance_draw(
+                &dex,
+                POISON_TAIL,
+                true,
+                AbilityId::NONE,
+                &defender,
+                &mut rng
+            ),
             Ok(SecondaryApplication::None),
             "species {species}"
         );
@@ -385,7 +422,14 @@ fn poison_tail_keeps_every_poison_guard_but_still_draws() {
     statused.set_status1(Status1::Paralysed);
     let mut rng = SequenceRng::new([9]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, POISON_TAIL, true, &statused, &mut rng),
+        spend_effect_chance_draw(
+            &dex,
+            POISON_TAIL,
+            true,
+            AbilityId::NONE,
+            &statused,
+            &mut rng
+        ),
         Ok(SecondaryApplication::None)
     );
     assert_eq!(rng.draws(), 1);
@@ -398,14 +442,21 @@ fn a_successful_struggle_fails_closed_without_drawing() {
     let defender = mon(&dex, ZIGZAGOON);
     let mut rng = SequenceRng::new([]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, STRUGGLE, true, &defender, &mut rng),
+        spend_effect_chance_draw(&dex, STRUGGLE, true, AbilityId::NONE, &defender, &mut rng),
         Err(BattleError::UnportedSecondaryEffect(STRUGGLE))
     );
     assert_eq!(rng.draws(), 0);
 
     let mut ineffective_hit_rng = SequenceRng::new([0]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, STRUGGLE, false, &defender, &mut ineffective_hit_rng),
+        spend_effect_chance_draw(
+            &dex,
+            STRUGGLE,
+            false,
+            AbilityId::NONE,
+            &defender,
+            &mut ineffective_hit_rng
+        ),
         Ok(SecondaryApplication::None)
     );
     assert_eq!(ineffective_hit_rng.draws(), 1);
@@ -433,7 +484,7 @@ fn an_effective_recoil_hit_signals_recoil_without_drawing() {
     for move_id in [TAKE_DOWN, SUBMISSION] {
         let mut rng = SequenceRng::new([]);
         assert_eq!(
-            spend_effect_chance_draw(&dex, move_id, true, &defender, &mut rng),
+            spend_effect_chance_draw(&dex, move_id, true, AbilityId::NONE, &defender, &mut rng),
             Ok(SecondaryApplication::Recoil),
             "{move_id:?}"
         );
@@ -449,7 +500,14 @@ fn an_ineffective_recoil_hit_spends_one_discarded_draw_and_signals_nothing() {
         for roll in [0, 99, u16::MAX] {
             let mut rng = SequenceRng::new([roll]);
             assert_eq!(
-                spend_effect_chance_draw(&dex, move_id, false, &defender, &mut rng),
+                spend_effect_chance_draw(
+                    &dex,
+                    move_id,
+                    false,
+                    AbilityId::NONE,
+                    &defender,
+                    &mut rng
+                ),
                 Ok(SecondaryApplication::None),
                 "{move_id:?} {roll}"
             );
@@ -483,6 +541,7 @@ fn effect_chance_uses_the_draw_modulo_one_hundred() {
             &dex,
             THUNDER_SHOCK,
             true,
+            AbilityId::NONE,
             &defender,
             &mut successful_wrapped_roll_rng,
         ),
@@ -494,6 +553,7 @@ fn effect_chance_uses_the_draw_modulo_one_hundred() {
             &dex,
             THUNDER_SHOCK,
             true,
+            AbilityId::NONE,
             &defender,
             &mut failed_wrapped_roll_rng,
         ),
@@ -508,7 +568,7 @@ fn an_unknown_move_is_rejected_without_drawing() {
     let unknown = MoveId(60_000);
     let mut rng = SequenceRng::new([]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, unknown, true, &defender, &mut rng),
+        spend_effect_chance_draw(&dex, unknown, true, AbilityId::NONE, &defender, &mut rng),
         Err(BattleError::UnknownMove(unknown))
     );
     assert_eq!(rng.draws(), 0);
@@ -521,14 +581,14 @@ fn a_certain_effect_draws_only_when_the_hit_has_no_effect() {
 
     let mut rng = SequenceRng::new([]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, FAKE_OUT, true, &defender, &mut rng),
+        spend_effect_chance_draw(&dex, FAKE_OUT, true, AbilityId::NONE, &defender, &mut rng),
         Err(BattleError::UnportedSecondaryEffect(FAKE_OUT))
     );
     assert_eq!(rng.draws(), 0);
 
     let mut rng = SequenceRng::new([9999]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, FAKE_OUT, false, &defender, &mut rng),
+        spend_effect_chance_draw(&dex, FAKE_OUT, false, AbilityId::NONE, &defender, &mut rng),
         Ok(SecondaryApplication::None)
     );
     assert_eq!(rng.draws(), 1);
@@ -545,14 +605,28 @@ fn poison_sting_applies_poison_on_a_successful_roll_against_an_eligible_target()
 
     let mut succeeds = SequenceRng::new([29]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, POISON_STING, true, &defender, &mut succeeds),
+        spend_effect_chance_draw(
+            &dex,
+            POISON_STING,
+            true,
+            AbilityId::NONE,
+            &defender,
+            &mut succeeds
+        ),
         Ok(SecondaryApplication::Poison)
     );
     assert_eq!(succeeds.draws(), 1, "exactly one chance draw");
 
     let mut fails = SequenceRng::new([30]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, POISON_STING, true, &defender, &mut fails),
+        spend_effect_chance_draw(
+            &dex,
+            POISON_STING,
+            true,
+            AbilityId::NONE,
+            &defender,
+            &mut fails
+        ),
         Ok(SecondaryApplication::None)
     );
     assert_eq!(fails.draws(), 1);
@@ -564,7 +638,14 @@ fn an_ineffective_hit_never_poisons_regardless_of_the_roll() {
     let defender = mon(&dex, ZIGZAGOON);
     let mut rng = SequenceRng::new([29]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, POISON_STING, false, &defender, &mut rng),
+        spend_effect_chance_draw(
+            &dex,
+            POISON_STING,
+            false,
+            AbilityId::NONE,
+            &defender,
+            &mut rng
+        ),
         Ok(SecondaryApplication::None)
     );
     assert_eq!(
@@ -580,7 +661,14 @@ fn a_poison_type_defender_is_immune_but_still_consumes_the_draw() {
     let defender = mon(&dex, EKANS);
     let mut rng = SequenceRng::new([29]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, POISON_STING, true, &defender, &mut rng),
+        spend_effect_chance_draw(
+            &dex,
+            POISON_STING,
+            true,
+            AbilityId::NONE,
+            &defender,
+            &mut rng
+        ),
         Ok(SecondaryApplication::None)
     );
     assert_eq!(rng.draws(), 1);
@@ -592,7 +680,14 @@ fn a_steel_type_defender_is_immune_but_still_consumes_the_draw() {
     let defender = mon(&dex, MAGNEMITE);
     let mut rng = SequenceRng::new([29]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, POISON_STING, true, &defender, &mut rng),
+        spend_effect_chance_draw(
+            &dex,
+            POISON_STING,
+            true,
+            AbilityId::NONE,
+            &defender,
+            &mut rng
+        ),
         Ok(SecondaryApplication::None)
     );
     assert_eq!(rng.draws(), 1);
@@ -605,7 +700,14 @@ fn an_already_statused_defender_refuses_a_second_status_but_still_draws() {
     defender.set_status1(Status1::Paralysed);
     let mut rng = SequenceRng::new([29]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, POISON_STING, true, &defender, &mut rng),
+        spend_effect_chance_draw(
+            &dex,
+            POISON_STING,
+            true,
+            AbilityId::NONE,
+            &defender,
+            &mut rng
+        ),
         Ok(SecondaryApplication::None)
     );
     assert_eq!(rng.draws(), 1);
@@ -618,7 +720,14 @@ fn an_immunity_ability_defender_blocks_poison_silently_but_still_draws() {
     assert_eq!(defender.ability(), AbilityId::IMMUNITY);
     let mut rng = SequenceRng::new([29]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, POISON_STING, true, &defender, &mut rng),
+        spend_effect_chance_draw(
+            &dex,
+            POISON_STING,
+            true,
+            AbilityId::NONE,
+            &defender,
+            &mut rng
+        ),
         Ok(SecondaryApplication::None)
     );
     assert_eq!(rng.draws(), 1);
@@ -631,24 +740,160 @@ fn a_shield_dust_defender_blocks_poison_silently_but_still_draws() {
     assert_eq!(defender.ability(), AbilityId::SHIELD_DUST);
     let mut rng = SequenceRng::new([29]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, POISON_STING, true, &defender, &mut rng),
+        spend_effect_chance_draw(
+            &dex,
+            POISON_STING,
+            true,
+            AbilityId::NONE,
+            &defender,
+            &mut rng
+        ),
         Ok(SecondaryApplication::None)
     );
     assert_eq!(rng.draws(), 1);
 }
 
 #[test]
-fn a_serene_grace_attacker_is_refused_before_any_draw() {
+fn a_serene_grace_attacker_is_admitted_for_both_poison_hit_moves() {
     let dex = Dex::new();
     let attacker = mon(&dex, DUNSPARCE);
     assert_eq!(attacker.ability(), AbilityId::SERENE_GRACE);
+    for defender_species in [ZIGZAGOON, EKANS, WURMPLE, MILOTIC] {
+        let defender = mon(&dex, defender_species);
+        for move_id in [POISON_STING, POISON_TAIL] {
+            assert_eq!(
+                ensure_admissible(&dex, move_id, &attacker, &defender),
+                Ok(()),
+                "{move_id:?} against species {defender_species}"
+            );
+        }
+    }
+    let mut statused = mon(&dex, ZIGZAGOON);
+    statused.set_status1(Status1::Burned);
+    assert_eq!(
+        ensure_admissible(&dex, POISON_TAIL, &attacker, &statused),
+        Ok(())
+    );
+}
+
+/// Serene Grace's doubled chance (`battle_script_commands.c:2912-2915`) at
+/// Poison Tail's 10% base: 20% poisons on rolls below 20, still one draw.
+#[test]
+fn serene_grace_doubles_poison_tail_chance_at_its_boundary() {
+    let dex = Dex::new();
+    let defender = mon(&dex, ZIGZAGOON);
+    for (ability, roll, expected) in [
+        (AbilityId::SERENE_GRACE, 19, SecondaryApplication::Poison),
+        (AbilityId::SERENE_GRACE, 20, SecondaryApplication::None),
+        (AbilityId::SERENE_GRACE, 119, SecondaryApplication::Poison),
+        (AbilityId::SERENE_GRACE, 120, SecondaryApplication::None),
+        (AbilityId::NONE, 9, SecondaryApplication::Poison),
+        (AbilityId::NONE, 19, SecondaryApplication::None),
+        (AbilityId::NONE, 20, SecondaryApplication::None),
+    ] {
+        let mut rng = SequenceRng::new([roll]);
+        assert_eq!(
+            spend_effect_chance_draw(&dex, POISON_TAIL, true, ability, &defender, &mut rng),
+            Ok(expected),
+            "{ability:?} roll {roll}"
+        );
+        assert_eq!(rng.draws(), 1, "{ability:?} roll {roll}");
+    }
+}
+
+/// Poison Sting's 30% base doubles to 60%.
+#[test]
+fn serene_grace_doubles_poison_sting_chance_at_its_boundary() {
+    let dex = Dex::new();
+    let defender = mon(&dex, ZIGZAGOON);
+    for (roll, expected) in [
+        (59, SecondaryApplication::Poison),
+        (60, SecondaryApplication::None),
+    ] {
+        let mut rng = SequenceRng::new([roll]);
+        assert_eq!(
+            spend_effect_chance_draw(
+                &dex,
+                POISON_STING,
+                true,
+                AbilityId::SERENE_GRACE,
+                &defender,
+                &mut rng
+            ),
+            Ok(expected),
+            "roll {roll}"
+        );
+        assert_eq!(rng.draws(), 1);
+    }
+}
+
+/// The doubled chance never lets a guard or an ineffective hit through, and
+/// every case spends exactly the one draw an ordinary attacker spends.
+#[test]
+fn serene_grace_poison_keeps_every_landing_guard_and_one_draw() {
+    let dex = Dex::new();
+    let mut statused = mon(&dex, ZIGZAGOON);
+    statused.set_status1(Status1::Burned);
+    let blocked = [
+        mon(&dex, EKANS),
+        mon(&dex, MAGNEMITE),
+        mon(&dex, WURMPLE),
+        mon(&dex, ZANGOOSE),
+        statused,
+    ];
+    for defender in &blocked {
+        let mut rng = SequenceRng::new([0]);
+        assert_eq!(
+            spend_effect_chance_draw(
+                &dex,
+                POISON_TAIL,
+                true,
+                AbilityId::SERENE_GRACE,
+                defender,
+                &mut rng
+            ),
+            Ok(SecondaryApplication::None)
+        );
+        assert_eq!(rng.draws(), 1);
+    }
+    let healthy = mon(&dex, ZIGZAGOON);
+    let mut rng = SequenceRng::new([0]);
+    assert_eq!(
+        spend_effect_chance_draw(
+            &dex,
+            POISON_TAIL,
+            false,
+            AbilityId::SERENE_GRACE,
+            &healthy,
+            &mut rng
+        ),
+        Ok(SecondaryApplication::None)
+    );
+    assert_eq!(rng.draws(), 1);
+}
+
+/// A base chance of 100 already clears every roll; doubling it to 200 stays in
+/// the chance branch, spending its one draw, rather than the draw-free
+/// `MOVE_EFFECT_CERTAIN` path (`battle_script_commands.c:2917-2930`).
+#[test]
+fn a_base_chance_of_one_hundred_stays_in_the_chance_branch_under_serene_grace() {
+    let dex = Dex::new();
     let defender = mon(&dex, ZIGZAGOON);
     assert_eq!(
-        ensure_admissible(&dex, POISON_STING, &attacker, &defender),
-        Err(BattleError::UnportedAbilityInteraction(
-            AbilityId::SERENE_GRACE
-        ))
+        dex.move_data(DYNAMIC_PUNCH)
+            .unwrap()
+            .secondary_effect_chance,
+        100
     );
+    for ability in [AbilityId::NONE, AbilityId::SERENE_GRACE] {
+        let mut rng = SequenceRng::new([99]);
+        assert_eq!(
+            spend_effect_chance_draw(&dex, DYNAMIC_PUNCH, true, ability, &defender, &mut rng),
+            Ok(SecondaryApplication::Confuse),
+            "{ability:?}"
+        );
+        assert_eq!(rng.draws(), 1, "{ability:?}");
+    }
 }
 
 #[test]
@@ -808,13 +1053,7 @@ fn poison_tail_admission_matches_poison_sting() {
     let serene_grace = mon(&dex, DUNSPARCE);
     let healthy = mon(&dex, ZIGZAGOON);
     let cases: [(&BattlePokemon, &BattlePokemon, Result<(), BattleError>); 6] = [
-        (
-            &serene_grace,
-            &healthy,
-            Err(BattleError::UnportedAbilityInteraction(
-                AbilityId::SERENE_GRACE,
-            )),
-        ),
+        (&serene_grace, &healthy, Ok(())),
         (&serene_grace, &mon(&dex, EKANS), Ok(())),
         (&healthy, &mon(&dex, RALTS), Ok(())),
         (&healthy, &mon(&dex, DRATINI), Ok(())),
@@ -861,14 +1100,21 @@ fn psybeam_applies_confuse_on_a_successful_roll_against_an_eligible_target() {
 
     let mut succeeds = SequenceRng::new([9]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, PSYBEAM, true, &defender, &mut succeeds),
+        spend_effect_chance_draw(
+            &dex,
+            PSYBEAM,
+            true,
+            AbilityId::NONE,
+            &defender,
+            &mut succeeds
+        ),
         Ok(SecondaryApplication::Confuse)
     );
     assert_eq!(succeeds.draws(), 1, "exactly one chance draw");
 
     let mut fails = SequenceRng::new([10]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, PSYBEAM, true, &defender, &mut fails),
+        spend_effect_chance_draw(&dex, PSYBEAM, true, AbilityId::NONE, &defender, &mut fails),
         Ok(SecondaryApplication::None)
     );
     assert_eq!(fails.draws(), 1);
@@ -880,7 +1126,7 @@ fn an_ineffective_hit_never_confuses_regardless_of_the_roll() {
     let defender = mon(&dex, ZIGZAGOON);
     let mut rng = SequenceRng::new([9]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, PSYBEAM, false, &defender, &mut rng),
+        spend_effect_chance_draw(&dex, PSYBEAM, false, AbilityId::NONE, &defender, &mut rng),
         Ok(SecondaryApplication::None)
     );
     assert_eq!(
@@ -897,7 +1143,7 @@ fn an_own_tempo_defender_blocks_confuse_silently_but_still_draws() {
     assert_eq!(defender.ability(), AbilityId::OWN_TEMPO);
     let mut rng = SequenceRng::new([9]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, PSYBEAM, true, &defender, &mut rng),
+        spend_effect_chance_draw(&dex, PSYBEAM, true, AbilityId::NONE, &defender, &mut rng),
         Ok(SecondaryApplication::None)
     );
     assert_eq!(rng.draws(), 1);
@@ -910,7 +1156,7 @@ fn an_already_confused_defender_blocks_a_second_confusion_but_still_draws() {
     defender.volatiles_mut().set_confusion(2);
     let mut rng = SequenceRng::new([9]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, PSYBEAM, true, &defender, &mut rng),
+        spend_effect_chance_draw(&dex, PSYBEAM, true, AbilityId::NONE, &defender, &mut rng),
         Ok(SecondaryApplication::None)
     );
     assert_eq!(rng.draws(), 1);
@@ -923,7 +1169,7 @@ fn a_shield_dust_defender_blocks_confuse_silently_but_still_draws() {
     assert_eq!(defender.ability(), AbilityId::SHIELD_DUST);
     let mut rng = SequenceRng::new([9]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, PSYBEAM, true, &defender, &mut rng),
+        spend_effect_chance_draw(&dex, PSYBEAM, true, AbilityId::NONE, &defender, &mut rng),
         Ok(SecondaryApplication::None)
     );
     assert_eq!(rng.draws(), 1);
@@ -935,12 +1181,26 @@ fn poison_and_confuse_never_both_apply_from_one_call() {
     let defender = mon(&dex, ZIGZAGOON);
     let mut poison_roll = SequenceRng::new([29]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, POISON_STING, true, &defender, &mut poison_roll),
+        spend_effect_chance_draw(
+            &dex,
+            POISON_STING,
+            true,
+            AbilityId::NONE,
+            &defender,
+            &mut poison_roll
+        ),
         Ok(SecondaryApplication::Poison)
     );
     let mut confuse_roll = SequenceRng::new([9]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, PSYBEAM, true, &defender, &mut confuse_roll),
+        spend_effect_chance_draw(
+            &dex,
+            PSYBEAM,
+            true,
+            AbilityId::NONE,
+            &defender,
+            &mut confuse_roll
+        ),
         Ok(SecondaryApplication::Confuse)
     );
 }
@@ -1035,7 +1295,7 @@ fn constrict_reports_a_speed_drop_on_a_successful_roll_and_draws_once() {
     ] {
         let mut rng = SequenceRng::new([roll]);
         assert_eq!(
-            spend_effect_chance_draw(&dex, CONSTRICT, true, &defender, &mut rng),
+            spend_effect_chance_draw(&dex, CONSTRICT, true, AbilityId::NONE, &defender, &mut rng),
             Ok(expected),
             "roll {roll}"
         );
@@ -1043,7 +1303,7 @@ fn constrict_reports_a_speed_drop_on_a_successful_roll_and_draws_once() {
     }
     let mut rng = SequenceRng::new([9]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, CONSTRICT, false, &defender, &mut rng),
+        spend_effect_chance_draw(&dex, CONSTRICT, false, AbilityId::NONE, &defender, &mut rng),
         Ok(SecondaryApplication::None),
         "an ineffective hit never carries the secondary"
     );
@@ -1057,7 +1317,7 @@ fn clear_body_and_shield_dust_stop_the_speed_drop_but_still_draw() {
         let defender = mon(&dex, species);
         let mut rng = SequenceRng::new([0]);
         assert_eq!(
-            spend_effect_chance_draw(&dex, CONSTRICT, true, &defender, &mut rng),
+            spend_effect_chance_draw(&dex, CONSTRICT, true, AbilityId::NONE, &defender, &mut rng),
             Ok(SecondaryApplication::None),
             "species {species}"
         );
@@ -1118,7 +1378,7 @@ fn a_flinch_move_reports_a_flinch_on_residues_29_and_not_30_and_draws_once() {
         ] {
             let mut rng = SequenceRng::new([roll]);
             assert_eq!(
-                spend_effect_chance_draw(&dex, move_id, true, &defender, &mut rng),
+                spend_effect_chance_draw(&dex, move_id, true, AbilityId::NONE, &defender, &mut rng),
                 Ok(expected),
                 "{move_id:?} roll {roll}"
             );
@@ -1126,7 +1386,7 @@ fn a_flinch_move_reports_a_flinch_on_residues_29_and_not_30_and_draws_once() {
         }
         let mut rng = SequenceRng::new([0]);
         assert_eq!(
-            spend_effect_chance_draw(&dex, move_id, false, &defender, &mut rng),
+            spend_effect_chance_draw(&dex, move_id, false, AbilityId::NONE, &defender, &mut rng),
             Ok(SecondaryApplication::None),
             "an ineffective hit never carries the secondary"
         );
@@ -1149,7 +1409,7 @@ fn shield_dust_and_inner_focus_stop_the_flinch_but_still_draw() {
         for move_id in FLINCH_MOVES {
             let mut rng = SequenceRng::new([0]);
             assert_eq!(
-                spend_effect_chance_draw(&dex, move_id, true, &defender, &mut rng),
+                spend_effect_chance_draw(&dex, move_id, true, AbilityId::NONE, &defender, &mut rng),
                 Ok(SecondaryApplication::None),
                 "species {species} {move_id:?}"
             );

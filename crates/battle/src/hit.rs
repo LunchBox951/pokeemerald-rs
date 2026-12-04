@@ -805,7 +805,14 @@ fn resolve_admitted_hit(
             outcome,
             HitOutcome::NoEffect | HitOutcome::WonderGuardBlocked | HitOutcome::LevitateBlocked
         );
-        spend_effect_chance_draw(dex, move_id, hit_had_effect, defender, rng)?
+        spend_effect_chance_draw(
+            dex,
+            move_id,
+            hit_had_effect,
+            attacker.ability(),
+            defender,
+            rng,
+        )?
     };
 
     Ok(HitResolution {

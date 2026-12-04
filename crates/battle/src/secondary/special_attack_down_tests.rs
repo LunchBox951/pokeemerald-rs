@@ -90,7 +90,7 @@ fn mist_ball_lands_only_below_its_fifty_percent_threshold() {
     ] {
         let mut rng = SequenceRng::new([roll]);
         assert_eq!(
-            spend_effect_chance_draw(&dex, MIST_BALL, true, &defender, &mut rng),
+            spend_effect_chance_draw(&dex, MIST_BALL, true, AbilityId::NONE, &defender, &mut rng),
             Ok(expected),
             "roll {roll}"
         );
@@ -104,7 +104,7 @@ fn an_ineffective_mist_ball_hit_still_spends_one_discarded_draw() {
     let defender = mon(&dex, SpeciesId(ZIGZAGOON));
     let mut rng = SequenceRng::new([0]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, MIST_BALL, false, &defender, &mut rng),
+        spend_effect_chance_draw(&dex, MIST_BALL, false, AbilityId::NONE, &defender, &mut rng),
         Ok(SecondaryApplication::None)
     );
     rng.assert_exhausted();
@@ -116,7 +116,7 @@ fn clear_body_white_smoke_and_shield_dust_stop_the_drop_but_still_draw() {
     for defender in special_attack_drop_guards(&dex) {
         let mut rng = SequenceRng::new([0]);
         assert_eq!(
-            spend_effect_chance_draw(&dex, MIST_BALL, true, &defender, &mut rng),
+            spend_effect_chance_draw(&dex, MIST_BALL, true, AbilityId::NONE, &defender, &mut rng),
             Ok(SecondaryApplication::None),
             "{:?}",
             defender.ability()
@@ -135,7 +135,7 @@ fn hyper_cutter_does_not_protect_special_attack() {
     assert!(!stat_drop_can_land(ChangedStat::Attack, &pinsir));
     let mut rng = SequenceRng::new([0]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, MIST_BALL, true, &pinsir, &mut rng),
+        spend_effect_chance_draw(&dex, MIST_BALL, true, AbilityId::NONE, &pinsir, &mut rng),
         Ok(SecondaryApplication::SpecialAttackDown)
     );
     rng.assert_exhausted();
@@ -201,7 +201,14 @@ fn the_special_defense_sibling_stays_refused() {
     let defender = mon(&dex, SpeciesId(ZIGZAGOON));
     let mut rng = SequenceRng::new([0]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, MoveId::LUSTER_PURGE, true, &defender, &mut rng),
+        spend_effect_chance_draw(
+            &dex,
+            MoveId::LUSTER_PURGE,
+            true,
+            AbilityId::NONE,
+            &defender,
+            &mut rng
+        ),
         Err(BattleError::UnportedSecondaryEffect(MoveId::LUSTER_PURGE))
     );
     rng.assert_exhausted();

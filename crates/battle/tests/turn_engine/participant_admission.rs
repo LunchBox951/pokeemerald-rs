@@ -704,21 +704,24 @@ fn a_fainted_active_trainer_member_is_still_refused_whatever_its_moves() {
     assert!(matches!(result, Err(BattleError::FaintedBattler(false))));
 }
 
-/// A Serene Grace poison move is refused only against a defender it could
-/// poison, so a Poison-type lead alone does not trip it.
-fn serene_grace_poisoner() -> BattlePokemon {
+/// A Serene Grace confusion move is refused only against a defender it could
+/// confuse, so an Own Tempo lead alone does not trip it. (Poison hits are
+/// exempt: Serene Grace only doubles their chance.)
+fn serene_grace_confuser() -> BattlePokemon {
     let mon = max_iv_mon(
         &Dex::new(),
         SpeciesId::DUNSPARCE.0,
         20,
-        vec![MoveId::POISON_STING],
+        vec![MoveId::PSYBEAM],
     );
     assert_eq!(mon.ability(), AbilityId::SERENE_GRACE);
     mon
 }
 
-fn poison_immune_lead() -> BattlePokemon {
-    healthy(SpeciesId::KOFFING)
+fn confusion_immune_lead() -> BattlePokemon {
+    let lead = healthy(SpeciesId::SPINDA);
+    assert_eq!(lead.ability(), AbilityId::OWN_TEMPO);
+    lead
 }
 
 /// Pins the player-side half of the same rule, which already held.
@@ -726,9 +729,9 @@ fn poison_immune_lead() -> BattlePokemon {
 fn a_fainted_player_reserve_is_not_a_defender_for_a_trainer_move() {
     let mut rng = SequenceRng::new(admission_script(false));
     trainer(
-        poison_immune_lead(),
+        confusion_immune_lead(),
         vec![fainted(healthy(SpeciesId::ZIGZAGOON))],
-        vec![serene_grace_poisoner()],
+        vec![serene_grace_confuser()],
         &mut rng,
     )
     .expect("a fainted reserve can never be sent out, so no trainer move is screened against it");
@@ -739,9 +742,9 @@ fn a_fainted_player_reserve_is_not_a_defender_for_a_trainer_move() {
 fn a_non_fainted_player_reserve_is_still_a_defender_for_a_trainer_move() {
     let mut rng = SequenceRng::new([]);
     let result = trainer(
-        poison_immune_lead(),
+        confusion_immune_lead(),
         vec![healthy(SpeciesId::ZIGZAGOON)],
-        vec![serene_grace_poisoner()],
+        vec![serene_grace_confuser()],
         &mut rng,
     );
     assert!(matches!(

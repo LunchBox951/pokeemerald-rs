@@ -6,7 +6,8 @@ use assets::trainers::TrainerId;
 use assets::{MoveId, SpeciesId};
 use battle::status1::poison_residual_damage;
 use battle::{
-    Battle, BattleError, BattleEvent, BattleOutcome, Dex, MoveLearnDecision, PlayerAction, Status1,
+    Battle, BattleError, BattleEvent, BattleOutcome, BattlePokemon, Dex, MoveLearnDecision,
+    PlayerAction, Status1,
 };
 
 const TACKLE: MoveId = MoveId::TACKLE;
@@ -29,9 +30,8 @@ const RATTATA: u16 = 19;
 const TREECKO: u16 = 277;
 /// Serene Grace in its primary ability slot.
 const DUNSPARCE: u16 = 206;
-/// A 30% poison secondary that Serene Grace doubles to 60%. The doubling is
-/// unmodelled, so `secondary::ensure_admissible` refuses the pairing whenever
-/// the poison could newly land.
+/// A 30% poison secondary that Serene Grace doubles to 60%
+/// (`battle_script_commands.c:2912-2915`).
 const POISON_STING: MoveId = MoveId::POISON_STING;
 /// Its party is replaced with two [`TREECKO`] so the bench survives the first
 /// knockout.
@@ -333,16 +333,90 @@ fn a_missed_deferred_shed_skin_cure_draw_keeps_the_poison_and_takes_its_tick() {
     assert_eq!(battle.outcome(), None, "the battle plays on");
 }
 
-/// Construction admits Poison Sting only because the statused player cannot be
-/// poisoned. The draw 48 is a multiple of 3 (cures Shed Skin) and lies in
-/// `30..60`, so it would poison under Serene Grace's doubled chance but not the
-/// executor's undoubled one.
-#[test]
-fn serene_grace_poison_sting_after_a_shed_skin_cure_is_not_silently_undoubled() {
+/// The first turn of the Serene Grace fixture: construction's turn-number
+/// draw, the turn seed and enemy pick, the faster player's Tackle, Poison
+/// Sting's four draws against the statused player, then the Shed Skin cure.
+const SERENE_GRACE_FIXTURE_FIRST_TURN: [u16; 12] =
+    [0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 48, CURE_HIT_DRAW];
+/// A second turn's draws up to the poison chance: the turn seed and enemy
+/// pick, then the player's Tackle and Poison Sting's accuracy, critical and
+/// damage draws.
+const SERENE_GRACE_SECOND_TURN_PREFIX: [u16; 9] = [0, 0, 0, 1, 0, 0, 0, 1, 0];
+
+fn serene_grace_fixture() -> (BattlePokemon, BattlePokemon) {
     let dex = Dex::new();
     let mut player = max_iv_mon(&dex, DRATINI, 10, vec![TACKLE]);
     player.set_status1(Status1::Poisoned);
     let enemy = max_iv_mon(&dex, DUNSPARCE, 10, vec![POISON_STING]);
+    assert_eq!(enemy.ability(), assets::AbilityId::SERENE_GRACE);
+    (player, enemy)
+}
+
+/// After the Shed Skin cure the next turn's Poison Sting is admitted and rolls
+/// the doubled 60%: draw 48 lies in `30..60`, so it poisons where the
+/// undoubled chance would not. A Shed Skin cure miss keeps the poison and its
+/// residual tick; a cure hit removes it again at the same end-of-turn.
+#[test]
+fn serene_grace_poison_sting_after_a_shed_skin_cure_rolls_the_doubled_chance() {
+    for (cure_draw, cured) in [(CURE_HIT_DRAW, true), (CURE_MISS_DRAW, false)] {
+        let (player, enemy) = serene_grace_fixture();
+        let mut script = SERENE_GRACE_FIXTURE_FIRST_TURN.to_vec();
+        script.extend(SERENE_GRACE_SECOND_TURN_PREFIX);
+        script.extend([48, cure_draw]);
+        let mut rng = SequenceRng::new(script);
+        let mut battle = Battle::new(Dex::new(), player, enemy, false, &mut rng).unwrap();
+        let first = battle
+            .take_turn(PlayerAction::UseMove(0), &mut rng)
+            .unwrap();
+        assert!(
+            first.contains(&BattleEvent::ShedSkinCured {
+                by_player: true,
+                status: Status1::Poisoned
+            }),
+            "{first:?}"
+        );
+        assert_eq!(battle.player().status1(), Status1::Healthy);
+
+        let second = battle
+            .take_turn(PlayerAction::UseMove(0), &mut rng)
+            .unwrap_or_else(|failure| panic!("the re-screen must admit Poison Sting: {failure:?}"));
+        rng.assert_exhausted();
+        assert!(
+            second.contains(&BattleEvent::Poisoned {
+                by_player: false,
+                move_id: POISON_STING
+            }),
+            "draw 48 poisons under the doubled chance: {second:?}"
+        );
+        assert_eq!(
+            second.contains(&BattleEvent::ShedSkinCured {
+                by_player: true,
+                status: Status1::Poisoned
+            }),
+            cured,
+            "{second:?}"
+        );
+        assert_eq!(
+            battle.player().status1(),
+            if cured {
+                Status1::Healthy
+            } else {
+                Status1::Poisoned
+            },
+            "{second:?}"
+        );
+    }
+}
+
+/// The generic pre-turn re-screen still runs after a Shed Skin cure: Flame
+/// Wheel's burn (still undoubled-only) is admitted against a poisoned target,
+/// which cannot be burned, and refused once the cure leaves it healthy.
+#[test]
+fn a_shed_skin_cure_still_makes_the_next_turn_rescreen_a_serene_grace_burn() {
+    let dex = Dex::new();
+    let mut player = max_iv_mon(&dex, DRATINI, 10, vec![TACKLE]);
+    player.set_status1(Status1::Poisoned);
+    let enemy = max_iv_mon(&dex, DUNSPARCE, 10, vec![MoveId::FLAME_WHEEL]);
     assert_eq!(enemy.ability(), assets::AbilityId::SERENE_GRACE);
 
     let mut rng = SequenceRng::new([48u16; 256]);
@@ -358,40 +432,24 @@ fn serene_grace_poison_sting_after_a_shed_skin_cure_is_not_silently_undoubled() 
         }),
         "{first:?}"
     );
-    assert_eq!(battle.player().status1(), Status1::Healthy);
 
     let draws_before_rejected_turn = rng.draws();
     let turn_error = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
-        .expect_err(
-            "the cure must make the next turn re-screen Poison Sting, not silently reuse \
-             construction's now-stale admission",
-        );
-    assert_eq!(
-        rng.draws(),
-        draws_before_rejected_turn,
-        "a pre-turn admission rejection consumes no RNG"
-    );
+        .expect_err("the cure must make the next turn re-screen Flame Wheel");
+    assert_eq!(rng.draws(), draws_before_rejected_turn);
     assert_eq!(
         turn_error.error(),
         BattleError::UnportedAbilityInteraction(assets::AbilityId::SERENE_GRACE)
     );
-    assert!(
-        turn_error.events().is_empty(),
-        "the re-screen runs before this turn's own RNG or events, like construction's own \
-         admission check: {turn_error:?}"
-    );
-    assert_eq!(
-        battle.player().status1(),
-        Status1::Healthy,
-        "a pre-turn rejection runs no move"
-    );
+    assert!(turn_error.events().is_empty(), "{turn_error:?}");
 }
 
 /// A faster player's wild escape always succeeds before the enemy acts
-/// (`src/battle_util.c:463`-`:472`), so the cure must not refuse `Run`.
+/// (`src/battle_util.c:463`-`:472`), so `Run` after a Shed Skin cure is
+/// unaffected by the now-admitted Serene Grace poison.
 #[test]
-fn faster_player_can_still_run_after_a_shed_skin_cure_flips_serene_grace_admission() {
+fn faster_player_can_still_run_after_a_shed_skin_cure() {
     let dex = Dex::new();
     let mut player = max_iv_mon(&dex, DRATINI, 10, vec![TACKLE]);
     player.set_status1(Status1::Poisoned);
@@ -410,9 +468,11 @@ fn faster_player_can_still_run_after_a_shed_skin_cure_flips_serene_grace_admissi
     assert_eq!(battle.outcome(), Some(BattleOutcome::PlayerRan));
 }
 
-/// A slower player's escape can fail, letting Poison Sting execute undoubled.
+/// A slower player's escape can fail, letting the Serene Grace Poison Sting
+/// execute at its doubled chance: `Run` is admitted, the 255 escape draw fails,
+/// and draw 48 poisons.
 #[test]
-fn slower_player_run_after_a_shed_skin_cure_still_refuses_serene_grace() {
+fn slower_player_failed_run_after_a_shed_skin_cure_meets_the_doubled_poison_sting() {
     let dex = Dex::new();
     let mut player = max_iv_mon(&dex, DRATINI, 10, vec![TACKLE]);
     player.set_status1(Status1::Poisoned);
@@ -421,23 +481,33 @@ fn slower_player_run_after_a_shed_skin_cure_still_refuses_serene_grace() {
         enemy = max_iv_mon(&dex, DUNSPARCE, enemy.level() + 5, vec![POISON_STING]);
     }
 
-    let mut rng = SequenceRng::new([48u16; 256]);
+    // First turn: construction, turn seed and enemy pick, the faster enemy's
+    // Poison Sting against the statused player, the player's Tackle, then the
+    // Shed Skin cure hit.
+    let first_turn = [0, 0, 0, 0, 1, 0, 48, 0, 1, 0, 0, CURE_HIT_DRAW];
+    // Second turn: turn seed and enemy pick, the failed escape roll (threshold
+    // below 255), Poison Sting at draw 48, then a Shed Skin cure miss.
+    let second_turn = [0, 0, 255, 0, 1, 0, 48, CURE_MISS_DRAW];
+    let mut rng = SequenceRng::new([&first_turn[..], &second_turn[..]].concat());
     let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
     battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
     assert_eq!(battle.player().status1(), Status1::Healthy);
 
-    let draws = rng.draws();
-    let err = battle
+    let events = battle
         .take_turn(PlayerAction::Run, &mut rng)
-        .expect_err("a run that can fail must still be re-screened");
-    assert_eq!(rng.draws(), draws);
-    assert_eq!(
-        err.error(),
-        BattleError::UnportedAbilityInteraction(assets::AbilityId::SERENE_GRACE)
+        .expect("the slower player's Run is admitted and may fail");
+    rng.assert_exhausted();
+    assert_eq!(battle.outcome(), None, "{events:?}");
+    assert!(
+        events.contains(&BattleEvent::Poisoned {
+            by_player: false,
+            move_id: POISON_STING
+        }),
+        "{events:?}"
     );
-    assert!(err.events().is_empty());
+    assert_eq!(battle.player().status1(), Status1::Poisoned);
 }
 
 /// The Serene Grace re-screen fixture's construction and first turn, pinned to
@@ -466,4 +536,58 @@ fn serene_grace_shed_skin_fixture_first_turn_draws_an_exact_script() {
         "{first:?}"
     );
     assert_eq!(battle.player().status1(), Status1::Healthy);
+}
+
+/// A guaranteed escape ends the turn before the enemy acts, so `Run` skips the
+/// pre-turn re-screen even though the cure left Flame Wheel's burn refused.
+#[test]
+fn a_guaranteed_run_bypasses_a_failing_serene_grace_burn_rescreen() {
+    let dex = Dex::new();
+    let mut player = max_iv_mon(&dex, DRATINI, 10, vec![TACKLE]);
+    player.set_status1(Status1::Poisoned);
+    let enemy = max_iv_mon(&dex, DUNSPARCE, 10, vec![MoveId::FLAME_WHEEL]);
+    assert!(player.stats().speed >= enemy.stats().speed);
+    let mut rng = SequenceRng::new([48u16; 256]);
+    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+    assert_eq!(battle.player().status1(), Status1::Healthy);
+    let ran = battle.take_turn(PlayerAction::Run, &mut rng);
+    assert!(ran.is_ok(), "a guaranteed escape is refused: {ran:?}");
+    assert_eq!(battle.outcome(), Some(BattleOutcome::PlayerRan));
+}
+
+/// A run that can fail lets the enemy act, so it is still re-screened and the
+/// refused Flame Wheel burn rejects the turn before any draw.
+#[test]
+fn a_run_that_can_fail_still_rescreens_a_serene_grace_burn() {
+    let dex = Dex::new();
+    let mut player = max_iv_mon(&dex, DRATINI, 10, vec![TACKLE]);
+    player.set_status1(Status1::Poisoned);
+    let mut enemy = max_iv_mon(&dex, DUNSPARCE, 10, vec![MoveId::FLAME_WHEEL]);
+    while enemy.stats().speed <= player.stats().speed {
+        enemy = max_iv_mon(
+            &dex,
+            DUNSPARCE,
+            enemy.level() + 5,
+            vec![MoveId::FLAME_WHEEL],
+        );
+    }
+    let mut rng = SequenceRng::new([48u16; 256]);
+    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+    assert_eq!(battle.player().status1(), Status1::Healthy);
+    let draws = rng.draws();
+    let err = battle
+        .take_turn(PlayerAction::Run, &mut rng)
+        .expect_err("a run that can fail must still be re-screened");
+    assert_eq!(rng.draws(), draws);
+    assert_eq!(
+        err.error(),
+        BattleError::UnportedAbilityInteraction(assets::AbilityId::SERENE_GRACE)
+    );
+    assert!(err.events().is_empty());
 }
