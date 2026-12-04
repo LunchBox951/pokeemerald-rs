@@ -719,18 +719,24 @@ fn a_damaged_last_footer_counter_does_not_make_an_older_full_slot_win() {
     assert_eq!(store.load().block1.money, newer.money);
 }
 
-/// The damage must not hide a genuinely newer full slot either, and the save
-/// that follows its adoption must still win the next load.
+/// The damage must not hide a genuinely newer full slot either: the last
+/// footer reads 0, which alone ranks the full slot below the legacy head's 3,
+/// so only the majority counter 4 brings it back. The save that follows its
+/// adoption must still win the next load.
 #[test]
 fn a_newer_full_slot_with_a_damaged_last_footer_still_loads_and_saves() {
     let (older, newer) = distinct_progress();
     let block2 = sample_block2();
     let storage = vec![0xAB; PKMN_STORAGE_PAYLOAD_LEN];
+    let last = NUM_SECTORS_PER_SLOT - 1;
 
     let mut store = SaveStore::new();
     write_full_slot(&mut store, 0, &newer, &block2, &storage, 4);
     write_legacy_slot_rotated(&mut store, 1, &older, &block2, 3, 1);
-    flip_footer_counter_bits(&mut store, 0, NUM_SECTORS_PER_SLOT - 1, 0x02);
+    flip_footer_counter_bits(&mut store, 0, last, 0x04);
+    assert_eq!(store.read_physical(0, last).counter(), 0);
+    assert_eq!(store.scan_slot(0).majority_counter, Some(4));
+    assert_eq!(store.scan_slot(1).counter, 3);
 
     let outcome = store.load();
     assert_eq!(outcome.status, SaveStatus::Ok);
@@ -784,6 +790,52 @@ fn a_newer_full_slot_with_an_odd_damaged_footer_loads_and_saves_from_its_own_slo
     assert_eq!(outcome.block1.money, newer.money);
     assert_eq!(&store.base_pokemon_storage[..], &storage[..]);
 
+    let saved = SaveBlock1 {
+        money: 333,
+        ..newer
+    };
+    store.save(&saved, &outcome.block2);
+    assert_eq!(store.load().block1.money, saved.money);
+}
+
+/// A full slot whose every footer carries a counter of the other slot's
+/// parity still wins on that counter, and `load` must copy it from its own
+/// slot rather than from the legacy head the parity names.
+#[test]
+fn a_winning_full_slot_is_copied_from_its_own_slot_when_its_counter_names_the_other() {
+    let (older, newer) = distinct_progress();
+    let block2 = sample_block2();
+    let storage = vec![0xAB; PKMN_STORAGE_PAYLOAD_LEN];
+
+    let mut store = SaveStore::new();
+    write_full_slot(&mut store, 0, &newer, &block2, &storage, 5);
+    write_legacy_slot_rotated(&mut store, 1, &older, &block2, 3, 1);
+    assert_eq!(store.scan_slot(0).majority_counter, Some(5));
+
+    let outcome = store.load();
+    assert_eq!(outcome.status, SaveStatus::Ok);
+    assert_eq!(outcome.block1.money, newer.money);
+    assert_eq!(store.save_counter(), 5);
+}
+
+/// A damaged last footer that keeps the full slot's parity but reads newer
+/// stays the adopted counter: it is what the next full/full comparison sees
+/// in that slot, so a save numbered from the majority generation would lose
+/// to it on the following load.
+#[test]
+fn a_save_after_an_upward_damaged_footer_of_the_same_parity_wins_the_next_load() {
+    let (older, newer) = distinct_progress();
+    let block2 = sample_block2();
+    let storage = vec![0xAB; PKMN_STORAGE_PAYLOAD_LEN];
+
+    let mut store = SaveStore::new();
+    write_full_slot(&mut store, 0, &newer, &block2, &storage, 4);
+    write_legacy_slot_rotated(&mut store, 1, &older, &block2, 3, 1);
+    flip_footer_counter_bits(&mut store, 0, NUM_SECTORS_PER_SLOT - 1, 0x02);
+    assert_eq!(store.scan_slot(0).majority_counter, Some(4));
+
+    let outcome = store.load();
+    assert_eq!(outcome.block1.money, newer.money);
     let saved = SaveBlock1 {
         money: 333,
         ..newer
