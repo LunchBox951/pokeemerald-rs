@@ -39,6 +39,8 @@
 //! Lady quiz, favor, and contest data (see [`lilycove_lady`]), the Frontier
 //! Brain appearance thresholds (see [`frontier_brain_thresholds`]), and the
 //! Battle Frontier banned-species list (see [`frontier_banned_species`]), the
+//! Berry Blender's black-Pokéblock flavor masks (see
+//! [`black_pokeblock_flavors`]), the
 //! Battle Pyramid wild Pokémon rosters (see [`battle_pyramid_wild_mons`]), and the Petalburg Gym
 //! sliding-door frame metatiles and delays (see [`petalburg_gym_door_frames`]);
 //! more data follows as the crate fills out.
@@ -76,6 +78,7 @@ pub mod battle_pike_wild_mons;
 pub mod battle_pyramid_items;
 pub mod battle_pyramid_wild_mons;
 pub mod berries;
+pub mod black_pokeblock_flavors;
 pub mod bundled_overworld;
 pub mod credits;
 pub mod decorations;
@@ -166,6 +169,11 @@ pub use battle_pyramid_wild_mons::{
     pyramid_round, pyramid_wild_mon, PyramidAbilitySelector, PyramidLevelMode, PyramidLevelOffset,
     PyramidMonLevel, PyramidRosterPosition, PyramidWildLevel, PyramidWildMon, PyramidWildMonError,
     PYRAMID_WILD_MON_MOVES, PYRAMID_WILD_MON_SLOTS,
+};
+pub use black_pokeblock_flavors::{
+    black_pokeblock_flavor_mask, black_pokeblock_flavors, black_pokeblock_has_flavor,
+    BlackPokeblockFlavorsError, BLACK_POKEBLOCK_FLAVORS_PER_ROW, BLACK_POKEBLOCK_FLAVOR_MASKS,
+    BLACK_POKEBLOCK_FLAVOR_ROW_COUNT,
 };
 pub use easy_chat::{
     EasyChatError, GreetingsGroup, GreetingsWord, GreetingsWordIndex, TrainerGroup, TrainerWord,
