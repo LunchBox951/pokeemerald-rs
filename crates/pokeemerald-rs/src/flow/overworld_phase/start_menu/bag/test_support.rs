@@ -19,24 +19,24 @@ use crate::start_menu::StartMenuItem;
 /// Update calls in one normal palette fade (`src/palette.c:807-822`).
 pub(super) const FADE_CALLS: usize = 23;
 
-/// Removes its scratch pack on drop, panics included.
-struct ScratchPack(std::path::PathBuf);
+/// Removes its scratch pack on drop, panics included, and only while the
+/// pathname still names the file it claimed.
+struct ScratchPack(crate::pack_test_support::ScratchClaim);
 
 impl ScratchPack {
+    fn path(&self) -> &std::path::Path {
+        self.0.path()
+    }
+
     fn write(label: &str, bytes: &[u8]) -> Self {
         let path = std::env::temp_dir().join(format!(
             "pokeemerald-rs-bag-trip-{label}-{}-{:?}.pack",
             std::process::id(),
             std::thread::current().id()
         ));
-        crate::pack_test_support::write_scratch_exclusive(&path, bytes);
-        Self(path)
-    }
-}
-
-impl Drop for ScratchPack {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        Self(crate::pack_test_support::ScratchClaim::claim_with(
+            path, bytes,
+        ))
     }
 }
 
@@ -58,7 +58,7 @@ impl Session {
 
     pub(super) fn with_phase(label: &str, pack: &[u8], mut phase: OverworldPhase) -> Self {
         let pack = ScratchPack::write(label, pack);
-        phase.pack_source = PackSource::Explicit(pack.0.clone().into());
+        phase.pack_source = PackSource::Explicit(pack.path().to_path_buf().into());
         settle(&mut phase);
         let save = TempSave::new(label);
         Self {
@@ -215,4 +215,34 @@ pub(super) fn fade_out_after(n: usize) -> (u8, u8) {
 pub(super) fn fade_in_after(n: usize) -> (u8, u8) {
     let (bg, obj) = fade_out_after(n);
     (16 - bg, 16 - obj)
+}
+
+#[test]
+fn scratch_pack_drop_leaves_a_replacement_at_its_path_alone() {
+    let pack = ScratchPack::write("replaced", b"scratch");
+    let path = pack.path().to_path_buf();
+    let moved = path.with_extension("moved");
+    // A hard link fails on an occupied destination, where a rename would
+    // replace it; unlinking the original then moves the pack away.
+    std::fs::hard_link(&path, &moved).expect("link the scratch pack to a free name");
+    std::fs::remove_file(&path).expect("unlink the scratch pack's original name");
+    std::fs::write(&path, b"unrelated").expect("plant an unrelated file");
+    drop(pack);
+    let survived = std::fs::read(&path).ok();
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(&moved);
+    assert_eq!(
+        survived.as_deref(),
+        Some(&b"unrelated"[..]),
+        "dropping the scratch pack deleted a file it no longer owns"
+    );
+}
+
+#[test]
+fn scratch_pack_drop_removes_its_own_file() {
+    let pack = ScratchPack::write("owned", b"scratch");
+    let path = pack.path().to_path_buf();
+    assert_eq!(std::fs::read(&path).ok().as_deref(), Some(&b"scratch"[..]));
+    drop(pack);
+    assert!(!path.exists(), "dropping the scratch pack left its file");
 }
