@@ -297,6 +297,29 @@ fn a_stat_change_expands_its_nested_stat_and_degree_buffers() {
     );
 }
 
+/// The user's own drop names the user, where a target's drop names the target
+/// (`STRINGID_ATTACKERSSTATFELL` against `STRINGID_DEFENDERSSTATFELL`).
+#[test]
+fn a_users_own_stat_fall_names_the_user_not_the_target() {
+    let fell = |by_player| BattleEvent::UserStatFell {
+        by_player,
+        move_id: MoveId::OVERHEAT,
+        stat: ChangedStat::SpAttack,
+        new_stage: StatStage::new(-2).unwrap(),
+        magnitude: 2,
+    };
+
+    let mut narrator = narrator(BattleKind::Wild);
+    assert_eq!(
+        lines(&narrate(&mut narrator, &[fell(true)])),
+        ["TORCHIC's SP. ATK\nharshly fell!"]
+    );
+    assert_eq!(
+        lines(&narrate(&mut narrator, &[fell(false)])),
+        ["Wild RATTATA's SP. ATK\nharshly fell!"]
+    );
+}
+
 #[test]
 fn tickles_failure_names_the_target_while_every_other_failure_stays_generic() {
     let failed = |by_player, move_id| BattleEvent::ButItFailed { by_player, move_id };

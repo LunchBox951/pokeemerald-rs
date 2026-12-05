@@ -60,6 +60,8 @@ mod move_selection;
 mod obedience;
 #[path = "turn_engine/oran_berry.rs"]
 mod oran_berry;
+#[path = "turn_engine/overheat.rs"]
+mod overheat;
 #[path = "turn_engine/paired_stat_raise.rs"]
 mod paired_stat_raise;
 #[path = "turn_engine/paralysis.rs"]
