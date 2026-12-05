@@ -33521,6 +33521,12 @@
           "spec": "S-5",
           "status": "rewritten"
         },
+        "IsGrassTypeInParty": {
+          "reason": "field_specials.c:1230-1249. engine::field_specials::party_has_grass_type scans a caller-supplied six-slot PartySlot snapshot (species, occupied, Egg) in order and returns true at the first slot that is occupied, is not an Egg and whose species has Grass as either of its two types in assets::SpeciesTable (pokemon.h TYPE_GRASS 12, types[0] or types[1]). The occupancy and Egg guards run before the species lookup, so a vacant slot or an Egg is skipped even with an out-of-range species; an occupied slot with an out-of-range species reached before any match returns the lookup's AssetError::UnknownSpecies instead of indexing past the table, where upstream would read gSpeciesInfo out of bounds. No RNG, no mutation. Not modelled: reading gPlayerParty and decoding the saved party into slots, the special's dispatch (crate::script::specials lists it by name only), storing the answer in gSpecialVar_Result, and the scripts that branch on it.",
+          "rust_target": "crates/engine/src/field_specials/party_types.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
         "IsStarterInParty": {
           "reason": "field_specials.c:1437-1448. engine::field_specials::is_starter_in_party: the membership check inside IsStarterInParty. Given the already-resolved starter species and the party's MON_DATA_SPECIES_OR_EGG values, returns whether any entry equals it. It matches on that value alone, so an evolved starter, an unrelated species, an empty-slot value of 0 and an Egg do not match; an empty slice is false. Read-only, no RNG. Not modelled, left to callers: the GetStarterPokemon(VarGet(VAR_STARTER_MON)) starter resolution (starter_choose.c:351-356), CalculatePlayerPartyCount and the decoding of gPlayerParty into species-or-Egg values, the specialvar dispatch (crate::script::specials lists IsStarterInParty by name only), and the scripts that branch on VAR_RESULT.",
           "rust_target": "crates/engine/src/field_specials.rs",
