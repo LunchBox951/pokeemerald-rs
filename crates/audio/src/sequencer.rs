@@ -7,6 +7,7 @@
 //! command (kind `0x0D`) and the terminal reserved kinds 0 and 3 decode but
 //! never execute.
 
+#[cfg(test)]
 use std::ops::{Deref, DerefMut};
 
 use crate::cgb_envelope::CgbAdsr;
@@ -330,8 +331,10 @@ pub struct Sequencer {
 }
 
 /// The single player's song state reads as the sequencer's own fields; the
-/// white-box tests of the single-song contract address it that way. The
-/// player type is private, so nothing outside this crate sees it.
+/// white-box tests of the single-song contract address it that way. Test-only:
+/// a public `DerefMut` would let a caller swap or replace a sequencer's player
+/// apart from the mixer that holds its voices, stranding them.
+#[cfg(test)]
 impl Deref for Sequencer {
     type Target = Player;
 
@@ -340,6 +343,7 @@ impl Deref for Sequencer {
     }
 }
 
+#[cfg(test)]
 impl DerefMut for Sequencer {
     fn deref_mut(&mut self) -> &mut Player {
         &mut self.player

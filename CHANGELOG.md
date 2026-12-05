@@ -6,7 +6,7 @@ Concise patch notes for development versions, carried from `dev` through the rel
 
 ## [0.0.152.0] - 2026-12-05
 
-- General improvements in preparation for music, sound effects and cries playing together: several songs can now share one sound engine, with its voice limit, hardware channels and reverb, as in the original game. Nothing new is audible yet.
+- General improvements in preparation for music, sound effects and cries playing together. Nothing new is audible yet.
 
 ## [0.0.151.0] - 2026-11-29
 
