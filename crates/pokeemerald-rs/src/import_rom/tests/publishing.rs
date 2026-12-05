@@ -197,13 +197,27 @@ fn a_re_import_under_an_owner_stripping_umask_publishes_an_owner_readable_pack()
     if std::env::var_os(IMPORT_UMASK_CHILD).is_none() {
         // The umask is process-wide, so the 0o444 one is set only in a re-run
         // of this test binary that runs this test alone.
+        // The child gets its own temporary directory so what it leaves behind
+        // can be told apart from its siblings' fixtures.
+        let child_tmp = TempDir::new("umask-child-tmp");
         let output = std::process::Command::new("/bin/sh")
             .args(["-c", "umask 0444 && exec \"$0\" \"$@\""])
             .arg(std::env::current_exe().unwrap())
             .args(["--exact", name, "--test-threads=1"])
             .env(IMPORT_UMASK_CHILD, "1")
+            .env("TMPDIR", &child_tmp.path)
             .output()
             .unwrap();
+        let leaked = file_names(&child_tmp.path);
+        // A leaked fixture may be unlistable, so reopen it before `child_tmp`
+        // is removed; the assertion below still fails the test.
+        for entry in &leaked {
+            let _ = fs::set_permissions(child_tmp.join(entry), fs::Permissions::from_mode(0o700));
+        }
+        assert!(
+            leaked.is_empty(),
+            "the umask child leaked fixtures: {leaked:?}"
+        );
         let stdout = String::from_utf8_lossy(&output.stdout);
         assert!(
             output.status.success() && stdout.contains("1 passed"),
@@ -213,6 +227,10 @@ fn a_re_import_under_an_owner_stripping_umask_publishes_an_owner_readable_pack()
         return;
     }
 
+    // The fixtures are made under an ordinary umask, so their directories stay
+    // listable and the fixtures can clean themselves up; only the import
+    // answers to the owner-stripping one.
+    let hostile = rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o022));
     let dir = TempDir::new("umask-publish");
     // The directory already exists and is accessible, so only the file's own
     // mode is in question.
@@ -222,6 +240,7 @@ fn a_re_import_under_an_owner_stripping_umask_publishes_an_owner_readable_pack()
     fs::set_permissions(&pack_path, fs::Permissions::from_mode(0o600)).unwrap();
     let source = SourceRom::new("umask-publish-src");
     fs::set_permissions(source.path(), fs::Permissions::from_mode(0o600)).unwrap();
+    rustix::process::umask(hostile);
 
     import_to_with(source.path(), &pack_path, |_rom, _path| {
         Ok(fake_pack(b"pack bytes"))
