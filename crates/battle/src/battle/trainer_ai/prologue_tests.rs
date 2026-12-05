@@ -251,10 +251,12 @@ fn admission_is_flag_aware() {
             "{move_id:?}"
         );
     }
+    // `AI_CV_HighCrit`, `AI_CV_SpeedDownFromChance` and `AI_CV_VitalThrow` are ported too.
     for move_id in [MoveId::SLASH, MoveId::MUD_SHOT, MoveId::VITAL_THROW] {
         assert_eq!(
             ensure_scoreable(&dex, move_id, only_cbm.union(AiFlags::CHECK_VIABILITY)),
-            Err(BattleError::UnscoreableMoveEffect(move_id))
+            Ok(()),
+            "{move_id:?}"
         );
     }
     // `AI_CV_Absorb` is ported, so a draining move passes `CHECK_VIABILITY`.
@@ -318,7 +320,8 @@ fn admission_is_flag_aware() {
 
 #[test]
 fn chooser_refuses_an_unported_branch_before_any_draw() {
-    let enemy = mon(TREECKO, &[MoveId::SLASH, MoveId::POUND]);
+    // Leech Seed's `AI_CV_Toxic` (`data/battle_ai_scripts.s:711`) is not ported.
+    let enemy = mon(TREECKO, &[MoveId::LEECH_SEED, MoveId::POUND]);
     let player = mon(MUDKIP, &[MoveId::POUND]);
     let mut rng = draws();
     let refused = choose_trainer_action(
@@ -331,7 +334,7 @@ fn chooser_refuses_an_unported_branch_before_any_draw() {
     );
     assert_eq!(
         refused,
-        Err(BattleError::UnscoreableMoveEffect(MoveId::SLASH))
+        Err(BattleError::UnscoreableMoveEffect(MoveId::LEECH_SEED))
     );
     assert_eq!(rng.draws(), 0);
 }
@@ -656,10 +659,16 @@ fn status_handler_admission_is_flag_aware_and_exact() {
         ensure_scoreable(&dex, MoveId::FOCUS_ENERGY, viability),
         Ok(())
     );
-    for move_id in [MoveId::THUNDER_WAVE, MoveId::CONFUSE_RAY] {
+    assert_eq!(
+        ensure_scoreable(&dex, MoveId::CONFUSE_RAY, viability),
+        Ok(()),
+        "AI_CV_Confuse is ported"
+    );
+    for move_id in [MoveId::THUNDER_WAVE, MoveId::STUN_SPORE, MoveId::GLARE] {
         assert_eq!(
             ensure_scoreable(&dex, move_id, viability),
-            Err(BattleError::UnscoreableMoveEffect(move_id))
+            Ok(()),
+            "AI_CV_Paralyze is ported: {move_id:?}"
         );
     }
     for move_id in [

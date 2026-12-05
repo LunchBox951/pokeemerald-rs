@@ -10,6 +10,7 @@ use crate::SpeciesId;
 
 use super::battle_message::BattleMessageError;
 use super::field_message::FieldMessageError;
+use super::sight_trainer_intro_speech::SightTrainerIntroSpeechError;
 use super::trainer_class_names::TrainerClassNameError;
 use super::trainer_defeat_speech::TrainerDefeatSpeechError;
 use crate::battle_anim::BattleAnimationError;
@@ -171,6 +172,13 @@ pub enum PackError {
         /// What differs from the expected shape.
         detail: String,
     },
+    /// A door-animation entry differs from the upstream graphic's shape.
+    MalformedDoorAnimationAsset {
+        /// Asset id.
+        id: String,
+        /// What differs from the expected shape.
+        detail: String,
+    },
     /// A battle-effect sprite entry differs from the upstream graphic's shape.
     MalformedBattleEffectAsset {
         /// Asset id.
@@ -233,6 +241,13 @@ pub enum PackError {
         id: String,
         /// Underlying schema error.
         source: TrainerDefeatSpeechError,
+    },
+    /// The sight-trainer intro-speech table failed its schema's structural decode.
+    SightTrainerIntroSpeechDecode {
+        /// Table asset id.
+        id: String,
+        /// Underlying schema error.
+        source: SightTrainerIntroSpeechError,
     },
     /// The `battle-anim/catalog` entry failed its schema's decode.
     BattleAnimationDecode {
@@ -400,6 +415,9 @@ impl fmt::Display for PackError {
             Self::MalformedPartyMenuAsset { id, detail } => {
                 write!(f, "asset pack: party-menu entry `{id}` {detail}")
             }
+            Self::MalformedDoorAnimationAsset { id, detail } => {
+                write!(f, "asset pack: door-animation entry `{id}` {detail}")
+            }
             Self::MalformedBattleEffectAsset { id, detail } => {
                 write!(f, "asset pack: battle-effect entry `{id}` {detail}")
             }
@@ -434,6 +452,12 @@ impl fmt::Display for PackError {
                 write!(
                     f,
                     "asset pack: trainer class-name entry `{id}` failed to decode: {source}"
+                )
+            }
+            Self::SightTrainerIntroSpeechDecode { id, source } => {
+                write!(
+                    f,
+                    "asset pack: sight-trainer intro-speech entry `{id}` failed to decode: {source}"
                 )
             }
             Self::TrainerDefeatSpeechDecode { id, source } => {
@@ -478,6 +502,7 @@ impl std::error::Error for PackError {
             Self::FieldMessageDecode { source, .. } => Some(source),
             Self::TrainerClassNameDecode { source, .. } => Some(source),
             Self::TrainerDefeatSpeechDecode { source, .. } => Some(source),
+            Self::SightTrainerIntroSpeechDecode { source, .. } => Some(source),
             Self::PokedexDecode { source, .. } => Some(source),
             Self::EventScriptDecode { source, .. } | Self::EventScriptResolve { source, .. } => {
                 Some(source)
@@ -513,7 +538,8 @@ impl std::error::Error for PackError {
             | Self::MalformedBattleEffectAsset { .. }
             | Self::MalformedNamingScreenAsset { .. }
             | Self::MalformedBagAsset { .. }
-            | Self::MalformedTextPrinterAsset { .. } => None,
+            | Self::MalformedTextPrinterAsset { .. }
+            | Self::MalformedDoorAnimationAsset { .. } => None,
         }
     }
 }

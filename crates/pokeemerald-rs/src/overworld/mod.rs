@@ -90,6 +90,8 @@ mod tileset_anims;
 mod viewport;
 
 #[cfg(test)]
+mod depth_tie_order_tests;
+#[cfg(test)]
 mod retained_elevation_tests;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -597,7 +599,11 @@ impl OverworldScene {
     /// [`Framebuffer`].
     ///
     /// `event_data` controls object visibility, and `tick` selects the animated tile frames.
-    /// The result is deterministic for this scene and the supplied arguments.
+    /// The result is deterministic for this scene, the supplied arguments, and the
+    /// scene's composition history: sprites tied in every depth key keep the order
+    /// of the previous composition (`sSpriteOrder`, `sprite.c:372-440`), so an
+    /// intervening [`Self::compose_live`] can change which of two overlapping tied
+    /// sprites is drawn on top. Composing the same frame again changes nothing.
     /// The sprite layer uses the reduced HBlank-free interval OAM budget because overworld setup enables
     /// `DISPCNT_HBLANK_INTERVAL` (`pokeemerald/src/overworld.c:2122-2123`).
     ///
@@ -644,18 +650,38 @@ impl OverworldScene {
     /// (`ObjectEventUpdateElevation`, `event_object_movement.c:7759-7771`).
     /// Call it after creating `objects` and after they move, before
     /// [`Self::compose_live`], which only reads the settled elevations.
+    ///
+    /// A cell past this map's edge resolves through `maps`, the connected
+    /// maps' rows the backup layout keeps there ([`engine::overworld::MapRuntime::metatile_cell_in_band`]),
+    /// so an object a connection crossing carried over takes its cell's
+    /// elevation as the scheduler's own update does.
     pub fn update_object_elevations(
         &self,
         objects: &mut engine::overworld::object_event::ObjectEventCollection,
+        maps: &dyn engine::overworld::ConnectedMapData,
     ) {
-        self.sprites.update_object_elevations(objects);
+        sprites::update_object_elevations(objects, &self.runtime(), maps);
+    }
+
+    /// Settles the elevations of `objects` freshly seeded from this map's templates, which
+    /// stand on its own cells: no connection crossing has carried anything into a new
+    /// collection, so no neighbour's cell is read.
+    pub fn seed_object_elevations(
+        &self,
+        objects: &mut engine::overworld::object_event::ObjectEventCollection,
+    ) {
+        self.sprites.seed_object_elevations(objects);
     }
 
     /// [`Self::update_object_elevations`] for one object: the finish-step update
     /// (`DoGroundEffects_OnFinishStep`, `event_object_movement.c:8119-8132`) a driver
     /// that ends one walked tile and begins the next in a single frame runs between them.
-    pub fn update_object_elevation(&self, state: &mut engine::overworld::ObjectEventState) {
-        self.sprites.update_object_elevation(state);
+    pub fn update_object_elevation(
+        &self,
+        state: &mut engine::overworld::ObjectEventState,
+        maps: &dyn engine::overworld::ConnectedMapData,
+    ) {
+        sprites::update_object_elevation(state, &self.runtime(), maps);
     }
 
     /// [`Self::compose`] with object-event sprites drawn from `objects`' live
