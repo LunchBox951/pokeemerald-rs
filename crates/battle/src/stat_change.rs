@@ -419,11 +419,6 @@ pub fn resolve_stat_change_move(
         ) {
             return Ok(StatChangeOutcome::Miss);
         }
-
-        let ability = defender.ability();
-        if ability_blocks_drop(ability, change.stat) {
-            return Ok(StatChangeOutcome::AbilityProtected { change, ability });
-        }
     }
 
     let subject = if change.affects_user() {
@@ -431,15 +426,31 @@ pub fn resolve_stat_change_move(
     } else {
         defender
     };
-    let current_stage = stage_of(subject, change.stat);
-    let capped = current_stage == change.cap();
-    let new_stage = current_stage.saturating_add(change.delta());
+    Ok(resolve_stage_change(change, subject))
+}
 
-    Ok(StatChangeOutcome::Applied {
+/// Resolves one stage change on `subject` with no accuracy draw, returning
+/// [`StatChangeOutcome::AbilityProtected`] when a lowering effect meets a
+/// protecting ability (checked before the stage floor) and
+/// [`StatChangeOutcome::Applied`] otherwise, with `capped` set when the stage
+/// already sat at the boundary. Never returns `Miss` or `SoundproofProtected`.
+pub(crate) fn resolve_stage_change(
+    change: StatChangeEffect,
+    subject: &BattlePokemon,
+) -> StatChangeOutcome {
+    if change.direction == StatChangeDirection::Lower {
+        let ability = subject.ability();
+        if ability_blocks_drop(ability, change.stat) {
+            return StatChangeOutcome::AbilityProtected { change, ability };
+        }
+    }
+
+    let current_stage = stage_of(subject, change.stat);
+    StatChangeOutcome::Applied {
         change,
-        new_stage,
-        capped,
-    })
+        new_stage: current_stage.saturating_add(change.delta()),
+        capped: current_stage == change.cap(),
+    }
 }
 
 #[cfg(test)]

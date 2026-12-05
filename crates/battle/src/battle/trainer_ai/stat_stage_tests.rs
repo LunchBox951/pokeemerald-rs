@@ -371,11 +371,20 @@ fn stat_labels_are_admitted_only_where_the_other_scripts_are_ported() {
             Err(BattleError::UnscoreableMoveEffect(move_id))
         };
         assert_eq!(setup, expected_setup, "{move_id:?} setup");
+        let has_dedicated_evasion_drop_handler = matches!(
+            effect,
+            MoveEffect::EVASION_DOWN | MoveEffect::EVASION_DOWN_2
+        );
+        let has_dedicated_accuracy_drop_handler = matches!(
+            effect,
+            MoveEffect::ACCURACY_DOWN | MoveEffect::ACCURACY_DOWN_2
+        );
         let expected_viability = if has_dedicated_stat_drop_handler
-            || matches!(
-                effect,
-                MoveEffect::DEFENSE_CURL | MoveEffect::SPECIAL_DEFENSE_DOWN_2
-            ) {
+            || has_dedicated_evasion_drop_handler
+            || has_dedicated_accuracy_drop_handler
+            || effect == MoveEffect::SPECIAL_DEFENSE_DOWN_2
+            || matches!(move_id, MoveId::DEFENSE_CURL | MoveId::AGILITY)
+        {
             Ok(())
         } else {
             Err(BattleError::UnscoreableMoveEffect(move_id))

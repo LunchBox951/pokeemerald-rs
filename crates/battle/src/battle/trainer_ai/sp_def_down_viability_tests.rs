@@ -287,7 +287,7 @@ fn check_viability_admits_these_moves_and_refuses_unported_effects() {
         MoveId::SCARY_FACE,
         MoveId::SCREECH,
         MoveId::CHARM,
-        MoveId::SAND_ATTACK,
+        MoveId::STRING_SHOT,
         MoveId::COTTON_SPORE,
     ] {
         assert_eq!(

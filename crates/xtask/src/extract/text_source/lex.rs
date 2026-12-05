@@ -44,7 +44,13 @@ pub(in crate::extract) fn tokenize(src: &str) -> Result<Vec<Token>, Fault> {
             }
             '/' if c.get(i + 1) == Some(&'/') => {
                 while i < c.len() && c[i] != '\n' {
-                    i += 1;
+                    match splice_len(&c, i) {
+                        0 => i += 1,
+                        n => {
+                            line += 1;
+                            i += n;
+                        }
+                    }
                 }
             }
             '/' if c.get(i + 1) == Some(&'*') => {
@@ -114,6 +120,16 @@ pub(in crate::extract) fn tokenize(src: &str) -> Result<Vec<Token>, Fault> {
     Ok(out)
 }
 
+/// Length of the backslash-newline splice starting at `i` (LF or CRLF), or 0
+/// when none starts there.
+fn splice_len(c: &[char], i: usize) -> usize {
+    match (c.get(i), c.get(i + 1), c.get(i + 2)) {
+        (Some('\\'), Some('\n'), _) => 2,
+        (Some('\\'), Some('\r'), Some('\n')) => 3,
+        _ => 0,
+    }
+}
+
 /// Read a string-literal body from just past the opening quote; returns the raw
 /// body (escapes kept) and the index past the closing quote.
 fn string_body(c: &[char], mut i: usize, line: usize) -> Result<(String, usize), Fault> {
@@ -135,5 +151,42 @@ fn string_body(c: &[char], mut i: usize, line: usize) -> Result<(String, usize),
                 i += 1;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::parse_definitions;
+    use super::{tokenize, Tok};
+
+    #[test]
+    fn a_spliced_line_comment_hides_the_next_definition() {
+        let src = "// disabled \\\nconst u8 gText_PkmnFainted_FldPsn[] = _(\"a\");\nconst u8 gText_PkmnFainted_FldPsn[] = _(\"b\");\n";
+        let tokens = tokenize(src).expect("tokenizes");
+        let defs = parse_definitions(&tokens).expect("C sees exactly one definition");
+        assert_eq!(defs["gText_PkmnFainted_FldPsn"].0, "b");
+    }
+
+    #[test]
+    fn a_splice_may_continue_a_comment_across_several_lines_and_a_crlf() {
+        let tokens = tokenize("// a \\\r\n b \\\n c\nx\n").unwrap();
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].tok, Tok::Ident("x".to_owned()));
+        assert_eq!(tokens[0].line, 4);
+    }
+
+    #[test]
+    fn a_backslash_pair_before_the_newline_still_splices() {
+        let tokens = tokenize("// a \\\\\nx\ny\n").unwrap();
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].tok, Tok::Ident("y".to_owned()));
+        assert_eq!(tokens[0].line, 3);
+    }
+
+    #[test]
+    fn a_backslash_not_before_a_newline_ends_nothing() {
+        let tokens = tokenize("// a \\ b\nx\n").unwrap();
+        assert_eq!(tokens[0].tok, Tok::Ident("x".to_owned()));
+        assert_eq!(tokens[0].line, 2);
     }
 }
