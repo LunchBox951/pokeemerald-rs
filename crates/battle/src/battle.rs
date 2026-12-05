@@ -740,10 +740,15 @@ impl Battle {
     ///
     /// Returns [`BattleError::NoMoveLearnPending`] when no decision is waiting,
     /// [`BattleError::InvalidMoveSlot`] for an invalid replacement slot, or
-    /// [`BattleError::HmMoveCantBeForgotten`] for an HM replacement; all three
-    /// preserve the pending decision. Returns [`BattleError::UnknownSpecies`]
-    /// when the released residual pass fells a battler whose reward needs a
-    /// dex lookup.
+    /// [`BattleError::HmMoveCantBeForgotten`] for an HM replacement, and
+    /// [`BattleError::UnportedAbilityInteraction`] when the released trainer
+    /// replacement or the Trace copy that follows it would reach an
+    /// interaction the engine does not model. All four are screened before
+    /// anything commits: the battle and `rng` are left as they were and the
+    /// decision stays pending, so a retry meets the same state. Returns
+    /// [`BattleError::UnknownSpecies`] when the released residual pass fells a
+    /// battler whose reward needs a dex lookup; the decision is committed by
+    /// then.
     pub fn resolve_move_learn(
         &mut self,
         decision: MoveLearnDecision,
@@ -754,7 +759,11 @@ impl Battle {
             .pending_move_learn()
             .ok_or(BattleError::NoMoveLearnPending)?
             .move_id();
-        let resolution = self.player.resolve_move_learn(&self.dex, decision)?;
+        // The answer, the released replacement and the Trace drain draw no
+        // RNG, so they run on a copy that replaces the battle only once every
+        // step has been admitted; a refusal leaves the prompt pending.
+        let mut staged = self.clone();
+        let resolution = staged.player.resolve_move_learn(&staged.dex, decision)?;
 
         let mut events = Vec::new();
         match resolution.learned {
@@ -771,9 +780,11 @@ impl Battle {
             events.push(BattleEvent::MoveLearnPrompt {
                 move_id: next.move_id(),
             });
+            *self = staged;
         } else {
-            self.settle_fainted_enemy(&mut events)?;
-            self.resolve_trace_queue(&mut events)?;
+            staged.settle_fainted_enemy(&mut events)?;
+            staged.resolve_trace_queue(&mut events)?;
+            *self = staged;
             // Upstream's yes/no box sits inside `HandleFaintedMonActions`,
             // which every path to the residual pass crosses first
             // (`src/battle_util.c:1912`-`:1923`).

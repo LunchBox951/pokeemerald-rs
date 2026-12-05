@@ -556,3 +556,112 @@ fn a_queued_trace_copy_is_refused_when_the_holder_gained_a_status_meanwhile() {
     assert_eq!(battle.enemy().status1(), Status1::Poisoned);
     assert_eq!(battle.enemy().ability(), AbilityId::TRACE);
 }
+
+/// A full-moveset prompt defers the trainer's replacement to the answer. The
+/// player's Trace holder stayed queued because the restored lead held no
+/// ability, and it was poisoned meanwhile, so answering the prompt would
+/// send out a replacement whose Immunity the holder may not copy. The
+/// refusal is screened before the answer commits: the battle is left exactly
+/// as it was, the prompt still pending, and a retry meets the same refusal.
+#[test]
+fn a_queued_trace_refusal_inside_the_prompt_answer_leaves_the_prompt_pending() {
+    use crate::pokemon::MoveLearnDecision;
+    let dex = Dex::new();
+    let growth = dex.species(SpeciesId::PORYGON2).unwrap().growth_rate;
+    let level_20 = assets::experience_for_level(growth, 20).unwrap();
+    let mut player = mon(
+        &dex,
+        SpeciesId::PORYGON2,
+        19,
+        &[TACKLE, SPLASH, MoveId::AGILITY, MoveId::PSYBEAM],
+    );
+    assert!(player
+        .apply_experience(&dex, level_20 - 1 - player.experience())
+        .unwrap()
+        .is_none());
+    let lead = at_one_hp(mon(&dex, SpeciesId::BULBASAUR, 2, &[TACKLE]).with_ability_slot(1));
+    assert_eq!(lead.ability(), AbilityId::NONE);
+    let reserve = mon(&dex, SpeciesId::ZANGOOSE, 10, &[SPLASH]);
+    assert_eq!(reserve.ability(), AbilityId::IMMUNITY);
+    let mut rng = SequenceRng::new([&C[..], &U[..], &H[..], &[0; 32][..]].concat());
+    let mut battle = Battle::new_trainer(
+        dex,
+        player,
+        MAY_ROUTE_103_MUDKIP,
+        vec![lead, reserve],
+        &mut rng,
+    )
+    .expect("the healthy holder admits every copy it can reach");
+    assert!(battle.battler_states[0].trace_pending());
+    // Poisoned on the field after its entry (as a Sludge Bomb would leave it).
+    battle.player.set_status1(Status1::Poisoned);
+
+    let events = turn_with(&mut battle, 0, EnemyAction::Move(0), &mut rng).unwrap();
+    let pending = battle
+        .pending_move_learn()
+        .expect("the level-up opens a prompt");
+    assert!(battle.enemy().is_fainted(), "{events:?}");
+    let before = format!("{battle:?}");
+    let draws = rng.draws();
+
+    for _ in 0..2 {
+        assert_eq!(
+            battle.resolve_move_learn(MoveLearnDecision::Decline, &mut rng),
+            Err(BattleError::UnportedAbilityInteraction(AbilityId::IMMUNITY))
+        );
+        assert_eq!(battle.pending_move_learn(), Some(pending));
+        assert_eq!(battle.enemy().species(), SpeciesId::BULBASAUR);
+        assert_eq!(battle.player().ability(), AbilityId::TRACE);
+        assert_eq!(format!("{battle:?}"), before);
+        assert_eq!(rng.draws(), draws);
+    }
+}
+
+/// The re-entry route of the same refusal: a full-moveset prompt defers the
+/// trainer's replacement, and the only member left is a benched Trace holder
+/// poisoned on the field, which may not copy the reserve's Immunity on its
+/// return. The re-entry screen refuses before the answer commits.
+#[test]
+fn a_trace_reentry_refusal_inside_the_prompt_answer_leaves_the_prompt_pending() {
+    use crate::pokemon::MoveLearnDecision;
+    let dex = Dex::new();
+    let growth = dex.species(SpeciesId::ZANGOOSE).unwrap().growth_rate;
+    let level_19 = assets::experience_for_level(growth, 19).unwrap();
+    let mut reserve = mon(
+        &dex,
+        SpeciesId::ZANGOOSE,
+        18,
+        &[TACKLE, SPLASH, MoveId::LEER, MoveId::QUICK_ATTACK],
+    );
+    assert_eq!(reserve.ability(), AbilityId::IMMUNITY);
+    assert!(reserve
+        .apply_experience(&dex, level_19 - 1 - reserve.experience())
+        .unwrap()
+        .is_none());
+    let mut fixture = reentry_fixture(reserve, SPLASH, &[], &[&H, &[0; 32]]);
+    // Poisoned on the field after its entry (as a Sludge Bomb would leave it).
+    fixture.battle.enemy.set_status1(Status1::Poisoned);
+    bench_the_statused_holder(&mut fixture);
+    let Reentry { battle, rng } = &mut fixture;
+    assert_eq!(battle.player().ability(), AbilityId::IMMUNITY);
+
+    let events = turn_with(battle, 0, EnemyAction::Move(0), rng).expect("Tackle");
+    let pending = battle
+        .pending_move_learn()
+        .expect("the level-up opens a prompt");
+    assert_eq!(pending.move_id(), MoveId::SLASH, "{events:?}");
+    assert!(battle.enemy().is_fainted());
+    let before = format!("{battle:?}");
+    let draws = rng.draws();
+
+    for _ in 0..2 {
+        assert_eq!(
+            battle.resolve_move_learn(MoveLearnDecision::Decline, rng),
+            Err(BattleError::UnportedAbilityInteraction(AbilityId::IMMUNITY))
+        );
+        assert_eq!(battle.pending_move_learn(), Some(pending));
+        assert_eq!(battle.enemy().species(), SpeciesId::RATTATA);
+        assert_eq!(format!("{battle:?}"), before);
+        assert_eq!(rng.draws(), draws);
+    }
+}

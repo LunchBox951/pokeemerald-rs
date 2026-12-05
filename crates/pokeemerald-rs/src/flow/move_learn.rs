@@ -17,7 +17,10 @@ use super::wild_encounter::SharedRng;
 ///
 /// # Errors
 ///
-/// [`Battle::resolve_move_learn`]'s error, which leaves the prompt pending.
+/// [`Battle::resolve_move_learn`]'s error. A refusal screened before the
+/// decline commits leaves the battle unchanged and the prompt pending; an
+/// [`BattleError::UnknownSpecies`] from the released residual pass arrives
+/// after the decline has committed.
 pub(super) fn decline_pending_move_learn(
     battle: &mut Battle,
     rng: &mut Rng,
@@ -37,7 +40,7 @@ pub(super) fn settle_move_learn_prompts(battle: &mut Battle, rng: &mut Rng) -> V
             Ok(events) => released_events.extend(events),
             Err(unexpected_error) => {
                 eprintln!(
-                    "move learn: declining failed ({unexpected_error:?}) -- dropping the prompt"
+                    "move learn: declining failed ({unexpected_error:?}) -- leaving the prompt pending"
                 );
                 break;
             }
