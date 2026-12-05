@@ -770,3 +770,103 @@ fn a_square_length_expiry_latches_before_a_coincident_sweep_retune() {
         );
     }
 }
+
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the oracle's sample counts and step indices are small and non-negative"
+)]
+#[test]
+fn a_stopped_squares_final_pitch_store_leaves_its_elapsed_time_for_a_later_sweep_retune() {
+    // Whole duty steps move only at a register write's catch-up, which keeps
+    // the time since the last step in samples (`mgba/src/gb/audio.c:162-171,493-501`).
+    // The write's `NR14` stores the final frequency without stepping, and a
+    // stopped channel's sweep then only rewrites the frequency
+    // (`:657-669,965-979`), so the next write divides the unconsumed time by
+    // the swept period. A length-stopped channel 1 keeps its sweep clocking.
+    fn held_square(voice: &CgbVoice) -> &SquareChannel {
+        voice.square_oscillator().expect("a square voice")
+    }
+    let one = f64::from(SquareChannel::STEP_PHASE);
+    let rate = |frequency: u16| f64::from(SquareChannel::step_delta_at(frequency));
+    let catch_up = |index: &mut u32, elapsed: &mut f64, frequency: u16| {
+        let steps = (*elapsed * rate(frequency) / one).floor();
+        *index += steps as u32;
+        *elapsed -= steps * one / rate(frequency);
+    };
+    let written_frequency = |voice: &CgbVoice, key_m: i32| {
+        let key =
+            u8::try_from((i32::from(voice.identity.pitch_key) + key_m).max(0) % MIDI_KEY_COUNT)
+                .expect("a MIDI key");
+        voice.dac_correction.apply(midi_key_to_cgb_freq_reg(key, 0))
+    };
+    let (mut compared, mut eager_differs) = (0, 0);
+    for sweep in [0x19, 0x1A, 0x29, 0x2A] {
+        for (first_key, second_key) in [(30, -30), (-12, 24), (24, -6), (-30, 12)] {
+            for idle_frames in 1..=3 {
+                for sweep_frames in 1..=3 {
+                    let mut voice = square_voice_with_adsr(
+                        CgbChannelNumber::Square1,
+                        Some(sweep),
+                        CgbAdsr::flat(),
+                        TestNote::default(),
+                    )
+                    .with_length(TIED_LENGTH);
+                    let mut rig = Rig::at_step(6);
+                    run(&mut rig, &mut voice, idle_frames);
+                    assert!(voice.is_length_stopped(), "sweep {sweep:#04x}");
+
+                    // The stopped channel's state as an upstream catch-up leaves it.
+                    let stopped = held_square(&voice);
+                    let rated = stopped.frequency();
+                    let phase = f64::from(stopped.duty_phase());
+                    let (mut index, mut elapsed) =
+                        ((phase / one).floor() as u32, (phase % one) / rate(rated));
+                    let first = written_frequency(&voice, first_key);
+                    let intermediate = (rated & 0x700) | (first & 0xFF);
+                    catch_up(&mut index, &mut elapsed, rated);
+                    catch_up(&mut index, &mut elapsed, intermediate);
+                    let mut eager = (index, elapsed);
+                    catch_up(&mut eager.0, &mut eager.1, first);
+
+                    voice.set_track_pitch(first_key, 0);
+                    run(&mut rig, &mut voice, sweep_frames);
+                    let elapsed_samples = (sweep_frames * SAMPLES_PER_FRAME) as f64;
+                    elapsed += elapsed_samples;
+                    eager.1 += elapsed_samples;
+
+                    let swept = held_square(&voice).frequency();
+                    let second = written_frequency(&voice, second_key);
+                    let second_intermediate = (swept & 0x700) | (second & 0xFF);
+                    for (index, elapsed) in
+                        [(&mut index, &mut elapsed), (&mut eager.0, &mut eager.1)]
+                    {
+                        catch_up(index, elapsed, swept);
+                        catch_up(index, elapsed, second_intermediate);
+                    }
+                    voice.set_track_pitch(second_key, 0);
+                    rig.frame(&mut voice);
+                    let latch = |index: u32| {
+                        let level = held_square(&voice).level_at_step(index);
+                        (voice.frame_gain * i32::from(level) * BIPOLAR_SAMPLE_SCALE)
+                            >> SAMPLE_GAIN_BITS
+                    };
+                    assert!(voice.is_length_stopped());
+                    assert_eq!(
+                        voice.last_contribution,
+                        latch(index),
+                        "sweep {sweep:#04x} keys {first_key}/{second_key} idle {idle_frames} swept {sweep_frames}"
+                    );
+                    compared += 1;
+                    eager_differs += i32::from(latch(index) != latch(eager.0));
+                }
+            }
+        }
+    }
+    assert!(compared > 0);
+    assert!(
+        eager_differs > 0,
+        "no case separates a final store that consumes steps from one that defers them"
+    );
+}
