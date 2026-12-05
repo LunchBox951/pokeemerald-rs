@@ -46,6 +46,7 @@ pub(super) use self::wild_battle::WildBattle;
 
 mod animated_door;
 mod battle_start_stats;
+mod birth_island_rock;
 mod connections;
 mod escalator_arrival;
 mod field_friendship;
@@ -60,12 +61,15 @@ mod live_battle_text;
 mod object_events;
 mod placement;
 mod play_time;
+mod rematch_steps;
 mod route103_rival_trigger;
+mod saved_objects;
 mod sight_trainer_approach;
 mod sight_trainer_trigger;
 mod start_menu;
 mod step;
 mod take_item_message;
+mod take_mail;
 mod trainer_party;
 mod white_out;
 mod wild_battle;
@@ -223,7 +227,7 @@ pub(crate) struct OverworldPhase {
     /// `UpdateTilesetAnimations` runs every `VBlank` regardless of
     /// message-box state), and reset to `0` on a full map load
     /// ([`Self::load`]/[`Self::warp_to`]) or any battle
-    /// return ([`Self::reinit_field_tileset_animations`]),
+    /// return ([`Self::return_to_field_after_battle`]),
     /// but *not* on a connection crossing: upstream's seamless
     /// camera transition re-inits only the secondary tileset counter,
     /// which this port does not model.
@@ -243,13 +247,13 @@ pub(crate) struct OverworldPhase {
     /// hands off to draw from it in turn, so the sequence is the one
     /// upstream would produce.
     ///
-    /// Seeded to `0` -- retail Emerald compiles out its RTC reseed
-    /// (`pokeemerald/src/main.c:229-236` is `#ifdef BUGFIX`), so
-    /// `gRngValue` stays zero until `SeedRngAndSetTrainerId` reseeds it
-    /// from a hardware timer this port does not model, leaving a fresh
-    /// run deterministic where the real game is not (tracked as the
-    /// ledger's NOT-modelled `src/main.c#SeedRngAndSetTrainerId`
-    /// artifact) -- then advanced by new-game initialization's single
+    /// Seeded from the session's [`new_game::RngSeedSource`]: a fresh 16-bit
+    /// value in a real session, standing in for the hardware timer
+    /// `SeedRngAndSetTrainerId` reads (`pokeemerald/src/main.c:208-214`);
+    /// [`new_game::NEW_GAME_RNG_SEED`] (`0`, the boot `gRngValue`, since retail
+    /// compiles out the RTC reseed at `main.c:229-236`) in a headless
+    /// scenario or test, keeping those runs reproducible -- then advanced by
+    /// new-game initialization's single
     /// trainer-ID draw (the id's high half; the low half reuses the raw
     /// seed itself, [`crate::new_game::trainer_id_bytes`]) before
     /// overworld play begins.
@@ -259,11 +263,11 @@ pub(crate) struct OverworldPhase {
     /// (`field_control_avatar.c:38-39`). Restarted on every map
     /// transition ([`Self::warp_to`], [`Self::cross_connection`]).
     pub(super) wild: WildEncounterState,
-    /// [`Self::wild_table_fightable`]'s memo: the last map screened and
-    /// its verdict, keyed on the map itself so the map change is the
-    /// invalidation rather than a call site having to remember to
-    /// re-screen.
-    pub(super) wild_table_screen: Option<(assets::MapId, bool)>,
+    /// [`Self::wild_table_fightable`]'s memo: the last map screened, keyed on
+    /// the map itself so the map change is the invalidation rather than a
+    /// call site having to remember to re-screen. It holds the map's table
+    /// verdict and the trapping opponents it can roll, nothing about the party.
+    pub(super) wild_table_screen: Option<super::wild_encounter::WildTableScreen>,
     /// The refusal [`Self::wild_lead_admissible`] last reported, so the
     /// diagnostic prints once per refusal rather than once per step.
     pub(super) wild_lead_refusal: Option<battle::BattleError>,
@@ -340,10 +344,12 @@ pub(crate) struct OverworldPhase {
     start_menu: Option<StartMenu>,
     /// `sStartMenuCursorPos` (`start_menu.c:83`): the item the menu opens
     /// on next, retained across close/reopen for the session's life --
-    /// neither upstream close path resets it. Zero (`SAVE`, upstream's
-    /// first `sCurrentStartMenuActions` entry) at construction, matching a
-    /// fresh boot's zeroed EWRAM.
+    /// neither upstream close path resets it. Zero (the port's first item,
+    /// BAG) at construction, matching a fresh boot's zeroed EWRAM.
     start_menu_cursor: usize,
+    /// The field bag: its retained positions and the fade sequence that
+    /// carries the open start menu to the bag screen and back.
+    field_bag: start_menu::FieldBag,
     /// Test-only: what [`Self::build_start_menu`] does instead of
     /// [`crate::start_menu::open`]'s real pack load, so an end-to-end
     /// [`Self::step`] test can drive a menu that genuinely opens, or one
@@ -451,16 +457,36 @@ impl OverworldPhase {
     /// # Errors
     ///
     /// Returns an error if the spawn room's scene fails to load.
+    #[cfg(test)]
     pub(super) fn load(
         source: crate::pack_source::PackSource,
         options: new_game::NewGameOptions,
         identity: new_game::NewGameIdentity,
     ) -> Result<Self, OverworldSceneError> {
+        Self::load_seeded(source, options, identity, new_game::NEW_GAME_RNG_SEED)
+    }
+
+    /// [`Self::load`] with the session's RNG `seed` named: the trainer ID's
+    /// low half and the start of the field stream
+    /// (`SeedRngAndSetTrainerId`, `pokeemerald/src/main.c:208-214`). The
+    /// production boundary draws it from
+    /// [`new_game::RngSeedSource`]; [`Self::load`] pins
+    /// [`new_game::NEW_GAME_RNG_SEED`] for every deterministic test.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the spawn room's scene fails to load.
+    pub(super) fn load_seeded(
+        source: crate::pack_source::PackSource,
+        options: new_game::NewGameOptions,
+        identity: new_game::NewGameIdentity,
+        seed: u32,
+    ) -> Result<Self, OverworldSceneError> {
         // The identity is committed to the save first; the first scene then
         // loads with that save's event data and the selected avatar, so no
         // male or empty-flag frame is ever composed.
         let (initial_save1, initial_save2) = new_game::init_save_blocks_with_identity(
-            &mut engine::rng::Rng::new(new_game::NEW_GAME_RNG_SEED),
+            &mut engine::rng::Rng::new(seed),
             options,
             identity,
         );
@@ -480,6 +506,7 @@ impl OverworldPhase {
             source,
             options,
             identity,
+            seed,
         );
         // The stand-in for the un-ported starter handout: without a lead,
         // every encounter would be rolled and dropped. Deliberately draws
@@ -509,10 +536,29 @@ impl OverworldPhase {
     /// known map; [`ContinueError::Scene`] if that map's scene will not load
     /// (most commonly: no extracted pack); [`ContinueError::ContinueGameWarp`]
     /// if a flagged save's `continue_game_warp` does not land.
+    #[cfg(test)]
     pub(super) fn continue_saved_game(
         source: crate::pack_source::PackSource,
         block1: SaveBlock1,
+        block2: SaveBlock2,
+    ) -> Result<Self, ContinueError> {
+        Self::continue_saved_game_seeded(source, block1, block2, new_game::NEW_GAME_RNG_SEED)
+    }
+
+    /// [`Self::continue_saved_game`] with the field stream's start `seed`
+    /// named, as [`Self::load_seeded`] names a new game's. A save holds no
+    /// RNG state, so every continue starts the stream afresh; the production
+    /// boundary draws `seed` per continue so two boots do not replay one
+    /// stream.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::continue_saved_game`].
+    pub(super) fn continue_saved_game_seeded(
+        source: crate::pack_source::PackSource,
+        block1: SaveBlock1,
         mut block2: SaveBlock2,
+        seed: u32,
     ) -> Result<Self, ContinueError> {
         if let Some((warp_map, destination)) = take_continue_game_warp(&block1, &mut block2)? {
             return Self::continue_at_continue_game_warp(
@@ -521,6 +567,7 @@ impl OverworldPhase {
                 block2,
                 warp_map,
                 destination,
+                seed,
             );
         }
         let map_id = saved_map_id(block1.location).ok_or(ContinueError::UnknownLocation {
@@ -531,13 +578,17 @@ impl OverworldPhase {
         // continue does not rerun the map's on-transition script, so a
         // previously set var (e.g. Route 103's rival sprite) must already
         // be here for the first composed frame to resolve it correctly.
-        let scene = overworld::load_room_from_source(
+        // The scene binds the sprites of the objects the save holds from a neighbouring map too,
+        // as a connection crossing's does, or they would stand solid and undrawn.
+        let carried = saved_objects::carried_templates(map_id, &block1);
+        let scene = overworld::load_room_carrying_from_source(
             &source,
             map_id,
             block2.player_gender.into(),
             &block1.event_data,
+            &carried,
         )?;
-        let mut phase = Self::from_saved(scene, map_id, block1, block2);
+        let mut phase = Self::from_saved_seeded(scene, map_id, block1, block2, seed);
         // The one production caller: retains the source the scene above
         // actually loaded through, overriding `from_saved`'s inert
         // `Runtime` default, so every later load this phase performs
@@ -574,6 +625,7 @@ impl OverworldPhase {
         block2: SaveBlock2,
         warp_map: assets::MapId,
         destination: WarpData,
+        seed: u32,
     ) -> Result<Self, ContinueError> {
         let refused = ContinueError::ContinueGameWarp { destination };
         if assets::MapHeaderTable::new().header(warp_map).is_err()
@@ -593,7 +645,7 @@ impl OverworldPhase {
         let Some(landing) = connections::saved_location_landing(&scene, destination) else {
             return Err(refused);
         };
-        let mut phase = Self::from_saved(scene, warp_map, block1, block2);
+        let mut phase = Self::from_saved_seeded(scene, warp_map, block1, block2, seed);
         phase.pack_source = source;
         phase.commit_saved_location_landing(
             warp_map,
@@ -627,11 +679,27 @@ impl OverworldPhase {
     /// [`Self::continue_saved_game`] overwrites [`Self::pack_source`]
     /// immediately afterward, so its only other caller -- a test with an
     /// already-decoded `scene` -- is spared an inert parameter.
+    #[cfg(test)]
     pub(super) fn from_saved(
+        scene: OverworldScene,
+        map_id: assets::MapId,
+        block1: SaveBlock1,
+        block2: SaveBlock2,
+    ) -> Self {
+        Self::from_saved_seeded(scene, map_id, block1, block2, new_game::NEW_GAME_RNG_SEED)
+    }
+
+    /// [`Self::from_saved`] starting the field stream from `seed`.
+    ///
+    /// # Panics
+    ///
+    /// As [`Self::from_saved`].
+    pub(super) fn from_saved_seeded(
         scene: OverworldScene,
         map_id: assets::MapId,
         mut block1: SaveBlock1,
         block2: SaveBlock2,
+        seed: u32,
     ) -> Self {
         assert_scene_owns_map(&scene, map_id);
         // A zeroed `last_heal_location` resolves to a real map (group
@@ -657,7 +725,9 @@ impl OverworldPhase {
             placement::saved_cell_elevation(&scene, position),
             tile_elevation,
         );
-        let object_events = connections::seed_object_events(&scene);
+        // An ordinary continue puts back the objects the save held; only a save without a
+        // snapshot of this map seeds the templates (and is admitted below).
+        let object_events = saved_objects::restore_or_seed(&scene, map_id, &block1, position);
         let mut phase = Self {
             scene,
             player: PlayerState::with_saved_elevations(
@@ -679,11 +749,13 @@ impl OverworldPhase {
             tick: 0,
             connection_pack: OnceCell::new(),
             pack_source: crate::pack_source::PackSource::Runtime,
-            // Seeded exactly as `Self::new` seeds a new game's stream: a
-            // continue never reaches the naming screen, upstream's only
-            // reseed point on the way to the field, so it leaves the
-            // stream at the same boot value, merely unspent.
-            rng: engine::rng::Rng::new(new_game::NEW_GAME_RNG_SEED),
+            // Seeded as `Self::new` seeds a new game's stream. Upstream's
+            // continue never reaches the naming screen, its one reseed point
+            // on the way to the field, but the title and main menu spend a
+            // timing-dependent number of draws first, so no two boots reach
+            // the field at one stream position; the port models none of those
+            // draws, and a `seed` drawn per continue stands in for them.
+            rng: engine::rng::Rng::new(seed),
             wild: WildEncounterState::new(),
             wild_table_screen: None,
             wild_lead_refusal: None,
@@ -697,6 +769,7 @@ impl OverworldPhase {
             new_game_session: false,
             start_menu: None,
             start_menu_cursor: 0,
+            field_bag: start_menu::FieldBag::default(),
             #[cfg(test)]
             synthetic_start_menu: SyntheticStartMenu::RealPack,
             #[cfg(test)]
@@ -794,6 +867,7 @@ impl OverworldPhase {
             pack_source,
             new_game::NewGameOptions::DEFAULT,
             new_game::NewGameIdentity::DEFAULT,
+            new_game::NEW_GAME_RNG_SEED,
         )
     }
 
@@ -812,6 +886,10 @@ impl OverworldPhase {
     /// seed itself, not a second draw
     /// ([`new_game::init_save_blocks`]'s module docs) -- and the advanced
     /// generator remains owned by the phase for all subsequent draws.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the scene's own inputs beside the new game's options, identity and seed; both callers name each"
+    )]
     fn new(
         scene: OverworldScene,
         map_id: assets::MapId,
@@ -820,9 +898,10 @@ impl OverworldPhase {
         pack_source: crate::pack_source::PackSource,
         options: new_game::NewGameOptions,
         identity: new_game::NewGameIdentity,
+        seed: u32,
     ) -> Self {
         assert_scene_owns_map(&scene, map_id);
-        let mut rng = engine::rng::Rng::new(new_game::NEW_GAME_RNG_SEED);
+        let mut rng = engine::rng::Rng::new(seed);
         let (mut save1, save2) =
             new_game::init_save_blocks_with_identity(&mut rng, options, identity);
         connections::run_on_transition_map_script(map_id, &mut save1.event_data);
@@ -868,6 +947,7 @@ impl OverworldPhase {
             new_game_session: true,
             start_menu: None,
             start_menu_cursor: 0,
+            field_bag: start_menu::FieldBag::default(),
             #[cfg(test)]
             synthetic_start_menu: SyntheticStartMenu::RealPack,
             #[cfg(test)]
@@ -1004,12 +1084,24 @@ impl OverworldPhase {
     /// `ResumeMap`'s `ResetSpriteData` (`:2134`) destroys every field-effect
     /// sprite, after which the player's respawn places a settled tall-grass
     /// effect again (`ResetObjectEventFldEffData`,
-    /// `event_object_movement.c:1799-1802`). The battle drivers call this when
-    /// the battle slot empties; a loss's `white_out` warp has already zeroed
-    /// `tick` and rebuilt the scene.
+    /// `event_object_movement.c:1799-1802`). The bag's return and
+    /// [`Self::return_to_field_after_battle`] call this; a loss's `white_out`
+    /// warp has already zeroed `tick` and rebuilt the scene.
     pub(super) fn reinit_field_tileset_animations(&mut self) {
         self.tick = 0;
         self.scene.reset_field_effects();
+    }
+
+    /// Restart the field's animations, give every object event a new sprite and reset the
+    /// player avatar, as `CB2_ReturnToField` does after a battle (`src/battle_setup.c:602-616,
+    /// 950-954,1327-1345`; `src/overworld.c:1961-1971`).
+    ///
+    /// A loss's `white_out` warp has already loaded the new map's objects, which this
+    /// leaves as loaded.
+    pub(super) fn return_to_field_after_battle(&mut self) {
+        self.reinit_field_tileset_animations();
+        self.object_events.recreate_sprites_on_return_to_field();
+        self.player.recover_on_return_to_field();
     }
 
     /// Play one frame of whichever battle currently owns the overworld
@@ -1093,6 +1185,8 @@ mod battle_start_stats_tests;
 #[cfg(test)]
 mod bedroom_collision_tests;
 #[cfg(test)]
+mod birth_island_rock_tests;
+#[cfg(test)]
 mod connection_live_objects_tests;
 #[cfg(test)]
 mod connections_tests;
@@ -1167,6 +1261,8 @@ mod pre_movement_arrow_elevation_tests;
 #[cfg(test)]
 mod random_facing_tests;
 #[cfg(test)]
+mod rematch_steps_tests;
+#[cfg(test)]
 mod route103_rival_driver_tests;
 #[cfg(test)]
 mod route103_rival_frame_order_tests;
@@ -1176,6 +1272,8 @@ mod route103_rival_test_support;
 mod route103_rival_tests;
 #[cfg(test)]
 mod running_tests;
+#[cfg(test)]
+mod session_seed_tests;
 #[cfg(test)]
 mod sight_trainer_tests;
 #[cfg(test)]
@@ -1194,6 +1292,8 @@ mod trainer_party_tests;
 mod warp_tests;
 #[cfg(test)]
 mod wild_battle_tests;
+#[cfg(test)]
+mod wild_reserve_roster_tests;
 
 #[cfg(test)]
 mod pinned_source_tests {
@@ -1257,6 +1357,7 @@ mod scene_ownership_tests {
             crate::pack_source::PackSource::Runtime,
             new_game::NewGameOptions::DEFAULT,
             new_game::NewGameIdentity::DEFAULT,
+            new_game::NEW_GAME_RNG_SEED,
         );
     }
 
