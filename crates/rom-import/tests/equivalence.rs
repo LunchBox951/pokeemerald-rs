@@ -32,12 +32,11 @@
 //!   here instead of shipping a pack with a hole in it. A domain slice adds
 //!   its prefix when it lands.
 //!
-//! The species cries are under the complete `audio/` prefix like every other
-//! sample: the table and the samples it names are required of the ROM backend,
-//! and [`the_cries_are_named_by_id`] pins them by the table's own contents so
-//! a cry both backends drop together still fails.
-//! Every `audio/voicegroup/` and `audio/sample/` id is compared; the songs are
-//! pinned by [`ROM_IMPORTED_SONG_IDS`], not claimed by prefix.
+//! Everything under `audio/` is claimed: every checkpoint song, voicegroup and
+//! sample, and the species cries. [`the_cries_are_named_by_id`] pins the cries
+//! by the table's own contents, and [`CHECKPOINT_SONG_COUNT`] and
+//! [`PINNED_SONG_IDS`] pin the songs, so a song both backends drop together
+//! still fails.
 //!
 //! [`REVIEWED_DIFFERENCES`] is the escape hatch for an id the two backends
 //! genuinely cannot agree on. It is empty, and the intent is that it stays
@@ -49,11 +48,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use assets::audio::{CRY_TABLE_LEN, CRY_TABLE_PACK_ID};
+use assets::SightTrainerIntroSpeechTable;
 use assets::{
-    AssetPack, CryTable, SampleId, Song, TrainerClass, TrainerClassNameTable,
+    AssetPack, CryTable, DoorSize, DoorSound, SampleId, Song, TrainerClass, TrainerClassNameTable,
     TrainerDefeatSpeechContext, TrainerDefeatSpeechTable, VoiceEntry, VoiceGroup,
 };
 use pack_format::{parse_directory, DirectoryEntry, EntryKind, OUTPUT_RELATIVE_PATH};
+use rom_import::SIGHT_TRAINER_INTRO_SPEECH_PACK_ID;
 use rom_import::{
     FIELD_MESSAGE_PACK_ID, TRAINER_CLASS_NAME_PACK_ID, TRAINER_DEFEAT_SPEECH_PACK_ID,
 };
@@ -74,13 +75,13 @@ const COMPLETE_PREFIXES: &[&str] = &[
     "sprite/",
     "font/",
     "text-window/",
-    "audio/voicegroup/",
-    "audio/sample/",
+    "audio/",
     "trainer-pic/",
     "trainer/",
     "battle-message/",
     "field-message/",
     "trainer-defeat-speech/",
+    "sight-trainer-intro-speech/",
     "trainer-class-name/",
     "battle-anim/",
     "bag/",
@@ -92,6 +93,7 @@ const COMPLETE_PREFIXES: &[&str] = &[
     "naming-screen/",
     "field-effect/",
     "party-menu/",
+    "door-animation/",
 ];
 
 /// The text printer's page-prompt arrows (light, then dark), by id:
@@ -121,10 +123,21 @@ const BATTLER_SPECIES: [&str; 14] = [
     "pelipper",
 ];
 
-/// The only song the ROM backend imports, by id: its song root is the profile's lone
-/// `mus_title` entry. The checkout pack also carries every other checkpoint song, so
-/// `audio/song/` is not in [`COMPLETE_PREFIXES`]; a dropped title still fails by this id.
-const ROM_IMPORTED_SONG_IDS: [&str; 1] = ["audio/song/mus_title"];
+/// How many songs the checkpoint manifest selects
+/// (`crates/xtask/src/extract/midi/manifest.rs`).
+const CHECKPOINT_SONG_COUNT: usize = 150;
+
+/// Songs both backends must carry whatever else changes: the title, the silent
+/// dummy (no tracks, the default voicegroup), looping music, and sound effects
+/// on three music players.
+const PINNED_SONG_IDS: [&str; 6] = [
+    "audio/song/mus_title",
+    "audio/song/mus_dummy",
+    "audio/song/mus_route101",
+    "audio/song/mus_vs_wild",
+    "audio/song/se_select",
+    "audio/song/se_low_health",
+];
 
 /// Whether the ROM backend claims every checkout entry with this id.
 fn is_claimed_complete(id: &str) -> bool {
@@ -264,14 +277,16 @@ const FIELD_EFFECT_IDS: [&str; 2] = [
     "field-effect/palette/general_1",
 ];
 
-/// The party menu's fourteen pack ids, named independently of the checkout
-/// extractor and of the profile: three sheets, three palettes, the
+/// The party menu's fifteen pack ids, named independently of the checkout
+/// extractor and of the profile: four sheets (the small Poké Ball sheet draws
+/// with the Poké Ball palette and has none of its own), three palettes, the
 /// background screen, five slot panels, and two buttons. `party-menu/` is a
 /// complete prefix, but a record both backends drop together would pass it.
-const PARTY_MENU_IDS: [&str; 14] = [
+const PARTY_MENU_IDS: [&str; 15] = [
     "party-menu/image/bg",
     "party-menu/image/pokeball",
     "party-menu/image/hold_icons",
+    "party-menu/image/pokeball_small",
     "party-menu/palette/bg",
     "party-menu/palette/pokeball",
     "party-menu/palette/hold_icons",
@@ -339,6 +354,21 @@ const TRAINER_DEFEAT_SPEECH_LABELS: [&str; 14] = [
 const TRAINER_DEFEAT_SPEECH_SOURCES: [&str; 2] =
     ["data/text/trainers.inc", "data/maps/Route103/scripts.inc"];
 
+/// Route 103's nine sight-trainer object-event scripts in the table's record
+/// order. Names only: each script's intro text is read at test time from the
+/// contributor's own checkout, so no game text is committed here.
+const SIGHT_TRAINER_SCRIPTS: [&str; 9] = [
+    "Route103_EventScript_Amy",
+    "Route103_EventScript_Andrew",
+    "Route103_EventScript_Daisy",
+    "Route103_EventScript_Isabelle",
+    "Route103_EventScript_Liv",
+    "Route103_EventScript_Marcos",
+    "Route103_EventScript_Miguel",
+    "Route103_EventScript_Pete",
+    "Route103_EventScript_Rhett",
+];
+
 /// Class indices that share one display name upstream: the four
 /// `{PKMN}`-glyph classes, the two `COOLTRAINER` classes, and the two `TUBER`
 /// classes. Every other class has a name of its own.
@@ -386,6 +416,21 @@ fn synthetic_speech_table() -> Vec<u8> {
         })
         .collect();
     record_table(*b"TDFS", &streams)
+}
+
+/// A synthetic intro-speech payload: distinct made-up lines, with `{PLAYER}`
+/// in one; not game text.
+fn synthetic_sight_trainer_table() -> Vec<u8> {
+    let streams: Vec<Vec<u8>> = (0..9)
+        .map(|index| {
+            let text = match index {
+                4 => "Zz!\\n{PLAYER}, zz.$".to_owned(),
+                _ => format!("Zz {}…$", "z".repeat(index + 1)),
+            };
+            spell(&text).expect("synthetic speeches spell")
+        })
+        .collect();
+    keyed_record_table(&streams)
 }
 
 #[test]
@@ -483,6 +528,46 @@ fn the_structural_checks_accept_the_synthetic_tables_and_catch_merges() {
     assert!(speech_structure(&synthetic_class_name_table()).is_err());
 }
 
+#[test]
+fn the_intro_reference_reads_each_scripts_own_operand_and_catches_merges() {
+    let scripts = "\
+Route103_EventScript_Amy::
+\ttrainerbattle_double TRAINER_X, Want_A, Lost_A, Few_A, Callback
+\tend
+
+Route103_EventScript_Liv::
+
+\ttrainerbattle_single TRAINER_X, Want_B, Lost_B
+\tend
+
+Route103_EventScript_Andrew::
+\tmsgbox Want_A, MSGBOX_NPC
+";
+    assert_eq!(
+        reference_intro_label(scripts, "Route103_EventScript_Amy"),
+        Ok("Want_A".to_owned())
+    );
+    assert_eq!(
+        reference_intro_label(scripts, "Route103_EventScript_Liv"),
+        Ok("Want_B".to_owned())
+    );
+    // Not a trainerbattle, or defined nowhere.
+    assert!(reference_intro_label(scripts, "Route103_EventScript_Andrew").is_err());
+    assert!(reference_intro_label(scripts, "Route103_EventScript_Pete").is_err());
+
+    assert_eq!(
+        sight_trainer_intro_structure(&synthetic_sight_trainer_table()),
+        Ok(())
+    );
+    // Two scripts given one string, and a table of another domain.
+    let mut streams: Vec<Vec<u8>> = (0..9)
+        .map(|index| spell(&format!("Zz {}…$", "z".repeat(index + 1))).unwrap())
+        .collect();
+    streams[1] = streams[0].clone();
+    assert!(sight_trainer_intro_structure(&keyed_record_table(&streams)).is_err());
+    assert!(sight_trainer_intro_structure(&synthetic_speech_table()).is_err());
+}
+
 /// A pack holding just `id` with `payload`, or none.
 fn single_entry_pack(
     id: &str,
@@ -505,7 +590,7 @@ type PackDifferences = fn(
 
 #[test]
 fn the_reference_checks_catch_an_absent_corrupt_or_identically_wrong_entry() {
-    let cases: [(&str, Vec<u8>, PackDifferences); 2] = [
+    let cases: [(&str, Vec<u8>, PackDifferences); 3] = [
         (
             TRAINER_CLASS_NAME_PACK_ID,
             synthetic_class_name_table(),
@@ -515,6 +600,11 @@ fn the_reference_checks_catch_an_absent_corrupt_or_identically_wrong_entry() {
             TRAINER_DEFEAT_SPEECH_PACK_ID,
             synthetic_speech_table(),
             trainer_defeat_speech_differences,
+        ),
+        (
+            SIGHT_TRAINER_INTRO_SPEECH_PACK_ID,
+            synthetic_sight_trainer_table(),
+            sight_trainer_intro_speech_differences,
         ),
     ];
     for (id, good, differences) in cases {
@@ -554,6 +644,13 @@ fn the_reference_checks_catch_an_absent_corrupt_or_identically_wrong_entry() {
         );
         assert_eq!(one_corrupt.len(), 1, "{id}: {one_corrupt:?}");
         assert!(one_corrupt[0].contains("the checkout pack"));
+        let rom_corrupt = differences(
+            (&wrong_bytes, &wrong_index),
+            (&good_bytes, &good_index),
+            &reference,
+        );
+        assert_eq!(rom_corrupt.len(), 1, "{id}: {rom_corrupt:?}");
+        assert!(rom_corrupt[0].contains("the ROM backend"));
         // Equal packs are not enough: both wrong the same way still fails twice.
         let both_wrong = differences(
             (&wrong_bytes, &wrong_index),
@@ -589,19 +686,15 @@ fn missing_imported<V>(ids: &[&str], imported: &BTreeMap<String, V>) -> Vec<Stri
 }
 
 #[test]
-fn the_rom_backend_imports_only_the_title_song_so_no_other_song_is_claimed() {
+fn the_whole_audio_prefix_is_claimed() {
     assert!(is_claimed_complete("audio/voicegroup/title"));
     assert!(is_claimed_complete(
         "audio/sample/direct-sound/sc88pro_trumpet_60"
     ));
-    for id in ROM_IMPORTED_SONG_IDS {
-        assert!(
-            !is_claimed_complete(id),
-            "{id} is pinned by id, not by prefix"
-        );
+    assert!(is_claimed_complete("audio/cry/table"));
+    for id in PINNED_SONG_IDS {
+        assert!(is_claimed_complete(id), "{id} is under the audio prefix");
     }
-    assert!(!is_claimed_complete("audio/song/se_select"));
-    assert!(!is_claimed_complete("audio/song/mus_vs_wild"));
 }
 
 #[test]
@@ -667,9 +760,19 @@ fn the_rom_backend_matches_the_checkout_pack() {
         }
     }
 
-    // `audio/song/` is not a complete prefix, so the imported songs are
-    // pinned by id too (`ROM_IMPORTED_SONG_IDS`).
-    differences.extend(missing_imported(&ROM_IMPORTED_SONG_IDS, &imported));
+    // A song both backends drop together is still caught: the count and the
+    // pinned ids come from this file, not from either pack.
+    differences.extend(missing_imported(&PINNED_SONG_IDS, &imported));
+    let songs = imported
+        .keys()
+        .filter(|id| id.starts_with("audio/song/"))
+        .count();
+    if songs != CHECKPOINT_SONG_COUNT {
+        differences.push(format!(
+            "the ROM backend wrote {songs} songs, the checkpoint manifest selects \
+             {CHECKPOINT_SONG_COUNT}"
+        ));
+    }
 
     // `battle-interface/` is not a complete prefix, so the textbox, element,
     // battle-bar, frame, shadow, and ball-palette entries are pinned by id.
@@ -697,19 +800,9 @@ fn the_rom_backend_matches_the_checkout_pack() {
         (&checkout_bytes, &checkout),
     ));
 
-    // Pinned against strings read from the local checkout, so a record both
-    // backends drop or misencode together still fails.
-    let reference = reference_checkout();
-    differences.extend(trainer_defeat_speech_differences(
+    differences.extend(reference_table_differences(
         (&rom_bytes, &imported),
         (&checkout_bytes, &checkout),
-        &reference_trainer_defeat_speech_table(&reference),
-    ));
-
-    differences.extend(trainer_class_name_differences(
-        (&rom_bytes, &imported),
-        (&checkout_bytes, &checkout),
-        &reference_trainer_class_name_table(&reference),
     ));
 
     for difference in &differences {
@@ -913,6 +1006,12 @@ fn the_party_menu_handle_is_equal_from_the_rom_and_the_checkout() {
         assert_eq!(ours.palette.color_count, 16, "{name}");
         assert!(ours.palette.colors().eq(theirs.palette.colors()), "{name}");
     }
+    let (a, b) = (&ours.poke_ball_small, &theirs.poke_ball_small);
+    assert_eq!((a.width, a.height, a.bit_depth), (16, 96, 4));
+    assert_eq!(
+        (a.width, a.height, a.bit_depth, a.pixels),
+        (b.width, b.height, b.bit_depth, b.pixels)
+    );
     assert_eq!(ours.slots, theirs.slots);
     assert_eq!(ours.confirm_button, theirs.confirm_button);
     assert_eq!(ours.cancel_button, theirs.cancel_button);
@@ -990,6 +1089,173 @@ fn the_down_arrow_frames_are_equal_from_the_rom_and_the_checkout() {
                 "{name} frame {index}"
             );
         }
+    }
+}
+
+/// The door metatiles the typed accessor must resolve from both packs: the
+/// Littleroot house door, the Birch's Lab door, and the large multi-corridor
+/// door, with the sheet's size, the sound, size class and palette banks
+/// upstream's `sDoorAnimGraphicsTable` gives each (`src/field_door.c:175-176`,
+/// `:229-230`, `:273`, `:215`).
+/// A door metatile, its sheet's size, sound, size class and palette banks.
+type CheckpointDoor = (u16, (u32, u32), DoorSound, DoorSize, [u8; 8]);
+
+const CHECKPOINT_DOORS: [CheckpointDoor; 3] = [
+    (
+        0x248,
+        (16, 96),
+        DoorSound::Normal,
+        DoorSize::OneTile,
+        [10, 10, 6, 6, 6, 6, 6, 6],
+    ),
+    (
+        0x249,
+        (16, 96),
+        DoorSound::Normal,
+        DoorSize::OneTile,
+        [8; 8],
+    ),
+    (0x2AD, (32, 96), DoorSound::Sliding, DoorSize::Large, [7; 8]),
+];
+
+/// Every door metatile resolves through the typed accessor from both packs and
+/// is equal: the same sheet raster, sound, size class and palette banks. The
+/// three checkpoint doors are also pinned to upstream's literal values for
+/// each pack, so two packs that agree on a wrong record still fail. A metatile
+/// that is not a door is a typed miss from both.
+#[test]
+#[ignore = "needs $POKEEMERALD_ROM and a `cargo xtask extract` pack"]
+fn the_door_animations_are_equal_from_the_rom_and_the_checkout() {
+    let Some(rom_path) = rom_path() else {
+        eprintln!("skipped: set {ROM_ENV} to a Pokemon Emerald (US) rev 0 ROM to run this");
+        return;
+    };
+    let checkout_path = checkout_pack_path();
+    if !checkout_path.is_file() {
+        eprintln!(
+            "skipped: no pack at {}; run `cargo xtask extract` first",
+            checkout_path.display()
+        );
+        return;
+    }
+    let rom_bytes = rom_import::import_to_bytes(&rom_path)
+        .unwrap_or_else(|err| panic!("importing the ROM failed: {err}"));
+    let imported_path = std::env::temp_dir().join(format!(
+        "pokeemerald-rs-equivalence-door-animation-{}.pack",
+        std::process::id()
+    ));
+    std::fs::write(&imported_path, rom_bytes).expect("write the imported pack");
+
+    let imported = AssetPack::load(&imported_path).expect("the imported pack loads");
+    let checkout = AssetPack::load(&checkout_path).expect("the checkout pack loads");
+    let _ = std::fs::remove_file(imported_path);
+
+    for (metatile, dimensions, sound, size, banks) in CHECKPOINT_DOORS {
+        for (name, pack) in [("imported", &imported), ("checkout", &checkout)] {
+            let door = pack
+                .door_animation(metatile)
+                .unwrap_or_else(|err| panic!("the {name} door {metatile:#x}: {err}"))
+                .unwrap_or_else(|| panic!("the {name} pack has no door {metatile:#x}"));
+            assert_eq!(
+                (door.sheet.width, door.sheet.height),
+                dimensions,
+                "{name} {metatile:#x}"
+            );
+            assert_eq!(door.sheet.bit_depth, 4, "{name} {metatile:#x}");
+            assert!(
+                door.sheet.pixels.iter().any(|&pixel| pixel != 0),
+                "{name} {metatile:#x} is blank"
+            );
+            assert_eq!(
+                (door.sound, door.size, door.palette_slots),
+                (sound, size, banks),
+                "{name} {metatile:#x}"
+            );
+        }
+    }
+
+    // Every row of the table, not only the checkpoints.
+    let mut doors = 0;
+    for metatile in 0..=u16::MAX {
+        let from_rom = imported
+            .door_animation(metatile)
+            .unwrap_or_else(|err| panic!("the imported door {metatile:#x}: {err}"));
+        let from_checkout = checkout
+            .door_animation(metatile)
+            .unwrap_or_else(|err| panic!("the checkout door {metatile:#x}: {err}"));
+        match (from_rom, from_checkout) {
+            (None, None) => {}
+            (Some(from_rom), Some(from_checkout)) => {
+                doors += 1;
+                assert_eq!(
+                    (from_rom.sound, from_rom.size, from_rom.palette_slots),
+                    (
+                        from_checkout.sound,
+                        from_checkout.size,
+                        from_checkout.palette_slots
+                    ),
+                    "{metatile:#x}"
+                );
+                assert_eq!(
+                    (from_rom.sheet.width, from_rom.sheet.height),
+                    (from_checkout.sheet.width, from_checkout.sheet.height),
+                    "{metatile:#x}"
+                );
+                assert_eq!(
+                    from_rom.sheet.pixels, from_checkout.sheet.pixels,
+                    "{metatile:#x}"
+                );
+            }
+            (rom_door, checkout_door) => panic!(
+                "door {metatile:#x}: the imported pack has {}, the checkout pack has {}",
+                rom_door.is_some(),
+                checkout_door.is_some()
+            ),
+        }
+    }
+    assert_eq!(doors, 53, "the table holds 53 doors");
+}
+
+/// The profile's door roots are the pinned table: 53 rows over 51 sheets, with
+/// the checkpoint doors' rows and the one large sheet's block packing. Literal,
+/// so a row dropped from the generator and the manifest together still fails.
+#[test]
+fn the_door_animation_profile_roots_are_pinned() {
+    let roots = &rom_import::EMERALD_US_REV0.roots.door_animation;
+    assert_eq!(roots.rows.len(), 53);
+    assert_eq!(roots.images.len(), 51);
+    let sheets: BTreeSet<_> = roots.rows.iter().map(|row| row.sheet).collect();
+    assert_eq!(sheets.len(), 51);
+    for image in roots.images {
+        let stem = image.id.strip_prefix("door-animation/image/").unwrap();
+        assert!(sheets.contains(stem), "{}", image.id);
+        let block = (image.metatile_width, image.metatile_height);
+        let expected = if stem == "battle_tower_multi_corridor" {
+            ((2, 4), 32)
+        } else {
+            ((1, 1), 16)
+        };
+        assert_eq!((block, image.width), expected, "{}", image.id);
+        assert_eq!(
+            (image.encoding, image.rom_bit_depth, image.pack_bit_depth),
+            (rom_import::Encoding::Raw, 4, 4),
+            "{}",
+            image.id
+        );
+    }
+    let sheet_of = |metatile: u16| {
+        roots
+            .rows
+            .iter()
+            .find(|row| row.metatile == metatile)
+            .map(|row| row.sheet)
+    };
+    assert_eq!(sheet_of(0x248), Some("littleroot"));
+    assert_eq!(sheet_of(0x249), Some("birchs_lab"));
+    assert_eq!(sheet_of(0x2AD), Some("battle_tower_multi_corridor"));
+    // The three Battle Tent doors share one sheet.
+    for metatile in [0x393, 0x3D4, 0x36C] {
+        assert_eq!(sheet_of(metatile), Some("battle_tent"), "{metatile:#x}");
     }
 }
 
@@ -1245,7 +1511,7 @@ fn the_naming_screen_profile_roots_are_the_manifest_ids() {
     assert_eq!(profiled, expected);
 }
 
-/// The profile's party-menu roots are exactly the 14 pinned ids, with the
+/// The profile's party-menu roots are exactly the 15 pinned ids, with the
 /// encodings and shapes upstream stores, so the complete `party-menu/` prefix
 /// cannot pass by both backends dropping the same entry.
 #[test]
@@ -1279,6 +1545,10 @@ fn the_party_menu_profile_roots_are_the_pinned_ids() {
     assert_eq!(image("party-menu/image/bg"), (Lz77, 8, 62 * 8, 62, 4, 4));
     assert_eq!(image("party-menu/image/pokeball"), (Lz77, 32, 64, 32, 4, 4));
     assert_eq!(image("party-menu/image/hold_icons"), (Raw, 8, 16, 2, 4, 4));
+    assert_eq!(
+        image("party-menu/image/pokeball_small"),
+        (Lz77, 16, 96, 24, 4, 4)
+    );
     let palette = |id: &str| {
         let root = roots.palettes.iter().find(|root| root.id == id).unwrap();
         (root.encoding, root.color_count)
@@ -1422,6 +1692,32 @@ fn field_message_differences(
             ));
         }
     }
+    differences
+}
+
+/// The text-table payloads of both backends against strings read from the
+/// local checkout, so a record both backends drop or misencode together still
+/// fails.
+fn reference_table_differences(
+    imported: (&[u8], &BTreeMap<String, DirectoryEntry>),
+    checkout: (&[u8], &BTreeMap<String, DirectoryEntry>),
+) -> Vec<String> {
+    let reference = reference_checkout();
+    let mut differences = trainer_defeat_speech_differences(
+        imported,
+        checkout,
+        &reference_trainer_defeat_speech_table(&reference),
+    );
+    differences.extend(sight_trainer_intro_speech_differences(
+        imported,
+        checkout,
+        &reference_sight_trainer_intro_table(&reference),
+    ));
+    differences.extend(trainer_class_name_differences(
+        imported,
+        checkout,
+        &reference_trainer_class_name_table(&reference),
+    ));
     differences
 }
 
@@ -1602,6 +1898,64 @@ fn record_table(magic: [u8; 4], streams: &[Vec<u8>]) -> Vec<u8> {
     table
 }
 
+/// The first operand after the trainer of `script`'s first command, which
+/// must be a `trainerbattle_single` or `trainerbattle_double`: its intro text.
+fn reference_intro_label(scripts: &str, script: &str) -> Result<String, String> {
+    let mut lines = scripts.lines();
+    if !lines.any(|line| line.trim_end() == format!("{script}::")) {
+        return Err(format!("`{script}` is defined in no source"));
+    }
+    let command = lines
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .ok_or_else(|| format!("`{script}` has no command"))?;
+    let operands = ["trainerbattle_single ", "trainerbattle_double "]
+        .iter()
+        .find_map(|name| command.strip_prefix(name))
+        .ok_or_else(|| format!("`{script}` does not start with a trainerbattle command"))?;
+    operands
+        .split(',')
+        .nth(1)
+        .map(|label| label.trim().to_owned())
+        .filter(|label| !label.is_empty())
+        .ok_or_else(|| format!("`{script}` names no intro text"))
+}
+
+/// A `STIS` payload: header, then one `key_len`, key, `byte_len`, `bytes`
+/// record per stream in [`SIGHT_TRAINER_SCRIPTS`] order; built here so a
+/// shared encoder cannot vouch for itself.
+fn keyed_record_table(streams: &[Vec<u8>]) -> Vec<u8> {
+    let mut table = b"STIS".to_vec();
+    table.extend_from_slice(&1u16.to_le_bytes());
+    let count = u16::try_from(streams.len()).expect("a u16 record count");
+    table.extend_from_slice(&count.to_le_bytes());
+    for (script, stream) in SIGHT_TRAINER_SCRIPTS.iter().zip(streams) {
+        let key_len = u16::try_from(script.len()).expect("a u16 key length");
+        table.extend_from_slice(&key_len.to_le_bytes());
+        table.extend_from_slice(script.as_bytes());
+        let len = u32::try_from(stream.len()).expect("a stream fits in u32");
+        table.extend_from_slice(&len.to_le_bytes());
+        table.extend_from_slice(stream);
+    }
+    table
+}
+
+/// The `sight-trainer-intro-speech/table` payload derived from the local
+/// checkout: each script's own `trainerbattle` intro operand, through the
+/// trainer text, spelled by hand.
+fn reference_sight_trainer_intro_table(checkout: &Path) -> Result<Vec<u8>, String> {
+    let scripts = read_reference(checkout, "data/maps/Route103/scripts.inc")?;
+    let trainers = read_reference(checkout, "data/text/trainers.inc")?;
+    let streams = SIGHT_TRAINER_SCRIPTS
+        .iter()
+        .map(|script| {
+            let label = reference_intro_label(&scripts, script)?;
+            reference_speech(&[trainers.as_str()], &label)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(keyed_record_table(&streams))
+}
+
 /// The `trainer-class-name/table` payload derived from the local checkout.
 fn reference_trainer_class_name_table(checkout: &Path) -> Result<Vec<u8>, String> {
     let constants = read_reference(checkout, "include/constants/trainers.h")?;
@@ -1686,6 +2040,24 @@ fn speech_structure(payload: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// Invariants of the intro payload that carry no game text: it decodes, and
+/// the nine scripts hold nine different strings, Amy's and Liv's included.
+fn sight_trainer_intro_structure(payload: &[u8]) -> Result<(), String> {
+    let table = SightTrainerIntroSpeechTable::decode(payload).map_err(|err| err.to_string())?;
+    let speeches: BTreeSet<&[u8]> = SIGHT_TRAINER_SCRIPTS
+        .iter()
+        .map(|script| {
+            table
+                .speech(script)
+                .ok_or(format!("{script} has no speech"))
+        })
+        .collect::<Result<_, _>>()?;
+    if speeches.len() != SIGHT_TRAINER_SCRIPTS.len() {
+        return Err("the nine intro speeches are not nine different strings".to_owned());
+    }
+    Ok(())
+}
+
 /// Each backend's `id` payload checked against `reference`, derived from the
 /// local checkout, and against `structure`: named by id and bytes so a
 /// record both backends drop, merge, reorder, or misencode together still
@@ -1751,6 +2123,20 @@ fn trainer_defeat_speech_differences(
         checkout,
         reference,
         speech_structure,
+    )
+}
+
+fn sight_trainer_intro_speech_differences(
+    imported: (&[u8], &BTreeMap<String, DirectoryEntry>),
+    checkout: (&[u8], &BTreeMap<String, DirectoryEntry>),
+    reference: &Result<Vec<u8>, String>,
+) -> Vec<String> {
+    reference_differences(
+        SIGHT_TRAINER_INTRO_SPEECH_PACK_ID,
+        imported,
+        checkout,
+        reference,
+        sight_trainer_intro_structure,
     )
 }
 
