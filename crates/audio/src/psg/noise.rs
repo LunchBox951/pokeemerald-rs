@@ -337,6 +337,34 @@ mod tests {
         })
     }
 
+    const LATCH_WAIT_BUDGET: usize = 1000;
+
+    /// Clocks `noise` at `volume` until `reached` holds, failing with `what`
+    /// once the budget is spent so a stuck latch cannot hang the test.
+    fn clock_until(
+        noise: &mut NoiseChannel,
+        volume: u8,
+        what: &str,
+        reached: impl Fn(&NoiseChannel) -> bool,
+    ) {
+        for _ in 0..LATCH_WAIT_BUDGET {
+            if reached(noise) {
+                return;
+            }
+            noise.clock_sample(volume);
+        }
+        assert!(
+            reached(noise),
+            "{what} did not occur within {LATCH_WAIT_BUDGET} samples"
+        );
+    }
+
+    fn raise_latch(noise: &mut NoiseChannel, volume: u8) {
+        clock_until(noise, volume, "the latch rising above zero", |n| {
+            n.level() != 0
+        });
+    }
+
     #[test]
     fn noise_retunes_preserve_elapsed_time_and_the_next_clock() {
         // `mgba/src/gb/audio.c:354-358,602-607,630-644`: `lastEvent` survives
@@ -468,9 +496,7 @@ mod tests {
         for byte in [0, NoiseControl::WIDTH_BIT] {
             let mut noise = NoiseChannel::from_control_byte(byte);
             assert_eq!(noise.level(), 0, "construction latches low");
-            while noise.level() == 0 {
-                noise.clock_sample(11);
-            }
+            raise_latch(&mut noise, 11);
             assert_eq!(noise.level(), 11);
         }
     }
@@ -478,9 +504,7 @@ mod tests {
     #[test]
     fn a_disabled_channel_holds_its_latch_without_clocking() {
         let mut noise = NoiseChannel::from_control_byte(0);
-        while noise.level() == 0 {
-            noise.clock_sample(9);
-        }
+        raise_latch(&mut noise, 9);
         noise.retrigger();
         noise.set_clocking(false);
         for _ in 0..10_000 {
@@ -489,15 +513,21 @@ mod tests {
         assert_eq!(noise.lfsr(), 0);
         noise.set_clocking(true);
         noise.retrigger();
-        while noise.clock_sample(0) != 0 {}
+        let mut samples = 0;
+        while noise.clock_sample(0) != 0 {
+            samples += 1;
+            assert!(
+                samples < LATCH_WAIT_BUDGET,
+                "the latch falling to zero on a zero-volume clock did not occur \
+                 within {LATCH_WAIT_BUDGET} samples"
+            );
+        }
     }
 
     #[test]
     fn a_trigger_and_a_volume_change_leave_the_resolved_latch_alone() {
         let mut noise = NoiseChannel::from_control_byte(0);
-        while noise.level() == 0 {
-            noise.clock_sample(9);
-        }
+        raise_latch(&mut noise, 9);
         noise.retrigger();
         assert_eq!(noise.level(), 9);
         let mut successor = NoiseChannel::from_control_byte(0x25);
@@ -509,9 +539,7 @@ mod tests {
     #[test]
     fn a_zero_volume_clock_settles_the_latch_and_a_step_cannot_raise_it() {
         let mut noise = NoiseChannel::from_control_byte(0);
-        while noise.level() == 0 {
-            noise.clock_sample(9);
-        }
+        raise_latch(&mut noise, 9);
         noise.apply_envelope_step(7);
         assert_eq!(noise.level(), 7, "a raised latch follows the step");
         noise.retrigger();
@@ -527,12 +555,10 @@ mod tests {
     #[test]
     fn an_envelope_step_recentres_a_low_latch_at_the_stepped_volume() {
         let mut noise = NoiseChannel::from_control_byte(0);
-        while noise.level() == 0 {
-            noise.clock_sample(9);
-        }
-        while noise.level() != 0 {
-            noise.clock_sample(9);
-        }
+        raise_latch(&mut noise, 9);
+        clock_until(&mut noise, 9, "the latch falling back to zero", |n| {
+            n.level() == 0
+        });
         assert_eq!(noise.centred_level(), -9, "sanity: low at volume 9");
         noise.apply_envelope_step(5);
         assert_eq!(noise.level(), 0, "the level stays zero");
@@ -545,8 +571,15 @@ mod tests {
             for latch in [-1i8, 1] {
                 let mut noise = NoiseChannel::from_control_byte(byte);
                 noise.period = TICKS_PER_SAMPLE * 4 / 3;
+                let mut samples = 0;
                 while noise.lfsr() == 0 || noise.output != latch || noise.elapsed == 0 {
                     noise.sample();
+                    samples += 1;
+                    assert!(
+                        samples < LATCH_WAIT_BUDGET,
+                        "output latch {latch} with a clocked LFSR did not occur \
+                         within {LATCH_WAIT_BUDGET} samples"
+                    );
                 }
                 let (width, period) = (noise.width, noise.period);
                 noise.retrigger();
