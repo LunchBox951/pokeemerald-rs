@@ -815,7 +815,83 @@ fn a_winning_full_slot_is_copied_from_its_own_slot_when_its_counter_names_the_ot
     let outcome = store.load();
     assert_eq!(outcome.status, SaveStatus::Ok);
     assert_eq!(outcome.block1.money, newer.money);
-    assert_eq!(store.save_counter(), 5);
+    assert_eq!(
+        store.save_counter(),
+        6,
+        "one generation past the full slot's 5, so the next save lands in slot 1"
+    );
+}
+
+/// Full slot 0 at generation 5 beside legacy generation 3: the full slot
+/// wins, but generation 5's parity names slot 0 as the next write target. The
+/// save after the load must go to slot 1 and leave the only full copy alone.
+#[test]
+fn a_save_after_an_opposite_parity_win_leaves_the_only_full_copy() {
+    let (older, newer) = distinct_progress();
+    let block2 = sample_block2();
+    let storage = vec![0xAB; PKMN_STORAGE_PAYLOAD_LEN];
+
+    let mut store = SaveStore::new();
+    write_full_slot(&mut store, 0, &newer, &block2, &storage, 5);
+    write_legacy_slot_rotated(&mut store, 1, &older, &block2, 3, 1);
+
+    let outcome = store.load();
+    assert_eq!(outcome.block1.money, newer.money);
+
+    let saved = SaveBlock1 {
+        money: 333,
+        ..newer
+    };
+    store.save(&saved, &outcome.block2);
+
+    let kept = store.scan_slot(0);
+    assert_eq!(
+        (kept.integrity, kept.legacy, kept.counter),
+        (SlotIntegrity::Ok, false, 5),
+        "slot 0 must keep its generation-5 copy"
+    );
+    let written = store.scan_slot(1);
+    assert_eq!(
+        (written.integrity, written.legacy),
+        (SlotIntegrity::Ok, false)
+    );
+    assert!(second_counter_is_newer(kept.counter, written.counter));
+    assert_eq!(store.load().block1.money, saved.money);
+}
+
+/// With no strict majority the last footer is the full slot's counter. Seven
+/// footers read 7 and seven read 6, so the winning slot 0 carries an odd
+/// counter; the next save must still go to slot 1.
+#[test]
+fn a_save_after_a_no_majority_odd_footer_win_leaves_the_only_full_copy() {
+    let (older, newer) = distinct_progress();
+    let block2 = sample_block2();
+    let storage = vec![0xAB; PKMN_STORAGE_PAYLOAD_LEN];
+
+    let mut store = SaveStore::new();
+    write_full_slot(&mut store, 0, &newer, &block2, &storage, 6);
+    for position in NUM_SECTORS_PER_SLOT / 2..NUM_SECTORS_PER_SLOT {
+        flip_footer_counter_bits(&mut store, 0, position, 0x01);
+    }
+    write_legacy_slot_rotated(&mut store, 1, &older, &block2, 3, 1);
+    let before = store.scan_slot(0);
+    assert_eq!((before.counter, before.majority_counter), (7, None));
+
+    let outcome = store.load();
+    assert_eq!(outcome.block1.money, newer.money);
+
+    let saved = SaveBlock1 {
+        money: 333,
+        ..newer
+    };
+    store.save(&saved, &outcome.block2);
+    let after = store.scan_slot(0);
+    assert_eq!(
+        (after.integrity, after.counter, after.majority_counter),
+        (before.integrity, 7, None),
+        "slot 0 must be left untouched"
+    );
+    assert_eq!(store.load().block1.money, saved.money);
 }
 
 /// A damaged last footer that keeps the full slot's parity but reads newer

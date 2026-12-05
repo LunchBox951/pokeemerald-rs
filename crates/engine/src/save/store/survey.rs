@@ -500,11 +500,19 @@ fn resolve_both_ok(slot0: &SlotScan, slot1: &SlotScan) -> Resolution {
         // Upstream adopts the last valid sector's counter, which a damaged
         // footer can give the other slot's parity; the next save would then
         // overwrite this slot, so the majority generation stands in for it.
-        let counter = if physical_slot_for_counter(full.counter) == full_index {
+        let mut counter = if physical_slot_for_counter(full.counter) == full_index {
             full.counter
         } else {
             full_generation
         };
+        // The next save writes `counter + 1` into that counter's other
+        // parity slot. A full slot numbered against its own parity (an
+        // opposite-parity majority, or no majority and an odd last footer)
+        // would be that target, and it is the only full copy of the loaded
+        // progress; one generation on, the next save goes to the other slot.
+        if physical_slot_for_counter(counter) != full_index {
+            counter = counter.wrapping_add(1);
+        }
         Resolution {
             status: SaveStatus::Ok,
             counter,
