@@ -30406,6 +30406,26 @@
       "status": "pending"
     },
     "src/battle_tent.c": {
+      "artifacts": {
+        "sFallarborTentRewards": {
+          "reason": "src/battle_tent.c:86 sFallarborTentRewards, transcribed as the Fallarbor tent's reward pool of ItemId values behind tent_rewards/tent_reward, which refuse an index not below the pool length. Pinned by literal item ids and length in unit tests, and re-parsed from the reference checkout by an ignored test. Data only: the random draw, the stored prize, challenge state and award delivery are NOT modelled.",
+          "rust_target": "crates/assets/src/battle_tent_rewards.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sSlateportTentRewards": {
+          "reason": "src/battle_tent.c:102 sSlateportTentRewards, transcribed as the Slateport tent's reward pool of ItemId values behind tent_rewards/tent_reward, which refuse an index not below the pool length. Pinned by literal item ids and length in unit tests, and re-parsed from the reference checkout by an ignored test. Data only: the random draw, the stored prize, challenge state and award delivery are NOT modelled.",
+          "rust_target": "crates/assets/src/battle_tent_rewards.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sVerdanturfTentRewards": {
+          "reason": "src/battle_tent.c:73 sVerdanturfTentRewards, transcribed as the Verdanturf tent's reward pool of ItemId values behind tent_rewards/tent_reward, which refuse an index not below the pool length. Pinned by literal item ids and length in unit tests, and re-parsed from the reference checkout by an ignored test. Data only: the random draw, the stored prize, challenge state and award delivery are NOT modelled.",
+          "rust_target": "crates/assets/src/battle_tent_rewards.rs",
+          "spec": "S-4",
+          "status": "ported"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
@@ -35854,6 +35874,14 @@
       "status": "pending"
     },
     "src/roamer.c": {
+      "artifacts": {
+        "sRoamerLocations": {
+          "reason": "sRoamerLocations (src/roamer.c:35-58): twenty location sets of six u8 entries, entry 0 the set's own map and entries 1-5 the candidate destinations in upstream order, then one all-empty terminal row (src/roamer.c:57) that NUM_LOCATION_SETS (src/roamer.c:61) excludes. Transcribed to typed MapId values with empty slots kept in place as None (MAP_UNDEFINED, never compacted), a checked set accessor and a checked candidate-slot lookup that refuse out-of-range indices including the terminal row. Data only: roamer state, Random() draws, the rejection loops in RoamerMoveToOtherLocationSet and RoamerMove, the location history, and roamer encounters are not ported; src/roamer.c stays pending.",
+          "rust_target": "crates/assets/src/roamer_locations.rs",
+          "spec": "S-4",
+          "status": "ported"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
