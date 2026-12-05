@@ -250,8 +250,9 @@ enum ScoreableEffect {
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
     /// `AI_CheckViability` and `AI_SetupFirstTurn` branches are not ported,
     /// except that Defense Curl has no viability branch, Evasion-down has
-    /// `AI_CV_EvasionDown`, Accuracy-down has `AI_CV_AccuracyDown` and the
-    /// Speed raises have `AI_CV_SpeedUp`.
+    /// `AI_CV_EvasionDown`, Accuracy-down has `AI_CV_AccuracyDown`, the
+    /// Speed raises have `AI_CV_SpeedUp` and Special Defense Down 2 has
+    /// `AI_CV_SpDefDown`.
     StatLabel(MoveEffect, StatChangeEffect),
 }
 
@@ -313,6 +314,7 @@ impl ScoreableEffect {
                             | MoveEffect::EVASION_DOWN_2
                             | MoveEffect::ACCURACY_DOWN
                             | MoveEffect::ACCURACY_DOWN_2
+                            | MoveEffect::SPECIAL_DEFENSE_DOWN_2
                     ) || SPEED_RAISE_EFFECTS.contains(&effect)
                         || !flags.contains(AiFlags::CHECK_VIABILITY))
             }
@@ -1160,6 +1162,9 @@ fn score_viability(
         ScoreableEffect::StatLabel(effect, _) if SPEED_RAISE_EFFECTS.contains(&effect) => {
             score_speed_up_viability(scores, slot, user, target, rng);
         }
+        ScoreableEffect::StatLabel(MoveEffect::SPECIAL_DEFENSE_DOWN_2, _) => {
+            score_sp_def_drop_viability(scores, slot, user, target, rng);
+        }
         // Defense Curl is absent from `AI_CheckViability`'s dispatch
         // (`data/battle_ai_scripts.s:652-776`); every other remaining label is unported.
         ScoreableEffect::StatLabel(effect, _) if effect == MoveEffect::DEFENSE_CURL => {}
@@ -1461,6 +1466,19 @@ fn score_defense_drop_viability(
     score_stage_guarded_drop_viability(scores, slot, user, target, target.stages().defense, rng);
 }
 
+/// `AI_CV_SpDefDown` (`data/battle_ai_scripts.s:1186`-`:1196`, dispatched at
+/// `:699` for Fake Tears and Metal Sound): `AI_CV_DefenseDown`'s body over the
+/// target's Special Defense stage.
+fn score_sp_def_drop_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    score_stage_guarded_drop_viability(scores, slot, user, target, target.stages().sp_defense, rng);
+}
+
 /// `AI_CV_EvasionDown` (`data/battle_ai_scripts.s:1235`-`:1245`).
 fn score_evasion_drop_viability(
     scores: &mut MoveScores,
@@ -1520,8 +1538,9 @@ fn score_accuracy_drop_viability(
     }
 }
 
-/// The branch `AI_CV_DefenseDown` and `AI_CV_EvasionDown` share
-/// (`data/battle_ai_scripts.s:1124`-`:1134`, `:1235`-`:1245`).
+/// The branch `AI_CV_DefenseDown`, `AI_CV_SpDefDown` and `AI_CV_EvasionDown`
+/// share (`data/battle_ai_scripts.s:1124`-`:1134`, `:1186`-`:1196`,
+/// `:1235`-`:1245`).
 fn score_stage_guarded_drop_viability(
     scores: &mut MoveScores,
     slot: usize,
@@ -2835,6 +2854,8 @@ mod paralyze_viability_tests;
 mod prologue_tests;
 #[cfg(test)]
 mod quick_attack_tests;
+#[cfg(test)]
+mod sp_def_down_viability_tests;
 #[cfg(test)]
 mod speed_drop_viability_tests;
 #[cfg(test)]
