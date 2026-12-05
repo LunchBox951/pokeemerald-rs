@@ -97,11 +97,25 @@ pub enum ExtractError {
         /// Missing layout ID.
         &'static str,
     ),
-    /// A layout's `map.bin` is shorter than its declared cell grid.
+    /// A layout's `layouts.json` dimensions differ from the committed runtime
+    /// dimensions in `assets`, so its grid would be read with the wrong shape.
+    LayoutDimensionsMismatch {
+        /// Layout ID.
+        layout_id: &'static str,
+        /// Canonical runtime width in metatiles.
+        expected_width: u16,
+        /// Canonical runtime height in metatiles.
+        expected_height: u16,
+        /// Width the upstream manifest declares.
+        actual_width: u32,
+        /// Height the upstream manifest declares.
+        actual_height: u32,
+    },
+    /// A layout's `map.bin` is shorter than the canonical runtime cell grid.
     LayoutGridTooShort {
         /// Layout ID.
         layout_id: &'static str,
-        /// Minimum byte length for the declared dimensions.
+        /// Minimum byte length for the canonical dimensions.
         expected: usize,
         /// Actual byte length.
         actual: usize,
@@ -506,6 +520,16 @@ impl fmt::Display for ExtractError {
                 f,
                 "`{}` has no entry for layout id `{id}`",
                 path.display()
+            ),
+            Self::LayoutDimensionsMismatch {
+                layout_id,
+                expected_width,
+                expected_height,
+                actual_width,
+                actual_height,
+            } => write!(
+                f,
+                "layout `{layout_id}`: layouts.json declares {actual_width}x{actual_height} metatiles but the runtime layout table declares {expected_width}x{expected_height}"
             ),
             Self::LayoutGridTooShort {
                 layout_id,

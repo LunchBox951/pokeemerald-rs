@@ -3090,7 +3090,7 @@
     "data/layouts/layouts.json": {
       "category": "data.layout",
       "kind": "file",
-      "reason": "gMapLayouts (441 entries) transcribed to a typed LayoutTable in crates/assets/src/map_layouts.rs: dimensions, primary/secondary tileset refs, plus the MetatileCell/LayoutGrid/BorderGrid decode layer over caller-supplied bytes. Per Discussion #71 policy A, the map.bin/border.bin grid/border binary content is never committed here; it is delivered at runtime by the local, gitignored asset pack produced by cargo xtask extract (issue #81, not yet implemented). Pinned by upstream-tie tests (Littleroot Town / Petalburg City dimensions) plus structural checks (table size, unique ids) and synthetic-byte decode/round-trip/error-path tests for the grid and border views.",
+      "reason": "gMapLayouts (441 entries) transcribed to a typed LayoutTable in crates/assets/src/map_layouts.rs: dimensions, primary/secondary tileset refs, plus the MetatileCell/LayoutGrid/BorderGrid decode layer over caller-supplied bytes. Per Discussion #71 policy A, the map.bin/border.bin grid/border binary content is never committed here; it is delivered at runtime by the local, gitignored asset pack produced by cargo xtask extract, which refuses a bundled layout whose layouts.json width or height differs from this committed table and requires its grid bytes to cover every committed cell (trailing padding is kept). Pinned by upstream-tie tests (Littleroot Town / Petalburg City dimensions) plus structural checks (table size, unique ids) and synthetic-byte decode/round-trip/error-path tests for the grid and border views.",
       "rust_target": "crates/assets/src/map_layouts.rs",
       "spec": "S-4",
       "status": "ported"
