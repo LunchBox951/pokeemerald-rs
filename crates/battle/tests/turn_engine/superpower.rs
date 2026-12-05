@@ -121,11 +121,14 @@ fn position(events: &[BattleEvent], wanted: impl Fn(&BattleEvent) -> bool) -> us
     events.iter().position(wanted).unwrap()
 }
 
+/// Starting stages, final stages and the ordered `UserStatFell` events.
+type FloorCase = ((i8, i8), (i8, i8), &'static [(ChangedStat, i8)]);
+
 /// `(before, after, events)`: Attack's event always precedes Defense's, and a
 /// stat at the floor reports nothing while its sibling still falls.
 #[test]
 fn the_ordered_drops_land_independently_for_every_floor_case() {
-    let cases: [((i8, i8), (i8, i8), &[(ChangedStat, i8)]); 9] = [
+    let cases: [FloorCase; 9] = [
         (
             (0, 0),
             (-1, -1),
