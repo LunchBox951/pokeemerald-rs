@@ -6156,6 +6156,15 @@
     },
     "data/maps/LittlerootTown_BrendansHouse_1F": {
       "artifacts": {
+        "LittlerootTown_BrendansHouse_1F_ScriptsRemainder": {
+          "status": "pending"
+        },
+        "PlayersHouse_1F_Text_IsntItNiceInHere": {
+          "reason": "data/maps/LittlerootTown_BrendansHouse_1F/scripts.inc:286-288, label PlayersHouse_1F_Text_IsntItNiceInHere: the checkout extractor (crates/xtask/src/extract/mom_fresh_save_message.rs) maps the .string directives through the checkout charmap into `mom-fresh-save-message/table`, and AssetPack::mom_fresh_save_message validates the exact label and the full EOS-terminated token stream, keeping the player placeholder as a token. This artifact covers that one message only: the ROM importer, runtime consumption, Mom's other story branches and the rest of the map scripts are not covered and stay in the scripts remainder.",
+          "rust_target": "crates/assets/src/pack/mom_fresh_save_message.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
         "header": {
           "reason": "map.json header fields (id, layout, music id, region_map_section, requires_flash, weather, map_type, allow_cycling/escaping/running, show_map_name, battle_scene) and connections, and the mapScripts table reference (a typed MapScriptTableRef; a shared_scripts_map map names the owner's table), transcribed to a typed MapHeader in crates/assets/src/map_headers.rs. object_events/warp_events/coord_events/bg_events (and shared_events_map) are the parent entry's own coverage, transcribed to a typed MapEvents entry in crates/assets/src/map_events.rs, so the file and this 'header' artifact are both ported.",
           "rust_target": "crates/assets/src/map_headers.rs",
@@ -33536,6 +33545,12 @@
           "spec": "S-5",
           "status": "stubbed"
         },
+        "TryUpdateRusturfTunnelState": {
+          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
+          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "UsedPokemonCenterWarp": {
           "reason": "Rewritten as used_pokemon_center_warp (field_specials.c:2008-2043): a pure predicate over the last-used warp's map id against upstream's 18-member Pokemon Center, Pokemon League and Union Room set; the list terminator is not a member. The caller must supply the map of gLastUsedWarp; this slice records no warp, heals nothing and reads no save state.",
           "rust_target": "crates/engine/src/overworld/last_warp.rs",
@@ -33553,12 +33568,6 @@
           "rust_target": "crates/assets/src/petalburg_gym_door_frames.rs",
           "spec": "S-4",
           "status": "ported"
-        },
-        "TryUpdateRusturfTunnelState": {
-          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
-          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
-          "spec": "S-5",
-          "status": "rewritten"
         }
       },
       "category": "code.source",
@@ -34108,12 +34117,6 @@
     },
     "src/lottery_corner.c": {
       "artifacts": {
-        "sLotteryPrizes": {
-          "reason": "src/lottery_corner.c:14-20 sLotteryPrizes, read at :106 as sLotteryPrizes[tier - 1] where the tier in gSpecialVar_0x8004 is the best matching-digit count minus one (:72, :96; two to five matching digits give tiers 1 to 4), transcribed as the four prize ItemId values in order (PP Up, Exp. Share, Max Revive, Master Ball) behind lottery_prize, which takes a tier 1 to 4 and refuses tier 0 and any tier above 4 instead of clamping. Pinned by unit tests. Data only: the digit matching, ticket draw, party and box scan and script binding of src/lottery_corner.c stay pending with the parent file.",
-          "rust_target": "crates/assets/src/lottery_prizes.rs",
-          "spec": "S-4",
-          "status": "ported"
-        },
         "GetLotteryNumber": {
           "reason": "lottery_corner.c:154-160. lottery_corner::get_lottery_number: joins VAR_POKELOT_RND2 (0x404C, vars.h:96) as the high word and VAR_POKELOT_RND1 (0x404B, vars.h:95) as the low word into a u32 through EventData::var_get; round-trips every value SetLotteryNumber stores. The 16-bit truncating caller and script binding are not modelled.",
           "rust_target": "crates/engine/src/overworld/lottery_corner.rs",
@@ -34131,6 +34134,12 @@
           "rust_target": "crates/engine/src/overworld/lottery_corner.rs",
           "spec": "S-5",
           "status": "rewritten"
+        },
+        "sLotteryPrizes": {
+          "reason": "src/lottery_corner.c:14-20 sLotteryPrizes, read at :106 as sLotteryPrizes[tier - 1] where the tier in gSpecialVar_0x8004 is the best matching-digit count minus one (:72, :96; two to five matching digits give tiers 1 to 4), transcribed as the four prize ItemId values in order (PP Up, Exp. Share, Max Revive, Master Ball) behind lottery_prize, which takes a tier 1 to 4 and refuses tier 0 and any tier above 4 instead of clamping. Pinned by unit tests. Data only: the digit matching, ticket draw, party and box scan and script binding of src/lottery_corner.c stay pending with the parent file.",
+          "rust_target": "crates/assets/src/lottery_prizes.rs",
+          "spec": "S-4",
+          "status": "ported"
         }
       },
       "category": "code.source",

@@ -14,6 +14,7 @@ mod event_scripts;
 mod evolution_scene;
 mod field_message;
 mod layout;
+mod mom_fresh_save_message;
 mod naming_screen;
 mod opening_scene;
 mod party_menu;
