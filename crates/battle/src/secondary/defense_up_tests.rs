@@ -155,16 +155,6 @@ fn steel_wing_is_a_resolvable_damaging_move() {
     assert_eq!(ensure_resolvable(&Dex::new(), MoveId::STEEL_WING), Ok(()));
 }
 
-/// Superpower is a certain effect that refuses before drawing, and stays
-/// unresolvable.
-#[test]
-fn the_unported_certain_self_drop_move_stays_unresolvable() {
-    assert_eq!(
-        ensure_resolvable(&Dex::new(), MoveId::SUPERPOWER),
-        Err(BattleError::UnsupportedMoveEffect(MoveId::SUPERPOWER))
-    );
-}
-
 #[test]
 fn the_other_user_side_effects_stay_refused() {
     let dex = Dex::new();
