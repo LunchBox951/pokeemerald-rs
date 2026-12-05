@@ -274,8 +274,9 @@ fn the_music_cue_is_the_state_four_frame_alone() {
 
 /// Every press during the initializer is ignored, whichever frame it lands
 /// on: a pulse train presses fresh on every other frame (both parities, so
-/// S0, S29, S33 and S34 are each hit), and the title reads its first press
-/// on S35.
+/// S0, S29, S33 and S34 are each hit), and the title task reads its first
+/// press on S35. That press only skips Phase 1; the press that leaves the
+/// title is a later fresh one, once Phase 3 runs.
 #[test]
 fn a_fresh_press_is_ignored_until_main_cb2_runs() {
     for entry in ENTRIES {
@@ -290,8 +291,14 @@ fn a_fresh_press_is_ignored_until_main_cb2_runs() {
                 for (s, (kind, _)) in session.play(&held).iter().enumerate() {
                     assert_ne!(*kind, Kind::FadeWait, "{case}: S{s}");
                 }
+                // S35 runs Phase 1 with nothing held, so the press on S36
+                // is the one that skips it.
                 let (kind, _) = session.step(Buttons::NONE);
                 assert_eq!(kind, Kind::Title, "{case}: S35");
+                let (kind, _) = session.step(button);
+                assert_eq!(kind, Kind::Title, "{case}: S36 skips Phase 1");
+                let (kind, _) = session.step(Buttons::NONE);
+                assert_eq!(kind, Kind::Title, "{case}: S37 enters Phase 3");
                 let (kind, _) = session.step(button);
                 assert_eq!(kind, Kind::FadeWait, "{case}: a later fresh press works");
             }
@@ -299,19 +306,122 @@ fn a_fresh_press_is_ignored_until_main_cb2_runs() {
     }
 }
 
+/// Upstream: the first press on S35 only skips Phase 1
+/// (`title_screen.c:684-691`), the retained skip flag advances Phase 2 on S36
+/// (`:736-762`), and only a later fresh A/Start in Phase 3 (`:780-787`) leaves
+/// the title.
 #[test]
-fn a_fresh_press_on_the_first_main_cb2_frame_advances_the_title() {
+fn a_single_press_followed_by_no_input_stays_on_the_title() {
     for entry in ENTRIES {
         for button in [Buttons::A, Buttons::START] {
-            let (mut session, _) = Session::new("first-press", entry, ButtonMode::Normal);
+            let (mut session, _) = Session::new("lone-press", entry, ButtonMode::Normal);
             session.play(&nothing(FIRST_INPUT_FRAME));
             let (kind, _) = session.step(button);
-            assert_eq!(kind, Kind::FadeWait, "{entry:?} {button:?} on S35");
+            assert_eq!(kind, Kind::Title, "{entry:?} {button:?}: S35 only skips");
+            for s in 0..400 {
+                let (kind, _) = session.step(Buttons::NONE);
+                assert_eq!(kind, Kind::Title, "{entry:?} {button:?}: no input (+{s})");
+            }
         }
     }
 }
 
-/// A button held since the setup frames is not a fresh press on S35.
+/// The skip press, a release, and a fresh press reach the fade wait on the
+/// earliest frame Phase 3 can run, S37.
+#[test]
+fn a_second_fresh_press_after_the_skip_leaves_the_title_on_s37() {
+    for entry in ENTRIES {
+        for button in [Buttons::A, Buttons::START] {
+            let (mut session, _) = Session::new("second-press", entry, ButtonMode::Normal);
+            session.play(&nothing(FIRST_INPUT_FRAME));
+            let (kind, _) = session.step(button);
+            assert_eq!(kind, Kind::Title, "{entry:?} {button:?}: S35");
+            let (kind, _) = session.step(Buttons::NONE);
+            assert_eq!(kind, Kind::Title, "{entry:?} {button:?}: S36");
+            let (kind, _) = session.step(button);
+            assert_eq!(kind, Kind::FadeWait, "{entry:?} {button:?}: S37");
+        }
+    }
+}
+
+/// Phase 2 hands over to Phase 3 without running it, so a fresh press on S36
+/// is spent inside Phase 2 and does not leave the title; a press held on
+/// through S37 is not fresh there either.
+#[test]
+fn the_press_that_enters_phase_three_does_not_also_leave_the_title() {
+    for entry in ENTRIES {
+        let (mut session, _) = Session::new("phase-handoff", entry, ButtonMode::Normal);
+        session.play(&nothing(FIRST_INPUT_FRAME));
+        let (kind, _) = session.step(Buttons::B);
+        assert_eq!(kind, Kind::Title, "{entry:?}: S35");
+        let (kind, _) = session.step(Buttons::START);
+        assert_eq!(kind, Kind::Title, "{entry:?}: S36 is Phase 2");
+        let (kind, _) = session.step(Buttons::START);
+        assert_eq!(kind, Kind::Title, "{entry:?}: S37 held, not fresh");
+        let (kind, _) = session.step(Buttons::NONE);
+        assert_eq!(kind, Kind::Title, "{entry:?}: release");
+        let (kind, _) = session.step(Buttons::START);
+        assert_eq!(kind, Kind::FadeWait, "{entry:?}: fresh in Phase 3");
+    }
+}
+
+/// A, B, Start and Select each skip the opening phases, but only A and Start
+/// leave the title from Phase 3; the d-pad skips nothing.
+#[test]
+fn only_a_b_start_and_select_skip_and_only_a_and_start_confirm() {
+    let skippers = [Buttons::A, Buttons::B, Buttons::START, Buttons::SELECT];
+    for button in skippers {
+        let (mut session, _) = Session::new("skip-buttons", Entry::Boot, ButtonMode::Normal);
+        session.play(&nothing(FIRST_INPUT_FRAME));
+        session.step(button);
+        session.step(Buttons::NONE);
+        let (kind, _) = session.step(button);
+        let confirms = matches!(button, Buttons::A | Buttons::START);
+        let want = if confirms {
+            Kind::FadeWait
+        } else {
+            Kind::Title
+        };
+        assert_eq!(kind, want, "{button:?} in Phase 3");
+    }
+    let (mut session, _) = Session::new("dpad", Entry::Boot, ButtonMode::Normal);
+    session.play(&nothing(FIRST_INPUT_FRAME));
+    session.step(Buttons::UP);
+    session.step(Buttons::NONE);
+    let (kind, _) = session.step(Buttons::START);
+    assert_eq!(kind, Kind::Title, "the d-pad did not skip: this press does");
+    let (kind, _) = session.step(Buttons::NONE);
+    assert_eq!(kind, Kind::Title);
+    let (kind, _) = session.step(Buttons::START);
+    assert_eq!(kind, Kind::FadeWait);
+}
+
+/// With no input at all Phase 1 counts 256 calls and hands to Phase 2 on the
+/// 257th (S291), Phase 2 counts 144 and hands to Phase 3 on its 145th (S436),
+/// and Phase 3 first runs on S437.
+#[test]
+fn without_input_phase_three_first_reads_input_on_s437() {
+    for entry in ENTRIES {
+        let first_phase_three = FIRST_INPUT_FRAME + 257 + 145;
+        assert_eq!(first_phase_three, 437);
+        let (mut session, _) = Session::new("natural", entry, ButtonMode::Normal);
+        session.play(&nothing(first_phase_three - 1));
+        let (kind, _) = session.step(Buttons::START);
+        assert_eq!(kind, Kind::Title, "{entry:?}: S436 is still Phase 2");
+        let (kind, _) = session.step(Buttons::NONE);
+        assert_eq!(kind, Kind::Title, "{entry:?}: S437");
+        let (kind, _) = session.step(Buttons::START);
+        assert_eq!(kind, Kind::FadeWait, "{entry:?}: S438");
+
+        let (mut session, _) = Session::new("natural-first", entry, ButtonMode::Normal);
+        session.play(&nothing(first_phase_three));
+        let (kind, _) = session.step(Buttons::START);
+        assert_eq!(kind, Kind::FadeWait, "{entry:?}: a press on S437 fades");
+    }
+}
+
+/// A button held since the setup frames is not a fresh press on S35, so it
+/// neither skips Phase 1 nor, after a release, confirms.
 #[test]
 fn a_press_held_through_the_initializer_is_not_fresh_on_the_first_main_cb2_frame() {
     for entry in ENTRIES {
@@ -321,6 +431,11 @@ fn a_press_held_through_the_initializer_is_not_fresh_on_the_first_main_cb2_frame
             run.iter().all(|(kind, _)| *kind != Kind::FadeWait),
             "{entry:?}"
         );
+        // Phase 1 is still counting, so the re-press skips it...
+        session.step(Buttons::NONE);
+        let (kind, _) = session.step(Buttons::A);
+        assert_eq!(kind, Kind::Title, "{entry:?}: release and re-press skips");
+        // ...and a second one, after Phase 2 hands over, confirms.
         session.step(Buttons::NONE);
         let (kind, _) = session.step(Buttons::A);
         assert_eq!(kind, Kind::FadeWait, "{entry:?}: release and re-press");
@@ -340,6 +455,10 @@ fn the_carried_l_equals_a_applies_from_the_first_main_cb2_frame() {
             .play(&held)
             .iter()
             .all(|(kind, _)| *kind != Kind::FadeWait));
+        // The early L is ignored, so this one skips Phase 1.
+        session.step(Buttons::NONE);
+        let (kind, _) = session.step(Buttons::L);
+        assert_eq!(kind, Kind::Title, "{entry:?}: a fresh L skips");
         session.step(Buttons::NONE);
         let (kind, _) = session.step(Buttons::L);
         assert_eq!(kind, Kind::FadeWait);
@@ -347,7 +466,10 @@ fn the_carried_l_equals_a_applies_from_the_first_main_cb2_frame() {
         let (mut session, _) = Session::new("l-equals-a-first", entry, ButtonMode::LEqualsA);
         session.play(&nothing(FIRST_INPUT_FRAME));
         let (kind, _) = session.step(Buttons::L);
-        assert_eq!(kind, Kind::FadeWait, "a fresh L on S35 under L=A");
+        assert_eq!(kind, Kind::Title, "a fresh L on S35 under L=A skips");
+        session.step(Buttons::NONE);
+        let (kind, _) = session.step(Buttons::L);
+        assert_eq!(kind, Kind::FadeWait, "and the next one confirms");
     }
 }
 

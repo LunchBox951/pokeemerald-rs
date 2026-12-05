@@ -426,9 +426,17 @@ fn failed_menu_load_after_title_fade_wait_leaves_title_music_playing() {
     }
     assert!(matches!(app.scene, Some(crate::flow::AppScene::Title(_))));
     app.attach_music_for_test(music);
-    app.set_headless_buttons(Buttons::START).unwrap();
-    app.step().unwrap();
-    app.drain_music_for_test(&mut drained);
+    // The first press only skips the title's Phase 1; after a release the
+    // next fresh press leaves it.
+    for buttons in [Buttons::START, Buttons::NONE, Buttons::START] {
+        app.set_headless_buttons(buttons).unwrap();
+        app.step().unwrap();
+        app.drain_music_for_test(&mut drained);
+    }
+    assert!(
+        matches!(app.scene, Some(crate::flow::AppScene::TitleFadeWait(_))),
+        "the second fresh press begins the title fade-wait"
+    );
     app.set_headless_buttons(Buttons::NONE).unwrap();
     let mut back_on_title = false;
     for _ in 0..40 {
@@ -483,6 +491,9 @@ fn main_menu_b_restarts_the_title_music_on_the_returning_title() {
     for _ in 0..TITLE_INIT_FRAMES {
         step(&mut app, Buttons::NONE);
     }
+    // Skip Phase 1, release, then press fresh to leave the title.
+    step(&mut app, Buttons::START);
+    step(&mut app, Buttons::NONE);
     step(&mut app, Buttons::START);
     for _ in 0..600 {
         step(&mut app, Buttons::NONE);
