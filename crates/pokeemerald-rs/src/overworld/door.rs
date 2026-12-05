@@ -404,7 +404,12 @@ impl OverworldScene {
             None => {}
         }
         if !update.running {
-            self.door = None;
+            // The task ends; what is drawn stays, so a door opened after the
+            // closed frame outlives it.
+            door.task = None;
+            if door.shown.is_none() {
+                self.door = None;
+            }
         }
         update.running
     }

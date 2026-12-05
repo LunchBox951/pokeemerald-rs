@@ -809,3 +809,58 @@ fn the_petalburg_gym_door_animates_but_a_non_animated_door_does_not() {
         DoorRequest::Accepted
     );
 }
+
+#[test]
+fn a_door_reopened_after_the_closed_frame_stays_drawn_when_the_task_ends() {
+    let pack = door_pack();
+    let mut scene = scene_with(None);
+    scene.animate_door_close(&pack, pos(ONE_TILE_DOOR)).unwrap();
+    for _ in 0..16 {
+        scene.update_door_animation();
+    }
+    assert_eq!(shown(&scene), None, "update 16 restores the map");
+    assert_eq!(
+        scene.set_door_opened(&pack, pos(ONE_TILE_DOOR)).unwrap(),
+        DoorRequest::Accepted
+    );
+    assert_eq!(shown(&scene), Some(0x200));
+    for _ in 16..20 {
+        scene.update_door_animation();
+    }
+    assert!(!scene.door_animation_running());
+    assert_eq!(
+        shown(&scene),
+        Some(0x200),
+        "upstream only destroys the task; the reopened door's tiles stay"
+    );
+}
+
+#[test]
+fn a_door_reopened_mid_close_is_overwritten_by_the_draws_still_to_come() {
+    let pack = door_pack();
+    let mut scene = scene_with(None);
+    scene.animate_door_close(&pack, pos(ONE_TILE_DOOR)).unwrap();
+    for _ in 0..7 {
+        scene.update_door_animation();
+    }
+    scene.set_door_opened(&pack, pos(ONE_TILE_DOOR)).unwrap();
+    assert_eq!(shown(&scene), Some(0x200));
+    // The draw on update 11 lands over the reopened door, and the one on 16
+    // restores the map, as each entry of the running task draws regardless.
+    for _ in 7..11 {
+        scene.update_door_animation();
+    }
+    assert_eq!(shown(&scene), Some(0));
+    for _ in 11..16 {
+        scene.update_door_animation();
+    }
+    assert_eq!(shown(&scene), None);
+    for _ in 16..20 {
+        scene.update_door_animation();
+    }
+    assert!(!scene.door_animation_running());
+    assert!(
+        scene.door.is_none(),
+        "the finished close leaves the map alone"
+    );
+}

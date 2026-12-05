@@ -33220,7 +33220,7 @@
           "status": "rewritten"
         },
         "Task_AnimateDoor": {
-          "reason": "src/field_door.c:409-417: OverworldScene::update_door_animation steps the one close task a field update at a time and drops the door effect when the task ends, as DestroyTask does; composition never steps it, so redrawing a frame does not age the animation. Not modelled: the animated open, whose task runs the ordinary or big-door open table.",
+          "reason": "src/field_door.c:409-417: OverworldScene::update_door_animation steps the one close task a field update at a time and clears the task when it ends, as DestroyTask does, leaving whatever door frame is drawn in place (the map's own metatiles after the closed frame, or a door reopened since); composition never steps it, so redrawing a frame does not age the animation. Not modelled: the animated open, whose task runs the ordinary or big-door open table.",
           "rust_target": "crates/pokeemerald-rs/src/overworld/door.rs",
           "spec": "S-5",
           "status": "stubbed"
