@@ -6,6 +6,8 @@ pub mod collision;
 pub mod dept_store_floor;
 pub mod direction;
 pub mod interaction;
+pub mod last_warp;
+pub mod lottery_corner;
 pub mod map_runtime;
 pub mod metatile_behavior;
 pub mod metatile_interaction;
@@ -13,6 +15,7 @@ pub mod object_event;
 #[cfg(test)]
 pub(crate) mod object_event_harness;
 pub mod player;
+pub mod rusturf_tunnel;
 pub mod trainer_sight;
 pub mod warp;
 pub mod wild_encounter;

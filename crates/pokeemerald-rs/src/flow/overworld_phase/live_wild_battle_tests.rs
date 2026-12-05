@@ -3,8 +3,8 @@
 //! owners and the white-out cannot overtake the text before them.
 //!
 //! Each test walks Route 101's seeded grass tile through [`OverworldPhase::step`]
-//! with the battle playing its text. The wild flow always attempts to run, so
-//! the engine decides the outcome inside one turn, and the phase must still
+//! with the battle playing its text. The wild flow attempts to run, and these
+//! matchups (no trap) let it, so the engine decides the outcome inside one turn, and the phase must still
 //! hold the battle until that turn's last message is answered and its hold has
 //! elapsed.
 
