@@ -6156,6 +6156,15 @@
     },
     "data/maps/LittlerootTown_BrendansHouse_1F": {
       "artifacts": {
+        "LittlerootTown_BrendansHouse_1F_ScriptsRemainder": {
+          "status": "pending"
+        },
+        "PlayersHouse_1F_Text_IsntItNiceInHere": {
+          "reason": "data/maps/LittlerootTown_BrendansHouse_1F/scripts.inc:286-288, label PlayersHouse_1F_Text_IsntItNiceInHere: the checkout extractor (crates/xtask/src/extract/mom_fresh_save_message.rs) maps the .string directives through the checkout charmap into `mom-fresh-save-message/table`, and AssetPack::mom_fresh_save_message validates the exact label and the full EOS-terminated token stream, keeping the player placeholder as a token. This artifact covers that one message only: the ROM importer, runtime consumption, Mom's other story branches and the rest of the map scripts are not covered and stay in the scripts remainder.",
+          "rust_target": "crates/assets/src/pack/mom_fresh_save_message.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
         "header": {
           "reason": "map.json header fields (id, layout, music id, region_map_section, requires_flash, weather, map_type, allow_cycling/escaping/running, show_map_name, battle_scene) and connections, and the mapScripts table reference (a typed MapScriptTableRef; a shared_scripts_map map names the owner's table), transcribed to a typed MapHeader in crates/assets/src/map_headers.rs. object_events/warp_events/coord_events/bg_events (and shared_events_map) are the parent entry's own coverage, transcribed to a typed MapEvents entry in crates/assets/src/map_events.rs, so the file and this 'header' artifact are both ported.",
           "rust_target": "crates/assets/src/map_headers.rs",
@@ -34114,12 +34123,6 @@
     },
     "src/lottery_corner.c": {
       "artifacts": {
-        "sLotteryPrizes": {
-          "reason": "src/lottery_corner.c:14-20 sLotteryPrizes, read at :106 as sLotteryPrizes[tier - 1] where the tier in gSpecialVar_0x8004 is the best matching-digit count minus one (:72, :96; two to five matching digits give tiers 1 to 4), transcribed as the four prize ItemId values in order (PP Up, Exp. Share, Max Revive, Master Ball) behind lottery_prize, which takes a tier 1 to 4 and refuses tier 0 and any tier above 4 instead of clamping. Pinned by unit tests. Data only: the digit matching, ticket draw, party and box scan and script binding of src/lottery_corner.c stay pending with the parent file.",
-          "rust_target": "crates/assets/src/lottery_prizes.rs",
-          "spec": "S-4",
-          "status": "ported"
-        },
         "GetLotteryNumber": {
           "reason": "lottery_corner.c:154-160. lottery_corner::get_lottery_number: joins VAR_POKELOT_RND2 (0x404C, vars.h:96) as the high word and VAR_POKELOT_RND1 (0x404B, vars.h:95) as the low word into a u32 through EventData::var_get; round-trips every value SetLotteryNumber stores. The 16-bit truncating caller and script binding are not modelled.",
           "rust_target": "crates/engine/src/overworld/lottery_corner.rs",
@@ -34137,6 +34140,12 @@
           "rust_target": "crates/engine/src/overworld/lottery_corner.rs",
           "spec": "S-5",
           "status": "rewritten"
+        },
+        "sLotteryPrizes": {
+          "reason": "src/lottery_corner.c:14-20 sLotteryPrizes, read at :106 as sLotteryPrizes[tier - 1] where the tier in gSpecialVar_0x8004 is the best matching-digit count minus one (:72, :96; two to five matching digits give tiers 1 to 4), transcribed as the four prize ItemId values in order (PP Up, Exp. Share, Max Revive, Master Ball) behind lottery_prize, which takes a tier 1 to 4 and refuses tier 0 and any tier above 4 instead of clamping. Pinned by unit tests. Data only: the digit matching, ticket draw, party and box scan and script binding of src/lottery_corner.c stay pending with the parent file.",
+          "rust_target": "crates/assets/src/lottery_prizes.rs",
+          "spec": "S-4",
+          "status": "ported"
         }
       },
       "category": "code.source",
