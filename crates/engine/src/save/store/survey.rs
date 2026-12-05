@@ -3,8 +3,9 @@
 
 use super::super::sector::{Sector, SECTOR_SIGNATURE};
 use super::{
-    sector_payload_len, SaveStatus, NUM_SAVE_SLOTS, NUM_SAVE_SLOTS_U32, NUM_SECTORS_PER_SLOT,
-    NUM_SECTORS_PER_SLOT_U16, PKMN_STORAGE_CHUNKS, SECTOR_ID_PKMN_STORAGE_START,
+    physical_slot_for_counter, sector_payload_len, SaveStatus, NUM_SAVE_SLOTS, NUM_SAVE_SLOTS_U32,
+    NUM_SECTORS_PER_SLOT, NUM_SECTORS_PER_SLOT_U16, PKMN_STORAGE_CHUNKS,
+    SECTOR_ID_PKMN_STORAGE_START,
 };
 
 /// The rotation of the same-slot predecessor a rotation-zero write lays
@@ -78,12 +79,19 @@ pub(super) struct Resolution {
     /// The adopted generation number, which picks the next save's slot and
     /// the slot fields copy from.
     pub(super) counter: u32,
+    /// The generation the copied payload was written under, which the
+    /// stamps inside it are checked against. It equals `counter` unless a
+    /// damaged footer made the adopted counter an outlier.
+    pub(super) payload_generation: u32,
     /// Scanned slot index donating `PokemonStorage` when the adopted
     /// generation carries none ([`storage_donor`]).
     pub(super) storage_from_slot: Option<usize>,
     /// Whether `counter`'s slot is a five-sector head, so its positions 5-13
     /// are never read as progress.
     pub(super) legacy: bool,
+    /// Scanned slot index `load` copies the adopted generation from, when it
+    /// is known independently of `counter`'s parity.
+    pub(super) copy_from_slot: Option<usize>,
 }
 
 /// The per-position observations [`super::SaveStore::scan_slot`] accumulates over a
@@ -393,7 +401,7 @@ impl SlotSurvey {
 pub(super) fn resolve(slot0: &SlotScan, slot1: &SlotScan) -> Resolution {
     use SlotIntegrity::{Empty, Error, Ok};
     let (status, counter, storage_from_slot, legacy) = match (slot0.integrity, slot1.integrity) {
-        (Ok, Ok) => resolve_both_ok(slot0, slot1),
+        (Ok, Ok) => return resolve_both_ok(slot0, slot1),
         (Ok, Error) => (
             SaveStatus::Error,
             slot0.counter,
@@ -424,55 +432,112 @@ pub(super) fn resolve(slot0: &SlotScan, slot1: &SlotScan) -> Resolution {
     Resolution {
         status,
         counter,
+        payload_generation: counter,
         storage_from_slot,
         legacy,
+        copy_from_slot: None,
     }
 }
 
 /// The `(Ok, Ok)` half of [`resolve`]: the newer counter wins.
-fn resolve_both_ok(slot0: &SlotScan, slot1: &SlotScan) -> (SaveStatus, u32, Option<usize>, bool) {
+fn resolve_both_ok(slot0: &SlotScan, slot1: &SlotScan) -> Resolution {
     if slot0.legacy == slot1.legacy {
-        let counter = if second_counter_is_newer(slot0.counter, slot1.counter) {
+        let slot1_wins = second_counter_is_newer(slot0.counter, slot1.counter);
+        let mut counter = if slot1_wins {
             slot1.counter
         } else {
             slot0.counter
         };
-        return (
-            SaveStatus::Ok,
+        // `load` copies the counter's parity slot, which a damaged footer can
+        // make the slot the counter did not come from; its stamps follow the
+        // generation that slot carries.
+        let copy_index = physical_slot_for_counter(counter);
+        let copied = if copy_index == 0 { slot0 } else { slot1 };
+        let payload_generation = if slot0.legacy {
+            counter
+        } else {
+            copied.majority_counter.unwrap_or(copied.counter)
+        };
+        // A full slot that wins on one damaged footer of the other slot's
+        // parity keeps that footer after the next save, and the footer can
+        // read anything, `u32::MAX` included: the following save would wrap
+        // over the slot loaded here and lose to the copied slot's older
+        // counter. The copied slot's own counter numbers the saves instead,
+        // which lands them on the damaged slot and so overwrites the footer.
+        // Only a footer that disagrees with its slot's strict majority counts
+        // as damaged; a slot whose footers all agree keeps upstream's
+        // adopted counter.
+        let winner = if slot1_wins { slot1 } else { slot0 };
+        if !slot0.legacy
+            && copy_index != usize::from(slot1_wins)
+            && winner
+                .majority_counter
+                .is_some_and(|majority| majority != winner.counter)
+            && physical_slot_for_counter(copied.counter) == copy_index
+        {
+            counter = copied.counter;
+        }
+        return Resolution {
+            status: SaveStatus::Ok,
             counter,
-            storage_donor(slot0.legacy, slot0, slot1),
-            slot0.legacy,
-        );
+            payload_generation,
+            storage_from_slot: storage_donor(slot0.legacy, slot0, slot1),
+            legacy: slot0.legacy,
+            copy_from_slot: None,
+        };
     }
-    let (legacy, full) = if slot0.legacy {
-        (slot0, slot1)
+    let (legacy, full, full_index) = if slot0.legacy {
+        (slot0, slot1, 1)
     } else {
-        (slot1, slot0)
+        (slot1, slot0, 0)
     };
-    if second_counter_is_newer(full.counter, legacy.counter) {
+    // The footer counter is outside the sector checksum, so the last valid
+    // sector's counter can be a damaged outlier; the majority cannot.
+    let full_generation = full.majority_counter.unwrap_or(full.counter);
+    if second_counter_is_newer(full_generation, legacy.counter) {
         // The newer legacy head borrows the newest storage set. An `Ok` full
         // slot's storage belongs to its generation even when its footer
         // counters do not agree: upstream's `GetSaveValidStatus` judges
-        // sectors by checksum alone (`pokeemerald/src/save.c:512-570`). That
-        // generation is the majority footer counter, not `full.counter`,
-        // which a damaged final sector would supply.
-        let full_storage = full
-            .storage_counter
-            .or(full.majority_counter)
-            .or(Some(full.counter));
+        // sectors by checksum alone (`pokeemerald/src/save.c:512-570`).
+        let full_storage = full.storage_counter.or(Some(full_generation));
         let (left, right) = if slot0.legacy {
             (slot0.storage_counter, full_storage)
         } else {
             (full_storage, slot1.storage_counter)
         };
-        (
-            SaveStatus::Ok,
-            legacy.counter,
-            newest_storage_set(left, right),
-            true,
-        )
+        Resolution {
+            status: SaveStatus::Ok,
+            counter: legacy.counter,
+            payload_generation: legacy.counter,
+            storage_from_slot: newest_storage_set(left, right),
+            legacy: true,
+            copy_from_slot: None,
+        }
     } else {
-        (SaveStatus::Ok, full.counter, None, false)
+        // Upstream adopts the last valid sector's counter, which a damaged
+        // footer can give the other slot's parity; the next save would then
+        // overwrite this slot, so the majority generation stands in for it.
+        let mut counter = if physical_slot_for_counter(full.counter) == full_index {
+            full.counter
+        } else {
+            full_generation
+        };
+        // The next save writes `counter + 1` into that counter's other
+        // parity slot. A full slot numbered against its own parity (an
+        // opposite-parity majority, or no majority and an odd last footer)
+        // would be that target, and it is the only full copy of the loaded
+        // progress; one generation on, the next save goes to the other slot.
+        if physical_slot_for_counter(counter) != full_index {
+            counter = counter.wrapping_add(1);
+        }
+        Resolution {
+            status: SaveStatus::Ok,
+            counter,
+            payload_generation: full_generation,
+            storage_from_slot: None,
+            legacy: false,
+            copy_from_slot: Some(full_index),
+        }
     }
 }
 
