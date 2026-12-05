@@ -44,6 +44,7 @@ mod color_change;
 mod cute_charm;
 mod effect_spore;
 mod flail;
+mod paired_stat_raise;
 mod pipelines;
 mod refresh;
 mod restore_hp;
@@ -95,6 +96,7 @@ type MoveValidator = fn(&Dex, MoveId) -> Result<(), BattleError>;
 pub(super) enum MovePipeline {
     StatChange,
     Tickle,
+    PairedStatRaise,
     Drain,
     FixedDamage,
     MultiHit,
@@ -141,6 +143,8 @@ impl MovePipeline {
             (Self::StatChange, crate::stat_change::ensure_resolvable)
         } else if tickle::is_tickle_effect(effect) {
             (Self::Tickle, tickle::ensure_resolvable)
+        } else if paired_stat_raise::is_paired_stat_raise_effect(effect) {
+            (Self::PairedStatRaise, paired_stat_raise::ensure_resolvable)
         } else if is_drain_effect(effect) {
             (Self::Drain, crate::drain::ensure_resolvable)
         } else if is_fixed_damage_effect(effect) {
@@ -493,6 +497,9 @@ impl Battle {
             }
             MovePipeline::Tickle => {
                 self.execute_tickle_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::PairedStatRaise => {
+                self.execute_paired_stat_raise_move(attacker_is_player, move_id, events)
             }
             MovePipeline::Drain => {
                 self.execute_drain_move(attacker_is_player, move_id, rng, events)
@@ -1421,6 +1428,7 @@ mod pipeline_agreement_tests {
             MovePipeline::StatChange,
         ),
         (&[205], MovePipeline::Tickle),
+        (&[206, 208, 211], MovePipeline::PairedStatRaise),
         (&[3], MovePipeline::Drain),
         (&[40, 41, 87, 88, 130], MovePipeline::FixedDamage),
         (&[29], MovePipeline::MultiHit),
@@ -1464,6 +1472,10 @@ mod pipeline_agreement_tests {
             Ok(()) => Ok(()),
             Err(hit_error) => {
                 let accepted = crate::stat_change::ensure_resolvable(dex, move_id).is_ok()
+                    || matches!(
+                        move_id,
+                        MoveId::BULK_UP | MoveId::CALM_MIND | MoveId::COSMIC_POWER
+                    )
                     || crate::drain::ensure_resolvable(dex, move_id).is_ok()
                     || crate::fixed_damage::ensure_resolvable(dex, move_id).is_ok()
                     || crate::multi_hit::ensure_resolvable(dex, move_id).is_ok()
