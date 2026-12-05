@@ -42,7 +42,14 @@ impl TempDir {
 
 impl Drop for TempDir {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
+        // A directory a test already removed is fine. Any other failure leaks
+        // the fixture; report it rather than panic, since this also runs while
+        // a failing test unwinds and a second panic would abort the process.
+        if let Err(err) = fs::remove_dir_all(&self.path) {
+            if err.kind() != std::io::ErrorKind::NotFound {
+                eprintln!("leaked fixture {}: {err}", self.path.display());
+            }
+        }
     }
 }
 
