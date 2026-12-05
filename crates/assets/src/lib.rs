@@ -41,8 +41,9 @@
 //! Battle Frontier banned-species list (see [`frontier_banned_species`]), the
 //! Battle Pyramid wild Pokémon rosters (see [`battle_pyramid_wild_mons`]), the Petalburg Gym
 //! sliding-door frame metatiles and delays (see [`petalburg_gym_door_frames`]),
-//! the type-boosting hold-effect table (see [`hold_effect_types`]), and the
-//! Pokémon Lottery prize items (see [`lottery_prizes`]); more data follows as
+//! the type-boosting hold-effect table (see [`hold_effect_types`]), the
+//! Pokémon Lottery prize items (see [`lottery_prizes`]), and the roaming
+//! Pokémon location sets (see [`roamer_locations`]); more data follows as
 //! the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
@@ -119,6 +120,7 @@ pub mod pokedex;
 pub mod pokenav_city_maps;
 pub mod region_map_layout;
 pub mod ribbon_descriptions;
+pub mod roamer_locations;
 pub mod script_refs;
 pub mod slot_machine_reel_time;
 pub mod slot_machine_reels;
@@ -239,6 +241,10 @@ pub use pokenav_city_maps::{CityMapCatalog, CityMapEntry, CityMapId, CITY_MAP_CO
 pub use region_map_layout::{
     map_section_at, map_section_layout, RegionMapLayoutError, MAPSEC_NONE, REGION_MAP_HEIGHT,
     REGION_MAP_WIDTH,
+};
+pub use roamer_locations::{
+    roamer_location_set, roamer_location_sets, RoamerLocationError, RoamerLocationSet,
+    ROAMER_CANDIDATES_PER_SET, ROAMER_LOCATION_SET_COUNT,
 };
 pub use script_refs::{MapScriptTableRef, ScriptRef};
 
