@@ -1,4 +1,4 @@
-use super::super::AssetPack;
+use super::super::{AssetPack, DoorSize, DoorSound};
 use crate::audio::{SampleId, SongEvent, VoiceGroupId};
 
 const EXPECTED_PALETTE_COLOR_COUNT: u16 = 16;
@@ -583,6 +583,50 @@ fn real_pack_poke_ball_has_the_sheet_the_palette_and_the_open_sheet() {
 
 #[test]
 #[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn real_pack_door_animations_resolve_by_metatile_and_miss_typed() {
+    let pack = AssetPack::load_repo().expect("run `cargo xtask extract` first");
+
+    // `sDoorAnimGraphicsTable`: Littleroot's house door, Birch's Lab, and the
+    // Battle Tower multi-corridor door, the one two-metatile door.
+    let littleroot = pack
+        .door_animation(0x248)
+        .expect("a valid table")
+        .expect("a door");
+    assert_eq!((littleroot.sheet.width, littleroot.sheet.height), (16, 96));
+    assert_eq!(littleroot.size, DoorSize::OneTile);
+    assert_eq!(littleroot.sound, DoorSound::Normal);
+    assert_eq!(littleroot.palette_slots, [10, 10, 6, 6, 6, 6, 6, 6]);
+    let lab = pack
+        .door_animation(0x249)
+        .expect("a valid table")
+        .expect("a door");
+    assert_eq!(lab.palette_slots, [8; 8]);
+    let large = pack
+        .door_animation(0x2AD)
+        .expect("a valid table")
+        .expect("a door");
+    assert_eq!((large.sheet.width, large.sheet.height), (32, 96));
+    assert_eq!(
+        (large.size, large.sound),
+        (DoorSize::Large, DoorSound::Sliding)
+    );
+    // The tents' sheets are taller than the rest.
+    let tent = pack
+        .door_animation(0x393)
+        .expect("a valid table")
+        .expect("a door");
+    assert_eq!(tent.sheet.height, 128);
+
+    for metatile in [0, 1, 0x247, 0x24A, u16::MAX] {
+        assert!(pack
+            .door_animation(metatile)
+            .expect("a valid table")
+            .is_none());
+    }
+}
+
+#[test]
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
 fn real_pack_down_arrow_frames_bob_the_arrow_up_one_row_at_a_time() {
     // `down_arrow.png` paints one arrow starting at sheet row 5, in palette
     // indices 0, 2 and 4; the blit windows start at rows 0, 1, 2, 1.
@@ -601,6 +645,36 @@ fn real_pack_down_arrow_frames_bob_the_arrow_up_one_row_at_a_time() {
             .position(|row| row.iter().any(|&pixel| pixel != 0));
         assert_eq!(first_painted_row, Some(FIRST_ARROW_ROW - start), "{index}");
         assert!(frame.pixels.iter().all(|pixel| [0, 2, 4].contains(pixel)));
+    }
+}
+
+#[test]
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn real_pack_dark_down_arrow_bobs_like_the_light_one_in_its_own_indices() {
+    // `down_arrow_alt.png` paints the same arrow at sheet row 5, in palette
+    // indices 0, 1 and 2; the blit windows start at rows 0, 1, 2, 1.
+    const FIRST_ARROW_ROW: usize = 5;
+    const FRAME_START_ROWS: [usize; 4] = [0, 1, 2, 1];
+    let pack = AssetPack::load_repo().expect("run `cargo xtask extract` first");
+
+    let dark = pack
+        .text_printer_dark_down_arrow()
+        .expect("the dark down arrow");
+    let light = pack.text_printer_down_arrow().expect("the down arrow");
+
+    for (index, start) in FRAME_START_ROWS.into_iter().enumerate() {
+        let frame = dark.frame(u8::try_from(index).unwrap());
+        assert_eq!((frame.width, frame.height, frame.bit_depth), (8, 16, 4));
+        let first_painted_row = frame
+            .pixels
+            .chunks_exact(8)
+            .position(|row| row.iter().any(|&pixel| pixel != 0));
+        assert_eq!(first_painted_row, Some(FIRST_ARROW_ROW - start), "{index}");
+        assert!(frame.pixels.iter().all(|pixel| [0, 1, 2].contains(pixel)));
+        assert_ne!(
+            frame.pixels,
+            light.frame(u8::try_from(index).unwrap()).pixels
+        );
     }
 }
 
@@ -625,6 +699,12 @@ fn real_pack_party_menu_has_every_record_in_its_upstream_shape() {
         (32, 64)
     );
     assert_eq!(menu.poke_ball.palette.color(0), Some(0x6605));
+    // `pokeball_small.png` is 24 tiles, 16x96, and draws with the ball palette.
+    let small = menu.poke_ball_small;
+    assert_eq!((small.width, small.height, small.bit_depth), (16, 96, 4));
+    assert_eq!(small.pixels.len(), 16 * 96);
+    assert!(small.pixels.iter().all(|&pixel| pixel < 16));
+    assert!(small.pixels.iter().any(|&pixel| pixel != 0));
     assert_eq!(
         (menu.held_item.image.width, menu.held_item.image.height),
         (8, 16)

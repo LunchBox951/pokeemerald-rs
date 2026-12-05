@@ -76,7 +76,8 @@ fn font_switches_the_source_and_advance_and_the_following_clear_height() {
             x,
             y: 0,
             width: 4,
-            height: 12
+            height: 12,
+            colors: TextColors::default(),
         })
     );
     assert_eq!(printer.tick(PrinterInput::none()), TickEvent::Idle);
@@ -86,7 +87,8 @@ fn font_switches_the_source_and_advance_and_the_following_clear_height() {
             x: x + 4,
             y: 0,
             width: 0x20 - x - 4,
-            height: 12
+            height: 12,
+            colors: TextColors::default(),
         })
     );
 }
@@ -366,5 +368,42 @@ fn restart_returns_to_the_initial_font_and_clear_height() {
         assert_eq!(printer.cleared_span().unwrap().height, 15);
         let g = next_glyph(&mut printer);
         assert_eq!(pair(&g), fill_for(FontId::Normal));
+    }
+}
+
+#[test]
+fn font_operand_keeps_only_its_low_nibble() {
+    // `TextPrinterSubStruct::fontId` is `u8 fontId:4` (`text.h:55`).
+    for (raw, expected) in [
+        (0x00, FontId::Small),
+        (0x10, FontId::Small),
+        (0xF0, FontId::Small),
+        (0x01, FontId::Normal),
+        (0x11, FontId::Normal),
+        (0x81, FontId::Normal),
+        (0xF7, FontId::Narrow),
+    ] {
+        let mut printer = multi_font_printer_over(
+            FontId::Short,
+            &[EXT, FONT_CODE, raw, ENCODED_A, crate::text::EOS],
+        );
+        let g = next_glyph(&mut printer);
+        assert_eq!(pair(&g), fill_for(expected), "operand {raw:#x}");
+    }
+}
+
+#[test]
+fn a_font_operand_whose_low_nibble_is_unmodelled_selects_no_font() {
+    for raw in [0x06, 0x16, 0x09, 0xFF] {
+        let mut printer = multi_font_printer_over(
+            FontId::Normal,
+            &[EXT, FONT_CODE, raw, ENCODED_A, crate::text::EOS],
+        );
+        assert_eq!(
+            printer.tick(PrinterInput::none()),
+            TickEvent::Finished,
+            "operand {raw:#x}"
+        );
+        assert_eq!(printer.active_font(), None);
     }
 }
