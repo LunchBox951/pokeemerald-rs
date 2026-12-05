@@ -1,18 +1,21 @@
 //! Field-script specials, as pure functions of the values they read.
 //!
-//! Five pure functions are modelled here: the friendship classifier, the
+//! Six pure functions are modelled here: the friendship classifier, the
 //! starter-in-party membership check, the effort-value maxed-out predicate,
-//! the contest-condition threshold and the week count ([`week_count()`]).
-//! Choosing the lead Pokemon, resolving the starter, decoding and counting the
-//! party, reading the clock, dispatching the special and branching on its
-//! result belong to callers.
+//! the contest-condition threshold, the week count ([`week_count()`]) and, in
+//! `original_trainer`, the Name Rater's original-trainer check. Choosing the
+//! lead Pokemon or the party Pokemon, resolving the starter, decoding and
+//! counting the party, reading the clock, dispatching the special and
+//! branching on its result belong to callers.
 
 mod contest_condition;
 mod effort;
+mod original_trainer;
 mod week_count;
 
 pub use contest_condition::is_condition_maxed;
 pub use effort::evs_are_maxed_out;
+pub use original_trainer::{mon_ot_name_not_player, GAME_LANGUAGE};
 pub use week_count::{week_count, MAX_WEEK_COUNT};
 
 /// Friendship category returned by upstream's `GetLeadMonFriendshipScore`
