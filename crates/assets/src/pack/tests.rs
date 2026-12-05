@@ -13,6 +13,7 @@ mod door_animation;
 mod event_scripts;
 mod evolution_scene;
 mod field_message;
+mod intro_speech;
 mod layout;
 mod naming_screen;
 mod opening_scene;

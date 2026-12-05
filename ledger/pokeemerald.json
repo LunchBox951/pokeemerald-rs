@@ -11941,13 +11941,55 @@
     },
     "data/text/birch_speech.inc": {
       "artifacts": {
+        "gText_Birch_AndYouAre": {
+          "reason": "data/text/birch_speech.inc:31-32, gText_Birch_AndYouAre: crates/xtask/src/extract/intro_speech.rs extracts the label's .string pieces through the checkout charmap into one terminated token stream in the intro-speech/table pack entry (control codes and the player placeholder kept as tokens, no name substituted); IntroSpeechTable validates the exact eight-message inventory. The checkout pack pipeline only: ROM import and the intro's runtime consumption are not covered, and crates/pokeemerald-rs/src/intro/speech.rs still carries its own transcription of this message.",
+          "rust_target": "crates/assets/src/pack/intro_speech.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "gText_Birch_AreYouReady": {
+          "reason": "data/text/birch_speech.inc:52-61, gText_Birch_AreYouReady: crates/xtask/src/extract/intro_speech.rs extracts the label's .string pieces through the checkout charmap into one terminated token stream in the intro-speech/table pack entry (control codes and the player placeholder kept as tokens, no name substituted); IntroSpeechTable validates the exact eight-message inventory. The checkout pack pipeline only: ROM import and the intro's runtime consumption are not covered, and crates/pokeemerald-rs/src/intro/speech.rs still carries its own transcription of this message.",
+          "rust_target": "crates/assets/src/pack/intro_speech.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
         "gText_Birch_BoyOrGirl": {
           "status": "pending"
+        },
+        "gText_Birch_MainSpeech": {
+          "reason": "data/text/birch_speech.inc:14-29, gText_Birch_MainSpeech: crates/xtask/src/extract/intro_speech.rs extracts the label's .string pieces through the checkout charmap into one terminated token stream in the intro-speech/table pack entry (control codes and the player placeholder kept as tokens, no name substituted); IntroSpeechTable validates the exact eight-message inventory. The checkout pack pipeline only: ROM import and the intro's runtime consumption are not covered, and crates/pokeemerald-rs/src/intro/speech.rs still carries its own transcription of this message.",
+          "rust_target": "crates/assets/src/pack/intro_speech.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "gText_Birch_SoItsPlayer": {
+          "reason": "data/text/birch_speech.inc:42-43, gText_Birch_SoItsPlayer: crates/xtask/src/extract/intro_speech.rs extracts the label's .string pieces through the checkout charmap into one terminated token stream in the intro-speech/table pack entry (control codes and the player placeholder kept as tokens, no name substituted); IntroSpeechTable validates the exact eight-message inventory. The checkout pack pipeline only: ROM import and the intro's runtime consumption are not covered, and crates/pokeemerald-rs/src/intro/speech.rs still carries its own transcription of this message.",
+          "rust_target": "crates/assets/src/pack/intro_speech.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "gText_Birch_Welcome": {
+          "reason": "data/text/birch_speech.inc:1-7, gText_Birch_Welcome: crates/xtask/src/extract/intro_speech.rs extracts the label's .string pieces through the checkout charmap into one terminated token stream in the intro-speech/table pack entry (control codes and the player placeholder kept as tokens, no name substituted); IntroSpeechTable validates the exact eight-message inventory. The checkout pack pipeline only: ROM import and the intro's runtime consumption are not covered, and crates/pokeemerald-rs/src/intro/speech.rs still carries its own transcription of this message.",
+          "rust_target": "crates/assets/src/pack/intro_speech.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "gText_Birch_WhatsYourName": {
+          "reason": "data/text/birch_speech.inc:38-40, gText_Birch_WhatsYourName: crates/xtask/src/extract/intro_speech.rs extracts the label's .string pieces through the checkout charmap into one terminated token stream in the intro-speech/table pack entry (control codes and the player placeholder kept as tokens, no name substituted); IntroSpeechTable validates the exact eight-message inventory. The checkout pack pipeline only: ROM import and the intro's runtime consumption are not covered, and crates/pokeemerald-rs/src/intro/speech.rs still carries its own transcription of this message.",
+          "rust_target": "crates/assets/src/pack/intro_speech.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "gText_Birch_YourePlayer": {
+          "reason": "data/text/birch_speech.inc:45-50, gText_Birch_YourePlayer: crates/xtask/src/extract/intro_speech.rs extracts the label's .string pieces through the checkout charmap into one terminated token stream in the intro-speech/table pack entry (control codes and the player placeholder kept as tokens, no name substituted); IntroSpeechTable validates the exact eight-message inventory. The checkout pack pipeline only: ROM import and the intro's runtime consumption are not covered, and crates/pokeemerald-rs/src/intro/speech.rs still carries its own transcription of this message.",
+          "rust_target": "crates/assets/src/pack/intro_speech.rs",
+          "spec": "S-4",
+          "status": "ported"
         }
       },
       "category": "data.text",
       "kind": "file",
-      "reason": "7 of 9 speech strings transcribed for the v1 intro (Welcome, MainSpeech, AndYouAre, WhatsYourName, SoItsPlayer, YourePlayer, AreYouReady). gText_Birch_Pokemon is deliberately NOT transcribed: it is dead upstream code with zero references anywhere outside its own declaration in this file -- main_menu.c:1350's Task_NewGameBirchSpeech_ThisIsAPokemon instead prints gText_ThisIsAPokemon from src/strings.c:100 (that's what crates/pokeemerald-rs/src/intro/speech.rs's THIS_IS_A_POKEMON actually transcribes, cited there). gText_Birch_BoyOrGirl belongs to the gender-select prompt, deferred to M8; the port currently uses fixed defaults, still in v1 scope -- tracked as its own pending sub-artifact (data/text/birch_speech.inc#gText_Birch_BoyOrGirl) so the deferral stays visible in `ledger.py gaps` instead of being hidden by this file's own terminal status.",
+      "reason": "7 of 9 speech strings transcribed for the v1 intro (Welcome, MainSpeech, AndYouAre, WhatsYourName, SoItsPlayer, YourePlayer, AreYouReady). gText_Birch_Pokemon is deliberately NOT transcribed: it is dead upstream code with zero references anywhere outside its own declaration in this file -- main_menu.c:1350's Task_NewGameBirchSpeech_ThisIsAPokemon instead prints gText_ThisIsAPokemon from src/strings.c:100 (that's what crates/pokeemerald-rs/src/intro/speech.rs's THIS_IS_A_POKEMON actually transcribes, cited there). gText_Birch_BoyOrGirl belongs to the gender-select prompt, deferred to M8; the port currently uses fixed defaults, still in v1 scope -- tracked as its own pending sub-artifact (data/text/birch_speech.inc#gText_Birch_BoyOrGirl) so the deferral stays visible in `ledger.py gaps` instead of being hidden by this file's own terminal status.  The seven assembly messages are now also extracted from the checkout into the intro-speech/table pack entry (crates/xtask/src/extract/intro_speech.rs, one ported sub-artifact each); the intro still displays its own transcription until the runtime reads the pack entry, and ROM import does not yet emit it.",
       "rust_target": "crates/pokeemerald-rs/src/intro/speech.rs",
       "spec": "I-3",
       "status": "stubbed"
@@ -33536,6 +33578,12 @@
           "spec": "S-5",
           "status": "stubbed"
         },
+        "TryUpdateRusturfTunnelState": {
+          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
+          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "UsedPokemonCenterWarp": {
           "reason": "Rewritten as used_pokemon_center_warp (field_specials.c:2008-2043): a pure predicate over the last-used warp's map id against upstream's 18-member Pokemon Center, Pokemon League and Union Room set; the list terminator is not a member. The caller must supply the map of gLastUsedWarp; this slice records no warp, heals nothing and reads no save state.",
           "rust_target": "crates/engine/src/overworld/last_warp.rs",
@@ -33553,12 +33601,6 @@
           "rust_target": "crates/assets/src/petalburg_gym_door_frames.rs",
           "spec": "S-4",
           "status": "ported"
-        },
-        "TryUpdateRusturfTunnelState": {
-          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
-          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
-          "spec": "S-5",
-          "status": "rewritten"
         }
       },
       "category": "code.source",
@@ -34108,12 +34150,6 @@
     },
     "src/lottery_corner.c": {
       "artifacts": {
-        "sLotteryPrizes": {
-          "reason": "src/lottery_corner.c:14-20 sLotteryPrizes, read at :106 as sLotteryPrizes[tier - 1] where the tier in gSpecialVar_0x8004 is the best matching-digit count minus one (:72, :96; two to five matching digits give tiers 1 to 4), transcribed as the four prize ItemId values in order (PP Up, Exp. Share, Max Revive, Master Ball) behind lottery_prize, which takes a tier 1 to 4 and refuses tier 0 and any tier above 4 instead of clamping. Pinned by unit tests. Data only: the digit matching, ticket draw, party and box scan and script binding of src/lottery_corner.c stay pending with the parent file.",
-          "rust_target": "crates/assets/src/lottery_prizes.rs",
-          "spec": "S-4",
-          "status": "ported"
-        },
         "GetLotteryNumber": {
           "reason": "lottery_corner.c:154-160. lottery_corner::get_lottery_number: joins VAR_POKELOT_RND2 (0x404C, vars.h:96) as the high word and VAR_POKELOT_RND1 (0x404B, vars.h:95) as the low word into a u32 through EventData::var_get; round-trips every value SetLotteryNumber stores. The 16-bit truncating caller and script binding are not modelled.",
           "rust_target": "crates/engine/src/overworld/lottery_corner.rs",
@@ -34131,6 +34167,12 @@
           "rust_target": "crates/engine/src/overworld/lottery_corner.rs",
           "spec": "S-5",
           "status": "rewritten"
+        },
+        "sLotteryPrizes": {
+          "reason": "src/lottery_corner.c:14-20 sLotteryPrizes, read at :106 as sLotteryPrizes[tier - 1] where the tier in gSpecialVar_0x8004 is the best matching-digit count minus one (:72, :96; two to five matching digits give tiers 1 to 4), transcribed as the four prize ItemId values in order (PP Up, Exp. Share, Max Revive, Master Ball) behind lottery_prize, which takes a tier 1 to 4 and refuses tier 0 and any tier above 4 instead of clamping. Pinned by unit tests. Data only: the digit matching, ticket draw, party and box scan and script binding of src/lottery_corner.c stay pending with the parent file.",
+          "rust_target": "crates/assets/src/lottery_prizes.rs",
+          "spec": "S-4",
+          "status": "ported"
         }
       },
       "category": "code.source",
@@ -36616,6 +36658,12 @@
         "gText_PkmnFainted_FldPsn": {
           "reason": "src/strings.c:1189 defines gText_PkmnFainted_FldPsn as {STR_VAR_1} fainted…\\p\\n, shown by Task_TryFieldPoisonWhiteOut (src/field_poison.c:76). Its charmap token stream through EOS is extracted into field-message/table by crates/xtask/src/extract/field_message.rs (src/strings.c through charmap.txt) and by crates/rom-import/src/domains/field_messages.rs (profiled EOS-terminated root), validated by assets::pack::FieldMessageTable, with the {STR_VAR_1} placeholder, \\p, newline, single-glyph ellipsis, and EOS retained. Only this one symbol is modelled; message sequencing, nickname substitution, and the poison white-out task are not.",
           "rust_target": "crates/rom-import/src/domains/field_messages.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "gText_ThisIsAPokemon": {
+          "reason": "src/strings.c:100, gText_ThisIsAPokemon, the string src/main_menu.c:1350 prints: crates/xtask/src/extract/intro_speech.rs reads the _() definition through text_source and the checkout charmap, appends the terminator, and stores the token stream as one of the eight messages of the intro-speech/table pack entry (validated by IntroSpeechTable). Partial coverage of src/strings.c: only this one definition. The checkout pack pipeline only: ROM import and the intro's runtime consumption are not covered, and crates/pokeemerald-rs/src/intro/speech.rs still carries its own transcription.",
+          "rust_target": "crates/assets/src/pack/intro_speech.rs",
           "spec": "S-4",
           "status": "ported"
         }
