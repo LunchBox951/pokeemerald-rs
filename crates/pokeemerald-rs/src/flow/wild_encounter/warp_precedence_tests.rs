@@ -101,7 +101,10 @@ fn a_door_warp_frame_never_reaches_the_encounter_roll() {
     // pins. Force the table on: this test is about the warp-vs-roll
     // *precedence* -- the state a fightable version of this map would keep
     // -- and the screen has its own tests.
-    phase.wild_table_screen = Some((GRANITE_CAVE_B1F, true));
+    phase.wild_table_screen = Some(crate::flow::wild_encounter::WildTableScreen::with_verdict(
+        GRANITE_CAVE_B1F,
+        true,
+    ));
 
     // Four steps east: (4, 5), (5, 5), (6, 5), then the cave floor at
     // (7, 5). All four are inside the post-transition immunity window, so
