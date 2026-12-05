@@ -53,8 +53,12 @@ fn real_pack_restart_continues_the_game_the_first_boot_saved() {
         restarted.set_headless_buttons(AppButtons::NONE).unwrap();
         assert!(restarted.step().unwrap());
     }
-    restarted.set_headless_buttons(AppButtons::START).unwrap();
-    assert!(restarted.step().unwrap());
+    // The first press only skips the title's opening phases; a release and a
+    // fresh press leave it.
+    for buttons in [AppButtons::START, AppButtons::NONE, AppButtons::START] {
+        restarted.set_headless_buttons(buttons).unwrap();
+        assert!(restarted.step().unwrap());
+    }
     for _ in 0..=super::super::FADE_WAIT_FRAMES {
         restarted.set_headless_buttons(AppButtons::NONE).unwrap();
         assert!(restarted.step().unwrap());

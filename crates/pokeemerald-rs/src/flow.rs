@@ -75,6 +75,7 @@ use fade_wait::{
 use options::{advance_options, OptionsState};
 use title_init::advance_title_init;
 pub(crate) use title_init::TitleInit;
+use title_task::TitleTask;
 
 /// The battle-turn finalization (issue #405) shared by all three headless
 /// battle drivers -- see that module's docs for the shared decision and
@@ -132,6 +133,7 @@ mod title_button_mode_tests;
 mod title_init;
 #[cfg(test)]
 mod title_init_tests;
+mod title_task;
 mod wild_encounter;
 pub(crate) use overworld_phase::OverworldPhase;
 
@@ -226,6 +228,9 @@ pub(crate) struct AnimatedTitle {
     pub(crate) scene: TitleScene,
     pub(crate) tick: u32,
     pub(crate) presented: bool,
+    /// Which of the title task's phases runs next ([`TitleTask`]): only Phase 3
+    /// reads the press that leaves the title.
+    pub(crate) task: TitleTask,
     /// The session save the title carries: the boot load's, with boot defaults
     /// applied, or the live one a main-menu B carried back
     /// (`pokeemerald/src/main_menu.c:1109-1120`: `gSaveBlock2Ptr` and
@@ -239,12 +244,15 @@ pub(crate) struct AnimatedTitle {
 }
 
 impl AnimatedTitle {
-    /// The fresh, un-presented title at tick 0 carrying `saved`.
+    /// The fresh, un-presented title at tick 0 carrying `saved`, already in
+    /// Phase 3 ([`TitleTask::Third`]): the settled title. The initializer
+    /// ([`TitleInit::new`]) starts it at Phase 1 instead.
     pub(crate) const fn new(scene: TitleScene, saved: SavedGame) -> Self {
         Self {
             scene,
             tick: 0,
             presented: false,
+            task: TitleTask::Third,
             saved,
         }
     }
@@ -275,7 +283,8 @@ pub(crate) enum AppScene {
     /// Input is ignored until it installs `MainCB2`, which becomes
     /// [`AppScene::Title`].
     TitleInit(Box<TitleInit>),
-    /// The idle/animating title screen, waiting for A or Start
+    /// The idle/animating title screen: its task ([`TitleTask`]) skips Phases 1
+    /// and 2 on a fresh A/B/Start/Select, and Phase 3 waits for A or Start
     /// ([`title_advance_pressed`]).
     Title(Box<AnimatedTitle>),
     /// Waiting for the title's white front-end palette fade before

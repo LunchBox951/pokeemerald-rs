@@ -129,9 +129,10 @@ fn faded_menu_frame(state: &MainMenuState, exit: MenuExit, fade: &NormalPaletteF
 }
 
 /// The [`AppScene::Title`] arm of [`super::advance_scene`]: on a fresh
-/// advance press, begins the white fade over the just-composed frame and
-/// hands off to [`AppScene::TitleFadeWait`] instead of loading the main
-/// menu directly.
+/// advance press in Phase 3 of the title task ([`super::title_task`]; Phases
+/// 1 and 2 spend the frame's press on skipping), begins the white fade over
+/// the just-composed frame and hands off to [`AppScene::TitleFadeWait`]
+/// instead of loading the main menu directly.
 pub(super) fn advance_title(
     mut title: Box<AnimatedTitle>,
     buttons: ButtonState,
@@ -141,7 +142,10 @@ pub(super) fn advance_title(
     }
     title.presented = true;
 
-    if title_advance_pressed(buttons) {
+    // Phases 1 and 2 spend the frame's press on skipping; only a Phase 3 call
+    // reads A/Start (`title_screen.c:684-787`).
+    let phase_three = title.task.run(buttons);
+    if phase_three && title_advance_pressed(buttons) {
         // The sprite clock above has already taken this frame's `AnimateSprites` step; the
         // clouds keep the previous frame's offset (`confirm_background_tick`).
         let background_tick = confirm_background_tick(title.tick);

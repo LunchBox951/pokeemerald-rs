@@ -33536,6 +33536,12 @@
           "spec": "S-5",
           "status": "stubbed"
         },
+        "TryUpdateRusturfTunnelState": {
+          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
+          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "UsedPokemonCenterWarp": {
           "reason": "Rewritten as used_pokemon_center_warp (field_specials.c:2008-2043): a pure predicate over the last-used warp's map id against upstream's 18-member Pokemon Center, Pokemon League and Union Room set; the list terminator is not a member. The caller must supply the map of gLastUsedWarp; this slice records no warp, heals nothing and reads no save state.",
           "rust_target": "crates/engine/src/overworld/last_warp.rs",
@@ -33553,12 +33559,6 @@
           "rust_target": "crates/assets/src/petalburg_gym_door_frames.rs",
           "spec": "S-4",
           "status": "ported"
-        },
-        "TryUpdateRusturfTunnelState": {
-          "reason": "field_specials.c:1398-1416. overworld::rusturf_tunnel::try_update_rusturf_tunnel_state takes the current assets::MapId and &mut EventData. Nothing happens unless FLAG_RUSTURF_TUNNEL_OPENED (flags.h:221, 0xC7) is clear and the map is MAP_RUSTURF_TUNNEL (group 24, num 4); the group and number are matched as one id, so a map sharing only one of them is rejected. Then FLAG_HIDE_RUSTURF_TUNNEL_ROCK_1 (flags.h:982, 0x3A3) writes 4 to VAR_RUSTURF_TUNNEL_STATE (vars.h:174, 0x409A) and returns true; failing that FLAG_HIDE_RUSTURF_TUNNEL_ROCK_2 (flags.h:983, 0x3A4) writes 5 and returns true, so the first rock takes precedence when both are set. Any other case returns false and writes nothing. It makes no RNG draw. Not modelled: dispatching the special (crate::script::specials lists it by name only), the RusturfTunnel map scripts that call it, and Rock Smash, tunnel opening and the map objects the state drives.",
-          "rust_target": "crates/engine/src/overworld/rusturf_tunnel.rs",
-          "spec": "S-5",
-          "status": "rewritten"
         }
       },
       "category": "code.source",
@@ -34108,12 +34108,6 @@
     },
     "src/lottery_corner.c": {
       "artifacts": {
-        "sLotteryPrizes": {
-          "reason": "src/lottery_corner.c:14-20 sLotteryPrizes, read at :106 as sLotteryPrizes[tier - 1] where the tier in gSpecialVar_0x8004 is the best matching-digit count minus one (:72, :96; two to five matching digits give tiers 1 to 4), transcribed as the four prize ItemId values in order (PP Up, Exp. Share, Max Revive, Master Ball) behind lottery_prize, which takes a tier 1 to 4 and refuses tier 0 and any tier above 4 instead of clamping. Pinned by unit tests. Data only: the digit matching, ticket draw, party and box scan and script binding of src/lottery_corner.c stay pending with the parent file.",
-          "rust_target": "crates/assets/src/lottery_prizes.rs",
-          "spec": "S-4",
-          "status": "ported"
-        },
         "GetLotteryNumber": {
           "reason": "lottery_corner.c:154-160. lottery_corner::get_lottery_number: joins VAR_POKELOT_RND2 (0x404C, vars.h:96) as the high word and VAR_POKELOT_RND1 (0x404B, vars.h:95) as the low word into a u32 through EventData::var_get; round-trips every value SetLotteryNumber stores. The 16-bit truncating caller and script binding are not modelled.",
           "rust_target": "crates/engine/src/overworld/lottery_corner.rs",
@@ -34131,6 +34125,12 @@
           "rust_target": "crates/engine/src/overworld/lottery_corner.rs",
           "spec": "S-5",
           "status": "rewritten"
+        },
+        "sLotteryPrizes": {
+          "reason": "src/lottery_corner.c:14-20 sLotteryPrizes, read at :106 as sLotteryPrizes[tier - 1] where the tier in gSpecialVar_0x8004 is the best matching-digit count minus one (:72, :96; two to five matching digits give tiers 1 to 4), transcribed as the four prize ItemId values in order (PP Up, Exp. Share, Max Revive, Master Ball) behind lottery_prize, which takes a tier 1 to 4 and refuses tier 0 and any tier above 4 instead of clamping. Pinned by unit tests. Data only: the digit matching, ticket draw, party and box scan and script binding of src/lottery_corner.c stay pending with the parent file.",
+          "rust_target": "crates/assets/src/lottery_prizes.rs",
+          "spec": "S-4",
+          "status": "ported"
         }
       },
       "category": "code.source",
@@ -36758,7 +36758,7 @@
     "src/title_screen.c": {
       "artifacts": {
         "CB2_InitTitleScreen": {
-          "reason": "Frame model of the init state chain on both entries (fresh boot and the main menu's B return, main_menu.c:1109-1120), title_screen.c:570-671, MainCB2 :673-680, main.c:188-201, palette.c:167-189,411-428. Modelled in flow/title_init.rs (AppScene::TitleInit): S0 is the frame state 0 runs on (the boot's first App::step; the frame after the B hand-off, which presents the white menu and only installs the callback); states 0-2 are blank white frames, state 3 begins BeginNormalPaletteFade(PALETTES_ALL, 1, 16, 0, RGB_WHITEALPHA), state 4 turns the display on over the fully white loaded title without a fade update and App::step starts mus_title on that frame (m4aSongNumStart, :662; the boot no longer starts it at construction and the return no longer restarts it at the hand-off), state 5 updates the fade once per frame and installs MainCB2 in the call that reports done (S34), and MainCB2 first runs on S35 -- input is unread through S34, so a fresh A or START counts from S35 and a button held through the setup is not fresh. The delay of 1 is modelled on top of rendering::NormalPaletteFade's delay-0 arithmetic (the delay counter is checked only before a BG half, palette.c:420-428): eight holds across its 22 updates after Begin's own, 30 state-5 calls in all, BG and OBJ halves independent (S5 OBJ16, S7 BG14, S28 (0,2), S29 (0,0) visually unfaded, S34 done). The fade recomposes the loaded title through the palette stage before the title's hardware blend. Not modelled: the VRAM/OAM/GPU-register work of states 0-2 and 4 (the assets decode when the scene is built and each state is a frame slot), the Phase 1/2 presentation (logo slide-up, PanFadeAndZoomScreen, lighten window, banner creation; the fade runs over the settled idle title and hands over at tick 0), StartPokemonLogoShine and the shine sprite (SpriteCB_PokemonLogoShine stays pending), ScanlineEffect_InitWave's cloud wave, the legendary marking pulse, the Phase 1 skip input read by MainCB2's first tasks, and CB2_GoToClearSaveDataScreen/ResetRtc/BerryFix. Frame-counted tests in flow/title_init_tests.rs pin the chain on the boot and both menu types; app/tests*.rs and flow/main_menu_back_tests.rs pin the real-pack and music timing; xtask's scenarios wait out TITLE_INIT_FRAMES before START.",
+          "reason": "Frame model of the init state chain on both entries (fresh boot and the main menu's B return, main_menu.c:1109-1120), title_screen.c:570-671, MainCB2 :673-680, main.c:188-201, palette.c:167-189,411-428. Modelled in flow/title_init.rs (AppScene::TitleInit): S0 is the frame state 0 runs on (the boot's first App::step; the frame after the B hand-off, which presents the white menu and only installs the callback); states 0-2 are blank white frames, state 3 begins BeginNormalPaletteFade(PALETTES_ALL, 1, 16, 0, RGB_WHITEALPHA), state 4 turns the display on over the fully white loaded title without a fade update and App::step starts mus_title on that frame (m4aSongNumStart, :662; the boot no longer starts it at construction and the return no longer restarts it at the hand-off), state 5 updates the fade once per frame and installs MainCB2 in the call that reports done (S34), and MainCB2 first runs on S35 -- input is unread through S34, so a fresh press counts from S35 (as the press that skips the title task's Phase 1, not the one that leaves the title; see src/title_screen.c#phase_1_2_input_timing) and a button held through the setup is not fresh. The delay of 1 is modelled on top of rendering::NormalPaletteFade's delay-0 arithmetic (the delay counter is checked only before a BG half, palette.c:420-428): eight holds across its 22 updates after Begin's own, 30 state-5 calls in all, BG and OBJ halves independent (S5 OBJ16, S7 BG14, S28 (0,2), S29 (0,0) visually unfaded, S34 done). The fade recomposes the loaded title through the palette stage before the title's hardware blend. Not modelled: the VRAM/OAM/GPU-register work of states 0-2 and 4 (the assets decode when the scene is built and each state is a frame slot), the Phase 1/2 presentation (logo slide-up, PanFadeAndZoomScreen, lighten window, banner creation; the fade runs over the settled idle title and hands over at tick 0), StartPokemonLogoShine and the shine sprite (SpriteCB_PokemonLogoShine stays pending), ScanlineEffect_InitWave's cloud wave, the legendary marking pulse, and CB2_GoToClearSaveDataScreen/ResetRtc/BerryFix. Frame-counted tests in flow/title_init_tests.rs pin the chain on the boot and both menu types; app/tests*.rs and flow/main_menu_back_tests.rs pin the real-pack and music timing; xtask's scenarios wait out TITLE_INIT_FRAMES, press START to skip Phase 1, release, and press START afresh to leave the title (S37 at the earliest).",
           "rust_target": "crates/pokeemerald-rs/src/flow/title_init.rs",
           "spec": "I-2",
           "status": "stubbed"
@@ -36773,7 +36773,7 @@
           "status": "rewritten"
         },
         "alpha_blend_steady_state": {
-          "reason": "Task_TitleScreenPhase2's terminal BLDCNT_TGT1_BG1|EFFECT_BLEND|TGT2_BG0|TGT2_BD, BLDALPHA_BLEND(6,15) -- set once and never revisited by Phase3 -- wired as a constant EffectsConfig in TitleScene::compose (issue #116). Only this static steady-state config is covered, not the surrounding task state machine (input handling, phase transitions), which stays pending on the parent file.",
+          "reason": "Task_TitleScreenPhase2's terminal BLDCNT_TGT1_BG1|EFFECT_BLEND|TGT2_BG0|TGT2_BD, BLDALPHA_BLEND(6,15) -- set once and never revisited by Phase3 -- wired as a constant EffectsConfig in TitleScene::compose (issue #116). Only this static steady-state config is covered, not the surrounding task state machine's presentation (phase transitions of the visuals); the phases' input timing is src/title_screen.c#phase_1_2_input_timing.",
           "rust_target": "crates/pokeemerald-rs/src/title.rs",
           "spec": "I-2",
           "status": "rewritten"
@@ -36788,6 +36788,12 @@
           "reason": "Task_TitleScreenPhase3's fresh JOY_NEW(A_BUTTON)/JOY_NEW(START_BUTTON) branch (title_screen.c:779-787) and CB2_GoToMainMenu's UpdatePaletteFade wait (title_screen.c:824-828) are AppScene::TitleFadeWait: a fresh advance press retains the title scene, consumes src/palette.c#normal_palette_fade's NormalPaletteFade::begin toward RGB_WHITEALPHA, drives one update per presented frame, recomposing the scene from the fade's faded palettes (the BG and OBJ banks, before the title's alpha blend), ignoring input, and only once it reports Done does advance_scene load the main menu. FadeOutBGM(4) (title_screen.c:784) is unchanged, still triggered by leaving AppScene::Title. The held-combo cheat branches remain pending (title_advance_pressed's own doc comment). the confirming press frame splits the title's two clocks as upstream does: the sprite clock (AnimatedTitle::tick, Press Start blink) takes that frame's MainCB2 AnimateSprites step (title_screen.c:675-681) before freezing for the fade, while the cloud clock (TitleFadeWait::background_tick) stays one tick behind it because Task_TitleScreenPhase3's JOY_NEW branch skips the ++tCounter/tBg1Y/gBattle_BG1_Y update (title_screen.c:782-787, :805-814); every retained fade frame recomposes the clouds at that held offset. The UpdateLegendaryMarkingColor pulse in the skipped else branch (title_screen.c:813) is not modelled at all.",
           "rust_target": "crates/pokeemerald-rs/src/flow/fade_wait.rs",
           "spec": "I-3",
+          "status": "rewritten"
+        },
+        "phase_1_2_input_timing": {
+          "reason": "Task_TitleScreenPhase1/Phase2/Phase3's input-reading chain (title_screen.c:684-725, :736-762, :780-787), modelled as flow/title_task.rs's TitleTask on AnimatedTitle and run once per advance_title call. CB2_InitTitleScreen state 2 creates Phase1 (counter 256, skip off) but tasks only run from S35 (MainCB2, :673-680). Phases 1 and 2 take a fresh A/B/Start/Select (JOY_NEW(A_B_START_SELECT)) or the retained tSkipToNext as 'set the flag and zero the counter', count down otherwise, and on a zero counter hand over (Phase1 -> Phase2 with counter 144 and the flag as it stands; Phase2 sets the flag and -> Phase3); a hand-over only changes the task function, so Phase 3 first runs on the following call and the press that finishes Phase 2 is spent. Only a Phase 3 call reads the fresh A/Start that leaves the title (AnimatedTitle::new starts settled in Phase 3 for fixtures; TitleInit::new starts Phase 1). A single Start on S35 followed by no input therefore stays on the title; S35 Start, S36 release, S37 Start is the earliest exit; with no input Phase 3 first runs on S437 (35 + 257 + 145). The xtask boot-to-main-menu and boot-to-first-fight scripts carry the skip press, a release, and the confirming press. Not modelled: what the phases present (logo shine, slide-up, lighten window, version banner and Press Start/copyright creation, tPointless/tBg2Y), the held-combo cheat branches, and the Phase 3 cloud/legendary-pulse update; the parent file stays pending.",
+          "rust_target": "crates/pokeemerald-rs/src/flow/title_task.rs",
+          "spec": "I-2",
           "status": "rewritten"
         },
         "press_start_copyright_anim_frames": {

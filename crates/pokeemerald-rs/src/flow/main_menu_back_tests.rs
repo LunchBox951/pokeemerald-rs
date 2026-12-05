@@ -248,8 +248,11 @@ fn b_returns_to_a_fresh_title_with_the_real_pack() {
         assert_eq!((animated.tick, animated.presented), (0, false));
         assert_eq!(*frame, *reference.compose_frame(0));
 
-        // B does not leave the settled title; a fresh A does.
+        // B only skips the title's Phase 1 and does not leave it; once Phase 2
+        // hands over to Phase 3, a fresh A does.
         let (title, _) = advance_scene(title, pressed(Buttons::B), &mut slot, PackSource::Repo);
+        assert!(matches!(title, AppScene::Title(_)));
+        let (title, _) = advance_scene(title, ButtonState::new(), &mut slot, PackSource::Repo);
         assert!(matches!(title, AppScene::Title(_)));
         let (title, _) = advance_scene(title, pressed(Buttons::A), &mut slot, PackSource::Repo);
         assert!(matches!(title, AppScene::TitleFadeWait(_)));
@@ -288,6 +291,11 @@ fn returning_title_honours_the_retained_l_equals_a() {
         matches!(title, AppScene::Title(_)),
         "the initializer must land on the title"
     );
+    // The first fresh L skips the title's Phase 1; after Phase 2 hands over
+    // the next one confirms.
+    let (title, _) = advance_scene(title, pressed(Buttons::L), &mut slot, PackSource::Repo);
+    assert!(matches!(title, AppScene::Title(_)));
+    let (title, _) = advance_scene(title, ButtonState::new(), &mut slot, PackSource::Repo);
     let (next, _) = advance_scene(title, pressed(Buttons::L), &mut slot, PackSource::Repo);
     assert!(
         matches!(next, AppScene::TitleFadeWait(_)),

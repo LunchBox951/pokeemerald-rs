@@ -29,7 +29,9 @@
 //! Before the animation, `CB2_InitTitleScreen`'s 35 callback frames run
 //! (`crate::flow`'s `title_init` docs): setup frames on white, a white
 //! fade-in, and `mus_title` starting on the fifth. The first [`App::step`]
-//! is the first of them, and a press is read only from the 36th.
+//! is the first of them, and a press is read only from the 36th, where it
+//! only skips the title's opening phases: the press that leaves the title is a
+//! later fresh one (`crate::flow`'s `title_task` docs).
 //!
 //! [`crate::title::TitleScene::compose`] takes a `frame` counter (the same
 //! deterministic, wall-clock-free counter [`crate::title`]'s module docs
