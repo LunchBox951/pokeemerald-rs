@@ -97,6 +97,7 @@ pub mod frontier_banned_species;
 pub mod frontier_brain_thresholds;
 pub mod frontier_exchange_corner;
 pub mod frontier_held_items;
+pub mod frontier_tutor_moves;
 pub mod hidden_item_flags;
 pub mod hold_effect_types;
 pub mod ingame_trades;
