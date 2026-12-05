@@ -9,7 +9,7 @@ use assets::{AbilityId, MoveId, SpeciesId};
 
 use super::admission::ensure_participant_admissible;
 use super::trainer::fixed_ivs;
-use super::{Battle, BattleEvent, BattlerSide, EnemyAction, PlayerAction};
+use super::{Battle, BattleEvent, BattlerSide, EnemyAction, PlayerAction, TurnError};
 use crate::damage::BattleRng;
 use crate::dex::Dex;
 use crate::error::BattleError;
@@ -607,7 +607,9 @@ fn a_queued_trace_refusal_inside_the_prompt_answer_leaves_the_prompt_pending() {
     for _ in 0..2 {
         assert_eq!(
             battle.resolve_move_learn(MoveLearnDecision::Decline, &mut rng),
-            Err(BattleError::UnportedAbilityInteraction(AbilityId::IMMUNITY))
+            Err(TurnError::from(BattleError::UnportedAbilityInteraction(
+                AbilityId::IMMUNITY
+            )))
         );
         assert_eq!(battle.pending_move_learn(), Some(pending));
         assert_eq!(battle.enemy().species(), SpeciesId::BULBASAUR);
@@ -657,11 +659,97 @@ fn a_trace_reentry_refusal_inside_the_prompt_answer_leaves_the_prompt_pending() 
     for _ in 0..2 {
         assert_eq!(
             battle.resolve_move_learn(MoveLearnDecision::Decline, rng),
-            Err(BattleError::UnportedAbilityInteraction(AbilityId::IMMUNITY))
+            Err(TurnError::from(BattleError::UnportedAbilityInteraction(
+                AbilityId::IMMUNITY
+            )))
         );
         assert_eq!(battle.pending_move_learn(), Some(pending));
         assert_eq!(battle.enemy().species(), SpeciesId::RATTATA);
         assert_eq!(format!("{battle:?}"), before);
         assert_eq!(rng.draws(), draws);
     }
+}
+
+/// A refusal the released residual pass reaches cannot be screened before the
+/// answer commits, because that pass draws from the caller's RNG. The queued
+/// holder skips the released replacement, which holds no ability; poison then
+/// fells that replacement in the residual pass, and the copy of the next
+/// replacement's Immunity is refused. The answer, the send-outs and the
+/// residual events come back with the error, as an ordinary turn reports the
+/// same refusal.
+#[test]
+fn a_trace_refusal_in_the_released_residual_pass_returns_the_committed_events() {
+    use crate::pokemon::MoveLearnDecision;
+    let dex = Dex::new();
+    let growth = dex.species(SpeciesId::PORYGON2).unwrap().growth_rate;
+    let level_20 = assets::experience_for_level(growth, 20).unwrap();
+    let mut player = mon(
+        &dex,
+        SpeciesId::PORYGON2,
+        19,
+        &[TACKLE, SPLASH, MoveId::AGILITY, MoveId::PSYBEAM],
+    );
+    assert!(player
+        .apply_experience(&dex, level_20 - 1 - player.experience())
+        .unwrap()
+        .is_none());
+    let lead = at_one_hp(mon(&dex, SpeciesId::BULBASAUR, 2, &[TACKLE]).with_ability_slot(1));
+    let second =
+        poisoned_at_one_hp(mon(&dex, SpeciesId::BULBASAUR, 2, &[TACKLE]).with_ability_slot(1));
+    assert_eq!(second.ability(), AbilityId::NONE);
+    let reserve = mon(&dex, SpeciesId::ZANGOOSE, 10, &[SPLASH]);
+    assert_eq!(reserve.ability(), AbilityId::IMMUNITY);
+    let mut rng = SequenceRng::new([&C[..], &U[..], &H[..], &[0; 32][..]].concat());
+    let mut battle = Battle::new_trainer(
+        dex,
+        player,
+        MAY_ROUTE_103_MUDKIP,
+        vec![lead, second, reserve],
+        &mut rng,
+    )
+    .expect("the healthy holder admits every copy it can reach");
+    // Poisoned on the field after its entry (as a Sludge Bomb would leave it).
+    battle.player.set_status1(Status1::Poisoned);
+    let events = turn_with(&mut battle, 0, EnemyAction::Move(0), &mut rng).unwrap();
+    assert!(battle.pending_move_learn().is_some(), "{events:?}");
+
+    let refused = battle
+        .resolve_move_learn(MoveLearnDecision::Decline, &mut rng)
+        .unwrap_err();
+
+    assert_eq!(
+        refused.error(),
+        BattleError::UnportedAbilityInteraction(AbilityId::IMMUNITY)
+    );
+    let events = refused.events();
+    assert_eq!(
+        events.first(),
+        Some(&BattleEvent::MoveLearnDeclined {
+            move_id: MoveId::RECOVER
+        }),
+        "{events:?}"
+    );
+    let sent_out: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            BattleEvent::TrainerSentOut { species, .. } => Some(*species),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        sent_out,
+        [SpeciesId::BULBASAUR, SpeciesId::ZANGOOSE],
+        "{events:?}"
+    );
+    assert!(
+        events.contains(&BattleEvent::Fainted { by_player: false }),
+        "{events:?}"
+    );
+    assert!(!events
+        .iter()
+        .any(|event| matches!(event, BattleEvent::TracedAbility { .. })));
+    assert_eq!(battle.pending_move_learn(), None);
+    assert_eq!(battle.enemy().species(), SpeciesId::ZANGOOSE);
+    assert_eq!(battle.player().ability(), AbilityId::TRACE);
+    assert!(battle.battler_states[0].trace_pending());
 }
