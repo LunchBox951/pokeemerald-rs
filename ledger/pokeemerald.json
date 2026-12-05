@@ -33577,6 +33577,12 @@
           "spec": "S-5",
           "status": "rewritten"
         },
+        "ShouldShowBoxWasFullMessage": {
+          "reason": "field_specials.c:3405-3416. engine::field_specials::should_show_box_was_full_message: the one-shot decision. Given the FLAG_SHOWN_BOX_WAS_FULL_MESSAGE value, the current storage box and VAR_PC_BOX_TO_SEND_MON, it returns a BoxWasFullMessage whose show is true only when the flag is clear and the two boxes differ, with flag_set true after such a show; every other input returns show false and the flag as it came in, so a second call after a show stays false with the flag still set. The u8 box and u16 variable compare widened, so a variable of 256 never wraps onto box 0. Pure, no RNG. Pinned by unit tests: the whole truth table and the box pairs (0,0), (0,1) and (13,0). Not modelled, left to callers: reading the flag, StorageGetCurrentBox and the variable and writing the flag back, the specialvar dispatch (crate::script::specials), showing the message, IsDestinationBoxFull and the box search. Status is stubbed because only the decision is modelled, as for friendship_score and is_starter_in_party: the function's own FlagGet, StorageGetCurrentBox and VarGet reads and its FlagSet write stay with the caller.",
+          "rust_target": "crates/engine/src/field_specials.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
         "Special_AreLeadMonEVsMaxedOut": {
           "reason": "field_specials.c:1390-1396: the predicate half. engine::field_specials::evs_are_maxed_out takes the six raw effort-value bytes the caller read from the lead Pokemon, sums them in a u16 as GetMonEVCount does (pokemon.c:6067-6076; six bytes of 255 total 1530, so no wrap), and returns true when the total is at least MAX_TOTAL_EVS (510, include/constants/pokemon.h:204): 509 is false, 510 and 511 are true. It is a pure function of the bytes, with no mutation and no RNG draw. Not modelled: GetLeadMonIndex's choice of lead Pokemon (field_specials.c:1531-1542), reading the six MON_DATA_*_EV fields from the party, dispatching the special (crate::script::specials lists only its name) and the branching on its result in SlateportCity's script (data/maps/SlateportCity/scripts.inc:143). The parent file row stays pending.",
           "rust_target": "crates/engine/src/field_specials/effort.rs",
