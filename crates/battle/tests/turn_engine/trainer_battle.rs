@@ -59,7 +59,7 @@ const MAX_ACC_CRIT_VARIANCE_SECONDARY: &[u16] = &[u16::MAX; 4]; // as `ACC_CRIT_
 const MAX_STATIC_CONTACT_ROLL: &[u16] = &[u16::MAX]; // battle_util.c:2821-2835, `Random() % 3`
 use battle::{
     Battle, BattleError, BattleEvent, BattleOutcome, BattlePokemon, Dex, HitOutcome,
-    MoveLearnDecision, PlayerAction, PpBonuses, Status1,
+    MoveLearnDecision, PlayerAction, PpBonuses, Status1, TurnError,
 };
 
 /// `TRAINER_MAY_ROUTE_103_MUDKIP` — the rival fought after choosing Mudkip.
@@ -1047,7 +1047,7 @@ fn a_trainer_battles_exp_award_surfaces_the_replacement_prompt() {
         battle
             .resolve_move_learn(MoveLearnDecision::Decline, &mut rng)
             .unwrap_err(),
-        BattleError::NoMoveLearnPending,
+        TurnError::from(BattleError::NoMoveLearnPending),
         "answering twice is a caller bug, not a second decision"
     );
     assert_eq!(rng.draws(), 23, "exact scripted draw stream is consumed");
