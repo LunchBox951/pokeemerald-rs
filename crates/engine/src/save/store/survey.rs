@@ -442,7 +442,8 @@ pub(super) fn resolve(slot0: &SlotScan, slot1: &SlotScan) -> Resolution {
 /// The `(Ok, Ok)` half of [`resolve`]: the newer counter wins.
 fn resolve_both_ok(slot0: &SlotScan, slot1: &SlotScan) -> Resolution {
     if slot0.legacy == slot1.legacy {
-        let counter = if second_counter_is_newer(slot0.counter, slot1.counter) {
+        let slot1_wins = second_counter_is_newer(slot0.counter, slot1.counter);
+        let mut counter = if slot1_wins {
             slot1.counter
         } else {
             slot0.counter
@@ -450,16 +451,32 @@ fn resolve_both_ok(slot0: &SlotScan, slot1: &SlotScan) -> Resolution {
         // `load` copies the counter's parity slot, which a damaged footer can
         // make the slot the counter did not come from; its stamps follow the
         // generation that slot carries.
+        let copy_index = physical_slot_for_counter(counter);
+        let copied = if copy_index == 0 { slot0 } else { slot1 };
         let payload_generation = if slot0.legacy {
             counter
         } else {
-            let copied = if physical_slot_for_counter(counter) == 0 {
-                slot0
-            } else {
-                slot1
-            };
             copied.majority_counter.unwrap_or(copied.counter)
         };
+        // A full slot that wins on one damaged footer of the other slot's
+        // parity keeps that footer after the next save, and the footer can
+        // read anything, `u32::MAX` included: the following save would wrap
+        // over the slot loaded here and lose to the copied slot's older
+        // counter. The copied slot's own counter numbers the saves instead,
+        // which lands them on the damaged slot and so overwrites the footer.
+        // Only a footer that disagrees with its slot's strict majority counts
+        // as damaged; a slot whose footers all agree keeps upstream's
+        // adopted counter.
+        let winner = if slot1_wins { slot1 } else { slot0 };
+        if !slot0.legacy
+            && copy_index != usize::from(slot1_wins)
+            && winner
+                .majority_counter
+                .is_some_and(|majority| majority != winner.counter)
+            && physical_slot_for_counter(copied.counter) == copy_index
+        {
+            counter = copied.counter;
+        }
         return Resolution {
             status: SaveStatus::Ok,
             counter,

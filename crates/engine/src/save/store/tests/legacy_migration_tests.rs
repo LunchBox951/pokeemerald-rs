@@ -894,6 +894,52 @@ fn a_save_after_a_no_majority_odd_footer_win_leaves_the_only_full_copy() {
     assert_eq!(store.load().block1.money, saved.money);
 }
 
+/// Full slot 0 at generation 4 with its last footer damaged to `u32::MAX`
+/// beside legacy generation 3. The first save lands in slot 1 at generation 5;
+/// slot 0's surviving footer still outranks it on the next full/full load,
+/// which copies slot 1 by parity. The save after that must not wrap to
+/// generation 0 over slot 0 and lose to slot 1's 5.
+#[test]
+fn a_max_footer_outlier_keeps_every_later_save_across_reloads() {
+    let (older, newer) = distinct_progress();
+    let block2 = sample_block2();
+    let storage = vec![0xAB; PKMN_STORAGE_PAYLOAD_LEN];
+    let last = NUM_SECTORS_PER_SLOT - 1;
+
+    let mut store = SaveStore::new();
+    write_full_slot(&mut store, 0, &newer, &block2, &storage, 4);
+    write_legacy_slot_rotated(&mut store, 1, &older, &block2, 3, 1);
+    let mut bytes = *store.read_physical(0, last).as_bytes();
+    bytes[SECTOR_SIZE - size_of::<u32>()..].copy_from_slice(&u32::MAX.to_le_bytes());
+    store.write_physical(0, last, &Sector::from_bytes(bytes));
+    assert_eq!(store.read_physical(0, last).counter(), u32::MAX);
+    assert_eq!(store.scan_slot(0).majority_counter, Some(4));
+
+    let outcome = store.load();
+    assert_eq!(outcome.block1.money, newer.money);
+    let first = SaveBlock1 {
+        money: 333,
+        ..newer.clone()
+    };
+    store.save(&first, &outcome.block2);
+    let reloaded = store.load();
+    assert_eq!(reloaded.block1.money, first.money);
+
+    let second = SaveBlock1 {
+        money: 444,
+        ..newer.clone()
+    };
+    store.save(&second, &reloaded.block2);
+    assert_eq!(store.load().block1.money, second.money, "latest save lost");
+
+    let third = SaveBlock1 {
+        money: 555,
+        ..newer.clone()
+    };
+    store.save(&third, &reloaded.block2);
+    assert_eq!(store.load().block1.money, third.money);
+}
+
 /// A damaged last footer that keeps the full slot's parity but reads newer
 /// stays the adopted counter: it is what the next full/full comparison sees
 /// in that slot, so a save numbered from the majority generation would lose
