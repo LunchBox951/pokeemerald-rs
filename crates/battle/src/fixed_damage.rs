@@ -1,8 +1,13 @@
 //! Admission and resolution for fixed-damage moves.
 //!
 //! Dragon Rage and Sonic Boom deal literal amounts. Seismic Toss and Night
-//! Shade use the attacker's level. Resolution consumes an accuracy draw and,
-//! after any landed move, a trailing effect-chance draw. Type effectiveness
+//! Shade use the attacker's level. Psywave scales the attacker's level by a
+//! rejection-sampled random factor (`Cmd_psywavedamageeffect`,
+//! `battle_script_commands.c:7932-7941`). Super Fang deals half the target's
+//! current HP, at least one (`Cmd_damagetohalftargethp`,
+//! `battle_script_commands.c:7577-7584`). Resolution consumes an accuracy
+//! draw, then Psywave's sample draws, and, after any landed move, a trailing
+//! effect-chance draw. Type effectiveness
 //! decides only immunity; other multipliers do not alter the damage, except
 //! that a Wonder Guard holder blocks every result short of strictly super
 //! effective (`battle_script_commands.c:1409-1418`), including an
@@ -11,8 +16,11 @@
 //!
 //! Upstream assigns the fixed amount after type calculation and then joins the
 //! ordinary-hit tail (`data/battle_scripts_1.s:819-828`, `:1195-1204`,
-//! `:1720-1729`). This ordering preserves immunity and the trailing draw while
-//! discarding every nonzero type multiplier.
+//! `:1720-1729`; Super Fang's is `:809-817`). This ordering preserves immunity and the trailing draw while
+//! discarding every nonzero type multiplier. Psywave's script runs its damage
+//! command at that same point (`data/battle_scripts_1.s:1206-1215`), so its
+//! sample draws follow the accuracy draw and precede the trailing draw even
+//! when the target turns out to be immune.
 
 use assets::{MoveEffect, MoveId};
 
@@ -27,6 +35,9 @@ use crate::move_gate::ensure_resolvable_effect;
 use crate::pokemon::BattlePokemon;
 use crate::secondary::spend_effect_chance_draw;
 
+/// Super Fang's move effect, which deals half the target's current HP.
+pub const EFFECT_SUPER_FANG: MoveEffect = MoveEffect::SUPER_FANG;
+
 /// Dragon Rage's move effect.
 pub const EFFECT_DRAGON_RAGE: MoveEffect = MoveEffect::DRAGON_RAGE;
 
@@ -36,8 +47,18 @@ pub const EFFECT_LEVEL_DAMAGE: MoveEffect = MoveEffect::LEVEL_DAMAGE;
 /// Sonic Boom's move effect.
 pub const EFFECT_SONICBOOM: MoveEffect = MoveEffect::SONICBOOM;
 
+/// Psywave's move effect.
+pub const EFFECT_PSYWAVE: MoveEffect = MoveEffect::PSYWAVE;
+
 const DRAGON_RAGE_DAMAGE: u32 = 40;
 const SONIC_BOOM_DAMAGE: u32 = 20;
+/// Psywave samples `Random() % 16` and redraws any value above this.
+const PSYWAVE_MAX_SAMPLE: u16 = 10;
+const PSYWAVE_SAMPLE_MODULUS: u16 = 16;
+const PSYWAVE_SAMPLE_STEP: u32 = 10;
+const PSYWAVE_BASE_PERCENT: u32 = 50;
+const PSYWAVE_PERCENT_DIVISOR: u32 = 100;
+
 /// The source of a fixed-damage move's damage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FixedDamage {
@@ -45,23 +66,46 @@ pub enum FixedDamage {
     Literal(u32),
     /// The attacker's level.
     AttackerLevel,
+    /// The attacker's level scaled by 50% to 150% in steps of 10%, from a
+    /// sample redrawn until it falls in `0..=10`.
+    LevelScaledRandom,
+    /// Half the target's current HP, rounded down to a minimum of 1.
+    TargetHalfCurrentHp,
 }
 
 impl FixedDamage {
-    /// Returns the damage for `attacker_level`.
-    #[must_use]
-    pub const fn amount(self, attacker_level: u8) -> u32 {
+    /// Returns the damage for `attacker_level` against a target holding
+    /// `target_hp`.
+    ///
+    /// Only [`Self::LevelScaledRandom`] draws: it draws `rng` once per
+    /// sample, including each rejected one, and floors the scaled level, so
+    /// a level-1 attacker's lowest samples deal zero.
+    pub fn amount(self, attacker_level: u8, target_hp: u32, rng: &mut impl BattleRng) -> u32 {
         match self {
             Self::Literal(damage) => damage,
-            Self::AttackerLevel => attacker_level as u32,
+            Self::AttackerLevel => u32::from(attacker_level),
+            Self::TargetHalfCurrentHp => (target_hp / 2).max(1),
+            Self::LevelScaledRandom => {
+                let sample = loop {
+                    let sample = rng.next_u16() % PSYWAVE_SAMPLE_MODULUS;
+                    if sample <= PSYWAVE_MAX_SAMPLE {
+                        break sample;
+                    }
+                };
+                u32::from(attacker_level)
+                    * (u32::from(sample) * PSYWAVE_SAMPLE_STEP + PSYWAVE_BASE_PERCENT)
+                    / PSYWAVE_PERCENT_DIVISOR
+            }
         }
     }
 }
 
 /// The supported effects and their fixed-damage sources, in effect order.
-pub const FIXED_DAMAGE_EFFECTS: [(MoveEffect, FixedDamage); 3] = [
+pub const FIXED_DAMAGE_EFFECTS: [(MoveEffect, FixedDamage); 5] = [
+    (EFFECT_SUPER_FANG, FixedDamage::TargetHalfCurrentHp),
     (EFFECT_DRAGON_RAGE, FixedDamage::Literal(DRAGON_RAGE_DAMAGE)),
     (EFFECT_LEVEL_DAMAGE, FixedDamage::AttackerLevel),
+    (EFFECT_PSYWAVE, FixedDamage::LevelScaledRandom),
     (EFFECT_SONICBOOM, FixedDamage::Literal(SONIC_BOOM_DAMAGE)),
 ];
 
@@ -99,7 +143,8 @@ pub fn ensure_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> 
 /// A failed accuracy roll consumes one accuracy draw and reports
 /// [`classify_accuracy_failure`]'s verdict. A landed move consumes the
 /// accuracy and trailing effect-chance draws, including when the defender is
-/// immune.
+/// immune. Psywave adds its sample draws between the two, rejected samples
+/// included, also when the defender is immune.
 ///
 /// # Errors
 ///
@@ -122,14 +167,15 @@ pub fn resolve_fixed_damage_move(
         .ok_or(BattleError::UnsupportedMoveType(move_id))?;
     let damage_source = fixed_damage_for_effect(move_data.effect)
         .ok_or(BattleError::UnsupportedMoveEffect(move_id))?;
-    let damage = damage_source.amount(attacker.level());
 
     if !accuracy_roll(dex, move_id, attacker, defender, rng)? {
         return classify_accuracy_failure(dex, move_id, defender);
     }
 
+    let damage = damage_source.amount(attacker.level(), defender.current_hp(), rng);
+
     // Every [`FIXED_DAMAGE_EFFECTS`] move carries nonzero power (`power: 1` in
-    // each case, pinned by `four_moves_map_to_the_three_supported_effects`), so
+    // each case, pinned by `five_moves_map_to_the_four_supported_effects`), so
     // upstream's `gBattleMoves[gCurrentMove].power` gate on the Wonder Guard
     // branch (`battle_script_commands.c:1411`) is always satisfied here.
     let defender_is_immune = defender_is_immune(move_type, defender);
