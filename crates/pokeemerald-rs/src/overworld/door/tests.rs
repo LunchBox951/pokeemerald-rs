@@ -42,7 +42,8 @@ const SHEET_INDICES: [u8; 12] = [1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13];
 
 fn bank_color(bank: u8, index: u8) -> u16 {
     let index = u16::from(index);
-    let base = (index * 7 & 31) | ((index * 11 + 3 & 31) << 5) | ((index * 13 + 5 & 31) << 10);
+    let channel = |factor: u16, offset: u16| (index * factor + offset) & 31;
+    let base = channel(7, 0) | (channel(11, 3) << 5) | (channel(13, 5) << 10);
     if bank == 0 {
         base
     } else {
