@@ -251,6 +251,14 @@ pub(crate) const USER_STAT_HITS: [UserStatHit; 1] = [UserStatHit {
     },
 }];
 
+/// `MOVE_EFFECT_SP_ATK_TWO_DOWN | MOVE_EFFECT_AFFECTS_USER | MOVE_EFFECT_CERTAIN`
+/// (`data/battle_scripts_1.s:2648-2650,3698-3707`).
+pub(crate) const OVERHEAT_DROP: StatChangeEffect = StatChangeEffect {
+    stat: ChangedStat::SpAttack,
+    magnitude: StatChangeMagnitude::Two,
+    direction: StatChangeDirection::Lower,
+};
+
 fn user_stat_hit(effect: MoveEffect) -> Option<&'static UserStatHit> {
     USER_STAT_HITS.iter().find(|row| row.effect == effect)
 }
@@ -261,6 +269,14 @@ fn user_stat_hit(effect: MoveEffect) -> Option<&'static UserStatHit> {
 #[must_use]
 pub fn is_defense_up_hit_effect(effect: MoveEffect) -> bool {
     effect == EFFECT_DEFENSE_UP_HIT
+}
+
+/// Returns whether `effect` is [`MoveEffect::OVERHEAT`], the certain
+/// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves as a
+/// two-stage Special Attack drop of the user.
+#[must_use]
+pub fn is_overheat_effect(effect: MoveEffect) -> bool {
+    effect == MoveEffect::OVERHEAT
 }
 
 /// Returns whether `effect` is [`EFFECT_ATTACK_DOWN_HIT`], a
@@ -763,7 +779,9 @@ pub enum SecondaryApplication {
     DefenseDown,
     /// The caller must apply the stat change to the *user*, the effect
     /// battler of `MOVE_EFFECT_AFFECTS_USER` (`battle_script_commands.c:2240-2251`);
-    /// no defender state gates it.
+    /// no defender state gates it. A lowering change comes from Overheat and
+    /// Psycho Boost, whose certain flag also skips the user's own Clear Body
+    /// and White Smoke guards (`:6987-7007`).
     UserStatChange(StatChangeEffect),
 }
 
@@ -784,7 +802,9 @@ impl SecondaryApplication {
 /// A certain effect on a successful hit skips the draw. Every other path
 /// spends one draw, even when the hit had no effect or the move has no
 /// modeled trampoline. A successful Take Down or Submission hit returns
-/// [`SecondaryApplication::Recoil`], to be applied to the attacker.
+/// [`SecondaryApplication::Recoil`], to be applied to the attacker, and a
+/// successful Overheat or Psycho Boost hit returns the two-stage Special
+/// Attack drop of the user as [`SecondaryApplication::UserStatChange`].
 ///
 /// # Errors
 ///
@@ -795,8 +815,8 @@ impl SecondaryApplication {
 /// [`EFFECT_SPEED_DOWN_HIT`], [`EFFECT_ACCURACY_DOWN_HIT`],
 /// [`EFFECT_ATTACK_DOWN_HIT`], [`EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
 /// [`EFFECT_DEFENSE_DOWN_HIT`], [`EFFECT_DEFENSE_UP_HIT`], [`EFFECT_THAW_HIT`],
-/// [`MoveEffect::FLINCH_HIT`], [`MoveEffect::FLINCH_MINIMIZE_HIT`] or
-/// `EFFECT_RECOIL`, or
+/// [`MoveEffect::FLINCH_HIT`], [`MoveEffect::FLINCH_MINIMIZE_HIT`],
+/// `EFFECT_RECOIL` or [`MoveEffect::OVERHEAT`], or
 /// Struggle's certain recoil effect, would apply,
 /// or [`BattleError::UnsupportedMoveType`] for an [`EFFECT_POISON_HIT`] or
 /// [`MoveEffect::POISON_TAIL`] move whose type cannot participate in battle calculations; either way, any
@@ -817,6 +837,9 @@ pub fn spend_effect_chance_draw(
     if hit_had_effect && modeled_effect_is_certain {
         if !is_struggle && is_recoil_effect(mv.effect) {
             return Ok(SecondaryApplication::Recoil);
+        }
+        if is_overheat_effect(mv.effect) {
+            return Ok(SecondaryApplication::UserStatChange(OVERHEAT_DROP));
         }
         return Err(BattleError::UnportedSecondaryEffect(move_id));
     }
@@ -944,3 +967,7 @@ mod defense_down_tests;
 #[cfg(test)]
 #[path = "secondary/defense_up_tests.rs"]
 mod defense_up_tests;
+
+#[cfg(test)]
+#[path = "secondary/overheat_tests.rs"]
+mod overheat_tests;

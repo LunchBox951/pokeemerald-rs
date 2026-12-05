@@ -4,7 +4,7 @@ Concise patch notes for development versions, carried from `dev` through the rel
 
 [`RELEASE.md` §Changelog](RELEASE.md#changelog) owns the update policy and entry format. Versions follow the repository's `FINAL.MAJOR.MINOR.PATCH` scheme.
 
-## [0.0.152.0] - 2026-12-04
+## [0.0.152.0] - 2026-12-05
 
 - General improvements in preparation for music, sound effects and cries playing together: several songs can now share one sound engine, with its voice limit, hardware channels and reverb, as in the original game. Nothing new is audible yet.
 
