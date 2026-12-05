@@ -459,3 +459,38 @@ fn an_import_into_an_existing_destination_that_is_writable_but_not_readable_publ
         );
     }
 }
+
+/// Names the path a [`a_temp_dir_that_cannot_be_removed_reports_the_leak`]
+/// child drops a [`TempDir`] at.
+const LEAK_REPORT_CHILD: &str = "POKEEMERALD_IMPORT_LEAK_REPORT_CHILD";
+
+/// Dropping a [`TempDir`] whose removal fails for a reason other than
+/// `NotFound` reports the leaked fixture instead of ignoring it.
+#[test]
+fn a_temp_dir_that_cannot_be_removed_reports_the_leak() {
+    if let Some(path) = std::env::var_os(LEAK_REPORT_CHILD) {
+        drop(TempDir { path: path.into() });
+        return;
+    }
+    let dir = TempDir::new("leak-report");
+    let blocker = dir.join("blocker");
+    fs::write(&blocker, b"a file, not a directory").unwrap();
+    // A path under a regular file fails with `NotADirectory`, even for root.
+    let unremovable = blocker.join("fixture");
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "import_rom::tests::publishing::a_temp_dir_that_cannot_be_removed_reports_the_leak",
+            "--test-threads=1",
+            "--nocapture",
+        ])
+        .env(LEAK_REPORT_CHILD, &unremovable)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "child failed:\n{stderr}");
+    assert!(
+        stderr.contains(&format!("leaked fixture {}", unremovable.display())),
+        "no leak report:\n{stderr}"
+    );
+}
