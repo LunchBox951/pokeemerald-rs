@@ -518,8 +518,7 @@ impl OverworldPhase {
         let runtime = self.scene.runtime().with_object_events(&self.object_events);
         let tile_center = observe_tile(&mut self.pending_turn, &self.player, &runtime, landed);
         let rolled_landing = wild_encounter::roll_eligible_landing(tile_center, door_warp)
-            .filter(|_| wild_table_fightable)
-            .filter(|_| self.wild_lead_admissible());
+            .filter(|_| wild_table_fightable && self.wild_lead_admissible());
         let runtime = self.scene.runtime().with_object_events(&self.object_events);
         let slot_zero_ability = rolled_landing.and_then(|_| self.slot_zero_wild_level_ability());
         let rate_modifiers = self.encounter_rate_modifiers();
