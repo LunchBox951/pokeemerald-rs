@@ -512,10 +512,9 @@ impl OverworldPhase {
         // keeps the party's HP total nonzero) rolls nothing
         // (`crate::flow::wild_encounter`'s module docs, "Lead-health
         // eligibility"). The landed tile is the player's own tile by
-        // now, and it is what `GetPlayerPosition` would report there.
-        //
-        // The lead screen simulates a battle per trapper, so it runs only for a landing
-        // the other gates leave eligible: a frame with none has nothing to refuse.
+        // now, and it is what `GetPlayerPosition` would report there. The lead screen
+        // simulates a battle per trapper, so only a landing the other gates leave
+        // eligible runs it.
         let runtime = self.scene.runtime().with_object_events(&self.object_events);
         let tile_center = observe_tile(&mut self.pending_turn, &self.player, &runtime, landed);
         let rolled_landing = wild_encounter::roll_eligible_landing(tile_center, door_warp)
