@@ -6,7 +6,7 @@ Concise patch notes for development versions, carried from `dev` through the rel
 
 ## [0.0.153.0] - 2026-12-06
 
-- General improvements in preparation for Double Kick and Bonemerang: each now strikes exactly twice, as in the original game.
+- General improvements in preparation for Double Kick and Bonemerang: each now strikes twice in one turn, or once if the first strike knocks the target out, as in the original game.
 - The asset pack format changed, so the game asks you to import your ROM again once.
 
 ## [0.0.152.0] - 2026-12-05
@@ -682,8 +682,8 @@ Concise patch notes for development versions, carried from `dev` through the rel
 
 - Initial prerelease establishing the repository release path, with an early title screen, new-game introduction, and exploration of the opening area.
 
-[0.0.153.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/2320e88a5c2e194a3bbaba852d566b804cf508c6...dev
-[0.0.152.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/97cac160a512e1fea38eb9d6d025cd017cb27ea1...2320e88a5c2e194a3bbaba852d566b804cf508c6
+[0.0.153.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/afb471e434ac866bd9dfc0a5c91678755cefd34a...dev
+[0.0.152.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/97cac160a512e1fea38eb9d6d025cd017cb27ea1...afb471e434ac866bd9dfc0a5c91678755cefd34a
 [0.0.151.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/50b6eb26653a4e637e92a6367dc8ddf8693c1e75...97cac160a512e1fea38eb9d6d025cd017cb27ea1
 [0.0.150.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/a1aa090a9aaab18660d4f236a07d731148798f89...50b6eb26653a4e637e92a6367dc8ddf8693c1e75
 [0.0.149.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/3fa24cf745f83768e4d14f7773ad30ebf307ab94...a1aa090a9aaab18660d4f236a07d731148798f89
