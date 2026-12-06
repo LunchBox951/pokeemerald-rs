@@ -152,6 +152,17 @@ pub enum ExtractError {
         /// Decoded bit depth.
         bit_depth: u8,
     },
+    /// A text-printer down-arrow sheet violates its 8x48 four-bit contract.
+    DownArrowSheetWrongShape {
+        /// Source path.
+        path: PathBuf,
+        /// Decoded width in pixels.
+        width: u32,
+        /// Decoded height in pixels.
+        height: u32,
+        /// Decoded bit depth.
+        bit_depth: u8,
+    },
     /// A text-window image does not match its required dimensions.
     TextWindowImageWrongDimensions {
         /// Source path.
@@ -238,6 +249,13 @@ pub enum ExtractError {
         /// What differs from the expected shape.
         detail: String,
     },
+    /// A PC wallpaper source differs from its upstream graphic's shape.
+    PcWallpaperAssetMismatch {
+        /// Source path.
+        path: PathBuf,
+        /// What differs from the expected shape.
+        detail: String,
+    },
     /// A party-menu source differs from its upstream graphic's shape.
     PartyMenuAssetMismatch {
         /// Source path.
@@ -245,8 +263,23 @@ pub enum ExtractError {
         /// What differs from the expected shape.
         detail: String,
     },
+    /// A door-animation source differs from its upstream graphic's shape.
+    DoorAnimationAssetMismatch {
+        /// Source path.
+        path: PathBuf,
+        /// What differs from the expected shape.
+        detail: String,
+    },
     /// An ordinary-bag source differs from its upstream graphic's shape.
     BagAssetMismatch {
+        /// Source path.
+        path: PathBuf,
+        /// What differs from the expected shape.
+        detail: String,
+    },
+    /// A tileset metatile or metatile-attribute table is truncated, empty, or
+    /// does not cover the same metatiles as its companion table.
+    TilesetAssetMismatch {
         /// Source path.
         path: PathBuf,
         /// What differs from the expected shape.
@@ -263,6 +296,51 @@ pub enum ExtractError {
     },
     /// A field-message source does not parse as the pinned upstream shape.
     FieldMessageSource {
+        /// Source path.
+        path: PathBuf,
+        /// One-based line, or zero when the fault is not tied to one line.
+        line: usize,
+        /// What differs from the expected shape.
+        detail: String,
+    },
+    /// A trainer defeat-speech source does not parse as the pinned upstream shape.
+    TrainerDefeatSpeechSource {
+        /// Source path.
+        path: PathBuf,
+        /// One-based line, or zero when the fault is not tied to one line.
+        line: usize,
+        /// What differs from the expected shape.
+        detail: String,
+    },
+    /// A sight-trainer intro-speech source does not parse as the pinned upstream shape.
+    SightTrainerIntroSpeechSource {
+        /// Source path.
+        path: PathBuf,
+        /// One-based line, or zero when the fault is not tied to one line.
+        line: usize,
+        /// What differs from the expected shape.
+        detail: String,
+    },
+    /// The intro-speech sources do not parse as the pinned upstream shape.
+    IntroSpeechSource {
+        /// Source path.
+        path: PathBuf,
+        /// One-based line, or zero when the fault is not tied to one line.
+        line: usize,
+        /// What differs from the expected shape.
+        detail: String,
+    },
+    /// The Mom fresh-save message source does not parse as the pinned upstream shape.
+    MomFreshSaveMessageSource {
+        /// Source path.
+        path: PathBuf,
+        /// One-based line, or zero when the fault is not tied to one line.
+        line: usize,
+        /// What differs from the expected shape.
+        detail: String,
+    },
+    /// A trainer class-name source does not parse as the pinned upstream shape.
+    TrainerClassNameSource {
         /// Source path.
         path: PathBuf,
         /// One-based line, or zero when the fault is not tied to one line.
@@ -312,6 +390,26 @@ pub enum ExtractError {
         /// Decoder failure.
         WavError,
     ),
+    /// A voicegroup references a sample id that names no canonical sample source.
+    MalformedSampleId(
+        /// The referenced pack id.
+        String,
+    ),
+    /// A sample definitions file does not parse as the pinned upstream shape.
+    SampleDefinitions {
+        path: PathBuf,
+        /// One-based line.
+        line: usize,
+        /// What differs from the expected shape.
+        detail: String,
+    },
+    /// A voicegroup references a sample symbol its definitions file does not define.
+    UndefinedSample {
+        /// The assembler label the voicegroup references.
+        label: String,
+        /// The definitions file that lacks it.
+        path: PathBuf,
+    },
     /// A programmable-wave source is not the required 16 bytes.
     ProgrammableWaveWrongSize {
         /// Source path.
@@ -476,6 +574,17 @@ impl fmt::Display for ExtractError {
                  128x32 at 4bpp",
                 path.display()
             ),
+            Self::DownArrowSheetWrongShape {
+                path,
+                width,
+                height,
+                bit_depth,
+            } => write!(
+                f,
+                "text-printer down-arrow sheet `{}` is {width}x{height} at {bit_depth}bpp: \
+                 expected exactly 8x48 at 4bpp",
+                path.display()
+            ),
             Self::TextWindowImageWrongDimensions {
                 path,
                 width,
@@ -521,17 +630,41 @@ impl fmt::Display for ExtractError {
             Self::NamingScreenAssetMismatch { path, detail } => {
                 write!(f, "naming-screen asset `{}` {detail}", path.display())
             }
+            Self::PcWallpaperAssetMismatch { path, detail } => {
+                write!(f, "PC wallpaper asset `{}` {detail}", path.display())
+            }
             Self::PartyMenuAssetMismatch { path, detail } => {
                 write!(f, "party-menu asset `{}` {detail}", path.display())
             }
+            Self::DoorAnimationAssetMismatch { path, detail } => {
+                write!(f, "door-animation asset `{}` {detail}", path.display())
+            }
             Self::BagAssetMismatch { path, detail } => {
                 write!(f, "bag asset `{}` {detail}", path.display())
+            }
+            Self::TilesetAssetMismatch { path, detail } => {
+                write!(f, "tileset asset `{}` {detail}", path.display())
             }
             Self::BattleMessageSource { path, line, detail } => {
                 write!(f, "battle-message source `{}` line {line}: {detail}", path.display())
             }
             Self::FieldMessageSource { path, line, detail } => {
                 write!(f, "field-message source `{}` line {line}: {detail}", path.display())
+            }
+            Self::TrainerDefeatSpeechSource { path, line, detail } => {
+                write!(f, "trainer defeat-speech source `{}` line {line}: {detail}", path.display())
+            }
+            Self::SightTrainerIntroSpeechSource { path, line, detail } => {
+                write!(f, "sight-trainer intro-speech source `{}` line {line}: {detail}", path.display())
+            }
+            Self::IntroSpeechSource { path, line, detail } => {
+                write!(f, "intro-speech source `{}` line {line}: {detail}", path.display())
+            }
+            Self::MomFreshSaveMessageSource { path, line, detail } => {
+                write!(f, "Mom fresh-save message source `{}` line {line}: {detail}", path.display())
+            }
+            Self::TrainerClassNameSource { path, line, detail } => {
+                write!(f, "trainer class-name source `{}` line {line}: {detail}", path.display())
             }
             Self::CrySource { path, line, detail } => {
                 write!(f, "cry source `{}` line {line}: {detail}", path.display())
@@ -548,6 +681,18 @@ impl fmt::Display for ExtractError {
             Self::Wav(path, error) => {
                 write!(f, "decoding `{}` failed: {error}", path.display())
             }
+            Self::MalformedSampleId(id) => write!(
+                f,
+                "voicegroups reference sample id `{id}`, which names no sample source"
+            ),
+            Self::SampleDefinitions { path, line, detail } => {
+                write!(f, "sample definitions `{}` line {line}: {detail}", path.display())
+            }
+            Self::UndefinedSample { label, path } => write!(
+                f,
+                "a voicegroup references sample `{label}`, which `{}` does not define",
+                path.display()
+            ),
             Self::ProgrammableWaveWrongSize { path, actual } => write!(
                 f,
                 "programmable-wave source `{}` is {actual} bytes: expected exactly 16",

@@ -271,25 +271,28 @@ pub enum BattleEvent {
         /// move without boosting (`B_MSG_FLASH_FIRE_NO_BOOST`).
         boosted: bool,
     },
-    /// A move dealt damage.
+    /// A move connected. A False Swipe that connects with a target at one HP
+    /// removes none (`damage` is zero).
     Hit {
         /// Whether the player used the move.
         by_player: bool,
         /// The move that dealt damage.
         move_id: MoveId,
-        /// HP removed from the target, capped at its HP before the hit.
+        /// HP removed from the target, capped at its HP before the hit (and at
+        /// one HP fewer for False Swipe).
         damage: u32,
         /// Whether the hit was critical.
         is_critical: bool,
     },
-    /// Struggle's certain quarter-HP recoil, after its [`BattleEvent::Hit`]
-    /// and before either battler's [`BattleEvent::Fainted`]
-    /// (`MOVE_EFFECT_RECOIL_25`, `data/battle_scripts_1.s:897-901`,
-    /// `:3938-3949`).
+    /// The certain quarter-HP recoil of Struggle, Take Down or Submission,
+    /// after its [`BattleEvent::Hit`] and before either battler's
+    /// [`BattleEvent::Fainted`] (`MOVE_EFFECT_RECOIL_25`,
+    /// `data/battle_scripts_1.s:897-901`, `:3938-3949`). A Rock Head user
+    /// emits none for Take Down or Submission.
     Recoil {
-        /// Whether the player used Struggle.
+        /// Whether the player used the recoil move.
         by_player: bool,
-        /// The move that caused the recoil. Currently always [`STRUGGLE`](crate::damage::STRUGGLE).
+        /// The move that caused the recoil: Struggle, Take Down or Submission.
         move_id: MoveId,
         /// HP removed from the user, capped at its HP before the recoil.
         damage: u32,
@@ -363,6 +366,35 @@ pub enum BattleEvent {
         /// The move that applied the effect.
         move_id: MoveId,
     },
+    /// A restore-HP move healed its user (`STRINGID_PKMNREGAINEDHEALTH`,
+    /// `BattleScript_EffectRestoreHp`, `data/battle_scripts_1.s:672`-`:684`).
+    RegainedHealth {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that healed.
+        move_id: MoveId,
+        /// HP the user actually regained, after the cap at maximum HP.
+        healed: u32,
+    },
+    /// A restore-HP move found its user at maximum HP and healed nothing
+    /// (`STRINGID_PKMNHPFULL`, `BattleScript_AlreadyAtFullHp`,
+    /// `data/battle_scripts_1.s:2042`-`:2046`). The move still spent its PP.
+    HpAlreadyFull {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that failed to heal.
+        move_id: MoveId,
+    },
+    /// Refresh cleared its user's burn, paralysis, poison or bad poison
+    /// (`STRINGID_PKMNSTATUSNORMAL`, `BattleScript_EffectRefresh`,
+    /// `data/battle_scripts_1.s:2520`-`:2530`). Any other primary status fails
+    /// with [`BattleEvent::ButItFailed`] instead.
+    StatusNormal {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that cured the status.
+        move_id: MoveId,
+    },
     /// The target's Insomnia or Vital Spirit made Yawn ineffective
     /// (`STRINGID_PKMNSXMADEITINEFFECTIVE`,
     /// `BattleScript_PrintBankAbilityMadeIneffective`,
@@ -404,6 +436,24 @@ pub enum BattleEvent {
         /// The target stat.
         stat: ChangedStat,
         /// The target's resulting stage.
+        new_stage: StatStage,
+        /// The requested drop, which may exceed the actual clamped change.
+        magnitude: u8,
+    },
+    /// A move lowered its own user's stat stage, as Overheat and Psycho Boost
+    /// do with `BattleScript_SAtkDown2` (`data/battle_scripts_1.s:3698`-`:3707`).
+    ///
+    /// Distinct from [`BattleEvent::StatFell`], which names the move's
+    /// target. A user already at its minimum stage reports nothing, because
+    /// the script skips its message there.
+    UserStatFell {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that lowered the stat.
+        move_id: MoveId,
+        /// The user's affected stat.
+        stat: ChangedStat,
+        /// The user's resulting stage.
         new_stage: StatStage,
         /// The requested drop, which may exceed the actual clamped change.
         magnitude: u8,
@@ -536,6 +586,19 @@ pub enum BattleEvent {
         /// target.
         by_player: bool,
         /// The Fire move that thawed the target.
+        move_id: MoveId,
+    },
+    /// `SmellingSalt` cured a paralysed target that survived the hit
+    /// (`MOVE_EFFECT_REMOVE_PARALYSIS`, `battle_script_commands.c:2822`-`:2838`;
+    /// `BattleScript_TargetPRLZHeal`, `data/battle_scripts_1.s:3863`-`:3867`,
+    /// `STRINGID_PKMNHEALEDPARALYSIS`). It follows the move's
+    /// [`BattleEvent::Hit`] and any [`BattleEvent::TypeEffectiveness`], precedes
+    /// the target's faint check, and consumes no RNG.
+    TargetParalysisCured {
+        /// Whether the player used `SmellingSalt`; the cured battler is its
+        /// target.
+        by_player: bool,
+        /// The move that cured the target.
         move_id: MoveId,
     },
     /// A [`BattleEvent::Poisoned`] target's Synchronize reflected the status
@@ -1057,6 +1120,10 @@ pub enum BattleEvent {
 }
 
 /// A turn failure together with the observable events committed before it.
+///
+/// [`Battle::take_turn`](super::Battle::take_turn) returns it, and so does
+/// [`Battle::resolve_move_learn`](super::Battle::resolve_move_learn), which
+/// finishes the turn a move-learn prompt held back.
 ///
 /// Battle state and randomness are not rolled back. [`TurnError::events`]
 /// retains events in occurrence order. An empty slice usually identifies a

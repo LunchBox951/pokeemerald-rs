@@ -11,7 +11,7 @@
 //! selection. These positions preserve the shared upstream RNG sequence
 //! (`src/battle_main.c:3140`, `:3852`-`:3861`, `:3923`, `:4013`).
 
-use assets::trainers::TrainerId;
+use assets::trainers::{AiFlags, TrainerId};
 use assets::{AbilityId, MoveEffect, MoveId, MoveTarget};
 
 use crate::badge_boosts::BadgeBoosts;
@@ -155,6 +155,12 @@ pub struct Battle {
     /// The player's identity and badge limit; `None` skips the obedience
     /// gate (every Pokémon obeys).
     player_obedience: Option<crate::obedience::PlayerObedience>,
+    /// Whether the active enemy's faint has already run its reward step.
+    /// Upstream's `Cmd_getexp` runs once per faint; a forced replacement
+    /// refused by [`trace::ensure_trace_reentry_admissible`] leaves the
+    /// fainted member active, so a later faint pass must not pay it again.
+    /// Cleared when another enemy enters.
+    enemy_reward_settled: bool,
 }
 
 /// How `Cmd_attackcanceler`'s tail left one action.
@@ -437,9 +443,10 @@ impl Battle {
             acted_this_turn: [false; 2],
             pending_entry_events: Vec::new(),
             end_turn_cleanup_pending: false,
+            enemy_reward_settled: false,
             player_obedience: None,
         };
-        battle.settle_battle_start_trace();
+        battle.settle_battle_start_trace()?;
         Ok(battle)
     }
 
@@ -480,7 +487,8 @@ impl Battle {
     /// [`BattleError::AmbiguousPlayerAbility`] for a two-ability player
     /// member without a trapping ability when the trainer scores with
     /// `CheckBadMove` and some non-fainted party member still has a
-    /// PP-positive move. Errors leave the RNG untouched.
+    /// PP-positive move. A fainted bench member can never act, so only its
+    /// move data is validated. Errors leave the RNG untouched.
     pub fn new_trainer_with_player_reserves(
         dex: Dex,
         mut player: BattlePokemon,
@@ -512,12 +520,13 @@ impl Battle {
                 // A depleted slot must still be real move data, but the AI
                 // discards zero-PP slots before scoring and the no-PP abort
                 // precedes any effect, so executable/scoreable admission
-                // applies only to slots with PP remaining.
+                // applies only to slots with PP remaining. A fainted member
+                // can never act, so it is spared that admission too.
                 if slot.move_id == MOVE_NONE {
                     return Err(BattleError::PlaceholderMove(index));
                 }
                 dex.move_data(slot.move_id)?;
-                if slot.pp > 0 {
+                if slot.pp > 0 && !mon.is_fainted() {
                     trainer::ensure_move_playable(&dex, slot.move_id, data.ai_flags)?;
                     for defender in std::iter::once(&player).chain(
                         player_reserves
@@ -557,11 +566,7 @@ impl Battle {
         let party_can_score = party
             .iter()
             .any(|mon| !mon.is_fainted() && !all_known_moves_are_spent(mon));
-        if party_can_score
-            && data
-                .ai_flags
-                .contains(assets::trainers::AiFlags::CHECK_BAD_MOVE)
-        {
+        if party_can_score && data.ai_flags.contains(AiFlags::CHECK_BAD_MOVE) {
             for target in std::iter::once(&player).chain(
                 player_reserves
                     .iter()
@@ -597,9 +602,10 @@ impl Battle {
             acted_this_turn: [false; 2],
             pending_entry_events: Vec::new(),
             end_turn_cleanup_pending: false,
+            enemy_reward_settled: false,
             player_obedience: None,
         };
-        battle.settle_battle_start_trace();
+        battle.settle_battle_start_trace()?;
         Ok(battle)
     }
 
@@ -732,23 +738,40 @@ impl Battle {
     ///
     /// # Errors
     ///
-    /// Returns [`BattleError::NoMoveLearnPending`] when no decision is waiting,
-    /// [`BattleError::InvalidMoveSlot`] for an invalid replacement slot, or
-    /// [`BattleError::HmMoveCantBeForgotten`] for an HM replacement; all three
-    /// preserve the pending decision. Returns [`BattleError::UnknownSpecies`]
-    /// when the released residual pass fells a battler whose reward needs a
-    /// dex lookup.
+    /// Returns [`TurnError`] in two kinds.
+    ///
+    /// Refused before anything commits, with no events: the battle and `rng`
+    /// are left as they were, the decision stays pending, and a retry meets
+    /// the same state. These are [`BattleError::NoMoveLearnPending`] when no
+    /// decision is waiting, [`BattleError::InvalidMoveSlot`] for an invalid
+    /// replacement slot, [`BattleError::HmMoveCantBeForgotten`] for an HM
+    /// replacement, and [`BattleError::UnportedAbilityInteraction`] when the
+    /// released trainer replacement or the Trace copy that follows it would
+    /// reach an interaction the engine does not model.
+    ///
+    /// Stopped inside the released residual pass or the faint handling behind
+    /// it, which draw from `rng`: the decision is committed and the error
+    /// carries every event committed before it, as [`Battle::take_turn`]
+    /// reports the same failure in an ordinary turn. Neither battle state nor
+    /// `rng` is rolled back. These are [`BattleError::UnportedAbilityInteraction`]
+    /// when a Trace copy or replacement there is refused, and
+    /// [`BattleError::UnknownSpecies`] when the pass fells a battler whose
+    /// reward needs a dex lookup.
     pub fn resolve_move_learn(
         &mut self,
         decision: MoveLearnDecision,
         rng: &mut impl BattleRng,
-    ) -> Result<Vec<BattleEvent>, BattleError> {
+    ) -> Result<Vec<BattleEvent>, TurnError> {
         let asked_move = self
             .player
             .pending_move_learn()
             .ok_or(BattleError::NoMoveLearnPending)?
             .move_id();
-        let resolution = self.player.resolve_move_learn(&self.dex, decision)?;
+        // The answer, the released replacement and the Trace drain draw no
+        // RNG, so they run on a copy that replaces the battle only once every
+        // step has been admitted; a refusal leaves the prompt pending.
+        let mut staged = self.clone();
+        let resolution = staged.player.resolve_move_learn(&staged.dex, decision)?;
 
         let mut events = Vec::new();
         match resolution.learned {
@@ -765,24 +788,41 @@ impl Battle {
             events.push(BattleEvent::MoveLearnPrompt {
                 move_id: next.move_id(),
             });
-        } else {
-            self.settle_fainted_enemy(&mut events)?;
-            self.resolve_trace_queue(&mut events);
-            // Upstream's yes/no box sits inside `HandleFaintedMonActions`,
-            // which every path to the residual pass crosses first
-            // (`src/battle_util.c:1912`-`:1923`).
-            if let Some(chosen) = self.pending_residual_selection.take() {
-                // Upstream zeroes `gCurrentMove` as each action closes, before
-                // the residual pass runs, regardless of a move-learn prompt
-                // deferring that pass to this later call
-                // (`pokeemerald/src/battle_util.c:658`-`:671`).
-                self.last_move_used = MOVE_NONE;
-                self.residual_effects(chosen, &mut events, rng)?;
-                self.handle_fainted_mons(&mut events)?;
-            }
-            self.finish_end_turn_cleanup();
+            *self = staged;
+            return Ok(events);
         }
-        Ok(events)
+        staged.settle_fainted_enemy(&mut events)?;
+        staged.resolve_trace_queue(&mut events)?;
+        *self = staged;
+        // The released pass draws from the caller's `rng`, which cannot be
+        // rewound, so a refusal from here on keeps what it committed.
+        match self.run_released_residuals(&mut events, rng) {
+            Ok(()) => Ok(events),
+            Err(error) => Err(TurnError { events, error }),
+        }
+    }
+
+    /// Runs the residual pass a move-learn prompt held back, the faint
+    /// handling behind it, and the end-of-turn cleanup.
+    fn run_released_residuals(
+        &mut self,
+        events: &mut Vec<BattleEvent>,
+        rng: &mut impl BattleRng,
+    ) -> Result<(), BattleError> {
+        // Upstream's yes/no box sits inside `HandleFaintedMonActions`,
+        // which every path to the residual pass crosses first
+        // (`src/battle_util.c:1912`-`:1923`).
+        if let Some(chosen) = self.pending_residual_selection.take() {
+            // Upstream zeroes `gCurrentMove` as each action closes, before
+            // the residual pass runs, regardless of a move-learn prompt
+            // deferring that pass to this later call
+            // (`pokeemerald/src/battle_util.c:658`-`:671`).
+            self.last_move_used = MOVE_NONE;
+            self.residual_effects(chosen, events, rng)?;
+            self.handle_fainted_mons(events)?;
+        }
+        self.finish_end_turn_cleanup();
+        Ok(())
     }
 
     /// Returns the number of ordinary run attempts made in this battle. A
@@ -892,17 +932,20 @@ impl Battle {
         rng: &mut impl BattleRng,
         events: &mut Vec<BattleEvent>,
     ) -> Result<(), BattleError> {
-        if let (ValidatedPlayerAction::UseMove { move_id, .. }, EnemyAction::Switch(slot)) =
-            (player_action, enemy_action)
-        {
-            // The player's move was admitted against the outgoing defender.
+        if let EnemyAction::Switch(slot) = enemy_action {
             let incoming = match &self.kind {
                 BattleKind::Trainer(context) => context.switch_target(slot)?,
                 BattleKind::Wild | BattleKind::FirstBattle => {
                     return Err(BattleError::InvalidTrainerSwitch(slot));
                 }
             };
-            secondary::ensure_admissible(&self.dex, move_id, &self.player, incoming)?;
+            if let ValidatedPlayerAction::UseMove { move_id, .. } = player_action {
+                // The player's move was admitted against the outgoing defender.
+                secondary::ensure_admissible(&self.dex, move_id, &self.player, incoming)?;
+            }
+            // A switch precedes every player move, so the entrant copies the
+            // ability the player holds now.
+            trace::ensure_trace_reentry_admissible(incoming, &self.player)?;
         }
         let chosen = ChosenMoves {
             player: match player_action {
@@ -1535,7 +1578,7 @@ impl Battle {
     /// entry abilities (`src/battle_util.c:1912`-`:1963`).
     fn handle_fainted_mons(&mut self, events: &mut Vec<BattleEvent>) -> Result<(), BattleError> {
         self.send_out_replacements(events)?;
-        self.resolve_trace_queue(events);
+        self.resolve_trace_queue(events)?;
         Ok(())
     }
 
@@ -1657,6 +1700,9 @@ impl Battle {
     }
 
     fn settle_enemy_reward(&mut self, events: &mut Vec<BattleEvent>) -> Result<(), BattleError> {
+        if std::mem::replace(&mut self.enemy_reward_settled, true) {
+            return Ok(());
+        }
         // `Cmd_getexp` case 2 zeroes the award and jumps past both the string
         // and `MonGainEVs` for a recipient already at the cap
         // (`src/battle_script_commands.c:3351`-`:3356`), and does the same
@@ -1741,8 +1787,10 @@ impl Battle {
     /// # Errors
     ///
     /// Returns [`BattleError::InvalidTrainerSwitch`] when this is not a
-    /// trainer battle or `slot` is not a healthy non-active member; nothing
-    /// changes then.
+    /// trainer battle or `slot` is not a healthy non-active member, and
+    /// [`BattleError::UnportedAbilityInteraction`] when the member is a Trace
+    /// holder whose status the player's ability forbids it to copy
+    /// ([`trace::ensure_trace_reentry_admissible`]); nothing changes then.
     fn switch_enemy_to(
         &mut self,
         slot: usize,
@@ -1751,7 +1799,7 @@ impl Battle {
         let BattleKind::Trainer(context) = &mut self.kind else {
             return Err(BattleError::InvalidTrainerSwitch(slot));
         };
-        context.switch_target(slot)?;
+        trace::ensure_trace_reentry_admissible(context.switch_target(slot)?, &self.player)?;
         // `Cmd_switchoutabilities` cures the leaving member before it returns
         // to its party record (`battle_script_commands.c:9590`-`:9603`). A
         // fainted member leaving for a forced replacement is already healthy.
@@ -1761,6 +1809,7 @@ impl Battle {
         self.enemy.clear_battle_scratch();
         context.switch_active(&mut self.enemy, slot)?;
         self.enemy.clear_battle_scratch();
+        self.enemy_reward_settled = false;
         // The departing member's own copy went with its scratch; the player's
         // battler is the only other holder, and `context` still borrows
         // `self.kind`.
@@ -2313,7 +2362,7 @@ impl Battle {
             EnemyAction::Switch(slot) => {
                 self.acted_this_turn[1] = true;
                 self.switch_enemy_to(slot, events)?;
-                self.resolve_trace_queue(events);
+                self.resolve_trace_queue(events)?;
                 Ok(())
             }
             EnemyAction::Flee => {
@@ -2424,6 +2473,7 @@ mod tests {
             acted_this_turn: [false; 2],
             pending_entry_events: Vec::new(),
             end_turn_cleanup_pending: false,
+            enemy_reward_settled: false,
             player_obedience: None,
         };
         (battle, player_max_hp, player_move_max_pp)

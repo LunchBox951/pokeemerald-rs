@@ -338,6 +338,14 @@ impl OverworldPhase {
     /// skips this frame's movement, as upstream skips `PlayerStep` on a
     /// claimed frame.
     pub(in crate::flow) fn step(&mut self, buttons: ButtonState) {
+        self.step_callbacks(buttons);
+        // After every callback, a battle's included, as `main.c` runs
+        // `PlayTimeCounter_Update` once the callbacks are done.
+        self.tick_play_time();
+    }
+
+    /// Everything [`Self::step`] runs before its frame's play-time tick.
+    fn step_callbacks(&mut self, buttons: ButtonState) {
         // Map load has already spawned the objects in view, so a crossing on the first frame
         // carries them.
         self.admit_object_events_on_map_load();
@@ -361,8 +369,17 @@ impl OverworldPhase {
         self.scene.seed_tall_grass_placement(&self.player);
         self.step_field_frame(buttons);
         self.advance_object_events();
-        self.scene
-            .advance_tall_grass(&self.player, &self.object_events, &self.save1.event_data);
+        let maps = MapConnections::terrain_only(
+            &self.connection_pack,
+            self.pack_source.clone(),
+            self.map_id,
+        );
+        self.scene.advance_tall_grass(
+            &self.player,
+            &self.object_events,
+            &self.save1.event_data,
+            &maps,
+        );
     }
 
     /// [`Self::step`]'s input, movement, and event pipeline for a frame no
@@ -417,8 +434,9 @@ impl OverworldPhase {
             // before `self.sight_approach` existed and returned `None`
             // (PR #407 review).
             let player_was_moving = self.player.in_transit();
+            let trainer_was_moving = self.approaching_trainer_step_in_flight();
             self.tick_player_under_approach_lock();
-            if player_was_moving {
+            if player_was_moving || trainer_was_moving {
                 if let Some(approach) = &mut self.sight_approach {
                     approach.advance_lock_handoff(true);
                 }
@@ -430,10 +448,6 @@ impl OverworldPhase {
         let direction = held_direction(buttons);
         let stepped_onto = self.take_stepped_onto();
         self.count_took_step(stepped_onto);
-        // Ahead of `runtime`'s scene borrow: the memoised screen needs
-        // `&mut self`; a memo hit is a map-id comparison.
-        let wild_table_fightable = self.wild_table_fightable();
-        let wild_lead_admissible = self.wild_lead_admissible();
         // The scene's own room: its header and load-time events, so Oldale
         // Town's flag-chosen placement holds for the visit and matches the
         // object events the scene draws.
@@ -478,13 +492,18 @@ impl OverworldPhase {
         // The runtime borrow ends here: the drain mutates the party and may
         // white the player out.
         let poison_step = poison_step_map_type(&runtime, landed, door_warp);
-        // Ahead of the poison gate: `UpdateFriendshipStepCounter` takes every landing the
-        // step scripts reach (`field_control_avatar.c:536-545`).
-        self.update_friendship_step_counter(landed, door_warp);
+        // Ahead of the poison gate: `IncrementRematchStepCounter` and
+        // `UpdateFriendshipStepCounter` take every landing the step scripts reach
+        // (`field_control_avatar.c:536-545`).
+        self.count_rematch_and_friendship_step(landed, door_warp);
         if poison_step.is_some_and(|map_type| self.update_poison_step_counter(map_type)) {
             self.sync_saved_position();
             return;
         }
+        // The map screen needs `&mut self`, so it runs ahead of `runtime`'s scene borrow; a
+        // memo hit is a map-id comparison.
+        let wild_table_fightable = self.wild_table_fightable();
+        let wild_lead_admissible = self.wild_lead_admissible();
         let runtime = self.scene.runtime().with_object_events(&self.object_events);
         // The roll happens only on a completed step the door-shaped warp
         // has not already claimed (`roll_eligible_landing`), only on a
@@ -555,7 +574,7 @@ impl OverworldPhase {
             pack: &self.connection_pack,
             source: self.pack_source.clone(),
             departed: self.map_id,
-            departed_objects: &self.object_events,
+            departed_objects: Some(&self.object_events),
         };
         // `interaction` preempts movement too (issue #435), and so do a
         // claimed fresh `START`, the pre-movement animated-door check
@@ -626,15 +645,12 @@ impl OverworldPhase {
         self.sync_saved_position();
     }
 
-    /// Bumps `GAME_STAT_STEPS` for this frame's `tookStep` landing
-    /// (`field_control_avatar.c:116-118`), ahead of
-    /// `TryStartStepBasedScript`'s coord event, door warp and step scripts
-    /// (`:155-163`), so a landing those then claim still counts.
-    /// [`Self::take_stepped_onto`] already withholds the forced landing and
-    /// the escalator arrival's held walk-off, neither of which sets `tookStep`.
+    /// `IncrementGameStat(GAME_STAT_STEPS)` and `IncrementBirthIslandRockStepCount`
+    /// (`field_control_avatar.c:116-118,155-160`); a landing a later step script claims still counts.
     fn count_took_step(&mut self, stepped_onto: Option<TilePos>) {
         if stepped_onto.is_some() {
             self.save1.game_stats.increment(GameStat::Steps);
+            self.increment_birth_island_rock_step_count();
         }
     }
 
