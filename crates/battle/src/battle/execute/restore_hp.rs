@@ -1,11 +1,16 @@
 //! Recover and Slack Off (`BattleScript_EffectRestoreHp`,
-//! `data/battle_scripts_1.s:672`-`:684`) with the attacker branch of
-//! `Cmd_tryhealhalfhealth` (`src/battle_script_commands.c:6615`-`:6631`) and
-//! the full-HP failure script (`BattleScript_AlreadyAtFullHp`,
-//! `data/battle_scripts_1.s:2042`-`:2046`).
+//! `data/battle_scripts_1.s:672`-`:684`) and Soft-Boiled and Milk Drink
+//! (`BattleScript_EffectSoftboiled`, `:2027`-`:2040`) with `Cmd_tryhealhalfhealth`
+//! (`src/battle_script_commands.c:6615`-`:6631`) and the full-HP failure script
+//! (`BattleScript_AlreadyAtFullHp`, `data/battle_scripts_1.s:2042`-`:2046`).
 //!
-//! The script has no accuracy check, so neither outcome draws from the RNG,
-//! whatever the move data's accuracy says. Snatch, which would redirect the
+//! The Soft-Boiled script passes the target battler to the command, but both
+//! moves target the user (`MOVE_TARGET_USER`), so that battler is the user and
+//! one algorithm serves all four moves.
+//!
+//! Neither script has an accuracy check, so neither outcome draws from the RNG,
+//! whatever the move data's accuracy says (Soft-Boiled and Slack Off carry 100,
+//! Recover and Milk Drink carry none). Snatch, which would redirect the
 //! move at `Cmd_attackcanceler`, is outside this battle model.
 
 use assets::{MoveEffect, MoveId};
@@ -17,9 +22,10 @@ use crate::pokemon::BattlePokemon;
 
 use super::{Battle, BattleEvent};
 
-/// Whether `effect` uses [`Battle::execute_restore_hp_move`].
+/// Whether `effect` uses [`Battle::execute_restore_hp_move`]: `EFFECT_RESTORE_HP`
+/// (Recover, Slack Off) and `EFFECT_SOFTBOILED` (Soft-Boiled, Milk Drink).
 pub(super) fn is_restore_hp_effect(effect: MoveEffect) -> bool {
-    effect == MoveEffect::RESTORE_HP
+    matches!(effect, MoveEffect::RESTORE_HP | MoveEffect::SOFTBOILED)
 }
 
 /// Validates move lookup, the restore-HP effect and combat type; consumes no
@@ -58,7 +64,7 @@ fn resolve_restore_hp(user: &BattlePokemon) -> RestoreHpOutcome {
 }
 
 impl Battle {
-    /// Runs the restore-HP script after the shared canceller and PP steps.
+    /// Runs the restore-HP or Soft-Boiled script after the shared canceller and PP steps.
     /// Draws nothing from the RNG and leaves the user's status alone.
     pub(super) fn execute_restore_hp_move(
         &mut self,
@@ -232,6 +238,34 @@ mod tests {
                 healed: 0
             }]
         );
+    }
+
+    #[test]
+    fn only_the_two_restore_effects_are_admitted() {
+        use assets::MoveEffect;
+
+        use super::is_restore_hp_effect;
+        for raw in u8::MIN..=u8::MAX {
+            let effect = MoveEffect(raw);
+            assert_eq!(
+                is_restore_hp_effect(effect),
+                matches!(raw, 32 | 157),
+                "effect {raw}"
+            );
+        }
+        let dex = Dex::new();
+        for move_id in [
+            MoveId::RECOVER,
+            MoveId::SLACK_OFF,
+            MoveId::SOFT_BOILED,
+            MoveId::MILK_DRINK,
+        ] {
+            assert_eq!(
+                super::ensure_resolvable(&dex, move_id),
+                Ok(()),
+                "{move_id:?}"
+            );
+        }
     }
 
     #[test]

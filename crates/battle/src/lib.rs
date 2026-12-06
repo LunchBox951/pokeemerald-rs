@@ -46,7 +46,7 @@
 //! | [`flail`] | `BattleScript_EffectFlail` ([`flail::is_flail_effect`]) |
 //! | `battle::execute::tickle` | `BattleScript_EffectTickle` |
 //! | `battle::execute::yawn` | `BattleScript_EffectYawn` |
-//! | `battle::execute::restore_hp` | `BattleScript_EffectRestoreHp` |
+//! | `battle::execute::restore_hp` | `BattleScript_EffectRestoreHp`, `BattleScript_EffectSoftboiled` |
 //! | `battle::execute::refresh` | `BattleScript_EffectRefresh` |
 //! | `battle::execute::smellingsalt` | `BattleScript_EffectSmellingsalt` |
 //!

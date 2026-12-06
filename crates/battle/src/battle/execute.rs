@@ -1433,7 +1433,7 @@ mod pipeline_agreement_tests {
         (&[99], MovePipeline::Flail),
         (&[120], MovePipeline::Attract),
         (&[187], MovePipeline::Yawn),
-        (&[32], MovePipeline::RestoreHp),
+        (&[32, 157], MovePipeline::RestoreHp),
         (&[193], MovePipeline::Refresh),
         (&[171], MovePipeline::Smellingsalt),
         (
@@ -1479,7 +1479,11 @@ mod pipeline_agreement_tests {
                     || move_id == MoveId::YAWN
                     || matches!(
                         move_id,
-                        MoveId::RECOVER | MoveId::SLACK_OFF | MoveId::REFRESH
+                        MoveId::RECOVER
+                            | MoveId::SLACK_OFF
+                            | MoveId::SOFT_BOILED
+                            | MoveId::MILK_DRINK
+                            | MoveId::REFRESH
                     )
                     || move_id == MoveId::SMELLING_SALT;
                 if accepted {
