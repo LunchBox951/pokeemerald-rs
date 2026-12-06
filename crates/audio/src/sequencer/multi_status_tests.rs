@@ -1,0 +1,237 @@
+//! Admission status and per-player fade steps of the shared-mixer group.
+
+use super::super::test_support::{test_song, tied_note};
+use super::super::{Sequencer, TRACK_COMMANDS_PER_TICK};
+use super::*;
+use crate::mixer::TrackOwner;
+use crate::sequence::Event;
+
+const FIRST: TrackOwner = TrackOwner::new(0);
+const SECOND: TrackOwner = TrackOwner::new(1);
+const FADE_STEPS: [Option<u8>; 6] = [None, Some(64), Some(60), Some(32), Some(8), Some(0)];
+
+fn holding_note(key: u8) -> Vec<Event> {
+    vec![
+        Event::Voice(0),
+        Event::Volume(127),
+        tied_note(key),
+        Event::Wait(96),
+        Event::Wait(96),
+        Event::Wait(96),
+        Event::Fine,
+    ]
+}
+
+fn held(key: u8) -> Song {
+    test_song(vec![holding_note(key)], 150)
+}
+
+/// A first tick that yields part-way: more commands than one tick may run.
+fn yielding(key: u8) -> Song {
+    let mut track = vec![Event::Voice(0), Event::Volume(127), tied_note(key)];
+    track.extend(std::iter::repeat_n(
+        Event::Pan(0),
+        TRACK_COMMANDS_PER_TICK as usize + 10,
+    ));
+    track.extend([Event::Wait(48), Event::Fine]);
+    test_song(vec![track], 150)
+}
+
+fn frame(group: &mut MultiSequencer, fade: Option<(TrackOwner, u8)>) -> Vec<f32> {
+    let mut out = vec![0.0; MultiSequencer::FRAME_SAMPLES];
+    group.render_frame_with_fade(&mut out, fade);
+    out
+}
+
+fn volume_of(group: &MultiSequencer, key: u8) -> (u8, u8) {
+    group
+        .mixer
+        .voices()
+        .iter()
+        .find(|voice| voice.midi_key() == key)
+        .map(|voice| voice.base_volume())
+        .expect("the key is sounding")
+}
+
+#[test]
+fn a_lone_owner_fades_exactly_as_a_single_sequencer_does() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, held(60));
+    let mut alone = Sequencer::new(held(60));
+    let mut alone_out = vec![0.0; Sequencer::FRAME_SAMPLES];
+    for step in FADE_STEPS {
+        let grouped = frame(&mut group, step.map(|vol| (FIRST, vol)));
+        alone.render_frame_with_fade(&mut alone_out, step);
+        assert_eq!(grouped, alone_out, "fade step {step:?}");
+    }
+    assert!(group.player_status(FIRST).unwrap().paused);
+}
+
+#[test]
+fn a_fade_step_attenuates_only_its_own_player() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, held(60));
+    group.start(SECOND, held(64));
+    frame(&mut group, None);
+    let (first_before, second_before) = (volume_of(&group, 60), volume_of(&group, 64));
+    frame(&mut group, Some((SECOND, 16)));
+    frame(&mut group, None);
+    assert_eq!(volume_of(&group, 60), first_before);
+    assert!(volume_of(&group, 64) < second_before);
+}
+
+#[test]
+fn a_terminal_fade_step_stops_only_its_own_player() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, held(60));
+    group.start(SECOND, held(64));
+    frame(&mut group, None);
+    frame(&mut group, Some((SECOND, 0)));
+    assert!(group.player_status(SECOND).unwrap().paused);
+    assert!(!group.player_status(FIRST).unwrap().paused);
+    assert!(group.is_playing(FIRST));
+    assert!(!group.is_playing(SECOND));
+}
+
+#[test]
+fn a_fade_step_for_an_owner_without_a_song_is_ignored() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, held(60));
+    let mut twin = MultiSequencer::new();
+    twin.start(FIRST, held(60));
+    assert_eq!(frame(&mut group, Some((SECOND, 0))), frame(&mut twin, None));
+}
+
+/// The later player's tick yields, so the whole group holds its mix; a step
+/// for the earlier player, which already ran, waits for the committed frame
+/// instead of changing a tick that was already paid for.
+#[test]
+fn a_step_for_a_player_that_already_ran_waits_for_the_group_to_commit() {
+    let mut group = MultiSequencer::new();
+    let mut twin = MultiSequencer::new();
+    for side in [&mut group, &mut twin] {
+        side.start(FIRST, held(60));
+        side.start(SECOND, yielding(64));
+    }
+    assert_eq!(frame(&mut group, None), frame(&mut twin, None));
+    assert!(group.players[&SECOND].suspended_tick.is_some());
+
+    let committed = frame(&mut group, Some((FIRST, 0)));
+    assert_eq!(committed, frame(&mut twin, None), "the first mix is whole");
+    assert!(
+        group.player_status(FIRST).unwrap().paused,
+        "the terminal step lands after the mix"
+    );
+}
+
+#[test]
+fn a_step_for_a_suspended_player_waits_and_the_latest_wins() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, yielding(60));
+    frame(&mut group, None);
+    assert!(group.players[&FIRST].suspended_tick.is_some());
+    frame(&mut group, Some((FIRST, 32)));
+    assert!(group.players[&FIRST].suspended_tick.is_none());
+    frame(&mut group, None);
+    assert!(volume_of(&group, 60) < (127, 127));
+}
+
+#[test]
+fn restoring_full_volume_cancels_a_fade_but_not_a_pause() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, held(60));
+    group.start(SECOND, held(64));
+    frame(&mut group, None);
+    let full = volume_of(&group, 60);
+    frame(&mut group, Some((FIRST, 16)));
+    frame(&mut group, None);
+    assert!(volume_of(&group, 60) < full);
+    group.restore_full_volume(FIRST);
+    frame(&mut group, None);
+    assert_eq!(volume_of(&group, 60), full);
+
+    frame(&mut group, Some((SECOND, 0)));
+    group.restore_full_volume(SECOND);
+    assert!(group.player_status(SECOND).unwrap().paused);
+}
+
+#[test]
+fn an_owner_without_a_song_has_no_status() {
+    assert_eq!(MultiSequencer::new().player_status(FIRST), None);
+}
+
+#[test]
+fn status_carries_the_header_priority_not_a_track_command() {
+    let mut group = MultiSequencer::new();
+    let song = held(60).with_priority(77);
+    group.start(FIRST, song);
+    assert_eq!(group.player_status(FIRST).unwrap().priority, 77);
+}
+
+#[test]
+fn a_started_song_is_pending_until_its_first_tick_begins() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, test_song(vec![holding_note(60)], 0));
+    let status = group.player_status(FIRST).unwrap();
+    assert!(status.start_pending && !status.tracks_live && status.is_running());
+    frame(&mut group, None);
+    assert!(
+        group.player_status(FIRST).unwrap().start_pending,
+        "a zero tempo never begins the first tick"
+    );
+}
+
+/// The mask upstream commits after a tick holds the tracks that existed when
+/// the tick began, so the `Fine` tick still reads as running.
+#[test]
+fn the_track_status_clears_one_tick_after_the_last_track_ends() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, test_song(vec![vec![Event::Fine]], 150));
+    frame(&mut group, None);
+    let status = group.player_status(FIRST).unwrap();
+    assert!(!status.start_pending && status.tracks_live && status.is_running());
+    assert!(!group.is_playing(FIRST), "every track already ended");
+    frame(&mut group, None);
+    let status = group.player_status(FIRST).unwrap();
+    assert!(!status.tracks_live && !status.is_running());
+}
+
+#[test]
+fn a_yielded_tick_commits_no_status_until_it_completes() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, yielding(60));
+    frame(&mut group, None);
+    let status = group.player_status(FIRST).unwrap();
+    assert!(!status.start_pending && !status.tracks_live);
+    assert!(
+        status.tick_suspended && status.is_running(),
+        "mid-tick is running"
+    );
+    frame(&mut group, None);
+    assert!(group.player_status(FIRST).unwrap().tracks_live);
+}
+
+#[test]
+fn stopping_pauses_the_status_and_keeps_a_pending_start_protected() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, test_song(vec![holding_note(60)], 0));
+    assert!(group.stop(FIRST));
+    let status = group.player_status(FIRST).unwrap();
+    assert!(status.paused && status.start_pending && !status.is_running());
+}
+
+/// A stop leaves the status mask as it was, while an ordinary fade's terminal
+/// step overwrites it with the bare pause bit (`m4a.c:668`..`:688`, `:740`).
+#[test]
+fn a_terminal_fade_clears_the_status_a_stop_keeps() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, held(60));
+    group.start(SECOND, held(64));
+    frame(&mut group, None);
+    assert!(group.stop(FIRST));
+    frame(&mut group, Some((SECOND, 0)));
+    let stopped = group.player_status(FIRST).unwrap();
+    let faded = group.player_status(SECOND).unwrap();
+    assert!(stopped.paused && stopped.tracks_live);
+    assert!(faded.paused && !faded.tracks_live && !faded.start_pending);
+}
