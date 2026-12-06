@@ -98,6 +98,8 @@
 //! - `field-message/table`
 //! - `trainer-defeat-speech/table`
 //! - `sight-trainer-intro-speech/table`
+//! - `intro-speech/table`
+//! - `mom-fresh-save-message/table`
 //! - `trainer-class-name/table`
 //! - `naming-screen/{image,palette,raw}/<stem>`
 //! - `party-menu/{image,palette,raw}/<name>`
@@ -129,10 +131,12 @@ mod fonts;
 pub mod inflate;
 
 mod interface;
+mod intro_speech;
 pub mod jasc_pal;
 mod layouts;
 mod layouts_json;
 pub(crate) mod midi;
+mod mom_fresh_save_message;
 mod naming_screen;
 mod opening_scene;
 #[cfg(test)]
@@ -252,6 +256,8 @@ fn extract_from(upstream: &Path, output_path: &Path) -> Result<ExtractReport, Ex
     field_message::extract_field_message(&upstream, &mut writer)?;
     trainer_defeat_speech::extract_trainer_defeat_speech(&upstream, &mut writer)?;
     sight_trainer_intro_speech::extract_sight_trainer_intro_speech(&upstream, &mut writer)?;
+    intro_speech::extract_intro_speech(&upstream, &mut writer)?;
+    mom_fresh_save_message::extract_mom_fresh_save_message(&upstream, &mut writer)?;
     trainer_class_names::extract_trainer_class_names(&upstream, &mut writer)?;
     let catalog = battle_anim::extract_battle_anim(&upstream, &mut writer)?;
     battle_effect::extract_battle_effects(&upstream, &catalog, &mut writer)?;

@@ -259,6 +259,22 @@ pub(crate) const OVERHEAT_DROP: StatChangeEffect = StatChangeEffect {
     direction: StatChangeDirection::Lower,
 };
 
+/// `MOVE_EFFECT_ATK_DEF_DOWN | MOVE_EFFECT_AFFECTS_USER | MOVE_EFFECT_CERTAIN`
+/// (`data/battle_scripts_1.s:2388-2390,3624-3641`): one stage off the user's
+/// Attack, then one off its Defense, in that order.
+pub(crate) const SUPERPOWER_DROPS: [StatChangeEffect; 2] = [
+    StatChangeEffect {
+        stat: ChangedStat::Attack,
+        magnitude: StatChangeMagnitude::One,
+        direction: StatChangeDirection::Lower,
+    },
+    StatChangeEffect {
+        stat: ChangedStat::Defense,
+        magnitude: StatChangeMagnitude::One,
+        direction: StatChangeDirection::Lower,
+    },
+];
+
 fn user_stat_hit(effect: MoveEffect) -> Option<&'static UserStatHit> {
     USER_STAT_HITS.iter().find(|row| row.effect == effect)
 }
@@ -277,6 +293,14 @@ pub fn is_defense_up_hit_effect(effect: MoveEffect) -> bool {
 #[must_use]
 pub fn is_overheat_effect(effect: MoveEffect) -> bool {
     effect == MoveEffect::OVERHEAT
+}
+
+/// Returns whether `effect` is [`MoveEffect::SUPERPOWER`], the certain
+/// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves as an
+/// ordered one-stage Attack then Defense drop of the user.
+#[must_use]
+pub fn is_superpower_effect(effect: MoveEffect) -> bool {
+    effect == MoveEffect::SUPERPOWER
 }
 
 /// Returns whether `effect` is [`EFFECT_ATTACK_DOWN_HIT`], a
@@ -783,6 +807,12 @@ pub enum SecondaryApplication {
     /// Psycho Boost, whose certain flag also skips the user's own Clear Body
     /// and White Smoke guards (`:6987-7007`).
     UserStatChange(StatChangeEffect),
+    /// The caller must apply both stat changes to the *user*, in array order,
+    /// each independently of the other: a capped first stat never stops the
+    /// second (`data/battle_scripts_1.s:3624-3641`). It comes from Superpower,
+    /// whose certain effect skips the user's own Clear Body, White Smoke and
+    /// Hyper Cutter guards for both calls (`battle_script_commands.c:6987-7033`).
+    UserStatChanges([StatChangeEffect; 2]),
 }
 
 impl SecondaryApplication {
@@ -804,7 +834,9 @@ impl SecondaryApplication {
 /// modeled trampoline. A successful Take Down or Submission hit returns
 /// [`SecondaryApplication::Recoil`], to be applied to the attacker, and a
 /// successful Overheat or Psycho Boost hit returns the two-stage Special
-/// Attack drop of the user as [`SecondaryApplication::UserStatChange`].
+/// Attack drop of the user as [`SecondaryApplication::UserStatChange`]. A
+/// successful Superpower hit returns its ordered Attack and Defense drops as
+/// [`SecondaryApplication::UserStatChanges`].
 ///
 /// # Errors
 ///
@@ -816,7 +848,7 @@ impl SecondaryApplication {
 /// [`EFFECT_ATTACK_DOWN_HIT`], [`EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
 /// [`EFFECT_DEFENSE_DOWN_HIT`], [`EFFECT_DEFENSE_UP_HIT`], [`EFFECT_THAW_HIT`],
 /// [`MoveEffect::FLINCH_HIT`], [`MoveEffect::FLINCH_MINIMIZE_HIT`],
-/// `EFFECT_RECOIL` or [`MoveEffect::OVERHEAT`], or
+/// `EFFECT_RECOIL`, [`MoveEffect::OVERHEAT`] or [`MoveEffect::SUPERPOWER`], or
 /// Struggle's certain recoil effect, would apply,
 /// or [`BattleError::UnsupportedMoveType`] for an [`EFFECT_POISON_HIT`] or
 /// [`MoveEffect::POISON_TAIL`] move whose type cannot participate in battle calculations; either way, any
@@ -840,6 +872,9 @@ pub fn spend_effect_chance_draw(
         }
         if is_overheat_effect(mv.effect) {
             return Ok(SecondaryApplication::UserStatChange(OVERHEAT_DROP));
+        }
+        if is_superpower_effect(mv.effect) {
+            return Ok(SecondaryApplication::UserStatChanges(SUPERPOWER_DROPS));
         }
         return Err(BattleError::UnportedSecondaryEffect(move_id));
     }
@@ -971,3 +1006,7 @@ mod defense_up_tests;
 #[cfg(test)]
 #[path = "secondary/overheat_tests.rs"]
 mod overheat_tests;
+
+#[cfg(test)]
+#[path = "secondary/superpower_tests.rs"]
+mod superpower_tests;

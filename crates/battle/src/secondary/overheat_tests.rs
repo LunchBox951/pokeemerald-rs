@@ -8,7 +8,6 @@ use super::{
     ensure_admissible, is_overheat_effect, spend_effect_chance_draw, SecondaryApplication,
 };
 use crate::dex::Dex;
-use crate::error::BattleError;
 use crate::hit::ensure_resolvable;
 use crate::pokemon::{BattlePokemon, Ivs};
 use crate::script_rng::SequenceRng;
@@ -123,22 +122,4 @@ fn a_serene_grace_attacker_is_admitted() {
             );
         }
     }
-}
-
-/// Superpower's certain self-drop (Attack and Defense) is a different effect:
-/// it still refuses before any draw and stays unresolvable.
-#[test]
-fn superpower_stays_refused() {
-    let dex = Dex::new();
-    let defender = mon(&dex, 288);
-    let mut rng = SequenceRng::new([]);
-    assert_eq!(
-        spend_effect_chance_draw(&dex, MoveId::SUPERPOWER, true, &defender, &mut rng),
-        Err(BattleError::UnportedSecondaryEffect(MoveId::SUPERPOWER))
-    );
-    rng.assert_exhausted();
-    assert_eq!(
-        ensure_resolvable(&dex, MoveId::SUPERPOWER),
-        Err(BattleError::UnsupportedMoveEffect(MoveId::SUPERPOWER))
-    );
 }

@@ -26,8 +26,9 @@ use crate::paralyze::{
 };
 use crate::rollout::is_rollout_effect;
 use crate::secondary::{
-    is_overheat_effect, poison_point_can_land, resolve_synchronize_poison_reflection,
-    SecondaryApplication, SynchronizePoisonReflectionOutcome, OVERHEAT_DROP,
+    is_overheat_effect, is_superpower_effect, poison_point_can_land,
+    resolve_synchronize_poison_reflection, SecondaryApplication,
+    SynchronizePoisonReflectionOutcome, OVERHEAT_DROP, SUPERPOWER_DROPS,
 };
 use crate::stat_change::{
     is_stat_change_effect, resolve_stat_change_move, set_stage, stage_of, ChangedStat,
@@ -656,7 +657,8 @@ impl Battle {
                 // leads with an `hp == 0` guard on the effect's battler
                 // (`battle_script_commands.c:2261`-`:2264`): the target for
                 // every target-side arm applied below. The user-side arms
-                // (`UserStatChange` here, recoil after it) act on the attacker.
+                // (`UserStatChange` and `UserStatChanges` here, recoil after
+                // it) act on the attacker.
                 let user_drop_floored = self.user_drop_is_floored(attacker_is_player, move_id)?;
                 let poisoned_synchronize_holder = self.apply_hit_secondary_effect(
                     attacker_is_player,
@@ -761,6 +763,19 @@ impl Battle {
             SecondaryApplication::UserStatChange(change) => {
                 self.apply_secondary_user_stat_change(attacker_is_player, move_id, change, events);
             }
+            SecondaryApplication::UserStatChanges(changes) => {
+                // Each change is its own `statbuffchange`: a capped first
+                // stat is silent and the script still attempts the second
+                // (`data/battle_scripts_1.s:3624-3641`).
+                for change in changes {
+                    self.apply_secondary_user_stat_change(
+                        attacker_is_player,
+                        move_id,
+                        change,
+                        events,
+                    );
+                }
+            }
             SecondaryApplication::Burn => {
                 self.apply_secondary_burn(attacker_is_player, move_id, events);
             }
@@ -850,22 +865,34 @@ impl Battle {
         });
     }
 
-    /// Whether a landed Overheat or Psycho Boost finds the user's Special Attack at the minimum
-    /// stage, which upstream marks as a miss (`battle_script_commands.c:7091`-`:7092`).
+    /// Whether a landed Overheat, Psycho Boost or Superpower finds a stat it
+    /// is about to lower already at the minimum stage, which upstream marks
+    /// as a miss (`battle_script_commands.c:7091`-`:7092`). Superpower's
+    /// two calls share the move's result flags and the second never clears
+    /// what the first set, so either stat at the floor is enough
+    /// (`data/battle_scripts_1.s:3624`-`:3641`). Read it before the stages
+    /// move: reaching the minimum is not starting there.
     fn user_drop_is_floored(
         &self,
         attacker_is_player: bool,
         move_id: MoveId,
     ) -> Result<bool, BattleError> {
-        if !is_overheat_effect(self.dex.move_data(move_id)?.effect) {
+        let effect = self.dex.move_data(move_id)?.effect;
+        let drops: &[StatChangeEffect] = if is_overheat_effect(effect) {
+            &[OVERHEAT_DROP]
+        } else if is_superpower_effect(effect) {
+            &SUPERPOWER_DROPS
+        } else {
             return Ok(false);
-        }
+        };
         let user = if attacker_is_player {
             &self.player
         } else {
             &self.enemy
         };
-        Ok(stage_of(user, OVERHEAT_DROP.stat) == OVERHEAT_DROP.cap())
+        Ok(drops
+            .iter()
+            .any(|drop| stage_of(user, drop.stat) == drop.cap()))
     }
 
     /// `MOVE_EFFECT_FLINCH` sets the flag silently; [`BattleEvent::Flinched`] reports
@@ -1439,7 +1466,7 @@ mod pipeline_agreement_tests {
         (
             &[
                 0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 69, 70, 71, 73,
-                74, 76, 78, 96, 101, 103, 110, 125, 131, 138, 141, 150, 163, 204, 209,
+                74, 76, 78, 96, 101, 103, 110, 125, 131, 138, 141, 150, 163, 182, 204, 209,
             ],
             MovePipeline::OrdinaryHit,
         ),
