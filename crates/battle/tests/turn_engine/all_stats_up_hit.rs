@@ -107,7 +107,7 @@ fn self_stat_events(events: &[BattleEvent]) -> Vec<BattleEvent> {
                     | BattleEvent::StatLossPrevented { .. }
             )
         })
-        .cloned()
+        .copied()
         .collect()
 }
 
