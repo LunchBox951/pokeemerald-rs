@@ -767,9 +767,7 @@ impl Battle {
                     defender.set_status1(Status1::BadPoisoned { counter: 0 });
                     outcome.poisoned_synchronize_holder =
                         defender.ability() == AbilityId::SYNCHRONIZE;
-                    // There is no distinct bad-poison event yet; the
-                    // narration crate still prints the ordinary poison text.
-                    events.push(BattleEvent::Poisoned {
+                    events.push(BattleEvent::BadlyPoisoned {
                         by_player: attacker_is_player,
                         move_id,
                     });

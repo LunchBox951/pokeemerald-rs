@@ -403,6 +403,90 @@ fn a_status_passed_on_by_an_ability_names_its_holder_and_its_victim() {
     );
 }
 
+/// `BattleScript_MoveEffectToxic` prints `STRINGID_PKMNBADLYPOISONED`, not the
+/// ordinary poison line (`data/battle_scripts_1.s:3887`-`:3891`, `:3916`-`:3920`).
+#[test]
+fn a_bad_poison_prints_the_badly_poisoned_line_and_ordinary_poison_its_own() {
+    let mut narrator = narrator(BattleKind::Wild);
+    let (by_player, move_id) = (true, MoveId::POISON_FANG);
+
+    let badly = narrate(
+        &mut narrator,
+        &[BattleEvent::BadlyPoisoned { by_player, move_id }],
+    );
+    assert_eq!(
+        badly.iter().map(|r| r.template).collect::<Vec<_>>(),
+        [TemplateId::Table(44)]
+    );
+    let ordinary = narrate(
+        &mut narrator,
+        &[BattleEvent::Poisoned { by_player, move_id }],
+    );
+    assert_eq!(
+        ordinary.iter().map(|r| r.template).collect::<Vec<_>>(),
+        [TemplateId::Table(40)]
+    );
+    assert_eq!(lines(&badly), ["Wild RATTATA is badly\npoisoned!"]);
+    assert_eq!(lines(&ordinary), ["Wild RATTATA\nwas poisoned!"]);
+}
+
+/// A real Poison Fang turn whose 30% roll lands narrates the badly-poisoned
+/// line, never the ordinary poison one.
+#[test]
+fn a_poison_fang_that_badly_poisons_narrates_template_forty_four() {
+    use battle::{Battle, BattleRng, Dex, Ivs, PlayerAction};
+
+    struct Script(std::vec::IntoIter<u16>);
+    impl BattleRng for Script {
+        fn next_u16(&mut self) -> u16 {
+            self.0.next().expect("the scripted draws ran out")
+        }
+    }
+
+    let dex = Dex::new();
+    let ivs = Ivs {
+        hp: battle::MAX_IV,
+        attack: battle::MAX_IV,
+        defense: battle::MAX_IV,
+        speed: battle::MAX_IV,
+        sp_attack: battle::MAX_IV,
+        sp_defense: battle::MAX_IV,
+    };
+    let player = battle::BattlePokemon::new(
+        &dex,
+        assets::SpeciesId(19),
+        10,
+        ivs,
+        0,
+        vec![MoveId::POISON_FANG],
+    )
+    .unwrap();
+    let enemy = battle::BattlePokemon::new(
+        &dex,
+        assets::SpeciesId(288),
+        10,
+        ivs,
+        0,
+        vec![MoveId::TACKLE],
+    )
+    .unwrap();
+    // Battle start, turn start, enemy selection, then per mover accuracy,
+    // critical, damage and the chance draw (29 lands the 30% secondary).
+    let mut rng = Script(vec![0, 0, 0, 0, 1, 0, 29, 0, 1, 0, 0].into_iter());
+    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let events = battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+
+    let mut narrator = narrator(BattleKind::Wild);
+    let templates: Vec<TemplateId> = narrate(&mut narrator, &events)
+        .into_iter()
+        .map(|request| request.template)
+        .collect();
+    assert!(templates.contains(&TemplateId::Table(44)), "{templates:?}");
+    assert!(!templates.contains(&TemplateId::Table(40)), "{templates:?}");
+}
+
 /// `ABILITY_EFFECT_SPORE` statuses the attacker through `SetMoveEffect`'s
 /// by-ability strings (`src/battle_util.c:2782`-`:2804`,
 /// `src/battle_script_commands.c:2491`-`:2499`), with the holder as the

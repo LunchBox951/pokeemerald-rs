@@ -50,8 +50,8 @@ fn index_of(events: &[BattleEvent], wanted: &BattleEvent) -> usize {
         .unwrap_or_else(|| panic!("{wanted:?} missing from {events:?}"))
 }
 
-fn poisoned(by_player: bool, move_id: MoveId) -> BattleEvent {
-    BattleEvent::Poisoned { by_player, move_id }
+fn badly_poisoned(by_player: bool, move_id: MoveId) -> BattleEvent {
+    BattleEvent::BadlyPoisoned { by_player, move_id }
 }
 
 fn poison_damage(events: &[BattleEvent], by_player: bool) -> Option<u32> {
@@ -100,7 +100,7 @@ fn a_landed_fang_inflicts_bad_poison_on_roll_twenty_nine_with_a_zero_counter() {
         })
         .unwrap();
     assert!(
-        hit < index_of(&events, &poisoned(true, POISON_FANG)),
+        hit < index_of(&events, &badly_poisoned(true, POISON_FANG)),
         "{events:?}"
     );
     assert_eq!(
@@ -109,6 +109,12 @@ fn a_landed_fang_inflicts_bad_poison_on_roll_twenty_nine_with_a_zero_counter() {
     );
     assert_eq!(battle.player().moves()[0].pp, 14);
     assert_eq!(rng.draws(), 11, "no status-duration draw");
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, BattleEvent::Poisoned { .. })),
+        "bad poison has its own event: {events:?}"
+    );
     assert!(
         !events
             .iter()
@@ -142,9 +148,10 @@ fn roll_thirty_leaves_the_target_healthy_after_the_same_draws() {
         "{events:?}"
     );
     assert!(
-        !events
-            .iter()
-            .any(|event| matches!(event, BattleEvent::Poisoned { .. })),
+        !events.iter().any(|event| matches!(
+            event,
+            BattleEvent::Poisoned { .. } | BattleEvent::BadlyPoisoned { .. }
+        )),
         "{events:?}"
     );
     assert_eq!(battle.enemy().status1(), Status1::Healthy);
@@ -202,7 +209,9 @@ fn a_knockout_applies_nothing_spends_the_chance_draw_and_skips_the_reflection() 
     assert!(
         !events.iter().any(|event| matches!(
             event,
-            BattleEvent::Poisoned { .. } | BattleEvent::PoisonedBySynchronize { .. }
+            BattleEvent::Poisoned { .. }
+                | BattleEvent::BadlyPoisoned { .. }
+                | BattleEvent::PoisonedBySynchronize { .. }
         )),
         "{events:?}"
     );
@@ -223,7 +232,7 @@ fn a_synchronize_target_keeps_bad_poison_and_reflects_ordinary_poison() {
         .unwrap();
     rng.assert_exhausted();
 
-    let inflicted = index_of(&events, &poisoned(true, POISON_FANG));
+    let inflicted = index_of(&events, &badly_poisoned(true, POISON_FANG));
     assert_eq!(
         events[inflicted + 1],
         BattleEvent::PoisonedBySynchronize {
@@ -255,7 +264,10 @@ fn a_synchronize_target_on_the_player_side_reflects_onto_the_enemy_attacker() {
         .unwrap();
     rng.assert_exhausted();
 
-    assert!(events.contains(&poisoned(false, POISON_FANG)), "{events:?}");
+    assert!(
+        events.contains(&badly_poisoned(false, POISON_FANG)),
+        "{events:?}"
+    );
     assert!(
         events.contains(&BattleEvent::PoisonedBySynchronize {
             by_player: false,
@@ -294,9 +306,10 @@ fn an_immune_or_shielded_or_statused_target_is_not_bad_poisoned() {
         rng.assert_exhausted();
 
         assert!(
-            !events
-                .iter()
-                .any(|event| matches!(event, BattleEvent::Poisoned { .. })),
+            !events.iter().any(|event| matches!(
+                event,
+                BattleEvent::Poisoned { .. } | BattleEvent::BadlyPoisoned { .. }
+            )),
             "{species} {status:?}: {events:?}"
         );
         let stored = battle.enemy().status1();
@@ -374,9 +387,10 @@ fn a_surviving_poison_type_that_rolls_the_proc_gets_a_silent_no_effect_result() 
     assert_eq!(enemy_landed(&battle), LastLandedMove::Unavailable);
     assert!(failure_events(&events).is_empty(), "{events:?}");
     assert!(
-        !events
-            .iter()
-            .any(|event| matches!(event, BattleEvent::Poisoned { .. })),
+        !events.iter().any(|event| matches!(
+            event,
+            BattleEvent::Poisoned { .. } | BattleEvent::BadlyPoisoned { .. }
+        )),
         "{events:?}"
     );
     assert_eq!(battle.enemy().status1(), Status1::Healthy);
