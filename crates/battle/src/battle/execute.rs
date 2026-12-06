@@ -26,12 +26,13 @@ use crate::paralyze::{
 };
 use crate::rollout::is_rollout_effect;
 use crate::secondary::{
-    poison_point_can_land, resolve_synchronize_poison_reflection, SecondaryApplication,
-    SynchronizePoisonReflectionOutcome,
+    is_overheat_effect, is_superpower_effect, poison_point_can_land,
+    resolve_synchronize_poison_reflection, SecondaryApplication,
+    SynchronizePoisonReflectionOutcome, OVERHEAT_DROP, SUPERPOWER_DROPS,
 };
 use crate::stat_change::{
     is_stat_change_effect, resolve_stat_change_move, set_stage, stage_of, ChangedStat,
-    StatChangeDirection, StatChangeOutcome,
+    StatChangeDirection, StatChangeEffect, StatChangeOutcome,
 };
 use crate::stat_stage::StatStage;
 use crate::status1::Status1;
@@ -194,15 +195,26 @@ impl Battle {
         // no-effect result they set must be read before the stages move.
         let silent_floor = pipeline == MovePipeline::Tickle
             && self.tickle_has_unprotected_floor(attacker_is_player);
+        let user_drop_floored = self.user_drop_is_floored(attacker_is_player, move_id)?;
         self.execute_move_pipeline(pipeline, attacker_is_player, move_id, rng, events)?;
+        // The drop script runs only after a landed hit; a miss, an immunity or
+        // an absorbing ability exits earlier and sets its own result.
+        let drop_marked_move_missed = user_drop_floored
+            && events[events_before..].iter().any(|event| {
+                matches!(
+                    event,
+                    BattleEvent::Hit { by_player, move_id: hit, .. }
+                        if *by_player == attacker_is_player && *hit == move_id
+                )
+            });
         // Multi-hit moves run their contact abilities after each hit instead
         // (`data/battle_scripts_1.s:637`), inside their own loop.
         let target_was_damaged =
             self.battlers(attacker_is_player).1.current_hp() < target_hp_before;
-        if pipeline != MovePipeline::MultiHit && target_was_damaged {
+        if pipeline != MovePipeline::MultiHit && target_was_damaged && !drop_marked_move_missed {
             self.apply_contact_abilities(attacker_is_player, move_id, rng, events)?;
         }
-        let landed = if silent_floor {
+        let landed = if silent_floor || drop_marked_move_missed {
             LastLandedMove::Unavailable
         } else {
             last_landed_from(&events[events_before..], move_id)
@@ -643,8 +655,11 @@ impl Battle {
                 // `seteffectwithchance` precedes `tryfaintmon`
                 // (`data/battle_scripts_1.s:265`-`:266`), but `SetMoveEffect`
                 // leads with an `hp == 0` guard on the effect's battler
-                // (`battle_script_commands.c:2261`-`:2264`), the target for
-                // every arm applied below.
+                // (`battle_script_commands.c:2261`-`:2264`): the target for
+                // every target-side arm applied below. The user-side arms
+                // (`UserStatChange` and `UserStatChanges` here, recoil after
+                // it) act on the attacker.
+                let user_drop_floored = self.user_drop_is_floored(attacker_is_player, move_id)?;
                 let poisoned_synchronize_holder = self.apply_hit_secondary_effect(
                     attacker_is_player,
                     move_id,
@@ -663,7 +678,9 @@ impl Battle {
                     self.apply_recoil(attacker_is_player, move_id, hp_lost, events);
                 }
                 self.settle_faint(!attacker_is_player, events);
-                self.defrost_target_of_fire_move(attacker_is_player, move_id, hp_lost, events)?;
+                if !user_drop_floored {
+                    self.defrost_target_of_fire_move(attacker_is_player, move_id, hp_lost, events)?;
+                }
                 // See `BattleEvent::PoisonedBySynchronize`'s docs for why the
                 // reflection runs here, after the target's own faint check.
                 if poisoned_synchronize_holder {
@@ -675,9 +692,12 @@ impl Battle {
     }
 
     /// The secondary effect of a landed hit, applied to a target that survived
-    /// it. `SetMoveEffect` leads with an `hp == 0` guard
-    /// (`battle_script_commands.c:2261`-`:2264`), shared by every target-side
-    /// arm. Returns whether a Synchronize holder was poisoned,
+    /// it, or to the surviving attacker for a user-side stat change.
+    /// `SetMoveEffect` leads with an `hp == 0` guard on the effect's battler
+    /// (`battle_script_commands.c:2261`-`:2264`): the target for every
+    /// target-side arm. Recoil is user-side too, but `execute_hit_move`
+    /// applies it, so it is a no-op here. Returns whether a Synchronize holder
+    /// was poisoned,
     /// which [`Self::reflect_synchronize_poison`] settles after the target's
     /// own faint check.
     fn apply_hit_secondary_effect(
@@ -740,6 +760,22 @@ impl Battle {
                     self.apply_secondary_stat_drop(attacker_is_player, move_id, stat, events);
                 }
             }
+            SecondaryApplication::UserStatChange(change) => {
+                self.apply_secondary_user_stat_change(attacker_is_player, move_id, change, events);
+            }
+            SecondaryApplication::UserStatChanges(changes) => {
+                // Each change is its own `statbuffchange`: a capped first
+                // stat is silent and the script still attempts the second
+                // (`data/battle_scripts_1.s:3624-3641`).
+                for change in changes {
+                    self.apply_secondary_user_stat_change(
+                        attacker_is_player,
+                        move_id,
+                        change,
+                        events,
+                    );
+                }
+            }
             SecondaryApplication::Burn => {
                 self.apply_secondary_burn(attacker_is_player, move_id, events);
             }
@@ -783,6 +819,80 @@ impl Battle {
             new_stage,
             magnitude: 1,
         });
+    }
+
+    /// `MOVE_EFFECT_*_PLUS_1 | MOVE_EFFECT_AFFECTS_USER` and
+    /// `MOVE_EFFECT_SP_ATK_TWO_DOWN | MOVE_EFFECT_AFFECTS_USER`: `SetMoveEffect`'s
+    /// effect battler is the attacker (`battle_script_commands.c:2240-2251`),
+    /// so its `hp == 0` guard (`:2261-2264`) reads the user and a knockout
+    /// still changes it. A capped stage is silent (`:7062-7095`; for the
+    /// drop, `data/battle_scripts_1.s:3703`).
+    fn apply_secondary_user_stat_change(
+        &mut self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        change: StatChangeEffect,
+        events: &mut Vec<BattleEvent>,
+    ) {
+        let user = if attacker_is_player {
+            &mut self.player
+        } else {
+            &mut self.enemy
+        };
+        let current_stage = stage_of(user, change.stat);
+        if user.is_fainted() || current_stage == change.cap() {
+            return;
+        }
+        let new_stage = current_stage.saturating_add(change.delta());
+        set_stage(user, change.stat, new_stage);
+        let (by_player, stat, magnitude) =
+            (attacker_is_player, change.stat, change.magnitude.get());
+        events.push(match change.direction {
+            StatChangeDirection::Raise => BattleEvent::StatRose {
+                by_player,
+                move_id,
+                stat,
+                new_stage,
+                magnitude,
+            },
+            StatChangeDirection::Lower => BattleEvent::UserStatFell {
+                by_player,
+                move_id,
+                stat,
+                new_stage,
+                magnitude,
+            },
+        });
+    }
+
+    /// Whether a landed Overheat, Psycho Boost or Superpower finds a stat it
+    /// is about to lower already at the minimum stage, which upstream marks
+    /// as a miss (`battle_script_commands.c:7091`-`:7092`). Superpower's
+    /// two calls share the move's result flags and the second never clears
+    /// what the first set, so either stat at the floor is enough
+    /// (`data/battle_scripts_1.s:3624`-`:3641`). Read it before the stages
+    /// move: reaching the minimum is not starting there.
+    fn user_drop_is_floored(
+        &self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+    ) -> Result<bool, BattleError> {
+        let effect = self.dex.move_data(move_id)?.effect;
+        let drops: &[StatChangeEffect] = if is_overheat_effect(effect) {
+            &[OVERHEAT_DROP]
+        } else if is_superpower_effect(effect) {
+            &SUPERPOWER_DROPS
+        } else {
+            return Ok(false);
+        };
+        let user = if attacker_is_player {
+            &self.player
+        } else {
+            &self.enemy
+        };
+        Ok(drops
+            .iter()
+            .any(|drop| stage_of(user, drop.stat) == drop.cap()))
     }
 
     /// `MOVE_EFFECT_FLINCH` sets the flag silently; [`BattleEvent::Flinched`] reports
@@ -1356,7 +1466,7 @@ mod pipeline_agreement_tests {
         (
             &[
                 0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 69, 70, 71, 73,
-                74, 76, 78, 96, 101, 103, 110, 125, 131, 141, 150, 163,
+                74, 76, 78, 96, 101, 103, 110, 125, 131, 138, 141, 150, 163, 182, 204, 209,
             ],
             MovePipeline::OrdinaryHit,
         ),

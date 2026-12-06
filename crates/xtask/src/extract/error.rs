@@ -263,8 +263,23 @@ pub enum ExtractError {
         /// What differs from the expected shape.
         detail: String,
     },
+    /// A door-animation source differs from its upstream graphic's shape.
+    DoorAnimationAssetMismatch {
+        /// Source path.
+        path: PathBuf,
+        /// What differs from the expected shape.
+        detail: String,
+    },
     /// An ordinary-bag source differs from its upstream graphic's shape.
     BagAssetMismatch {
+        /// Source path.
+        path: PathBuf,
+        /// What differs from the expected shape.
+        detail: String,
+    },
+    /// A tileset metatile or metatile-attribute table is truncated, empty, or
+    /// does not cover the same metatiles as its companion table.
+    TilesetAssetMismatch {
         /// Source path.
         path: PathBuf,
         /// What differs from the expected shape.
@@ -299,6 +314,24 @@ pub enum ExtractError {
     },
     /// A sight-trainer intro-speech source does not parse as the pinned upstream shape.
     SightTrainerIntroSpeechSource {
+        /// Source path.
+        path: PathBuf,
+        /// One-based line, or zero when the fault is not tied to one line.
+        line: usize,
+        /// What differs from the expected shape.
+        detail: String,
+    },
+    /// The intro-speech sources do not parse as the pinned upstream shape.
+    IntroSpeechSource {
+        /// Source path.
+        path: PathBuf,
+        /// One-based line, or zero when the fault is not tied to one line.
+        line: usize,
+        /// What differs from the expected shape.
+        detail: String,
+    },
+    /// The Mom fresh-save message source does not parse as the pinned upstream shape.
+    MomFreshSaveMessageSource {
         /// Source path.
         path: PathBuf,
         /// One-based line, or zero when the fault is not tied to one line.
@@ -603,8 +636,14 @@ impl fmt::Display for ExtractError {
             Self::PartyMenuAssetMismatch { path, detail } => {
                 write!(f, "party-menu asset `{}` {detail}", path.display())
             }
+            Self::DoorAnimationAssetMismatch { path, detail } => {
+                write!(f, "door-animation asset `{}` {detail}", path.display())
+            }
             Self::BagAssetMismatch { path, detail } => {
                 write!(f, "bag asset `{}` {detail}", path.display())
+            }
+            Self::TilesetAssetMismatch { path, detail } => {
+                write!(f, "tileset asset `{}` {detail}", path.display())
             }
             Self::BattleMessageSource { path, line, detail } => {
                 write!(f, "battle-message source `{}` line {line}: {detail}", path.display())
@@ -617,6 +656,12 @@ impl fmt::Display for ExtractError {
             }
             Self::SightTrainerIntroSpeechSource { path, line, detail } => {
                 write!(f, "sight-trainer intro-speech source `{}` line {line}: {detail}", path.display())
+            }
+            Self::IntroSpeechSource { path, line, detail } => {
+                write!(f, "intro-speech source `{}` line {line}: {detail}", path.display())
+            }
+            Self::MomFreshSaveMessageSource { path, line, detail } => {
+                write!(f, "Mom fresh-save message source `{}` line {line}: {detail}", path.display())
             }
             Self::TrainerClassNameSource { path, line, detail } => {
                 write!(f, "trainer class-name source `{}` line {line}: {detail}", path.display())
