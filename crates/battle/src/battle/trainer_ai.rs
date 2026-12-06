@@ -103,6 +103,10 @@ const ACCURACY_DROP_TAIL_ROLL_THRESHOLD: u16 = 70;
 const ACCURACY_DROP_USER_STAGE_CEILING: i8 = -2;
 const HEAVILY_LOWERED_STAT_STAGE: i8 = -3;
 const FIRST_TURN: u8 = 0;
+const CONFUSE_PENALTY_ROLL_THRESHOLD: u16 = 128;
+const CONFUSE_UNDISCOURAGED_TARGET_HP: u32 = 70;
+const CONFUSE_SECOND_PENALTY_TARGET_HP: u32 = 50;
+const CONFUSE_THIRD_PENALTY_TARGET_HP: u32 = 30;
 
 /// `AI_CV_AlwaysHit` compares raw stages (`0..=12`, neutral `6`)
 /// (`data/battle_ai_scripts.s:1076`-`:1079`); these are the same cut-offs as
@@ -246,8 +250,9 @@ enum ScoreableEffect {
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
     /// `AI_CheckViability` and `AI_SetupFirstTurn` branches are not ported,
     /// except that Defense Curl has no viability branch, Evasion-down has
-    /// `AI_CV_EvasionDown`, Accuracy-down has `AI_CV_AccuracyDown` and the
-    /// Speed raises have `AI_CV_SpeedUp`.
+    /// `AI_CV_EvasionDown`, Accuracy-down has `AI_CV_AccuracyDown`, the
+    /// Speed raises have `AI_CV_SpeedUp` and Special Defense Down 2 has
+    /// `AI_CV_SpDefDown`.
     StatLabel(MoveEffect, StatChangeEffect),
 }
 
@@ -280,13 +285,12 @@ impl ScoreableEffect {
         }
     }
 
-    /// `AI_CheckViability` branches on Confuse and Leech Seed
-    /// (`data/battle_ai_scripts.s:687,711`), and `AI_SetupFirstTurn` rolls
-    /// for all four (`:2667,2668,2685,2687`); neither is ported. Paralyze's
-    /// viability branch (`:704`) is ported, so only its setup roll refuses it.
-    /// Focus Energy has no viability branch.
+    /// Of the four, only Leech Seed still has an unported `AI_CheckViability`
+    /// branch (`data/battle_ai_scripts.s:711`): Confuse's (`:687`) and Paralyze's
+    /// (`:704`) are ported and Focus Energy has none. `AI_SetupFirstTurn`
+    /// rolls for all four (`:2667,2668,2685,2687`) and is not ported.
     const fn supported_with_status_handler(self, flags: AiFlags) -> bool {
-        let viability_branch = !matches!(self, Self::FocusEnergy | Self::Paralyze);
+        let viability_branch = !matches!(self, Self::FocusEnergy | Self::Confuse | Self::Paralyze);
         !(flags.contains(AiFlags::SETUP_FIRST_TURN)
             || viability_branch && flags.contains(AiFlags::CHECK_VIABILITY))
     }
@@ -310,6 +314,7 @@ impl ScoreableEffect {
                             | MoveEffect::EVASION_DOWN_2
                             | MoveEffect::ACCURACY_DOWN
                             | MoveEffect::ACCURACY_DOWN_2
+                            | MoveEffect::SPECIAL_DEFENSE_DOWN_2
                     ) || SPEED_RAISE_EFFECTS.contains(&effect)
                         || !flags.contains(AiFlags::CHECK_VIABILITY))
             }
@@ -644,7 +649,10 @@ pub(crate) fn ensure_target_ability_unambiguous(target: &BattlePokemon) -> Resul
 /// one history entry the read can reach: the drain ends in `RecordAbilityBattle`
 /// for the copied ability (`src/battle_util.c:3194`-`:3195`, `ABILITYEFFECT_TRACE`
 /// is below `ABILITYEFFECT_CHECK_OTHER_SIDE`), so a single-ability Trace
-/// holder reads as the ability it copied.
+/// holder reads as the ability it copied. Otherwise a single-ability species
+/// reads as its first slot's ability, not the battler's own: a restored
+/// battler whose saved slot is empty holds `ABILITY_NONE`, but upstream's guess
+/// returns `abilities[0]` for it (`src/battle_ai_script_commands.c:1383-1390`).
 ///
 /// # Errors
 ///
@@ -652,7 +660,12 @@ pub(crate) fn ensure_target_ability_unambiguous(target: &BattlePokemon) -> Resul
 /// whose selected ability is not a trapping one.
 fn ai_get_ability(target: &BattlePokemon) -> Result<AbilityId, BattleError> {
     ensure_target_ability_unambiguous(target)?;
-    Ok(target.ability())
+    let ability = target.ability();
+    if ability == AbilityId::NONE {
+        let [first, _] = target.ability_slots();
+        return Ok(first);
+    }
+    Ok(ability)
 }
 
 /// The nine moves `AI_CheckBadMove` compares against Soundproof
@@ -1149,11 +1162,15 @@ fn score_viability(
         ScoreableEffect::StatLabel(effect, _) if SPEED_RAISE_EFFECTS.contains(&effect) => {
             score_speed_up_viability(scores, slot, user, target, rng);
         }
+        ScoreableEffect::StatLabel(MoveEffect::SPECIAL_DEFENSE_DOWN_2, _) => {
+            score_sp_def_drop_viability(scores, slot, user, target, rng);
+        }
         // Defense Curl is absent from `AI_CheckViability`'s dispatch
         // (`data/battle_ai_scripts.s:652-776`); every other remaining label is unported.
         ScoreableEffect::StatLabel(effect, _) if effect == MoveEffect::DEFENSE_CURL => {}
+        ScoreableEffect::Confuse => score_confuse_viability(scores, slot, target, rng),
         ScoreableEffect::Paralyze => score_paralyze_viability(scores, slot, user, target, rng),
-        ScoreableEffect::Confuse | ScoreableEffect::LeechSeed | ScoreableEffect::StatLabel(..) => {
+        ScoreableEffect::LeechSeed | ScoreableEffect::StatLabel(..) => {
             return Err(BattleError::UnscoreableMoveEffect(move_id));
         }
         ScoreableEffect::AttackDown => {
@@ -1164,6 +1181,29 @@ fn score_viability(
         }
     }
     Ok(())
+}
+
+/// `AI_CV_Confuse` (`data/battle_ai_scripts.s:1467`-`:1477`).
+fn score_confuse_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    let target_hp = current_hp_percent(target);
+    if target_hp > CONFUSE_UNDISCOURAGED_TARGET_HP {
+        return;
+    }
+    if random_roll_is_at_least(rng, CONFUSE_PENALTY_ROLL_THRESHOLD) {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+    if target_hp > CONFUSE_SECOND_PENALTY_TARGET_HP {
+        return;
+    }
+    scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    if target_hp <= CONFUSE_THIRD_PENALTY_TARGET_HP {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
 }
 
 /// `AI_CV_AlwaysHit` (`data/battle_ai_scripts.s:1075`-`:1088`); upstream's
@@ -1426,6 +1466,19 @@ fn score_defense_drop_viability(
     score_stage_guarded_drop_viability(scores, slot, user, target, target.stages().defense, rng);
 }
 
+/// `AI_CV_SpDefDown` (`data/battle_ai_scripts.s:1186`-`:1196`, dispatched at
+/// `:699` for Fake Tears and Metal Sound): `AI_CV_DefenseDown`'s body over the
+/// target's Special Defense stage.
+fn score_sp_def_drop_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    score_stage_guarded_drop_viability(scores, slot, user, target, target.stages().sp_defense, rng);
+}
+
 /// `AI_CV_EvasionDown` (`data/battle_ai_scripts.s:1235`-`:1245`).
 fn score_evasion_drop_viability(
     scores: &mut MoveScores,
@@ -1485,8 +1538,9 @@ fn score_accuracy_drop_viability(
     }
 }
 
-/// The branch `AI_CV_DefenseDown` and `AI_CV_EvasionDown` share
-/// (`data/battle_ai_scripts.s:1124`-`:1134`, `:1235`-`:1245`).
+/// The branch `AI_CV_DefenseDown`, `AI_CV_SpDefDown` and `AI_CV_EvasionDown`
+/// share (`data/battle_ai_scripts.s:1124`-`:1134`, `:1186`-`:1196`,
+/// `:1235`-`:1245`).
 fn score_stage_guarded_drop_viability(
     scores: &mut MoveScores,
     slot: usize,
@@ -2785,6 +2839,8 @@ mod attract_tests;
 #[cfg(test)]
 mod charge_tests;
 #[cfg(test)]
+mod confuse_viability_tests;
+#[cfg(test)]
 mod drain_viability_tests;
 #[cfg(test)]
 mod evasion_down_viability_tests;
@@ -2798,6 +2854,8 @@ mod paralyze_viability_tests;
 mod prologue_tests;
 #[cfg(test)]
 mod quick_attack_tests;
+#[cfg(test)]
+mod sp_def_down_viability_tests;
 #[cfg(test)]
 mod speed_drop_viability_tests;
 #[cfg(test)]

@@ -522,9 +522,12 @@ impl BattleSequence {
     /// player's moveset.
     fn decline_prompt(&mut self, battle: &mut Battle, rng: &mut Rng) -> Vec<BattleEvent> {
         decline_pending_move_learn(battle, rng).unwrap_or_else(|error| {
-            eprintln!("move learn: declining failed ({error:?}) -- ending the encounter");
+            eprintln!(
+                "move learn: declining failed ({:?}) -- ending the encounter",
+                error.error()
+            );
             self.turn_failed = true;
-            Vec::new()
+            error.into_events()
         })
     }
 
