@@ -68,6 +68,8 @@ mod paralysis;
 mod participant_admission;
 #[path = "turn_engine/pipelines.rs"]
 mod pipelines;
+#[path = "turn_engine/poison_fang.rs"]
+mod poison_fang;
 #[path = "turn_engine/poison_player_reserve_admission.rs"]
 mod poison_player_reserve_admission;
 #[path = "turn_engine/poison_point_contact.rs"]

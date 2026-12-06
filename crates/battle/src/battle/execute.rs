@@ -88,6 +88,17 @@ fn last_landed_from(events: &[BattleEvent], move_id: MoveId) -> LastLandedMove {
     }
 }
 
+/// What a landed hit's secondary effect leaves for the rest of the move.
+#[derive(Debug, Default, Clone, Copy)]
+struct SecondaryOutcome {
+    /// A Synchronize holder was poisoned; see
+    /// [`Battle::reflect_synchronize_poison`].
+    poisoned_synchronize_holder: bool,
+    /// A surviving Poison or Steel target rejected Poison Fang's toxic, so
+    /// the move result carries `MOVE_RESULT_DOESNT_AFFECT_FOE` silently.
+    toxic_type_rejected: bool,
+}
+
 /// Validates a move for one pipeline, returning that pipeline's own error.
 type MoveValidator = fn(&Dex, MoveId) -> Result<(), BattleError>;
 
@@ -195,7 +206,14 @@ impl Battle {
         let silent_floor = pipeline == MovePipeline::Tickle
             && self.tickle_has_unprotected_floor(attacker_is_player);
         let user_drop_floored = self.user_drop_is_floored(attacker_is_player, move_id)?;
-        self.execute_move_pipeline(pipeline, attacker_is_player, move_id, rng, events)?;
+        // Only an ordinary hit can prepare Poison Fang's toxic secondary, whose
+        // type rejection is the one move-result flag read back here.
+        let toxic_type_rejected = if pipeline == MovePipeline::OrdinaryHit {
+            self.execute_hit_move(attacker_is_player, move_id, rng, events)?
+        } else {
+            self.execute_move_pipeline(pipeline, attacker_is_player, move_id, rng, events)?;
+            false
+        };
         // The drop script runs only after a landed hit; a miss, an immunity or
         // an absorbing ability exits earlier and sets its own result.
         let drop_marked_move_missed = user_drop_floored
@@ -210,10 +228,18 @@ impl Battle {
         // (`data/battle_scripts_1.s:637`), inside their own loop.
         let target_was_damaged =
             self.battlers(attacker_is_player).1.current_hp() < target_hp_before;
-        if pipeline != MovePipeline::MultiHit && target_was_damaged && !drop_marked_move_missed {
+        // A surviving Poison or Steel target of Poison Fang's toxic secondary
+        // carries `MOVE_RESULT_DOESNT_AFFECT_FOE`, which the on-damage
+        // abilities' contact check rejects before any activation draw
+        // (`battle_util.c:2806`-`:2818`).
+        if pipeline != MovePipeline::MultiHit
+            && target_was_damaged
+            && !drop_marked_move_missed
+            && !toxic_type_rejected
+        {
             self.apply_contact_abilities(attacker_is_player, move_id, rng, events)?;
         }
-        let landed = if silent_floor || drop_marked_move_missed {
+        let landed = if silent_floor || drop_marked_move_missed || toxic_type_rejected {
             LastLandedMove::Unavailable
         } else {
             last_landed_from(&events[events_before..], move_id)
@@ -540,9 +566,9 @@ impl Battle {
             MovePipeline::Smellingsalt => {
                 self.execute_smellingsalt_move(attacker_is_player, move_id, rng, events)
             }
-            MovePipeline::OrdinaryHit => {
-                self.execute_hit_move(attacker_is_player, move_id, rng, events)
-            }
+            MovePipeline::OrdinaryHit => self
+                .execute_hit_move(attacker_is_player, move_id, rng, events)
+                .map(|_| ()),
         }
     }
 
@@ -590,7 +616,7 @@ impl Battle {
         move_id: MoveId,
         rng: &mut impl BattleRng,
         events: &mut Vec<BattleEvent>,
-    ) -> Result<(), BattleError> {
+    ) -> Result<bool, BattleError> {
         let resolution = {
             let (attacker, defender) = self.battlers(attacker_is_player);
             resolve_hit(
@@ -612,7 +638,8 @@ impl Battle {
         resolution: HitResolution,
         rng: &mut impl BattleRng,
         events: &mut Vec<BattleEvent>,
-    ) -> Result<(), BattleError> {
+    ) -> Result<bool, BattleError> {
+        let mut toxic_type_rejected = false;
         match resolution.outcome {
             HitOutcome::Miss
             | HitOutcome::NoEffect
@@ -658,13 +685,14 @@ impl Battle {
                 // every target-side arm applied below. The user-side arms
                 // (`UserStatChange` here, recoil after it) act on the attacker.
                 let user_drop_floored = self.user_drop_is_floored(attacker_is_player, move_id)?;
-                let poisoned_synchronize_holder = self.apply_hit_secondary_effect(
+                let secondary = self.apply_hit_secondary_effect(
                     attacker_is_player,
                     move_id,
                     resolution.secondary_effect,
                     rng,
                     events,
                 );
+                toxic_type_rejected = secondary.toxic_type_rejected;
                 // The certain `MOVE_EFFECT_RECOIL_25` fires from the same
                 // `seteffectwithchance` step, still ahead of the target's own
                 // `tryfaintmon` (`data/battle_scripts_1.s:265`-`:266`), so the
@@ -681,12 +709,12 @@ impl Battle {
                 }
                 // See `BattleEvent::PoisonedBySynchronize`'s docs for why the
                 // reflection runs here, after the target's own faint check.
-                if poisoned_synchronize_holder {
+                if secondary.poisoned_synchronize_holder {
                     self.reflect_synchronize_poison(attacker_is_player, move_id, events);
                 }
             }
         }
-        Ok(())
+        Ok(toxic_type_rejected)
     }
 
     /// The secondary effect of a landed hit, applied to a target that survived
@@ -694,10 +722,11 @@ impl Battle {
     /// `SetMoveEffect` leads with an `hp == 0` guard on the effect's battler
     /// (`battle_script_commands.c:2261`-`:2264`): the target for every
     /// target-side arm. Recoil is user-side too, but `execute_hit_move`
-    /// applies it, so it is a no-op here. Returns whether a Synchronize holder
-    /// was poisoned,
-    /// which [`Self::reflect_synchronize_poison`] settles after the target's
-    /// own faint check.
+    /// applies it, so it is a no-op here. Returns
+    /// whether a Synchronize holder was poisoned, which
+    /// [`Self::reflect_synchronize_poison`] settles after the target's own
+    /// faint check, and whether a surviving Poison or Steel target rejected
+    /// Poison Fang's toxic.
     fn apply_hit_secondary_effect(
         &mut self,
         attacker_is_player: bool,
@@ -705,8 +734,8 @@ impl Battle {
         secondary_effect: SecondaryApplication,
         rng: &mut impl BattleRng,
         events: &mut Vec<BattleEvent>,
-    ) -> bool {
-        let mut poisoned_synchronize_holder = false;
+    ) -> SecondaryOutcome {
+        let mut outcome = SecondaryOutcome::default();
         match secondary_effect {
             // Recoil acts on the attacker, so `execute_hit_move` applies it.
             SecondaryApplication::None | SecondaryApplication::Recoil => {}
@@ -718,12 +747,43 @@ impl Battle {
                 };
                 if !defender.is_fainted() {
                     defender.set_status1(Status1::Poisoned);
-                    poisoned_synchronize_holder = defender.ability() == AbilityId::SYNCHRONIZE;
+                    outcome.poisoned_synchronize_holder =
+                        defender.ability() == AbilityId::SYNCHRONIZE;
                     events.push(BattleEvent::Poisoned {
                         by_player: attacker_is_player,
                         move_id,
                     });
                 }
+            }
+            SecondaryApplication::BadPoison => {
+                let defender = if attacker_is_player {
+                    &mut self.enemy
+                } else {
+                    &mut self.player
+                };
+                if !defender.is_fainted() {
+                    // Toxic draws no duration, and a fresh status starts at a
+                    // zero counter (`battle_script_commands.c:2457`-`:2489`).
+                    defender.set_status1(Status1::BadPoisoned { counter: 0 });
+                    outcome.poisoned_synchronize_holder =
+                        defender.ability() == AbilityId::SYNCHRONIZE;
+                    // There is no distinct bad-poison event yet; the
+                    // narration crate still prints the ordinary poison text.
+                    events.push(BattleEvent::Poisoned {
+                        by_player: attacker_is_player,
+                        move_id,
+                    });
+                }
+            }
+            SecondaryApplication::ToxicTypeRejected => {
+                // The `hp == 0` guard precedes the toxic arm, so a target the
+                // hit knocked out never carries the flag.
+                let defender = if attacker_is_player {
+                    &self.enemy
+                } else {
+                    &self.player
+                };
+                outcome.toxic_type_rejected = !defender.is_fainted();
             }
             SecondaryApplication::Confuse => {
                 let target_fainted = if attacker_is_player {
@@ -766,7 +826,7 @@ impl Battle {
             }
             SecondaryApplication::Flinch => self.apply_secondary_flinch(attacker_is_player),
         }
-        poisoned_synchronize_holder
+        outcome
     }
 
     /// `MOVE_EFFECT_ATK_MINUS_1`, `MOVE_EFFECT_DEF_MINUS_1`,
@@ -1439,7 +1499,7 @@ mod pipeline_agreement_tests {
         (
             &[
                 0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 69, 70, 71, 73,
-                74, 76, 78, 96, 101, 103, 110, 125, 131, 138, 141, 150, 163, 204, 209,
+                74, 76, 78, 96, 101, 103, 110, 125, 131, 138, 141, 150, 163, 202, 204, 209,
             ],
             MovePipeline::OrdinaryHit,
         ),
@@ -1692,14 +1752,15 @@ mod flinch_adapter_tests {
         let mut battle = battle();
         let mut events = Vec::new();
         let mut rng = SequenceRng::new([]);
-        let poisoned = battle.apply_hit_secondary_effect(
+        let outcome = battle.apply_hit_secondary_effect(
             true,
             MoveId::HEADBUTT,
             SecondaryApplication::Flinch,
             &mut rng,
             &mut events,
         );
-        assert!(!poisoned);
+        assert!(!outcome.poisoned_synchronize_holder);
+        assert!(!outcome.toxic_type_rejected);
         assert!(events.is_empty());
         assert!(battle.enemy.volatiles().flinched);
         rng.assert_exhausted();

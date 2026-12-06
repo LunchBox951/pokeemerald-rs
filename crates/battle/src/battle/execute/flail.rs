@@ -41,5 +41,6 @@ impl Battle {
             )?
         };
         self.apply_hit_resolution(attacker_is_player, move_id, resolution, rng, events)
+            .map(|_| ())
     }
 }
