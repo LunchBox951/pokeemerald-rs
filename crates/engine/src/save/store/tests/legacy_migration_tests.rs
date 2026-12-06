@@ -1046,3 +1046,45 @@ fn a_full_slot_with_a_zeroed_last_footer_keeps_its_generation_stamped_objects() 
         store.save_counter()
     );
 }
+
+/// Full slot 0 with every footer at `u32::MAX` beside legacy generation 3.
+/// The full slot wins; each later save must still win the next load across the
+/// counter's wrap to 0.
+#[test]
+fn a_unanimous_max_footer_full_slot_keeps_every_later_save_across_reloads() {
+    let (older, newer) = distinct_progress();
+    let block2 = sample_block2();
+    let storage = vec![0xAB; PKMN_STORAGE_PAYLOAD_LEN];
+
+    let mut store = SaveStore::new();
+    write_full_slot(&mut store, 0, &newer, &block2, &storage, u32::MAX);
+    write_legacy_slot_rotated(&mut store, 1, &older, &block2, 3, 1);
+    assert_eq!(store.scan_slot(0).majority_counter, Some(u32::MAX));
+
+    let mut outcome = store.load();
+    assert_eq!(outcome.block1.money, newer.money);
+    for money in [333, 444, 555, 666] {
+        let saved = SaveBlock1 {
+            money,
+            ..newer.clone()
+        };
+        store.save(&saved, &outcome.block2);
+        outcome = store.load();
+        assert_eq!(outcome.block1.money, money, "latest save lost");
+    }
+}
+
+/// A save numbered one generation past an opposite-parity win sits two
+/// counters from its neighbour, which can straddle the wrap; counters further
+/// apart keep upstream's plain order, so a damaged high footer still ranks as
+/// it did.
+#[test]
+fn counter_order_reads_a_two_slot_gap_across_the_wrap_and_keeps_distant_counters_plain() {
+    assert!(second_counter_is_newer(u32::MAX, 1));
+    assert!(second_counter_is_newer(u32::MAX - 1, 0));
+    assert!(!second_counter_is_newer(1, u32::MAX));
+    assert!(!second_counter_is_newer(0, u32::MAX - 1));
+    assert!(!second_counter_is_newer(u32::MAX, 3));
+    assert!(second_counter_is_newer(3, u32::MAX));
+    assert!(second_counter_is_newer(3, 0x8000_0004));
+}

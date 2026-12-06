@@ -20,14 +20,17 @@ const PKMN_STORAGE_IDS_MASK: u32 =
 const SAVE_BLOCK_IDS: u32 = LEGACY_ERA_IDS_MASK;
 const PKMN_STORAGE_FIRST_ID: usize = SECTOR_ID_PKMN_STORAGE_START as usize;
 
-/// Compares counters from adjacent save generations, including the sole
-/// `u32::MAX` to zero wrap.
+/// Compares counters from nearby save generations: upstream's plain order,
+/// with a gap of up to two slots (a save numbered past a skipped generation)
+/// read across the `u32::MAX` wrap. Distant counters keep the plain order.
 #[must_use]
 pub(super) fn second_counter_is_newer(first: u32, second: u32) -> bool {
-    match (first, second) {
-        (u32::MAX, 0) => true,
-        (0, u32::MAX) => false,
-        _ => first < second,
+    if (1..=NUM_SAVE_SLOTS_U32).contains(&second.wrapping_sub(first)) {
+        true
+    } else if (1..=NUM_SAVE_SLOTS_U32).contains(&first.wrapping_sub(second)) {
+        false
+    } else {
+        first < second
     }
 }
 
@@ -81,7 +84,8 @@ pub(super) struct Resolution {
     pub(super) counter: u32,
     /// The generation the copied payload was written under, which the
     /// stamps inside it are checked against. It equals `counter` unless a
-    /// damaged footer made the adopted counter an outlier.
+    /// damaged footer made the adopted counter an outlier, or the counter was
+    /// moved one generation on to keep the next save off the only full copy.
     pub(super) payload_generation: u32,
     /// Scanned slot index donating `PokemonStorage` when the adopted
     /// generation carries none ([`storage_donor`]).
@@ -448,9 +452,8 @@ fn resolve_both_ok(slot0: &SlotScan, slot1: &SlotScan) -> Resolution {
         } else {
             slot0.counter
         };
-        // `load` copies the counter's parity slot, which a damaged footer can
-        // make the slot the counter did not come from; its stamps follow the
-        // generation that slot carries.
+        // `load` copies the counter's parity slot, so the stamps follow that
+        // slot's generation, not necessarily the winner's.
         let copy_index = physical_slot_for_counter(counter);
         let copied = if copy_index == 0 { slot0 } else { slot1 };
         let payload_generation = if slot0.legacy {
@@ -458,15 +461,9 @@ fn resolve_both_ok(slot0: &SlotScan, slot1: &SlotScan) -> Resolution {
         } else {
             copied.majority_counter.unwrap_or(copied.counter)
         };
-        // A full slot that wins on one damaged footer of the other slot's
-        // parity keeps that footer after the next save, and the footer can
-        // read anything, `u32::MAX` included: the following save would wrap
-        // over the slot loaded here and lose to the copied slot's older
-        // counter. The copied slot's own counter numbers the saves instead,
-        // which lands them on the damaged slot and so overwrites the footer.
-        // Only a footer that disagrees with its slot's strict majority counts
-        // as damaged; a slot whose footers all agree keeps upstream's
-        // adopted counter.
+        // A winner whose footer disagrees with its majority and names the
+        // other slot adopts the copied slot's counter, so the next save
+        // overwrites that damaged footer instead of wrapping at `u32::MAX`.
         let winner = if slot1_wins { slot1 } else { slot0 };
         if !slot0.legacy
             && copy_index != usize::from(slot1_wins)
@@ -514,19 +511,15 @@ fn resolve_both_ok(slot0: &SlotScan, slot1: &SlotScan) -> Resolution {
             copy_from_slot: None,
         }
     } else {
-        // Upstream adopts the last valid sector's counter, which a damaged
-        // footer can give the other slot's parity; the next save would then
-        // overwrite this slot, so the majority generation stands in for it.
+        // A damaged last footer can name the other slot's parity, so the
+        // majority generation stands in for it.
         let mut counter = if physical_slot_for_counter(full.counter) == full_index {
             full.counter
         } else {
             full_generation
         };
-        // The next save writes `counter + 1` into that counter's other
-        // parity slot. A full slot numbered against its own parity (an
-        // opposite-parity majority, or no majority and an odd last footer)
-        // would be that target, and it is the only full copy of the loaded
-        // progress; one generation on, the next save goes to the other slot.
+        // The next save targets the other parity slot; a counter naming this
+        // slot would overwrite the only full copy, so number one generation on.
         if physical_slot_for_counter(counter) != full_index {
             counter = counter.wrapping_add(1);
         }
