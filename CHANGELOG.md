@@ -7,6 +7,7 @@ Concise patch notes for development versions, carried from `dev` through the rel
 ## [0.0.153.0] - 2026-12-06
 
 - General improvements in preparation for Double Kick and Bonemerang: each now strikes exactly twice, as in the original game.
+- The asset pack format changed, so the game asks you to import your ROM again once.
 
 ## [0.0.152.0] - 2026-12-05
 
