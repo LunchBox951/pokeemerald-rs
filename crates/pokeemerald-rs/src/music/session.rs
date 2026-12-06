@@ -367,7 +367,7 @@ impl MusicSession {
     }
 
     fn track_running(&self, slot: SessionSlot) -> bool {
-        self.status(slot).is_some_and(|status| status.is_running())
+        self.status(slot).is_some_and(PlayerStatus::is_running)
     }
 }
 
