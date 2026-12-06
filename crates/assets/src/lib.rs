@@ -97,6 +97,7 @@ pub mod frontier_banned_species;
 pub mod frontier_brain_thresholds;
 pub mod frontier_exchange_corner;
 pub mod frontier_held_items;
+pub mod frontier_tutor_moves;
 pub mod hidden_item_flags;
 pub mod hold_effect_types;
 pub mod ingame_trades;
@@ -272,7 +273,8 @@ pub use pack::{
     TrainerBattlerHandle, TrainerPicHandle, WallClockHandle, DOOR_PALETTE_SLOTS,
 };
 pub use pack::{
-    SightTrainerIntroSpeechTable, SIGHT_TRAINER_INTRO_COUNT, SIGHT_TRAINER_INTRO_SCRIPTS,
+    MomFreshSaveMessage, SightTrainerIntroSpeechTable, MOM_FRESH_SAVE_MESSAGE_LABEL,
+    SIGHT_TRAINER_INTRO_COUNT, SIGHT_TRAINER_INTRO_SCRIPTS,
 };
 pub use petalburg_gym_door_frames::{
     door_frame, door_frames, DoorFrame, DoorFrameError, DOOR_FRAME_COUNT,
