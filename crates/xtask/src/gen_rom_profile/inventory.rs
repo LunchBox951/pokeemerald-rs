@@ -189,7 +189,8 @@ pub fn require_opening_scene(pack: &PackSource) -> Result<(), GenRomProfileError
 /// Refuses with [`GenRomProfileError::MissingPackEntry`] unless every evolution-scene image,
 /// palette, and tilemap is present, and with [`GenRomProfileError::StructMismatch`] for a pack
 /// `evolution-scene/` entry outside the fixed inventory, which the locator, reading only the
-/// inventory, would otherwise silently leave out of the profile.
+/// inventory, would otherwise silently leave out of the profile. A palette whose colour count
+/// differs from the fixed size is refused with [`GenRomProfileError::StructMismatch`].
 pub fn require_evolution_scene(pack: &PackSource) -> Result<(), GenRomProfileError> {
     let expected = evolution_scene_ids();
     expected
@@ -204,6 +205,37 @@ pub fn require_evolution_scene(pack: &PackSource) -> Result<(), GenRomProfileErr
             id: surplus,
             reason: "is not in the checkout's evolution-scene inventory".to_owned(),
         });
+    }
+    require_evolution_palette_sizes(pack)
+}
+
+/// The colour count each evolution-scene palette must hold, which `AssetPack::evolution_scene`
+/// requires of its handle: the 256-colour intro file, the 32-colour animation table, and the
+/// 16-colour sparkle palette.
+const EVOLUTION_PALETTE_COLORS: [(&str, u16); 3] = [
+    ("evolution-scene/palette/bg_anim_intro", 256),
+    ("evolution-scene/palette/bg_anim", 32),
+    ("evolution-scene/palette/evo_sparkle", 16),
+];
+
+/// Refuses with [`GenRomProfileError::StructMismatch`] unless each evolution-scene palette holds
+/// exactly the colours the runtime handle requires, two bytes each. The ROM comparison is only as
+/// long as the pack payload, so a unique shorter prefix would otherwise be emitted as-is.
+fn require_evolution_palette_sizes(pack: &PackSource) -> Result<(), GenRomProfileError> {
+    for (id, expected) in EVOLUTION_PALETTE_COLORS {
+        let asset = pack.get(id)?;
+        let color_count = asset.palette_colors(id)?;
+        let payload_bytes = asset.payload.len();
+        if color_count != expected || payload_bytes != usize::from(expected) * 2 {
+            return Err(GenRomProfileError::StructMismatch {
+                id: id.to_owned(),
+                reason: format!(
+                    "must hold exactly {expected} colours ({} bytes), found {color_count} \
+                     colours ({payload_bytes} bytes)",
+                    usize::from(expected) * 2
+                ),
+            });
+        }
     }
     Ok(())
 }
