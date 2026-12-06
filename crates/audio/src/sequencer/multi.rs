@@ -53,6 +53,10 @@ use crate::{Mixer, DEFAULT_MASTER_VOLUME, DEFAULT_MAX_VOICES};
 /// may replace the one it holds (`m4a.c:622`..`:628`), taken from
 /// [`MultiSequencer::player_status`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "a snapshot of independent upstream status bits, not a state machine"
+)]
 pub struct PlayerStatus {
     /// The held song's header priority, which `MPlayStart` stores
     /// (`m4a.c:632`). Not the per-track `Priority` command, which only ranks
