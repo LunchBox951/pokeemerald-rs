@@ -161,6 +161,15 @@ mod tests {
     }
 
     #[test]
+    fn the_shipped_profile_records_mom_fresh_save_message() {
+        let root = EMERALD_US_REV0.roots.mom_fresh_save_message;
+        let root = root.expect("the shipped profile locates Mom's message");
+        assert_ne!(root.addr, crate::reader::GbaPtr::AT_BASE);
+        assert_ne!(root.script, crate::reader::GbaPtr::AT_BASE);
+        assert_ne!(root.script, root.addr);
+    }
+
+    #[test]
     fn the_shipped_profile_records_the_trainer_class_name_table() {
         let table = EMERALD_US_REV0.roots.trainer_class_names;
         let table = table.expect("the shipped profile locates gTrainerClassNames");

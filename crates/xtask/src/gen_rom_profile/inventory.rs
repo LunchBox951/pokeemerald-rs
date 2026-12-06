@@ -100,6 +100,12 @@ pub fn require_sight_trainer_intro_speeches(pack: &PackSource) -> Result<(), Gen
         .map(|_| ())
 }
 
+/// Refuses with [`GenRomProfileError::MissingPackEntry`] unless Mom's fresh-save message record is present.
+pub fn require_mom_fresh_save_message(pack: &PackSource) -> Result<(), GenRomProfileError> {
+    pack.get(rom_import::MOM_FRESH_SAVE_MESSAGE_PACK_ID)
+        .map(|_| ())
+}
+
 /// Refuses with [`GenRomProfileError::MissingPackEntry`] unless the trainer class-name table is present.
 pub fn require_trainer_class_names(pack: &PackSource) -> Result<(), GenRomProfileError> {
     pack.get(rom_import::TRAINER_CLASS_NAME_PACK_ID).map(|_| ())
@@ -395,6 +401,7 @@ pub fn preflight(pack: &PackSource, bag_ids: &[String]) -> Result<(), GenRomProf
     require_field_messages(pack)?;
     require_trainer_defeat_speeches(pack)?;
     require_sight_trainer_intro_speeches(pack)?;
+    require_mom_fresh_save_message(pack)?;
     require_trainer_class_names(pack)?;
     require_interface_images(pack)?;
     require_interface_palettes(pack)?;

@@ -48,16 +48,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use assets::audio::{CRY_TABLE_LEN, CRY_TABLE_PACK_ID};
-use assets::SightTrainerIntroSpeechTable;
 use assets::{
     AssetPack, CryTable, DoorSize, DoorSound, SampleId, Song, TrainerClass, TrainerClassNameTable,
     TrainerDefeatSpeechContext, TrainerDefeatSpeechTable, VoiceEntry, VoiceGroup,
 };
+use assets::{MomFreshSaveMessage, SightTrainerIntroSpeechTable};
 use pack_format::{parse_directory, DirectoryEntry, EntryKind, OUTPUT_RELATIVE_PATH};
-use rom_import::SIGHT_TRAINER_INTRO_SPEECH_PACK_ID;
 use rom_import::{
     FIELD_MESSAGE_PACK_ID, TRAINER_CLASS_NAME_PACK_ID, TRAINER_DEFEAT_SPEECH_PACK_ID,
 };
+use rom_import::{MOM_FRESH_SAVE_MESSAGE_PACK_ID, SIGHT_TRAINER_INTRO_SPEECH_PACK_ID};
 
 /// The environment variable naming the ROM to import.
 const ROM_ENV: &str = "POKEEMERALD_ROM";
@@ -82,6 +82,7 @@ const COMPLETE_PREFIXES: &[&str] = &[
     "field-message/",
     "trainer-defeat-speech/",
     "sight-trainer-intro-speech/",
+    "mom-fresh-save-message/",
     "trainer-class-name/",
     "battle-anim/",
     "bag/",
@@ -95,6 +96,10 @@ const COMPLETE_PREFIXES: &[&str] = &[
     "party-menu/",
     "door-animation/",
 ];
+
+/// The upstream label of Mom's fresh-save message and the source defining it.
+const MOM_LABEL: &str = "PlayersHouse_1F_Text_IsntItNiceInHere";
+const MOM_SCRIPTS: &str = "data/maps/LittlerootTown_BrendansHouse_1F/scripts.inc";
 
 /// The text printer's page-prompt arrows (light, then dark), by id:
 /// `interface/` is a complete prefix, but a sheet both backends drop together
@@ -433,6 +438,11 @@ fn synthetic_sight_trainer_table() -> Vec<u8> {
     keyed_record_table(&streams)
 }
 
+/// A synthetic fresh-save record: a made-up line with `{PLAYER}`.
+fn synthetic_mom_table() -> Vec<u8> {
+    mom_record_table(&spell("Zz!\\n{PLAYER}, zz.$").expect("synthetic text spells"))
+}
+
 #[test]
 fn the_hand_charmap_spells_glyphs_controls_and_placeholders() {
     assert_eq!(spell("Az"), Ok(vec![0xBB, 0xEE]));
@@ -568,6 +578,39 @@ Route103_EventScript_Andrew::
     assert!(sight_trainer_intro_structure(&synthetic_speech_table()).is_err());
 }
 
+#[test]
+fn the_mom_reference_reads_its_label_and_the_structure_check_catches_corruption() {
+    // The synthetic record passes; a table of another domain, a wrong key, no
+    // placeholder, and a trailing byte do not.
+    assert_eq!(
+        mom_fresh_save_message_structure(&synthetic_mom_table()),
+        Ok(())
+    );
+    assert!(mom_fresh_save_message_structure(&synthetic_speech_table()).is_err());
+    let mut wrong_key = synthetic_mom_table();
+    wrong_key[8] ^= 0x01;
+    assert!(mom_fresh_save_message_structure(&wrong_key).is_err());
+    let no_placeholder = mom_record_table(&spell("Zz, zz.$").unwrap());
+    assert!(mom_fresh_save_message_structure(&no_placeholder).is_err());
+    let mut trailing = synthetic_mom_table();
+    trailing.push(0);
+    assert!(mom_fresh_save_message_structure(&trailing).is_err());
+
+    // The reference reads the one label, and refuses a missing or doubled one.
+    let source = format!(
+        "Other:\n\t.string \"Zz$\"\n\n{MOM_LABEL}:\n\t.string \"Zz, {{PLAYER}}\\n\"\n\t.string \"zz.$\"\n"
+    );
+    assert_eq!(
+        reference_speech(&[source.as_str()], MOM_LABEL),
+        spell("Zz, {PLAYER}\\nzz.$")
+    );
+    assert!(reference_speech(&[source.as_str(), source.as_str()], MOM_LABEL).is_err());
+    assert!(reference_speech(&["Other:\n"], MOM_LABEL).is_err());
+    // A file that is not there fails closed.
+    assert!(read_reference(Path::new("/nonexistent-reference"), MOM_SCRIPTS).is_err());
+    assert!(reference_mom_fresh_save_message_table(Path::new("/nonexistent-reference")).is_err());
+}
+
 /// A pack holding just `id` with `payload`, or none.
 fn single_entry_pack(
     id: &str,
@@ -590,7 +633,7 @@ type PackDifferences = fn(
 
 #[test]
 fn the_reference_checks_catch_an_absent_corrupt_or_identically_wrong_entry() {
-    let cases: [(&str, Vec<u8>, PackDifferences); 3] = [
+    let cases: [(&str, Vec<u8>, PackDifferences); 4] = [
         (
             TRAINER_CLASS_NAME_PACK_ID,
             synthetic_class_name_table(),
@@ -605,6 +648,11 @@ fn the_reference_checks_catch_an_absent_corrupt_or_identically_wrong_entry() {
             SIGHT_TRAINER_INTRO_SPEECH_PACK_ID,
             synthetic_sight_trainer_table(),
             sight_trainer_intro_speech_differences,
+        ),
+        (
+            MOM_FRESH_SAVE_MESSAGE_PACK_ID,
+            synthetic_mom_table(),
+            mom_fresh_save_message_differences,
         ),
     ];
     for (id, good, differences) in cases {
@@ -1713,6 +1761,11 @@ fn reference_table_differences(
         checkout,
         &reference_sight_trainer_intro_table(&reference),
     ));
+    differences.extend(mom_fresh_save_message_differences(
+        imported,
+        checkout,
+        &reference_mom_fresh_save_message_table(&reference),
+    ));
     differences.extend(trainer_class_name_differences(
         imported,
         checkout,
@@ -1956,6 +2009,30 @@ fn reference_sight_trainer_intro_table(checkout: &Path) -> Result<Vec<u8>, Strin
     Ok(keyed_record_table(&streams))
 }
 
+/// The `MFSM` payload for one stream: magic, schema 1, one record, then the
+/// key's length and the key, and the stream's length and the stream; built here
+/// so a shared encoder cannot vouch for itself.
+fn mom_record_table(stream: &[u8]) -> Vec<u8> {
+    let mut table = b"MFSM".to_vec();
+    table.extend_from_slice(&1u16.to_le_bytes());
+    table.extend_from_slice(&1u16.to_le_bytes());
+    let key_len = u16::try_from(MOM_LABEL.len()).expect("a u16 key length");
+    table.extend_from_slice(&key_len.to_le_bytes());
+    table.extend_from_slice(MOM_LABEL.as_bytes());
+    let len = u32::try_from(stream.len()).expect("a stream fits in u32");
+    table.extend_from_slice(&len.to_le_bytes());
+    table.extend_from_slice(stream);
+    table
+}
+
+/// The `mom-fresh-save-message/table` payload derived from the local checkout:
+/// the label's own `.string` lines, spelled by hand.
+fn reference_mom_fresh_save_message_table(checkout: &Path) -> Result<Vec<u8>, String> {
+    let scripts = read_reference(checkout, MOM_SCRIPTS)?;
+    let stream = reference_speech(&[scripts.as_str()], MOM_LABEL)?;
+    Ok(mom_record_table(&stream))
+}
+
 /// The `trainer-class-name/table` payload derived from the local checkout.
 fn reference_trainer_class_name_table(checkout: &Path) -> Result<Vec<u8>, String> {
     let constants = read_reference(checkout, "include/constants/trainers.h")?;
@@ -2036,6 +2113,19 @@ fn speech_structure(payload: &[u8]) -> Result<(), String> {
     }
     if !has(speeches[13], [0xFD, 0x01]) {
         return Err("Brendan's speech lost `{PLAYER}`".to_owned());
+    }
+    Ok(())
+}
+
+/// Invariants of the fresh-save payload that carry no game text: it decodes
+/// and keeps `{PLAYER}` (`FD 01`) and its terminator as tokens.
+fn mom_fresh_save_message_structure(payload: &[u8]) -> Result<(), String> {
+    let message = MomFreshSaveMessage::decode(payload).map_err(|err| err.to_string())?;
+    if !message.tokens().windows(2).any(|pair| pair == [0xFD, 0x01]) {
+        return Err("the message lost `{PLAYER}`".to_owned());
+    }
+    if message.tokens().last() != Some(&0xFF) {
+        return Err("the message lost its terminator".to_owned());
     }
     Ok(())
 }
@@ -2123,6 +2213,20 @@ fn trainer_defeat_speech_differences(
         checkout,
         reference,
         speech_structure,
+    )
+}
+
+fn mom_fresh_save_message_differences(
+    imported: (&[u8], &BTreeMap<String, DirectoryEntry>),
+    checkout: (&[u8], &BTreeMap<String, DirectoryEntry>),
+    reference: &Result<Vec<u8>, String>,
+) -> Vec<String> {
+    reference_differences(
+        MOM_FRESH_SAVE_MESSAGE_PACK_ID,
+        imported,
+        checkout,
+        reference,
+        mom_fresh_save_message_structure,
     )
 }
 
