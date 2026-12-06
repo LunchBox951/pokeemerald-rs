@@ -20,6 +20,7 @@ pub(super) const HITXTIMES: u16 = 34;
 pub(super) const PKMNFELLASLEEP: u16 = 35;
 pub(super) const PKMNMADESLEEP: u16 = 36;
 pub(super) const PKMNWASPOISONED: u16 = 40;
+pub(super) const PKMNBADLYPOISONED: u16 = 44;
 pub(super) const PKMNPOISONEDBY: u16 = 41;
 pub(super) const PKMNHURTBYPOISON: u16 = 42;
 pub(super) const PKMNENERGYDRAINED: u16 = 45;

@@ -567,6 +567,17 @@ pub enum BattleEvent {
         /// The move that inflicted poison.
         move_id: MoveId,
     },
+    /// `STRINGID_PKMNBADLYPOISONED`: Poison Fang's toxic secondary inflicted
+    /// [`crate::status1::Status1::BadPoisoned`]
+    /// (`BattleScript_MoveEffectToxic`, `data/battle_scripts_1.s:3916-3920`).
+    /// A Synchronize holder's [`BattleEvent::PoisonedBySynchronize`]
+    /// reflection follows it just as it follows [`BattleEvent::Poisoned`].
+    BadlyPoisoned {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that inflicted bad poison.
+        move_id: MoveId,
+    },
     /// A burn secondary inflicted [`crate::status1::Status1::Burned`]
     /// (`BattleScript_MoveEffectBurn`, `data/battle_scripts_1.s:3893`-`:3897`;
     /// `STRINGID_PKMNWASBURNED` through `gGotBurnedStringIds`).
@@ -601,7 +612,8 @@ pub enum BattleEvent {
         /// The move that cured the target.
         move_id: MoveId,
     },
-    /// A [`BattleEvent::Poisoned`] target's Synchronize reflected the status
+    /// A [`BattleEvent::Poisoned`] or [`BattleEvent::BadlyPoisoned`] target's
+    /// Synchronize reflected ordinary poison
     /// back onto the original attacker after the target's own faint settlement
     /// (`MOVEEND_SYNCHRONIZE_TARGET`, `battle_util.c:2971`-`:2986`;
     /// `data/battle_scripts_1.s:265`-`:267`).

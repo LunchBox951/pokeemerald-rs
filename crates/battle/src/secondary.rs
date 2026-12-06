@@ -15,7 +15,8 @@
 //! Emerald consumes.
 //!
 //! [`EFFECT_POISON_HIT`] and [`MoveEffect::POISON_TAIL`]
-//! (`battle_script_commands.c:2299-2340`),
+//! (`battle_script_commands.c:2299-2340`), [`MoveEffect::POISON_FANG`] (the
+//! toxic arm, `:2427-2489`),
 //! [`EFFECT_CONFUSE_HIT`] (the `status2` `MOVE_EFFECT_CONFUSION` case,
 //! `:2528-2544`), [`EFFECT_SPEED_DOWN_HIT`] (the `MOVE_EFFECT_SPD_MINUS_1`
 //! case, `:2666-2683`), [`EFFECT_ACCURACY_DOWN_HIT`] (its
@@ -169,6 +170,28 @@ pub fn is_secondary_effect(effect: MoveEffect) -> bool {
 #[must_use]
 pub fn is_poison_hit_effect(effect: MoveEffect) -> bool {
     effect == EFFECT_POISON_HIT || effect == MoveEffect::POISON_TAIL
+}
+
+/// Returns whether `effect` is [`MoveEffect::POISON_FANG`], the
+/// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves as
+/// `MOVE_EFFECT_TOXIC`.
+///
+/// `BattleScript_EffectPoisonFang` prepares the toxic effect and enters the
+/// ordinary hit script (`data/battle_scripts_1.s:2640-2642`). It is kept apart
+/// from [`is_poison_hit_effect`] because the toxic arm of `SetMoveEffect`
+/// rejects a Poison or Steel target with a move-result flag instead of
+/// silently (`battle_script_commands.c:2427-2489`).
+#[must_use]
+pub fn is_poison_fang_effect(effect: MoveEffect) -> bool {
+    effect == MoveEffect::POISON_FANG
+}
+
+/// Whether `defender` is a Poison or Steel type, the typing the toxic arm of
+/// `SetMoveEffect` turns into a move-result flag
+/// (`battle_script_commands.c:2470-2473`).
+fn toxic_target_is_poison_or_steel(defender: &BattlePokemon) -> bool {
+    let types = defender.types();
+    types.contains(&Type::Poison) || types.contains(&Type::Steel)
 }
 
 /// Returns whether `effect` is `EFFECT_RECOIL`, the [`SECONDARY_TRAMPOLINES`]
@@ -641,6 +664,17 @@ pub fn ensure_admissible(
         }
         return Ok(());
     }
+    if is_poison_fang_effect(mv.effect) {
+        // Serene Grace's doubled chance also changes whether a Poison or Steel
+        // target gets the toxic arm's move-result flag, so the refusal does
+        // not depend on the defender.
+        if attacker.ability() == AbilityId::SERENE_GRACE {
+            return Err(BattleError::UnportedAbilityInteraction(
+                AbilityId::SERENE_GRACE,
+            ));
+        }
+        return Ok(());
+    }
     if is_thaw_hit_effect(mv.effect) {
         return ensure_thaw_hit_admissible(mv.secondary_effect_chance, attacker, defender);
     }
@@ -723,6 +757,19 @@ pub enum SecondaryApplication {
     /// check: `SetMoveEffect` leads with an `hp == 0` guard
     /// (`battle_script_commands.c:2261`-`:2264`).
     Poison,
+    /// The caller must write [`crate::status1::Status1::BadPoisoned`] with a
+    /// zero counter to `defender`, subject to the same post-damage faint check
+    /// as [`SecondaryApplication::Poison`]. The toxic status draws no
+    /// duration: only sleep does (`battle_script_commands.c:2480-2483`).
+    BadPoison,
+    /// A healthy Poison- or Steel-type target reached the toxic arm of
+    /// `SetMoveEffect`, which writes nothing and ORs
+    /// `MOVE_RESULT_DOESNT_AFFECT_FOE` into the move result without a message
+    /// (`battle_script_commands.c:2470-2473`). The caller must, once it knows
+    /// the target survived the hit, carry that result to move end, where it
+    /// suppresses the target's on-damage abilities and makes the target's
+    /// landed-move record unavailable.
+    ToxicTypeRejected,
     /// The caller must draw a duration
     /// (`crate::confuse::draw_confusion_duration`) and write it to the
     /// defender's confusion volatile, subject to that same post-damage faint
@@ -811,7 +858,7 @@ impl SecondaryApplication {
 /// Returns [`BattleError::UnknownMove`] before drawing when `move_id` is not
 /// in `dex`. Returns [`BattleError::UnportedSecondaryEffect`] when a modeled
 /// trampoline effect other than [`EFFECT_POISON_HIT`], [`MoveEffect::POISON_TAIL`],
-/// [`EFFECT_CONFUSE_HIT`],
+/// [`MoveEffect::POISON_FANG`], [`EFFECT_CONFUSE_HIT`],
 /// [`EFFECT_SPEED_DOWN_HIT`], [`EFFECT_ACCURACY_DOWN_HIT`],
 /// [`EFFECT_ATTACK_DOWN_HIT`], [`EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
 /// [`EFFECT_DEFENSE_DOWN_HIT`], [`EFFECT_DEFENSE_UP_HIT`], [`EFFECT_THAW_HIT`],
@@ -863,6 +910,10 @@ pub fn spend_effect_chance_draw(
         });
     }
 
+    if is_poison_fang_effect(mv.effect) {
+        return Ok(toxic_secondary(defender));
+    }
+
     if is_confuse_hit_effect(mv.effect) {
         return Ok(if confuse_hit_can_land(defender) {
             SecondaryApplication::Confuse
@@ -901,6 +952,29 @@ pub fn spend_effect_chance_draw(
     }
 
     Err(BattleError::UnportedSecondaryEffect(move_id))
+}
+
+/// The toxic arm of `SetMoveEffect` for a chance secondary
+/// (`primary == FALSE`, no certain flag, no ability marker), after the
+/// effect-chance roll succeeded on an effective hit.
+///
+/// Shield Dust returns first (`battle_script_commands.c:2253-2255`), then the
+/// announced Immunity and Poison/Steel branches are skipped because they need
+/// `primary` or `certain`; an existing primary status stops the attempt
+/// silently, and only then is the target's typing read: a non-Poison/Steel
+/// type that has Immunity is silently left alone, while a Poison or Steel type
+/// -- Immunity or not -- records the no-effect result (`:2427-2474`).
+/// Safeguard and Substitute are not modelled by the engine.
+fn toxic_secondary(defender: &BattlePokemon) -> SecondaryApplication {
+    if defender.ability() == AbilityId::SHIELD_DUST || !defender.status1().is_healthy() {
+        SecondaryApplication::None
+    } else if toxic_target_is_poison_or_steel(defender) {
+        SecondaryApplication::ToxicTypeRejected
+    } else if defender.ability() == AbilityId::IMMUNITY {
+        SecondaryApplication::None
+    } else {
+        SecondaryApplication::BadPoison
+    }
 }
 
 /// The result of reflecting a Synchronize holder's poison back onto the
@@ -971,3 +1045,7 @@ mod defense_up_tests;
 #[cfg(test)]
 #[path = "secondary/overheat_tests.rs"]
 mod overheat_tests;
+
+#[cfg(test)]
+#[path = "secondary/poison_fang_tests.rs"]
+mod poison_fang_tests;
