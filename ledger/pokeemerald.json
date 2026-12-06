@@ -33206,8 +33206,98 @@
     },
     "src/field_door.c": {
       "artifacts": {
+        "AnimateDoorFrame": {
+          "reason": "src/field_door.c:391-407: CloseTask::update draws an entry on the update that finds the counter at zero and advances on the update that finds it at the entry's time of 4 without drawing, so each entry lasts five updates; the close table's draws land on updates 1, 6, 11 and 16 and the task ends on update 20, pinned by crates/pokeemerald-rs/src/overworld/door/tests.rs. Not modelled: the step runs only the ordinary close table, not the ordinary or big-door open tables the animated open drives.",
+          "rust_target": "crates/pokeemerald-rs/src/overworld/door.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
+        "BuildDoorTiles": {
+          "reason": "src/field_door.c:297-315: DoorOverlay::quad_at builds the four tiles of each metatile's lower half from the door's tile range with the palette bank of its slot. The upper half's tile-zero filler is drawn as a blank entry rather than tile zero with a palette bank, because the lower metatile's filler reads banks past the eight-entry array; they differ only if the world tileset's tile zero is not transparent.",
+          "rust_target": "crates/pokeemerald-rs/src/overworld/door.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
+        "CopyDoorTilesToVram": {
+          "reason": "src/field_door.c:289-295: DoorFrameView::stage_tiles copies the frame's 8 or 16 tiles over the last tile slots (1016 or 1008 of 1024) of a per-frame copy of the world tiles after tileset animation, so the map's own tiles there return when the door is gone; a blank-tile fallback inside that range is moved to tile zero.",
+          "rust_target": "crates/pokeemerald-rs/src/overworld/door.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "DrawClosedDoorTiles": {
+          "reason": "src/field_door.c:351-361: the map's own metatiles come back at the door's two cells, or four for a large door, because the door overlay stops replacing them; the map grid is never mutated.",
+          "rust_target": "crates/pokeemerald-rs/src/overworld/door.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "DrawCurrentDoorAnimFrame": {
+          "reason": "src/field_door.c:317-349: a one-column door replaces the metatiles at (x, y - 1) and (x, y), a large door also those at x + 1, with graphic tile groups 0-3 top left, 4-7 bottom left, 8-11 top right and 12-15 bottom right; the replacement is routed as a covered metatile on BG3, clearing the map's upper layers, and the player and object sprites still draw in front. Paired-door drawing is not modelled.",
+          "rust_target": "crates/pokeemerald-rs/src/overworld/door.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "DrawDoor": {
+          "reason": "src/field_door.c:363-378: a frame draws as its tile window or, for the closed-map sentinel, as the map's own metatiles. Not modelled: the Battle Tower multi-corridor partner's second door (ShouldUseMultiCorridorDoor), which draws in step with the player's.",
+          "rust_target": "crates/pokeemerald-rs/src/overworld/door.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
+        "DrawOpenedDoor": {
+          "reason": "src/field_door.c:466-472: the door's resting open frame draws at once for a listed metatile. Not modelled: the multi-corridor partner's second door drawn by DrawDoor.",
+          "rust_target": "crates/pokeemerald-rs/src/overworld/door.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
+        "FieldAnimateDoorClose": {
+          "reason": "src/field_door.c:525-531: OverworldScene::animate_door_close starts the close of the door at a map position only when its metatile behavior is a door (MetatileBehavior_IsDoor); any other cell reports DoorRequest::NoAnimation, as -1. The warp that calls it is not wired yet (#3507). Door sounds are not played. The door behaviors are MetatileBehavior_IsDoor's: the animated door and the Petalburg Gym door (src/metatile_behavior.c:228-235), not the engine's is_door warp-trigger predicate.",
+          "rust_target": "crates/pokeemerald-rs/src/overworld/door.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "FieldIsDoorAnimationRunning": {
+          "reason": "src/field_door.c:541-544: OverworldScene::door_animation_running is true from animate_door_close until the task's last update.",
+          "rust_target": "crates/pokeemerald-rs/src/overworld/door.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "FieldSetDoorOpened": {
+          "reason": "src/field_door.c:513-523: OverworldScene::set_door_opened draws the door at a map position open at once only when its metatile behavior is a door; the first display of a door is its resting open frame for both sizes. Not modelled: the multi-corridor partner's second door, and showing more than one door at a time. The warp that calls it is not wired yet (#3507). The door behaviors are MetatileBehavior_IsDoor's (the animated door and the Petalburg Gym door, src/metatile_behavior.c:228-235). Called during a running close it draws the same door open at once and leaves the task running, as upstream does; another door is refused as busy.",
+          "rust_target": "crates/pokeemerald-rs/src/overworld/door.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
+        "GetDoorGraphics": {
+          "reason": "src/field_door.c:426-435: the door record of a metatile is looked up through AssetPack::door_animation (the door-animation/table entry); a metatile with no record is Ok(None) and OverworldScene::set_door_opened and animate_door_close report DoorRequest::NoAnimation, leaving the map untouched. The sheet is repacked into upstream's tile stream, a large sheet as two-by-four-tile blocks, and a sheet too short for the frames the offsets read is a typed error.",
+          "rust_target": "crates/pokeemerald-rs/src/overworld/door.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "GetLastDoorFrame": {
+          "reason": "src/field_door.c:419-424: the last entry of the ordinary open table, byte offset 0x200, is the resting open frame (OPENED_OFFSET), used for both size classes as DrawOpenedDoor does.",
+          "rust_target": "crates/pokeemerald-rs/src/overworld/door.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "StartDoorAnimationTask": {
+          "reason": "src/field_door.c:437-459: starting a close while one runs is refused and changes nothing (DoorRequest::Busy), as the single active Task_AnimateDoor refuses a second; the new task's position and graphic are kept in the scene's door effect. Not modelled: starting an open task, which passes the open tables.",
+          "rust_target": "crates/pokeemerald-rs/src/overworld/door.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
+        "StartDoorCloseAnimation": {
+          "reason": "src/field_door.c:489-496: a listed door metatile starts the ordinary close table (byte offsets 0x200, 0x100, 0, then the map) for both size classes, so a large door's close crosses its sheet's frames half a frame apart, exactly as upstream selects it; the big-door close table is declared but never reached and is not modelled.",
+          "rust_target": "crates/pokeemerald-rs/src/overworld/door.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "Task_AnimateDoor": {
+          "reason": "src/field_door.c:409-417: OverworldScene::update_door_animation steps the one close task a field update at a time and clears the task when it ends, as DestroyTask does, leaving whatever door frame is drawn in place (the map's own metatiles after the closed frame, or a door reopened since); composition never steps it, so redrawing a frame does not age the animation. Not modelled: the animated open, whose task runs the ordinary or big-door open table.",
+          "rust_target": "crates/pokeemerald-rs/src/overworld/door.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
         "door_animation_table": {
-          "reason": "src/field_door.c:171-281 sDoorAnimPalettes_* and sDoorAnimGraphicsTable map each of the 53 animating door metatiles to a sheet, a sound (normal, sliding, arena), a size class (one metatile column or two) and eight palette banks. The extractor restates the table by meaning and writes it as the door-animation/table entry in the schema owned by crates/assets/src/pack/door_animation.rs; AssetPack::door_animation returns a metatile's sheet, size class, sound and banks, and a metatile the table does not list is Ok(None). The importer crates/rom-import/src/domains/door_animation.rs reads the metatile, sound, size, both pointers and the terminator of every ROM row, equivalence-checked against the checkout pack by crates/rom-import/tests/equivalence.rs. Sound is metadata only. sDoorAnimTiles_UnusedTops, sDoorAnimTiles_UnusedBottoms and sDoorAnimPalettes_Unused have no table row, so no metatile reaches them and they are not extracted; door animation tasks, frame timing, drawing and sound playback are not modelled.",
+          "reason": "src/field_door.c:171-281 sDoorAnimPalettes_* and sDoorAnimGraphicsTable map each of the 53 animating door metatiles to a sheet, a sound (normal, sliding, arena), a size class (one metatile column or two) and eight palette banks. The extractor restates the table by meaning and writes it as the door-animation/table entry in the schema owned by crates/assets/src/pack/door_animation.rs; AssetPack::door_animation returns a metatile's sheet, size class, sound and banks, and a metatile the table does not list is Ok(None). The importer crates/rom-import/src/domains/door_animation.rs reads the metatile, sound, size, both pointers and the terminator of every ROM row, equivalence-checked against the checkout pack by crates/rom-import/tests/equivalence.rs. Sound is metadata only. sDoorAnimTiles_UnusedTops, sDoorAnimTiles_UnusedBottoms and sDoorAnimPalettes_Unused have no table row, so no metatile reaches them and they are not extracted; the close animation's task, frame timing and drawing are modelled by crates/pokeemerald-rs/src/overworld/door.rs, and sound playback is not.",
           "rust_target": "crates/xtask/src/extract/door_animation.rs",
           "spec": "S-4",
           "status": "ported"
