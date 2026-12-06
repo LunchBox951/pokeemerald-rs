@@ -681,3 +681,23 @@ fn the_start_judges_the_lead_against_an_arena_trap_the_rolled_ralts_traces() {
     }
     assert_eq!(seen, (true, true), "both ability slots rolled");
 }
+
+/// Standing still lands on no tile, so no encounter can roll; the lead screen (which builds
+/// and simulates a throwaway battle against each trapper) has nothing to gate and should not
+/// run on such a frame.
+#[test]
+fn an_idle_frame_with_no_landing_does_not_run_the_lead_screen() {
+    let mut phase = phase_on("MAP_MIRAGE_TOWER_1F", aron_with(vec![BIDE], &[]));
+    assert_eq!(
+        phase.wild_lead_refusal, None,
+        "setup: no screen has run yet"
+    );
+
+    phase.step(platform::ButtonState::new());
+
+    assert_eq!(phase.player.position(), (2, 5), "no step was taken");
+    assert_eq!(
+        phase.wild_lead_refusal, None,
+        "the lead screen ran on a frame no landing could roll on"
+    );
+}
