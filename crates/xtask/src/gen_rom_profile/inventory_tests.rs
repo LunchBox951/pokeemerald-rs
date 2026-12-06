@@ -7,18 +7,18 @@ use rom_import::fixture::RomFixture;
 use super::error::GenRomProfileError;
 use super::tests::{synthetic_bag_ids, with_context};
 use super::{
-    bag, battle_anims, battle_interface, battle_messages, battlers, evolution_scene,
-    field_messages, fonts, interface, inventory, layouts, locate_profile, naming_screen,
-    opening_scene, party_menu, poke_ball, sprites, starter_chooser, text_window, tilesets, title,
-    trainer_class_names, trainer_defeat_speeches,
+    bag, battle_anims, battle_interface, battle_messages, battlers, door_animation,
+    evolution_scene, field_messages, fonts, interface, inventory, layouts, locate_profile,
+    naming_screen, opening_scene, party_menu, poke_ball, sight_trainer_intro_speeches, sprites,
+    starter_chooser, text_window, tilesets, title, trainer_class_names, trainer_defeat_speeches,
 };
 use crate::extract::scope::{
-    battle_interface_ids, evolution_scene_ids, healthbox_battle_bar_id, healthbox_element_ids,
-    healthbox_frame_ids, healthbox_table_ids, layout_ids, naming_screen_ids, opening_scene_ids,
-    party_menu_ids, poke_ball_ids, sprite_palette_ids, sprite_sheet_ids, starter_chooser_ids,
-    text_window_ids, tileset_animation_ids, title_ids, BATTLERS, FONTS, GENERAL_1_PALETTE_ID,
-    INTERFACE_IMAGE_IDS, INTERFACE_PALETTE_IDS, KEYPAD_ICONS, LAYOUTS, TALL_GRASS_IMAGE_ID,
-    TEXT_WINDOW_IMAGE_STEMS, TEXT_WINDOW_PALETTE_STEMS, TILESETS,
+    battle_interface_ids, door_animation_ids, evolution_scene_ids, healthbox_battle_bar_id,
+    healthbox_element_ids, healthbox_frame_ids, healthbox_table_ids, layout_ids, naming_screen_ids,
+    opening_scene_ids, party_menu_ids, poke_ball_ids, sprite_palette_ids, sprite_sheet_ids,
+    starter_chooser_ids, text_window_ids, tileset_animation_ids, title_ids, BATTLERS, FONTS,
+    GENERAL_1_PALETTE_ID, INTERFACE_IMAGE_IDS, INTERFACE_PALETTE_IDS, KEYPAD_ICONS, LAYOUTS,
+    TALL_GRASS_IMAGE_ID, TEXT_WINDOW_IMAGE_STEMS, TEXT_WINDOW_PALETTE_STEMS, TILESETS,
 };
 use crate::extract::scope::{trainer_battler_ids, trainer_front_ids};
 
@@ -51,6 +51,7 @@ fn complete_inventory() -> Vec<PackEntry> {
             rom_import::BATTLE_MESSAGE_PACK_ID.to_owned(),
             rom_import::FIELD_MESSAGE_PACK_ID.to_owned(),
             rom_import::TRAINER_DEFEAT_SPEECH_PACK_ID.to_owned(),
+            rom_import::SIGHT_TRAINER_INTRO_SPEECH_PACK_ID.to_owned(),
             rom_import::TRAINER_CLASS_NAME_PACK_ID.to_owned(),
             rom_import::BATTLE_ANIM_PACK_ID.to_owned(),
         ])
@@ -66,6 +67,7 @@ fn complete_inventory() -> Vec<PackEntry> {
         .chain(healthbox_element_ids())
         .chain(healthbox_frame_ids())
         .chain(poke_ball_ids())
+        .chain(door_animation_ids())
         .map(|id| raw_entry(id, vec![0]))
         .collect()
 }
@@ -112,6 +114,8 @@ fn assert_refused(label: &str, entries: Vec<PackEntry>, missing: &str, domain: &
             interface::locate(ctx, &mut report).map(|_| ())
         } else if domain == "poke_ball" {
             poke_ball::locate(ctx, &mut report).map(|_| ())
+        } else if domain == "door_animation" {
+            door_animation::locate(ctx, &mut report).map(|_| ())
         } else if domain == "battlers" {
             battlers::locate(ctx, &mut report).map(|_| ())
         } else if domain == "battle_anims" {
@@ -122,6 +126,8 @@ fn assert_refused(label: &str, entries: Vec<PackEntry>, missing: &str, domain: &
             field_messages::locate(ctx, &mut report).map(|_| ())
         } else if domain == "trainer_defeat_speeches" {
             trainer_defeat_speeches::locate(ctx, &mut report).map(|_| ())
+        } else if domain == "sight_trainer_intro_speeches" {
+            sight_trainer_intro_speeches::locate(ctx, &mut report).map(|_| ())
         } else if domain == "trainer_class_names" {
             trainer_class_names::locate(ctx, &mut report).map(|_| ())
         } else {
@@ -177,6 +183,7 @@ fn the_fixed_inventory_ids_are_unique() {
         naming_screen_ids(),
         party_menu_ids(),
         poke_ball_ids(),
+        door_animation_ids(),
         trainer_battler_ids(),
     ] {
         let unique: std::collections::BTreeSet<_> = ids.iter().collect();
@@ -332,6 +339,17 @@ fn a_pack_missing_the_trainer_defeat_speech_table_is_refused() {
         without(id),
         id,
         "trainer_defeat_speeches",
+    );
+}
+
+#[test]
+fn a_pack_missing_the_sight_trainer_intro_speech_table_is_refused() {
+    let id = rom_import::SIGHT_TRAINER_INTRO_SPEECH_PACK_ID;
+    assert_refused(
+        "no-sight-trainer-intro-speech-table",
+        without(id),
+        id,
+        "sight_trainer_intro_speeches",
     );
 }
 
@@ -566,11 +584,11 @@ fn a_surplus_naming_screen_entry_is_refused_by_id() {
 }
 
 #[test]
-fn the_party_menu_inventory_is_three_sheets_three_palettes_and_eight_maps() {
+fn the_party_menu_inventory_is_four_sheets_three_palettes_and_eight_maps() {
     let ids = party_menu_ids();
     let count = |prefix: &str| ids.iter().filter(|id| id.starts_with(prefix)).count();
-    assert_eq!(ids.len(), 14);
-    assert_eq!(count("party-menu/image/"), 3);
+    assert_eq!(ids.len(), 15);
+    assert_eq!(count("party-menu/image/"), 4);
     assert_eq!(count("party-menu/palette/"), 3);
     assert_eq!(count("party-menu/raw/"), 8);
 }
@@ -585,8 +603,9 @@ fn a_pack_missing_a_party_menu_entry_is_refused() {
 
 #[test]
 fn a_surplus_party_menu_entry_is_refused_by_id() {
-    // The small Poké Ball sheet is a later record, not part of this inventory.
-    let surplus = "party-menu/image/pokeball_small";
+    // The small Poké Ball sheet draws with the Poké Ball's palette, so a
+    // palette of its own is outside the inventory.
+    let surplus = "party-menu/palette/pokeball_small";
     let mut entries = complete_inventory();
     entries.push(raw_entry(surplus.to_owned(), vec![0]));
     let rom = RomFixture::new().emerald_header().finish();
@@ -951,4 +970,27 @@ fn a_pack_missing_a_poke_ball_entry_is_refused() {
         let label = format!("no-{}", id.replace('/', "-"));
         assert_refused(&label, without(&id), &id, "poke_ball");
     }
+}
+
+#[test]
+fn a_pack_missing_a_door_animation_entry_is_refused() {
+    for id in door_animation_ids() {
+        let label = format!("no-{}", id.replace('/', "-"));
+        assert_refused(&label, without(&id), &id, "door_animation");
+    }
+}
+
+#[test]
+fn a_surplus_door_animation_entry_is_refused_by_id() {
+    let surplus = "door-animation/image/unused_top";
+    let mut entries = complete_inventory();
+    entries.push(raw_entry(surplus.to_owned(), vec![0]));
+    let rom = RomFixture::new().emerald_header().finish();
+    with_context("surplus-door-animation", &rom, entries, |ctx| {
+        let err = locate_profile(ctx, &mut Vec::new()).expect_err("a surplus entry is refused");
+        assert!(
+            matches!(&err, GenRomProfileError::StructMismatch { id, .. } if id == surplus),
+            "{err:?}"
+        );
+    });
 }
