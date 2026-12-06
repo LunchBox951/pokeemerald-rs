@@ -6,7 +6,8 @@
 //! immediately, classified by [`classify_accuracy_failure`], while a type
 //! immunity on a landed roll still consumes the damage and effect-chance
 //! draws. Struggle skips the trailing effect-chance draw, and so does a
-//! Take Down or Submission hit that lands: its recoil is a certain effect.
+//! Take Down, Submission or Double-Edge hit that lands: its recoil is a
+//! certain effect.
 
 use assets::{AbilityId, Effectiveness, MoveData, MoveEffect, MoveId, Type};
 
@@ -138,7 +139,8 @@ pub fn ensure_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> 
     // `EFFECT_POISON_HIT`, `EFFECT_POISON_TAIL`, `EFFECT_CONFUSE_HIT`, `EFFECT_SPEED_DOWN_HIT`,
     // `EFFECT_ACCURACY_DOWN_HIT`, `EFFECT_ATTACK_DOWN_HIT`,
     // `EFFECT_SPECIAL_ATTACK_DOWN_HIT`, `EFFECT_DEFENSE_DOWN_HIT`,
-    // `EFFECT_DEFENSE_UP_HIT`, `EFFECT_THAW_HIT`, `EFFECT_RECOIL`, `EFFECT_OVERHEAT`
+    // `EFFECT_DEFENSE_UP_HIT`, `EFFECT_THAW_HIT`, `EFFECT_RECOIL`, `EFFECT_DOUBLE_EDGE`,
+    // `EFFECT_OVERHEAT`
     // and the two flinch wrappers resolve through this same damage script while keeping
     // their own trampoline dispatch in `spend_effect_chance_draw`.
     if !is_ordinary_hit_effect(move_data.effect)
@@ -701,8 +703,9 @@ fn survive_with_one_hp(
 /// A landed ordinary move consumes accuracy, critical-hit, damage-variance,
 /// and effect-chance draws in order, subject to the documented bypasses.
 /// Struggle omits the effect-chance stage because its recoil effect is outside
-/// this function's damage-only contract; Take Down and Submission take it, and
-/// a landed hit signals [`SecondaryApplication::Recoil`] without a draw.
+/// this function's damage-only contract; Take Down, Submission and Double-Edge
+/// take it, and a landed hit signals [`SecondaryApplication::Recoil`] without
+/// a draw.
 ///
 /// # Errors
 ///

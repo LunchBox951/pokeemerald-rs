@@ -1,8 +1,8 @@
 use super::{
     ensure_admissible, is_confuse_hit_effect, is_flinch_hit_effect, is_poison_hit_effect,
-    is_recoil_effect, is_secondary_effect, is_speed_down_hit_effect,
+    is_recoil_effect, is_secondary_effect, is_speed_down_hit_effect, recoil_fraction,
     resolve_synchronize_poison_reflection, spend_effect_chance_draw, trampoline_for_effect,
-    SecondaryApplication, SynchronizePoisonReflectionOutcome, EFFECT_CONFUSE_HIT,
+    RecoilFraction, SecondaryApplication, SynchronizePoisonReflectionOutcome, EFFECT_CONFUSE_HIT,
     EFFECT_POISON_HIT, SECONDARY_TRAMPOLINES,
 };
 use crate::damage::STRUGGLE;
@@ -23,6 +23,10 @@ const MAX_IVS: Ivs = Ivs {
 };
 
 const TACKLE: MoveId = MoveId::TACKLE;
+/// `MOVE_DOUBLE_EDGE` (`EFFECT_DOUBLE_EDGE`, Normal, power 120, accuracy 100).
+const DOUBLE_EDGE: MoveId = MoveId::DOUBLE_EDGE;
+/// `MOVE_VOLT_TACKLE` shares `EFFECT_DOUBLE_EDGE`.
+const VOLT_TACKLE: MoveId = MoveId::VOLT_TACKLE;
 const POISON_STING: MoveId = MoveId::POISON_STING;
 const POISON_TAIL: MoveId = MoveId::POISON_TAIL;
 const THUNDER_SHOCK: MoveId = MoveId::THUNDER_SHOCK;
@@ -422,19 +426,48 @@ fn take_down_and_submission_are_the_certain_recoil_trampoline() {
         assert_eq!(row.move_effect, "MOVE_EFFECT_RECOIL_25");
         assert!(row.certain && row.affects_user);
     }
-    assert!(!is_recoil_effect(MoveEffect::DOUBLE_EDGE));
     assert!(!is_recoil_effect(MoveEffect::RECOIL_IF_MISS));
+}
+
+#[test]
+fn double_edge_is_the_certain_one_third_recoil_trampoline() {
+    let dex = Dex::new();
+    for move_id in [DOUBLE_EDGE, VOLT_TACKLE] {
+        let data = dex.move_data(move_id).unwrap();
+        assert_eq!(data.secondary_effect_chance, 0, "{move_id:?}");
+        assert!(is_recoil_effect(data.effect), "{move_id:?}");
+        assert_eq!(
+            recoil_fraction(data.effect),
+            Some(RecoilFraction::Third),
+            "{move_id:?}"
+        );
+        let row = trampoline_for_effect(data.effect).unwrap();
+        assert_eq!(row.move_effect, "MOVE_EFFECT_RECOIL_33");
+        assert!(row.certain && row.affects_user);
+    }
+    assert_eq!(
+        recoil_fraction(MoveEffect::RECOIL),
+        Some(RecoilFraction::Quarter)
+    );
+    assert_eq!(recoil_fraction(MoveEffect::RECOIL_IF_MISS), None);
+    assert_eq!(RecoilFraction::Quarter.divisor(), 4);
+    assert_eq!(RecoilFraction::Third.divisor(), 3);
 }
 
 #[test]
 fn an_effective_recoil_hit_signals_recoil_without_drawing() {
     let dex = Dex::new();
     let defender = mon(&dex, ZIGZAGOON);
-    for move_id in [TAKE_DOWN, SUBMISSION] {
+    for (move_id, fraction) in [
+        (TAKE_DOWN, RecoilFraction::Quarter),
+        (SUBMISSION, RecoilFraction::Quarter),
+        (DOUBLE_EDGE, RecoilFraction::Third),
+        (VOLT_TACKLE, RecoilFraction::Third),
+    ] {
         let mut rng = SequenceRng::new([]);
         assert_eq!(
             spend_effect_chance_draw(&dex, move_id, true, &defender, &mut rng),
-            Ok(SecondaryApplication::Recoil),
+            Ok(SecondaryApplication::Recoil { fraction }),
             "{move_id:?}"
         );
         assert_eq!(rng.draws(), 0, "{move_id:?}");
@@ -445,7 +478,7 @@ fn an_effective_recoil_hit_signals_recoil_without_drawing() {
 fn an_ineffective_recoil_hit_spends_one_discarded_draw_and_signals_nothing() {
     let dex = Dex::new();
     let defender = mon(&dex, ZIGZAGOON);
-    for move_id in [TAKE_DOWN, SUBMISSION] {
+    for move_id in [TAKE_DOWN, SUBMISSION, DOUBLE_EDGE] {
         for roll in [0, 99, u16::MAX] {
             let mut rng = SequenceRng::new([roll]);
             assert_eq!(
@@ -464,7 +497,7 @@ fn serene_grace_does_not_refuse_a_certain_recoil_move() {
     let attacker = mon(&dex, DUNSPARCE);
     assert_eq!(attacker.ability(), AbilityId::SERENE_GRACE);
     let defender = mon(&dex, ZIGZAGOON);
-    for move_id in [TAKE_DOWN, SUBMISSION] {
+    for move_id in [TAKE_DOWN, SUBMISSION, DOUBLE_EDGE] {
         assert_eq!(
             ensure_admissible(&dex, move_id, &attacker, &defender),
             Ok(())

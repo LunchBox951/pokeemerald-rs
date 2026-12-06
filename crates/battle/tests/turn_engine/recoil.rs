@@ -1,6 +1,7 @@
 //! `EFFECT_RECOIL` recoil (`MOVE_EFFECT_RECOIL_25`,
-//! `battle_script_commands.c:2636`-`:2642`) for Take Down and Submission, and
-//! the Rock Head gate that Struggle bypasses
+//! `battle_script_commands.c:2636`-`:2642`) for Take Down and Submission,
+//! Double-Edge's one-third recoil (`MOVE_EFFECT_RECOIL_33`, `:2843`-`:2850`),
+//! and the Rock Head gate that Struggle bypasses
 //! (`data/battle_scripts_1.s:3938`-`:3949`).
 //!
 //! Every script holds the battle-start draw, the turn-number refresh, the
@@ -11,10 +12,13 @@
 
 use crate::common::{max_iv_mon, SequenceRng};
 use assets::{AbilityId, MoveId};
-use battle::{Battle, BattleEvent, BattleOutcome, BattlePokemon, Dex, PlayerAction, STRUGGLE};
+use battle::{
+    Battle, BattleEvent, BattleOutcome, BattlePokemon, Dex, PlayerAction, StatStage, STRUGGLE,
+};
 
 const TAKE_DOWN: MoveId = MoveId::TAKE_DOWN;
 const SUBMISSION: MoveId = MoveId::SUBMISSION;
+const DOUBLE_EDGE: MoveId = MoveId::DOUBLE_EDGE;
 const TACKLE: MoveId = MoveId::TACKLE;
 
 const BULBASAUR: u16 = 1;
@@ -330,4 +334,229 @@ fn an_enemy_recoil_faint_settles_before_the_player_it_knocked_out() {
             "{move_id:?}"
         );
     }
+}
+
+// ---- Double-Edge: `MOVE_EFFECT_RECOIL_33` (`battle_script_commands.c:2843-2850`).
+
+fn without_type_effectiveness(events: &[BattleEvent]) -> Vec<BattleEvent> {
+    events
+        .iter()
+        .filter(|event| !matches!(event, BattleEvent::TypeEffectiveness { .. }))
+        .copied()
+        .collect()
+}
+
+#[test]
+fn double_edge_recoils_a_third_of_the_damage_on_both_sides_with_no_chance_draw() {
+    let dex = Dex::new();
+    let player = max_iv_mon(&dex, RATTATA, 5, vec![DOUBLE_EDGE]);
+    let enemy = max_iv_mon(&dex, SQUIRTLE, 5, vec![TACKLE]);
+    assert_eq!([player.current_hp(), enemy.current_hp()], [19, 20]);
+
+    let (battle, events) = run_turn(player, enemy, &BOTH_HIT);
+
+    assert_eq!(
+        events,
+        vec![
+            used(true, DOUBLE_EDGE),
+            hit(true, DOUBLE_EDGE, 15),
+            recoil(true, DOUBLE_EDGE, 5),
+            used(false, TACKLE),
+            hit(false, TACKLE, 5),
+        ]
+    );
+    assert_eq!(
+        [battle.player().current_hp(), battle.enemy().current_hp()],
+        [9, 5]
+    );
+    assert!(battle.outcome().is_none());
+
+    // The same exchange with the sides swapped: the enemy owns Double-Edge.
+    let dex = Dex::new();
+    let player = max_iv_mon(&dex, SQUIRTLE, 5, vec![TACKLE]);
+    let enemy = max_iv_mon(&dex, RATTATA, 5, vec![DOUBLE_EDGE]);
+    let (battle, events) = run_turn(player, enemy, &BOTH_HIT);
+
+    assert_eq!(
+        events,
+        vec![
+            used(false, DOUBLE_EDGE),
+            hit(false, DOUBLE_EDGE, 15),
+            recoil(false, DOUBLE_EDGE, 5),
+            used(true, TACKLE),
+            hit(true, TACKLE, 5),
+        ]
+    );
+    assert_eq!(
+        [battle.player().current_hp(), battle.enemy().current_hp()],
+        [5, 9]
+    );
+}
+
+#[test]
+fn double_edge_recoil_follows_the_hp_the_target_actually_lost() {
+    for (target_hp, expected_recoil) in [(13, 4), (5, 1)] {
+        let dex = Dex::new();
+        let (player, enemy) = overkill_pair(&dex, vec![DOUBLE_EDGE]);
+        let enemy = with_hp(enemy, target_hp);
+        let player_hp = player.current_hp();
+
+        let (battle, events) = run_turn(player, enemy, &PLAYER_ACTS_ALONE);
+
+        assert!(
+            events.contains(&hit(true, DOUBLE_EDGE, target_hp)),
+            "{events:?}"
+        );
+        assert_eq!(
+            recoil_events(&events),
+            vec![&recoil(true, DOUBLE_EDGE, expected_recoil)],
+            "{target_hp}"
+        );
+        assert_eq!(battle.player().current_hp(), player_hp - expected_recoil);
+        assert!(battle.enemy().is_fainted());
+        assert_eq!(battle.outcome(), Some(BattleOutcome::PlayerWon));
+    }
+}
+
+#[test]
+fn a_missed_double_edge_causes_no_recoil() {
+    let dex = Dex::new();
+    let mut player = max_iv_mon(&dex, RATTATA, 10, vec![DOUBLE_EDGE]);
+    player.stages_mut().accuracy = StatStage::new(-1).unwrap();
+    let enemy = max_iv_mon(&dex, BULBASAUR, 5, vec![TACKLE]);
+    let player_hp = player.current_hp();
+    let enemy_hp = enemy.current_hp();
+    // Accuracy 100 at stage -1 is 75, so roll 76 (draw 75) misses.
+    let script = [0, 0, 0, 75, 0, 1, 0, 0];
+
+    let (battle, events) = run_turn(player, enemy, &script);
+
+    assert_eq!(
+        events,
+        vec![
+            used(true, DOUBLE_EDGE),
+            BattleEvent::Missed {
+                by_player: true,
+                move_id: DOUBLE_EDGE,
+            },
+            used(false, TACKLE),
+            hit(false, TACKLE, 4),
+        ]
+    );
+    assert_eq!(battle.enemy().current_hp(), enemy_hp);
+    assert_eq!(battle.player().current_hp(), player_hp - 4);
+}
+
+#[test]
+fn double_edge_into_a_ghost_causes_no_recoil_and_spends_one_discarded_chance_draw() {
+    let dex = Dex::new();
+    let player = max_iv_mon(&dex, RATTATA, 10, vec![DOUBLE_EDGE]);
+    let enemy = max_iv_mon(&dex, GASTLY, 5, vec![TACKLE]);
+    let player_hp = player.current_hp();
+    let enemy_hp = enemy.current_hp();
+    let script = [0, 0, 0, 0, 1, 0, 99, 0, 1, 0, 0];
+
+    let (battle, events) = run_turn(player, enemy, &script);
+
+    assert_eq!(
+        events,
+        vec![
+            used(true, DOUBLE_EDGE),
+            BattleEvent::NoEffect {
+                by_player: true,
+                move_id: DOUBLE_EDGE,
+            },
+            used(false, TACKLE),
+            hit(false, TACKLE, 3),
+        ]
+    );
+    assert_eq!(battle.enemy().current_hp(), enemy_hp);
+    assert_eq!(battle.player().current_hp(), player_hp - 3);
+}
+
+#[test]
+fn rock_head_prevents_double_edge_recoil_but_sturdy_does_not() {
+    for (slot, ability, expected_recoil) in [
+        (0, AbilityId::ROCK_HEAD, None),
+        (1, AbilityId::STURDY, Some(recoil(true, DOUBLE_EDGE, 4))),
+    ] {
+        let dex = Dex::new();
+        let player = max_iv_mon(&dex, GEODUDE, 50, vec![DOUBLE_EDGE]).with_ability_slot(slot);
+        assert_eq!(player.ability(), ability);
+        let enemy = max_iv_mon(&dex, RATTATA, 2, vec![TACKLE]);
+        let player_hp = player.current_hp();
+
+        let (battle, events) = run_turn(player, enemy, &PLAYER_ACTS_ALONE);
+
+        assert!(events.contains(&hit(true, DOUBLE_EDGE, 13)), "{events:?}");
+        assert_eq!(
+            recoil_events(&events),
+            expected_recoil.iter().collect::<Vec<_>>(),
+            "{ability:?}"
+        );
+        let lost = if expected_recoil.is_some() { 4 } else { 0 };
+        assert_eq!(battle.player().current_hp(), player_hp - lost);
+        assert!(battle.enemy().is_fainted());
+    }
+}
+
+#[test]
+fn a_one_hp_double_edge_user_and_target_both_faint_user_first() {
+    let dex = Dex::new();
+    let (player, enemy) = overkill_pair(&dex, vec![DOUBLE_EDGE]);
+    let (battle, events) = run_turn(with_hp(player, 1), with_hp(enemy, 1), &PLAYER_ACTS_ALONE);
+
+    assert_eq!(
+        without_type_effectiveness(&events),
+        vec![
+            used(true, DOUBLE_EDGE),
+            hit(true, DOUBLE_EDGE, 1),
+            recoil(true, DOUBLE_EDGE, 1),
+            BattleEvent::Fainted { by_player: true },
+            BattleEvent::Fainted { by_player: false },
+            BattleEvent::Ended(BattleOutcome::PlayerLost),
+        ]
+    );
+    assert!(battle.player().is_fainted() && battle.enemy().is_fainted());
+
+    // The enemy as the one-HP user settles its own faint first.
+    let dex = Dex::new();
+    let player = with_hp(max_iv_mon(&dex, RATTATA, 2, vec![TACKLE]), 1);
+    let enemy = with_hp(max_iv_mon(&dex, RATTATA, 50, vec![DOUBLE_EDGE]), 1);
+    let (battle, events) = run_turn(player, enemy, &PLAYER_ACTS_ALONE);
+
+    assert_eq!(
+        without_type_effectiveness(&events),
+        vec![
+            used(false, DOUBLE_EDGE),
+            hit(false, DOUBLE_EDGE, 1),
+            recoil(false, DOUBLE_EDGE, 1),
+            BattleEvent::Fainted { by_player: false },
+            BattleEvent::Fainted { by_player: true },
+            BattleEvent::Ended(BattleOutcome::PlayerLost),
+        ]
+    );
+    assert!(battle.player().is_fainted() && battle.enemy().is_fainted());
+}
+
+#[test]
+fn double_edge_recoil_is_capped_at_the_users_remaining_hp() {
+    let dex = Dex::new();
+    let (player, enemy) = overkill_pair(&dex, vec![DOUBLE_EDGE]);
+
+    // A 13-HP loss requests four recoil, but only two HP remain.
+    let (battle, events) = run_turn(with_hp(player, 2), enemy, &PLAYER_ACTS_ALONE);
+
+    assert_eq!(
+        without_type_effectiveness(&events),
+        vec![
+            used(true, DOUBLE_EDGE),
+            hit(true, DOUBLE_EDGE, 13),
+            recoil(true, DOUBLE_EDGE, 2),
+            BattleEvent::Fainted { by_player: true },
+            BattleEvent::Fainted { by_player: false },
+            BattleEvent::Ended(BattleOutcome::PlayerLost),
+        ]
+    );
+    assert!(battle.player().is_fainted() && battle.enemy().is_fainted());
 }

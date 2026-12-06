@@ -8,8 +8,10 @@
 //!
 //! Take Down and Submission share Struggle's recoil script, which prepares a
 //! certain user-side effect (`pokeemerald/data/battle_scripts_1.s:897-898`).
-//! An effective hit returns [`SecondaryApplication::Recoil`] without a draw;
-//! the caller applies it. Struggle stays the explicit move exception:
+//! Double-Edge prepares the same kind of effect with a third of the damage
+//! (`data/battle_scripts_1.s:2567-2569`). An effective hit returns
+//! [`SecondaryApplication::Recoil`], carrying the [`RecoilFraction`], without a
+//! draw; the caller applies it. Struggle stays the explicit move exception:
 //! [`resolve_hit`](crate::hit::resolve_hit) never reaches this module for it,
 //! and a direct call still fails closed after consuming exactly the draw
 //! Emerald consumes.
@@ -171,11 +173,48 @@ pub fn is_poison_hit_effect(effect: MoveEffect) -> bool {
     effect == EFFECT_POISON_HIT || effect == MoveEffect::POISON_TAIL
 }
 
-/// Returns whether `effect` is `EFFECT_RECOIL`, the [`SECONDARY_TRAMPOLINES`]
-/// entry shared by Take Down, Submission and Struggle.
+/// The share of the HP a target lost that a recoil move returns to its user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RecoilFraction {
+    /// A quarter: `MOVE_EFFECT_RECOIL_25` for Take Down, Submission and
+    /// Struggle (`battle_script_commands.c:2636`-`:2642`).
+    Quarter,
+    /// A third: `MOVE_EFFECT_RECOIL_33` for Double-Edge
+    /// (`battle_script_commands.c:2843`-`:2850`).
+    Third,
+}
+
+impl RecoilFraction {
+    /// The integer divisor applied to the HP the target lost.
+    #[must_use]
+    pub const fn divisor(self) -> u32 {
+        match self {
+            Self::Quarter => 4,
+            Self::Third => 3,
+        }
+    }
+}
+
+/// Returns the recoil fraction of `effect`, or `None` when `effect` is
+/// neither `EFFECT_RECOIL` (a quarter, shared by Take Down, Submission and
+/// Struggle) nor `EFFECT_DOUBLE_EDGE` (a third); both are
+/// [`SECONDARY_TRAMPOLINES`] entries.
+#[must_use]
+pub fn recoil_fraction(effect: MoveEffect) -> Option<RecoilFraction> {
+    if effect == MoveEffect::RECOIL {
+        Some(RecoilFraction::Quarter)
+    } else if effect == MoveEffect::DOUBLE_EDGE {
+        Some(RecoilFraction::Third)
+    } else {
+        None
+    }
+}
+
+/// Returns whether `effect` is `EFFECT_RECOIL` or `EFFECT_DOUBLE_EDGE`, the
+/// [`SECONDARY_TRAMPOLINES`] recoil entries.
 #[must_use]
 pub fn is_recoil_effect(effect: MoveEffect) -> bool {
-    effect == MoveEffect::RECOIL
+    recoil_fraction(effect).is_some()
 }
 
 /// Returns whether `effect` is [`EFFECT_CONFUSE_HIT`], a
@@ -762,14 +801,18 @@ pub enum SecondaryApplication {
     /// Dust never reach this point; Hyper Cutter guards Attack only, so it
     /// does not stop this drop (`battle_script_commands.c:6987-7037`).
     SpecialAttackDown,
-    /// The caller must apply a quarter of the HP the target lost, floored to
-    /// one, to the attacker unless its Rock Head prevents it
-    /// (`battle_script_commands.c:2636`-`:2642`;
+    /// The caller must apply the given [`RecoilFraction`] (a quarter or a
+    /// third) of the HP the target lost, floored to one, to the attacker unless
+    /// its Rock Head prevents it
+    /// (`battle_script_commands.c:2636`-`:2642` and `:2843`-`:2850`;
     /// `data/battle_scripts_1.s:3938`-`:3949`). It is the certain effect of
     /// an effective hit, so no chance draw was spent, and it applies even
     /// when the target fainted: the attacker, not the target, is the effect's
     /// battler (`battle_script_commands.c:2240`-`:2264`).
-    Recoil,
+    Recoil {
+        /// How much of the target's HP loss the attacker takes back.
+        fraction: RecoilFraction,
+    },
     /// The caller must lower the defender's Defense stage by one, subject to
     /// the same post-damage faint check and silent stage floor as
     /// [`SecondaryApplication::SpeedDown`]. Clear Body, White Smoke and Shield
@@ -816,7 +859,7 @@ impl SecondaryApplication {
 /// [`EFFECT_ATTACK_DOWN_HIT`], [`EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
 /// [`EFFECT_DEFENSE_DOWN_HIT`], [`EFFECT_DEFENSE_UP_HIT`], [`EFFECT_THAW_HIT`],
 /// [`MoveEffect::FLINCH_HIT`], [`MoveEffect::FLINCH_MINIMIZE_HIT`],
-/// `EFFECT_RECOIL` or [`MoveEffect::OVERHEAT`], or
+/// `EFFECT_RECOIL`, [`MoveEffect::DOUBLE_EDGE`] or [`MoveEffect::OVERHEAT`], or
 /// Struggle's certain recoil effect, would apply,
 /// or [`BattleError::UnsupportedMoveType`] for an [`EFFECT_POISON_HIT`] or
 /// [`MoveEffect::POISON_TAIL`] move whose type cannot participate in battle calculations; either way, any
@@ -835,8 +878,8 @@ pub fn spend_effect_chance_draw(
     let modeled_effect_is_certain = is_struggle || trampoline.is_some_and(|effect| effect.certain);
 
     if hit_had_effect && modeled_effect_is_certain {
-        if !is_struggle && is_recoil_effect(mv.effect) {
-            return Ok(SecondaryApplication::Recoil);
+        if let Some(fraction) = recoil_fraction(mv.effect).filter(|_| !is_struggle) {
+            return Ok(SecondaryApplication::Recoil { fraction });
         }
         if is_overheat_effect(mv.effect) {
             return Ok(SecondaryApplication::UserStatChange(OVERHEAT_DROP));
