@@ -10,6 +10,7 @@ use crate::SpeciesId;
 
 use super::battle_message::BattleMessageError;
 use super::field_message::FieldMessageError;
+use super::mom_fresh_save_message::MomFreshSaveMessageError;
 use super::sight_trainer_intro_speech::SightTrainerIntroSpeechError;
 use super::trainer_class_names::TrainerClassNameError;
 use super::trainer_defeat_speech::TrainerDefeatSpeechError;
@@ -249,6 +250,13 @@ pub enum PackError {
         /// Underlying schema error.
         source: SightTrainerIntroSpeechError,
     },
+    /// The Mom fresh-save message record failed its schema's structural decode.
+    MomFreshSaveMessageDecode {
+        /// Table asset id.
+        id: String,
+        /// Underlying schema error.
+        source: MomFreshSaveMessageError,
+    },
     /// The `battle-anim/catalog` entry failed its schema's decode.
     BattleAnimationDecode {
         /// Catalog asset id.
@@ -454,6 +462,12 @@ impl fmt::Display for PackError {
                     "asset pack: trainer class-name entry `{id}` failed to decode: {source}"
                 )
             }
+            Self::MomFreshSaveMessageDecode { id, source } => {
+                write!(
+                    f,
+                    "asset pack: Mom fresh-save message entry `{id}` failed to decode: {source}"
+                )
+            }
             Self::SightTrainerIntroSpeechDecode { id, source } => {
                 write!(
                     f,
@@ -503,6 +517,7 @@ impl std::error::Error for PackError {
             Self::TrainerClassNameDecode { source, .. } => Some(source),
             Self::TrainerDefeatSpeechDecode { source, .. } => Some(source),
             Self::SightTrainerIntroSpeechDecode { source, .. } => Some(source),
+            Self::MomFreshSaveMessageDecode { source, .. } => Some(source),
             Self::PokedexDecode { source, .. } => Some(source),
             Self::EventScriptDecode { source, .. } | Self::EventScriptResolve { source, .. } => {
                 Some(source)
