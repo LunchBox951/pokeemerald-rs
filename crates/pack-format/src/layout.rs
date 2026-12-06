@@ -34,7 +34,9 @@ pub const MAGIC: [u8; 8] = *b"PKMRPACK";
 /// Version 16 added the `door-animation/table` raw payload and the
 /// `door-animation/image/*` sheets it names, so an older pack is refused here
 /// instead of failing at the missing entry.
-pub const FORMAT_VERSION: u32 = 16;
+/// Version 17 added the `mom-fresh-save-message/table` raw payload, so an
+/// older pack is refused here instead of failing at the missing entry.
+pub const FORMAT_VERSION: u32 = 17;
 
 /// The pack's location, relative to the repository root: a top-level,
 /// gitignored directory (mirroring how `pokeemerald/`/`mgba/` are also
@@ -117,7 +119,7 @@ mod tests {
     #[test]
     fn magic_and_version_are_the_published_values() {
         assert_eq!(&MAGIC, b"PKMRPACK");
-        assert_eq!(FORMAT_VERSION, 16);
+        assert_eq!(FORMAT_VERSION, 17);
     }
 
     #[test]

@@ -1121,6 +1121,10 @@ pub enum BattleEvent {
 
 /// A turn failure together with the observable events committed before it.
 ///
+/// [`Battle::take_turn`](super::Battle::take_turn) returns it, and so does
+/// [`Battle::resolve_move_learn`](super::Battle::resolve_move_learn), which
+/// finishes the turn a move-learn prompt held back.
+///
 /// Battle state and randomness are not rolled back. [`TurnError::events`]
 /// retains events in occurrence order. An empty slice usually identifies a
 /// call rejected before the turn began.
