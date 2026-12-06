@@ -12,6 +12,7 @@ use super::battle_message::BattleMessageError;
 use super::field_message::FieldMessageError;
 use super::mom_fresh_save_message::MomFreshSaveMessageError;
 use super::sight_trainer_intro_speech::SightTrainerIntroSpeechError;
+use super::start_menu_message::StartMenuMessageError;
 use super::trainer_class_names::TrainerClassNameError;
 use super::trainer_defeat_speech::TrainerDefeatSpeechError;
 use crate::battle_anim::BattleAnimationError;
@@ -257,6 +258,13 @@ pub enum PackError {
         /// Underlying schema error.
         source: MomFreshSaveMessageError,
     },
+    /// The start-menu message table failed its schema's structural decode.
+    StartMenuMessageDecode {
+        /// Table asset id.
+        id: String,
+        /// Underlying schema error.
+        source: StartMenuMessageError,
+    },
     /// The `battle-anim/catalog` entry failed its schema's decode.
     BattleAnimationDecode {
         /// Catalog asset id.
@@ -468,6 +476,12 @@ impl fmt::Display for PackError {
                     "asset pack: Mom fresh-save message entry `{id}` failed to decode: {source}"
                 )
             }
+            Self::StartMenuMessageDecode { id, source } => {
+                write!(
+                    f,
+                    "asset pack: start-menu message entry `{id}` failed to decode: {source}"
+                )
+            }
             Self::SightTrainerIntroSpeechDecode { id, source } => {
                 write!(
                     f,
@@ -518,6 +532,7 @@ impl std::error::Error for PackError {
             Self::TrainerDefeatSpeechDecode { source, .. } => Some(source),
             Self::SightTrainerIntroSpeechDecode { source, .. } => Some(source),
             Self::MomFreshSaveMessageDecode { source, .. } => Some(source),
+            Self::StartMenuMessageDecode { source, .. } => Some(source),
             Self::PokedexDecode { source, .. } => Some(source),
             Self::EventScriptDecode { source, .. } | Self::EventScriptResolve { source, .. } => {
                 Some(source)

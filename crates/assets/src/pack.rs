@@ -26,6 +26,7 @@ mod pc_wallpaper;
 mod poke_ball;
 mod pokedex_graphics;
 mod sight_trainer_intro_speech;
+mod start_menu_message;
 mod starter_chooser;
 mod text_printer;
 mod text_tokens;
@@ -77,6 +78,9 @@ pub use pokedex_graphics::PokedexGraphicsHandle;
 pub use sight_trainer_intro_speech::{
     SightTrainerIntroSpeechError, SightTrainerIntroSpeechTable, SIGHT_TRAINER_INTRO_COUNT,
     SIGHT_TRAINER_INTRO_SCRIPTS,
+};
+pub use start_menu_message::{
+    StartMenuMessage, StartMenuMessageError, StartMenuMessageTable, START_MENU_MESSAGE_COUNT,
 };
 pub use starter_chooser::{StarterChooserHandle, StarterPreviewHandle, StarterSpecies};
 pub use text_printer::TextPrinterDownArrow;
