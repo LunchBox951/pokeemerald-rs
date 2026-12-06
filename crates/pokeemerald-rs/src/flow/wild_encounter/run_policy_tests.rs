@@ -688,7 +688,10 @@ fn the_start_judges_the_lead_against_an_arena_trap_the_rolled_ralts_traces() {
 #[test]
 fn an_idle_frame_with_no_landing_does_not_run_the_lead_screen() {
     let mut phase = phase_on("MAP_MIRAGE_TOWER_1F", aron_with(vec![BIDE], &[]));
-    assert_eq!(phase.wild_lead_refusal, None, "setup: no screen has run yet");
+    assert_eq!(
+        phase.wild_lead_refusal, None,
+        "setup: no screen has run yet"
+    );
 
     phase.step(platform::ButtonState::new());
 
