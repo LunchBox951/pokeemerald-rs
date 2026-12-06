@@ -12128,7 +12128,7 @@
     "data/text/save.inc": {
       "category": "data.text",
       "kind": "file",
-      "reason": "All six save-flow strings the start menu prints -- gText_ConfirmSave, gText_AlreadySavedFile, gText_DifferentSaveFile (its three paragraph breaks and one scroll marker included, so it pages exactly where upstream pages it), gText_SavingDontTurnOff, gText_PlayerSavedGame with its {PLAYER} placeholder, and gText_SaveError -- transcribed as decoded engine::text::Token streams and pinned Gen-3-encodable by test (issue #232). gText_SavingDontTurnOffPower is the byte-identical duplicate of gText_SavingDontTurnOff that only the link-battle save path prints, which this port does not model.",
+      "reason": "All six save-flow strings the start menu prints -- gText_ConfirmSave, gText_AlreadySavedFile, gText_DifferentSaveFile (its three paragraph breaks and one scroll marker included, so it pages exactly where upstream pages it), gText_SavingDontTurnOff, gText_PlayerSavedGame with its {PLAYER} placeholder, and gText_SaveError -- transcribed as decoded engine::text::Token streams and pinned Gen-3-encodable by test (issue #232). gText_SavingDontTurnOffPower is the byte-identical duplicate of gText_SavingDontTurnOff that only the link-battle save path prints, which this port does not model. The same six labels are also extracted as EOS-terminated charmap token streams into start-menu-message/table by crates/xtask/src/extract/start_menu_message.rs (data/text/save.inc through charmap.txt) and validated by assets::pack::StartMenuMessageTable, read through AssetPack::start_menu_messages, with gText_PlayerSavedGame required to hold its {PLAYER} placeholder token and gText_SavingDontTurnOffPower left out. That record has no runtime consumer and no ROM-import producer yet: the start menu still prints the transcription in start_menu/text.rs.",
       "rust_target": "crates/pokeemerald-rs/src/start_menu/text.rs",
       "spec": "I-6",
       "status": "ported"
@@ -36672,15 +36672,51 @@
     },
     "src/strings.c": {
       "artifacts": {
+        "gText_BagFullCouldNotRemoveItem": {
+          "reason": "src/strings.c:400 defines gText_BagFullCouldNotRemoveItem, a start-menu take-mail message. Its charmap token stream through EOS is extracted into start-menu-message/table by crates/xtask/src/extract/start_menu_message.rs (src/strings.c through charmap.txt) and validated by assets::pack::StartMenuMessageTable, read through AssetPack::start_menu_messages, with page, scroll and pause controls kept as tokens. It ends in a pause-until-press control token. Only the producer and typed reader exist: the ROM importer does not write the entry, and the start menu still uses its committed transcription in crates/pokeemerald-rs/src/start_menu/text.rs.",
+          "rust_target": "crates/assets/src/pack/start_menu_message.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "gText_MailMessageWillBeLost": {
+          "reason": "src/strings.c:390 defines gText_MailMessageWillBeLost, a start-menu take-mail message. Its charmap token stream through EOS is extracted into start-menu-message/table by crates/xtask/src/extract/start_menu_message.rs (src/strings.c through charmap.txt) and validated by assets::pack::StartMenuMessageTable, read through AssetPack::start_menu_messages, with page, scroll and pause controls kept as tokens. Only the producer and typed reader exist: the ROM importer does not write the entry, and the start menu still uses its committed transcription in crates/pokeemerald-rs/src/start_menu/text.rs.",
+          "rust_target": "crates/assets/src/pack/start_menu_message.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "gText_MailSentToPC": {
+          "reason": "src/strings.c:388 defines gText_MailSentToPC, a start-menu take-mail message. Its charmap token stream through EOS is extracted into start-menu-message/table by crates/xtask/src/extract/start_menu_message.rs (src/strings.c through charmap.txt) and validated by assets::pack::StartMenuMessageTable, read through AssetPack::start_menu_messages, with page, scroll and pause controls kept as tokens. It ends in a pause-until-press control token. Only the producer and typed reader exist: the ROM importer does not write the entry, and the start menu still uses its committed transcription in crates/pokeemerald-rs/src/start_menu/text.rs.",
+          "rust_target": "crates/assets/src/pack/start_menu_message.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "gText_MailTakenFromPkmn": {
+          "reason": "src/strings.c:396 defines gText_MailTakenFromPkmn, a start-menu take-mail message. Its charmap token stream through EOS is extracted into start-menu-message/table by crates/xtask/src/extract/start_menu_message.rs (src/strings.c through charmap.txt) and validated by assets::pack::StartMenuMessageTable, read through AssetPack::start_menu_messages, with page, scroll and pause controls kept as tokens. It ends in a pause-until-press control token. Only the producer and typed reader exist: the ROM importer does not write the entry, and the start menu still uses its committed transcription in crates/pokeemerald-rs/src/start_menu/text.rs.",
+          "rust_target": "crates/assets/src/pack/start_menu_message.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
         "gText_MoveOkBack": {
           "reason": "gText_MoveOkBack (strings.c:1593): DPAD_NONE, MOVE, two spaces, A_BUTTON, OK, two spaces, B_BUTTON, BACK, held as charmap bytes through EOS (charmap.txt) and decoded by engine::text::decode for the naming controls banner.",
           "rust_target": "crates/pokeemerald-rs/src/naming/compositor.rs",
           "spec": "I-3",
           "status": "ported"
         },
+        "gText_PCMailboxFull": {
+          "reason": "src/strings.c:389 defines gText_PCMailboxFull, a start-menu take-mail message. Its charmap token stream through EOS is extracted into start-menu-message/table by crates/xtask/src/extract/start_menu_message.rs (src/strings.c through charmap.txt) and validated by assets::pack::StartMenuMessageTable, read through AssetPack::start_menu_messages, with page, scroll and pause controls kept as tokens. It ends in a pause-until-press control token. Only the producer and typed reader exist: the ROM importer does not write the entry, and the start menu still uses its committed transcription in crates/pokeemerald-rs/src/start_menu/text.rs.",
+          "rust_target": "crates/assets/src/pack/start_menu_message.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
         "gText_PkmnFainted_FldPsn": {
           "reason": "src/strings.c:1189 defines gText_PkmnFainted_FldPsn as {STR_VAR_1} fainted…\\p\\n, shown by Task_TryFieldPoisonWhiteOut (src/field_poison.c:76). Its charmap token stream through EOS is extracted into field-message/table by crates/xtask/src/extract/field_message.rs (src/strings.c through charmap.txt) and by crates/rom-import/src/domains/field_messages.rs (profiled EOS-terminated root), validated by assets::pack::FieldMessageTable, with the {STR_VAR_1} placeholder, \\p, newline, single-glyph ellipsis, and EOS retained. Only this one symbol is modelled; message sequencing, nickname substitution, and the poison white-out task are not.",
           "rust_target": "crates/rom-import/src/domains/field_messages.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "gText_SendMailToPC": {
+          "reason": "src/strings.c:387 defines gText_SendMailToPC, a start-menu take-mail message. Its charmap token stream through EOS is extracted into start-menu-message/table by crates/xtask/src/extract/start_menu_message.rs (src/strings.c through charmap.txt) and validated by assets::pack::StartMenuMessageTable, read through AssetPack::start_menu_messages, with page, scroll and pause controls kept as tokens. Only the producer and typed reader exist: the ROM importer does not write the entry, and the start menu still uses its committed transcription in crates/pokeemerald-rs/src/start_menu/text.rs.",
+          "rust_target": "crates/assets/src/pack/start_menu_message.rs",
           "spec": "S-4",
           "status": "ported"
         }

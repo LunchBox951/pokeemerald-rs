@@ -99,6 +99,7 @@
 //! - `trainer-defeat-speech/table`
 //! - `sight-trainer-intro-speech/table`
 //! - `mom-fresh-save-message/table`
+//! - `start-menu-message/table`
 //! - `trainer-class-name/table`
 //! - `naming-screen/{image,palette,raw}/<stem>`
 //! - `party-menu/{image,palette,raw}/<name>`
@@ -149,6 +150,7 @@ mod publish;
 pub(crate) mod scope;
 mod sight_trainer_intro_speech;
 mod sprites;
+mod start_menu_message;
 mod starter_chooser;
 mod text_source;
 mod text_window;
@@ -255,6 +257,7 @@ fn extract_from(upstream: &Path, output_path: &Path) -> Result<ExtractReport, Ex
     trainer_defeat_speech::extract_trainer_defeat_speech(&upstream, &mut writer)?;
     sight_trainer_intro_speech::extract_sight_trainer_intro_speech(&upstream, &mut writer)?;
     mom_fresh_save_message::extract_mom_fresh_save_message(&upstream, &mut writer)?;
+    start_menu_message::extract_start_menu_message(&upstream, &mut writer)?;
     trainer_class_names::extract_trainer_class_names(&upstream, &mut writer)?;
     let catalog = battle_anim::extract_battle_anim(&upstream, &mut writer)?;
     battle_effect::extract_battle_effects(&upstream, &catalog, &mut writer)?;
