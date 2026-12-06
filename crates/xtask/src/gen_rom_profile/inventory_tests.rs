@@ -1,7 +1,7 @@
 //! Deleting any fixed root from a complete synthetic pack is refused before
 //! a report line is written.
 
-use pack_format::{raw_entry, PackEntry};
+use pack_format::{palette_entry, raw_entry, PackEntry};
 use rom_import::fixture::RomFixture;
 
 use super::error::GenRomProfileError;
@@ -22,7 +22,8 @@ use crate::extract::scope::{
 };
 use crate::extract::scope::{trainer_battler_ids, trainer_front_ids};
 
-/// One placeholder entry per fixed root and per bag id; the preflight checks presence only.
+/// One placeholder entry per fixed root and per bag id; the preflight checks presence, and the
+/// evolution-scene palette sizes.
 fn complete_inventory() -> Vec<PackEntry> {
     TILESETS
         .iter()
@@ -68,8 +69,22 @@ fn complete_inventory() -> Vec<PackEntry> {
         .chain(healthbox_frame_ids())
         .chain(poke_ball_ids())
         .chain(door_animation_ids())
-        .map(|id| raw_entry(id, vec![0]))
+        .map(placeholder)
         .collect()
+}
+
+/// A one-byte raw entry, except the evolution-scene palettes, whose fixed size the
+/// preflight checks along with their presence.
+fn placeholder(id: String) -> PackEntry {
+    match inventory::EVOLUTION_PALETTE_COLORS
+        .iter()
+        .find(|(palette, _)| *palette == id)
+    {
+        Some((_, colors)) => {
+            palette_entry(id, &vec![0; usize::from(*colors)]).expect("evolution palette")
+        }
+        None => raw_entry(id, vec![0]),
+    }
 }
 
 /// Assert `entries` are refused with `MissingPackEntry(missing)` by both `locate_profile` and the `domain` locator, and neither writes a report line.

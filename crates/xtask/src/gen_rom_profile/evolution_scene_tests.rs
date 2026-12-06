@@ -322,3 +322,42 @@ fn a_wrong_kind_scene_entry_is_refused() {
         );
     });
 }
+
+/// The three palettes `AssetPack::evolution_scene` requires: the id, the
+/// fixture's seed and ROM offset for it, and the colour count it must hold.
+const FIXED_PALETTES: [(&str, u16, usize, u16); 3] = [
+    (
+        "evolution-scene/palette/bg_anim_intro",
+        0x1111,
+        0x12_0000,
+        256,
+    ),
+    ("evolution-scene/palette/bg_anim", 0x2222, 0x13_0000, 32),
+    ("evolution-scene/palette/evo_sparkle", 0x3333, 0x14_0000, 16),
+];
+
+/// A palette of the wrong size is refused, in both directions, though its
+/// bytes are a unique run of the ROM: a shorter pack palette is a prefix of
+/// the ROM's, and a longer one is written into the ROM, so only the size check
+/// stands between either and an emitted profile the runtime rejects.
+#[test]
+fn an_evolution_palette_of_the_wrong_size_is_refused_before_any_report_line() {
+    for (id, seed, offset, fixed) in FIXED_PALETTES {
+        for colors in [fixed / 2, fixed + 16] {
+            let (mut rom, mut entries) = fixture();
+            let (palette, bytes) = palette_bytes(seed, colors);
+            rom[offset..offset + bytes.len()].copy_from_slice(&bytes);
+            entries.retain(|entry| entry.id != id);
+            entries.push(palette_entry(id.into(), &palette).expect("palette"));
+            with_context("evolution-wrong-size-palette", &rom, entries, |ctx| {
+                let mut report = Vec::new();
+                let err = locate(ctx, &mut report).unwrap_err();
+                assert!(
+                    matches!(&err, GenRomProfileError::StructMismatch { id: bad, .. } if bad == id),
+                    "{id} at {colors} colours: {err}"
+                );
+                assert!(report.is_empty(), "{id} at {colors} colours");
+            });
+        }
+    }
+}

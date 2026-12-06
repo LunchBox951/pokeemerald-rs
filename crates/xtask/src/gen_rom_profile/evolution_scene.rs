@@ -54,7 +54,8 @@ fn local_symbol(id: &str) -> Option<&'static str> {
 ///
 /// [`GenRomProfileError::MissingPackEntry`] for an expected entry the pack
 /// lacks, [`GenRomProfileError::StructMismatch`] for a surplus
-/// `evolution-scene/` pack entry, [`GenRomProfileError::WrongPackEntryKind`]
+/// `evolution-scene/` pack entry or a palette of the wrong fixed size,
+/// [`GenRomProfileError::WrongPackEntryKind`]
 /// or [`GenRomProfileError::EntryShape`] for a malformed entry, and
 /// [`GenRomProfileError::NotFound`] or [`GenRomProfileError::Ambiguous`]
 /// for a root the ROM does not hold as expected.
