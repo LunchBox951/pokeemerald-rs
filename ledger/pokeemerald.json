@@ -33633,6 +33633,12 @@
           "spec": "S-5",
           "status": "stubbed"
         },
+        "DidPlayerGetFirstFans": {
+          "reason": "field_specials.c:4256-4259: engine::field_specials::{num_fans_of_player, is_fan_of_player, did_player_get_first_fans, fan_counter} are pure functions over a caller-supplied 16-bit value standing in for VAR_FANCLUB_FAN_COUNTER (layout, src/field_specials.c:3940-3966): num_fans_of_player counts the set bits 8 to 15 (GetNumFansOfPlayerInTrainerFanClub, :4116-4128), is_fan_of_player tests one member's bit (IsFanClubMemberFanOfPlayer, :4158-4161), did_player_get_first_fans tests bit 7 (DidPlayerGetFirstFans, :4256-4259), and fan_counter returns the low seven bits (FANCLUB_COUNTER, 0x007F). The member is a checked FanClubMember, so only ids 8 to 15 (FANCLUB_MEMBER1 to FANCLUB_MEMBER8, include/constants/field_specials.h:69-76) are accepted, where upstream shifts by an unchecked script value (gSpecialVar_0x8004). No mutation and no RNG draw. Not modelled: reading the variable from the save block, gaining or losing fans, the play-time timer, VAR_LILYCOVE_FAN_CLUB_STATE, name buffering and hide flags, and the callers that branch on the result of this file-local helper (:3977).",
+          "rust_target": "crates/engine/src/field_specials.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
         "FoundAbandonedShipRoom1Key": {
           "reason": "field_specials.c:1328-1337. engine::overworld::abandoned_ship_keys::found_abandoned_ship_room_key with AbandonedShipRoom::Room1: stores the room's flag id (FLAG_HIDDEN_ITEM_ABANDONED_SHIP_RM_1_KEY, resolved through assets::hidden_item_flags, flags.h:577-580) in VAR_0x8004 on both answers, then returns whether that flag is set, changing no flag and no other variable. No RNG. Not modelled: the specialvar dispatch (crate::script::specials), the sparkle field effect and the AbandonedShip_HiddenFloorRooms scripts that branch on VAR_RESULT (scripts.inc:47-83), and the key pickup.",
           "rust_target": "crates/engine/src/overworld/abandoned_ship_keys.rs",
@@ -33675,6 +33681,12 @@
           "spec": "S-5",
           "status": "stubbed"
         },
+        "GetNumFansOfPlayerInTrainerFanClub": {
+          "reason": "field_specials.c:4116-4128: engine::field_specials::{num_fans_of_player, is_fan_of_player, did_player_get_first_fans, fan_counter} are pure functions over a caller-supplied 16-bit value standing in for VAR_FANCLUB_FAN_COUNTER (layout, src/field_specials.c:3940-3966): num_fans_of_player counts the set bits 8 to 15 (GetNumFansOfPlayerInTrainerFanClub, :4116-4128), is_fan_of_player tests one member's bit (IsFanClubMemberFanOfPlayer, :4158-4161), did_player_get_first_fans tests bit 7 (DidPlayerGetFirstFans, :4256-4259), and fan_counter returns the low seven bits (FANCLUB_COUNTER, 0x007F). The member is a checked FanClubMember, so only ids 8 to 15 (FANCLUB_MEMBER1 to FANCLUB_MEMBER8, include/constants/field_specials.h:69-76) are accepted, where upstream shifts by an unchecked script value (gSpecialVar_0x8004). No mutation and no RNG draw. Not modelled: reading the variable from the save block, gaining or losing fans, the play-time timer, VAR_LILYCOVE_FAN_CLUB_STATE, name buffering and hide flags, dispatching the specials (crate::script::specials lists only the names of IsFanClubMemberFanOfPlayer and GetNumFansOfPlayerInTrainerFanClub).",
+          "rust_target": "crates/engine/src/field_specials.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
         "GetRecordedCyclingRoadResults": {
           "reason": "field_specials.c:251-262: overworld::cycling_road::CyclingRoadRecord::read rebuilds the frame count from the two saved words and returns None while it is zero (upstream FALSE); otherwise it returns the frames and the collision word's low byte, as upstream passes the u16 var to a u8 parameter. CyclingRoadRecord::grade supplies the grade DetermineCyclingRoadResults would write. Not modelled: setting gSpecialVar_Result, the TRUE return as a script value, and the result strings.",
           "rust_target": "crates/engine/src/overworld/cycling_road.rs",
@@ -33692,6 +33704,12 @@
           "rust_target": "crates/pokeemerald-rs/src/flow/overworld_phase/birth_island_rock.rs",
           "spec": "S-5",
           "status": "rewritten"
+        },
+        "IsFanClubMemberFanOfPlayer": {
+          "reason": "field_specials.c:4158-4161: engine::field_specials::{num_fans_of_player, is_fan_of_player, did_player_get_first_fans, fan_counter} are pure functions over a caller-supplied 16-bit value standing in for VAR_FANCLUB_FAN_COUNTER (layout, src/field_specials.c:3940-3966): num_fans_of_player counts the set bits 8 to 15 (GetNumFansOfPlayerInTrainerFanClub, :4116-4128), is_fan_of_player tests one member's bit (IsFanClubMemberFanOfPlayer, :4158-4161), did_player_get_first_fans tests bit 7 (DidPlayerGetFirstFans, :4256-4259), and fan_counter returns the low seven bits (FANCLUB_COUNTER, 0x007F). The member is a checked FanClubMember, so only ids 8 to 15 (FANCLUB_MEMBER1 to FANCLUB_MEMBER8, include/constants/field_specials.h:69-76) are accepted, where upstream shifts by an unchecked script value (gSpecialVar_0x8004). No mutation and no RNG draw. Not modelled: reading the variable from the save block, gaining or losing fans, the play-time timer, VAR_LILYCOVE_FAN_CLUB_STATE, name buffering and hide flags, dispatching the specials (crate::script::specials lists only the names of IsFanClubMemberFanOfPlayer and GetNumFansOfPlayerInTrainerFanClub).",
+          "rust_target": "crates/engine/src/field_specials.rs",
+          "spec": "S-5",
+          "status": "stubbed"
         },
         "IsGrassTypeInParty": {
           "reason": "field_specials.c:1230-1249. engine::field_specials::party_has_grass_type scans a caller-supplied six-slot PartySlot snapshot (species, occupied, Egg) in order and returns true at the first slot that is occupied, is not an Egg and whose species has Grass as either of its two types in assets::SpeciesTable (pokemon.h TYPE_GRASS 12, types[0] or types[1]). The occupancy and Egg guards run before the species lookup, so a vacant slot or an Egg is skipped even with an out-of-range species; an occupied slot with an out-of-range species reached before any match returns the lookup's AssetError::UnknownSpecies instead of indexing past the table, where upstream would read gSpeciesInfo out of bounds. No RNG, no mutation. Not modelled: reading gPlayerParty and decoding the saved party into slots, the special's dispatch (crate::script::specials lists it by name only), storing the answer in gSpecialVar_Result, and the scripts that branch on it.",
