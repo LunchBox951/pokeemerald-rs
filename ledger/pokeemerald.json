@@ -33475,6 +33475,12 @@
           "spec": "S-5",
           "status": "rewritten"
         },
+        "DetermineCyclingRoadResults": {
+          "reason": "field_specials.c:203-225: overworld::cycling_road::cycling_road_grade computes the numeric grade (collision score 5/4/3/2/1/0 at 0, <4, <10, <20, <100, else; whole-second score 5/4/3/2/1/0 at <=10, <=15, <=20, <=40, <60, else) and is the only part modelled. Not ported: the result strings in gStringVar1 and gStringVar2 (the collision count with its times suffix or 99-plus text, and the seconds with two fractional digits or the one-minute-plus text, :179-201) and the write to gSpecialVar_Result.",
+          "rust_target": "crates/engine/src/overworld/cycling_road.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
         "FoundAbandonedShipRoom1Key": {
           "reason": "field_specials.c:1328-1337. engine::overworld::abandoned_ship_keys::found_abandoned_ship_room_key with AbandonedShipRoom::Room1: stores the room's flag id (FLAG_HIDDEN_ITEM_ABANDONED_SHIP_RM_1_KEY, resolved through assets::hidden_item_flags, flags.h:577-580) in VAR_0x8004 on both answers, then returns whether that flag is set, changing no flag and no other variable. No RNG. Not modelled: the specialvar dispatch (crate::script::specials), the sparkle field effect and the AbandonedShip_HiddenFloorRooms scripts that branch on VAR_RESULT (scripts.inc:47-83), and the key pickup.",
           "rust_target": "crates/engine/src/overworld/abandoned_ship_keys.rs",
@@ -33517,6 +33523,12 @@
           "spec": "S-5",
           "status": "stubbed"
         },
+        "GetRecordedCyclingRoadResults": {
+          "reason": "field_specials.c:251-262: overworld::cycling_road::CyclingRoadRecord::read rebuilds the frame count from the two saved words and returns None while it is zero (upstream FALSE); otherwise it returns the frames and the collision word's low byte, as upstream passes the u16 var to a u8 parameter. CyclingRoadRecord::grade supplies the grade DetermineCyclingRoadResults would write. Not modelled: setting gSpecialVar_Result, the TRUE return as a script value, and the result strings.",
+          "rust_target": "crates/engine/src/overworld/cycling_road.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
         "GetWeekCount": {
           "reason": "field_specials.c:940-947: the computation half. engine::field_specials::week_count maps a caller-supplied signed 16-bit day count (gLocalTime.days, an s16, include/global.h:200) to a u16 week count: the quotient by 7 truncates toward zero, is stored as a u16, then is capped at 9999 (MAX_WEEK_COUNT), so days -6 through 6 give 0, 32767 gives 4681, and a negative quotient (-7, -32768) wraps and is capped at 9999. It is a pure function of the day count, with no mutation and no RNG draw. Not modelled: the real-time clock and gLocalTime (the day count is supplied by the caller), dispatching the special (crate::script::specials lists only its name), and the launch-count text in MossdeepCity_SpaceCenter_1F_EventScript_RocketLaunchCounter and its Magma variant (data/maps/MossdeepCity_SpaceCenter_1F/scripts.inc:51,71).",
           "rust_target": "crates/engine/src/field_specials/week_count.rs",
@@ -33546,6 +33558,12 @@
           "rust_target": "crates/engine/src/field_specials/original_trainer.rs",
           "spec": "S-5",
           "status": "stubbed"
+        },
+        "RecordCyclingRoadResults": {
+          "reason": "field_specials.c:237-249: overworld::cycling_road::CyclingRoadRecord::record_if_faster stores the frame count's low and high 16 bits in VAR_CYCLING_ROAD_RECORD_TIME_L/_H and the collision count in VAR_CYCLING_ROAD_RECORD_COLLISIONS (vars.h:57-59) when no record exists (both words zero) or the new count is strictly smaller; an equal or slower run leaves all three variables alone whatever its collisions. Not modelled: the challenge timer and gBikeCollisions that feed it (FinishCyclingRoadChallenge, :229-235).",
+          "rust_target": "crates/engine/src/overworld/cycling_road.rs",
+          "spec": "S-5",
+          "status": "rewritten"
         },
         "SetPacifidlogTMReceivedDay": {
           "reason": "field_specials.c:1566-1570. EventData::set_pacifidlog_tm_received_day stores the caller-supplied s16 local day in VAR_PACIFIDLOG_TM_RECEIVED_DAY (vars.h:214) and returns the stored value, both as the u16 two's-complement image upstream's s16-to-u16 VarSet and return conversions produce (-1 gives 0xFFFF, i16::MIN gives 0x8000), unnormalised. The variable is an ordinary saved var, so it round-trips through SaveBlock1 and no RNG draw is made. Not modelled: where gLocalTime.days comes from (the real-time clock policy, issue #2396), the SetPacifidlogTMReceivedDay special's dispatch (crate::script::specials lists it by name only), and the TM gift choice, text and map wiring in PacifidlogTown_House2's scripts.",
