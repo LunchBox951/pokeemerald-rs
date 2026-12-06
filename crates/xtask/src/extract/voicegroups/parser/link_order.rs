@@ -52,7 +52,7 @@ fn split_statements(line: &str) -> Vec<&str> {
 /// never treated as byte-adjacent. Each `;`-separated statement is classified
 /// on its own, so an include sharing a line with another statement still
 /// appears in the order.
-pub(super) fn parse_link_order(text: &str) -> Vec<LinkOrderItem> {
+pub(in crate::extract::voicegroups) fn parse_link_order(text: &str) -> Vec<LinkOrderItem> {
     const VOICEGROUP_INCLUDE_PREFIX: &str = "sound/voicegroups/";
     text.lines()
         .flat_map(split_statements)
@@ -68,7 +68,7 @@ pub(super) fn parse_link_order(text: &str) -> Vec<LinkOrderItem> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum LinkOrderItem {
+pub(in crate::extract::voicegroups) enum LinkOrderItem {
     /// A `sound/voicegroups/<relative>` include -- carries `<relative>`.
     VoiceGroup(String),
     /// Any other non-comment statement, which may emit bytes and so breaks
