@@ -51,12 +51,19 @@ fn truncated_sequences_are_incomplete() {
         &[0xFC, 0x08],
         &[0xFC, 0x04, 0xFF, 0xFF],
     ] {
-        assert_eq!(token_width(token), Err(TokenWidthError::Incomplete), "{token:?}");
+        assert_eq!(
+            token_width(token),
+            Err(TokenWidthError::Incomplete),
+            "{token:?}"
+        );
     }
 }
 
 #[test]
 fn an_unknown_subcode_is_reported_before_truncation() {
     // The walk cannot size a sequence it does not know, so it names that first.
-    assert_eq!(token_width(&[0xFC, 0x7F]), Err(TokenWidthError::UnknownExtended));
+    assert_eq!(
+        token_width(&[0xFC, 0x7F]),
+        Err(TokenWidthError::UnknownExtended)
+    );
 }
