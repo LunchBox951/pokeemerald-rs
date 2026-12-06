@@ -20,7 +20,7 @@ fn extended_control_widths_follow_the_charmap_table() {
     let cases: [(u8, usize); 4] = [(0x00, 0), (0x08, 1), (0x0B, 2), (0x04, 3)];
     for (sub, operands) in cases {
         let mut token = vec![0xFC, sub];
-        token.extend(std::iter::repeat(0xFF).take(operands));
+        token.extend(std::iter::repeat_n(0xFF, operands));
         assert_eq!(token_width(&token), Ok(2 + operands), "sub {sub:#04x}");
     }
 }
