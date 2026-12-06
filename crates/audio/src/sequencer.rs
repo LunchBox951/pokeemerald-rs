@@ -2,18 +2,33 @@
 //! per-track state, and drives the [`Mixer`] one V-blank frame at a time
 //! (`MPlayMain`, `m4a_1.s:1129`).
 //!
-//! `PORT` and every `XCMD` besides `xWAIT`, the pseudo-echo pair
-//! (`xIECV`/`xIECL`), and the terminal reserved kinds 0 and 3 decode but
+//! `PORT` and every `XCMD` besides the ADSR overrides (`xATTA`..`xRELE`),
+//! `xWAIT`, the pseudo-echo pair (`xIECV`/`xIECL`), the sample-progress
+//! command (kind `0x0D`) and the terminal reserved kinds 0 and 3 decode but
 //! never execute.
+
+#[cfg(test)]
+use std::ops::{Deref, DerefMut};
 
 use crate::cgb_envelope::CgbAdsr;
 use crate::cgb_voice::{CgbChannelNumber, CgbVoice};
+use crate::mixer::{TrackKey, TrackOwner};
 use crate::pitch::{self, SAMPLES_PER_FRAME};
 use crate::psg::WaveChannel;
-use crate::sequence::{clamp_tempo, xcmd_ends_track, Event, MAX_TEMPO_BPM};
+use crate::sequence::{xcmd_ends_track, Event};
 use crate::song::{Instrument, Song, SquareTone};
 use crate::voice::{channel_volume, pan_terms, Voice};
 use crate::{Mixer, DEFAULT_MASTER_VOLUME, DEFAULT_MAX_VOICES};
+
+mod adsr_override;
+mod multi;
+mod player;
+mod tempo;
+
+use adsr_override::{AdsrOverride, XCMD_ATTA, XCMD_RELE};
+pub use multi::MultiSequencer;
+use player::Player;
+use tempo::TempoControl;
 
 /// `XCMD` sub-command number for `xIECV` (pseudo-echo volume,
 /// `m4a_tables.c:252`).
@@ -23,6 +38,9 @@ const XCMD_IECV: u8 = 0x08;
 const XCMD_IECL: u8 = 0x09;
 /// `XCMD` sub-command number for `xWAIT` (`m4a_tables.c:305`).
 const XCMD_WAIT: u8 = 0x0C;
+/// `XCMD` sub-command number for `ply_xcmd_0D`, the DirectSound sample start
+/// (`m4a_tables.c:306`; `m4a.c:1639`..`:1653`).
+const XCMD_SAMPLE_PROGRESS: u8 = 0x0D;
 
 /// Ticks fire each time the accumulator crosses this threshold
 /// (`subs r0, 150`, `m4a_1.s:1169`).
@@ -165,6 +183,9 @@ struct TrackState {
     /// (`Clear64byte` then `tone.type = 1`, `m4a_1.s:1218`..`:1230`), which
     /// never reads the voicegroup.
     voice: Option<usize>,
+    /// The `xATTA`..`xRELE` bytes written to this track's local tone copy
+    /// since the last `VOICE` (`m4a.c:1567`..`:1589`).
+    adsr_override: AdsrOverride,
     vol: u8,
     /// This track's `volX` input to `TrkVolPitSet` (`m4a.c:772`).
     vol_x: u8,
@@ -194,6 +215,10 @@ struct TrackState {
     /// Combined into each new note's priority by
     /// [`Sequencer::note_priority`].
     priority: u8,
+    /// `MusicPlayerTrack::unk_3C`, set by XCMD 0x0D (`m4a.c:1651`). Snapshotted
+    /// into each new DirectSound voice as its start position; CGB notes never
+    /// read it (`m4a_1.s:1791`..`:1797`). Zero until the command runs.
+    sample_progress: u32,
     /// Set when a volume input changed since the last
     /// [`Sequencer::propagate_dirty_tracks`] pass (`MPT_FLG_VOLCHG`,
     /// `m4a_internal.h:266`).
@@ -211,6 +236,7 @@ impl TrackState {
             xwait_timer: 0,
             ended: false,
             voice: None,
+            adsr_override: AdsrOverride::default(),
             vol: DEFAULT_TRACK_VOLUME,
             vol_x: TRACK_VOLUME_SCALE,
             pan: 0,
@@ -232,6 +258,7 @@ impl TrackState {
             pseudo_echo_volume: 0,
             pseudo_echo_length: 0,
             priority: 0,
+            sample_progress: 0,
             vol_dirty: false,
             pitch_dirty: false,
         }
@@ -294,27 +321,33 @@ impl TrackState {
 /// An owned M4A sequencer + mixer. Construct from a [`Song`], then pull audio
 /// one frame at a time with [`Self::render_frame`] (or many frames with
 /// [`Self::mix_into`]).
+///
+/// One song plays through one mixer. To run several songs through a single
+/// shared mixer, use [`MultiSequencer`].
 #[derive(Debug)]
 pub struct Sequencer {
-    song: Song,
-    tracks: Vec<TrackState>,
-    bursts: Vec<BurstProbe>,
+    player: Player,
     mixer: Mixer,
-    tempo_i: u16,
-    tempo_c: u16,
-    mem_acc: MemAccArea,
-    paused: bool,
-    /// The track whose zero-wait run yielded mid-tick. That logical tick is
-    /// unfinished: the next frame resumes it at this track before anything
-    /// else (`MPlayMain` walks every track within one tick,
-    /// `m4a_1.s:1173`-`:1355`).
-    suspended_tick: Option<usize>,
-    /// A fade step handed to a frame whose tick was suspended. `FadeOutBody`
-    /// runs only when the next `MPlayMain` begins (`m4a_1.s:1152`-`:1169`),
-    /// so the step waits for the yielded frame's ticks and propagation to
-    /// complete and `advance_frame` applies it then, through either render
-    /// path; a later step replaces it.
-    pending_fade: Option<u8>,
+}
+
+/// The single player's song state reads as the sequencer's own fields; the
+/// white-box tests of the single-song contract address it that way. Test-only:
+/// a public `DerefMut` would let a caller swap or replace a sequencer's player
+/// apart from the mixer that holds its voices, stranding them.
+#[cfg(test)]
+impl Deref for Sequencer {
+    type Target = Player;
+
+    fn deref(&self) -> &Player {
+        &self.player
+    }
+}
+
+#[cfg(test)]
+impl DerefMut for Sequencer {
+    fn deref_mut(&mut self) -> &mut Player {
+        &mut self.player
+    }
 }
 
 impl Sequencer {
@@ -354,22 +387,11 @@ impl Sequencer {
         max_voices: usize,
         reverb_level: u8,
     ) -> Self {
-        let tracks = (0..song.track_count()).map(|_| TrackState::new()).collect();
-        let bursts = (0..song.track_count()).map(|_| BurstProbe::new()).collect();
-        let tempo_i = song.initial_tempo();
         let mixer = Mixer::new(master_volume, max_voices)
             .with_reverb_level(reverb_level.min(MAX_REVERB_LEVEL));
         Self {
-            song,
-            tracks,
+            player: Player::new(song, TrackOwner::default()),
             mixer,
-            tempo_i,
-            tempo_c: 0,
-            mem_acc: MemAccArea::default(),
-            bursts,
-            paused: false,
-            suspended_tick: None,
-            pending_fade: None,
         }
     }
 
@@ -381,17 +403,38 @@ impl Sequencer {
 
     /// Whether every track has ended, all voices have decayed to silence, and
     /// the master-mix reverb tail has drained.
+    ///
+    /// A completion policy over finite tails ([`Self::is_sounding`]): a wave
+    /// note's held sample keeps mixing after this returns `true`, which
+    /// [`Self::is_silent`] reports.
     #[must_use]
     pub fn is_finished(&self) -> bool {
-        self.tracks.iter().all(|t| t.ended) && !self.is_sounding()
+        self.player.tracks_ended() && !self.is_sounding()
     }
 
-    /// Whether mixing another frame still produces sound with no track
-    /// ticking: a voice an ended track left in release, or delayed samples
-    /// the master-mix reverb ring still holds.
+    /// Whether mixing another frame still produces a finite tail with no
+    /// track ticking: a voice an ended track left in release, an unsettled
+    /// noise latch, or delayed samples the master-mix reverb ring still holds.
+    ///
+    /// A vacated wave slot's held sample is excluded on purpose. It is a
+    /// constant level the hardware presents until a retrigger or a route write
+    /// replaces it (`mgba/src/gb/audio.c:246-253,768-774`), so it never decays
+    /// and counting it would make [`Self::is_finished`] and callers that render
+    /// out a tail (`MusicPlayer::tail_sounding`) wait forever. Callers that
+    /// need the literal answer use [`Self::is_silent`].
     #[must_use]
     pub fn is_sounding(&self) -> bool {
         !self.mixer.is_idle() || self.mixer.has_pending_reverb()
+    }
+
+    /// A snapshot of the mixer: whether another frame would render only zeros
+    /// without advancing tracks (a track's next event can still start a note):
+    /// no finite tail
+    /// ([`Self::is_sounding`]) and no held wave sample
+    /// ([`Mixer::has_held_wave_output`]).
+    #[must_use]
+    pub fn is_silent(&self) -> bool {
+        self.mixer.is_silent()
     }
 
     /// Whether a fade's terminal step has paused this sequencer
@@ -399,7 +442,44 @@ impl Sequencer {
     /// ticking for good; only its mixer keeps running.
     #[must_use]
     pub fn is_paused(&self) -> bool {
-        self.paused
+        self.player.paused
+    }
+
+    /// Sets the player tempo multiplier, `0x100` for a factor of one
+    /// (`m4aMPlayTempoControl`, `m4a.c:1234`-`:1242`). The effective tempo
+    /// becomes `(base tempo * multiplier) >> 8`; the multiplier survives later
+    /// `TEMPO` commands, which change only the base tempo. A multiplier of
+    /// zero adds no tempo, so no new tick fires while the mixer keeps
+    /// rendering existing voices, and restoring it resumes from the same tick
+    /// accumulator. Ticks an earlier frame already paid for stay owed: a tick
+    /// that frame suspended finishes, with any remaining whole units of its
+    /// accumulator, on the next frame.
+    ///
+    /// The multiplier changes sequence ticks only: a frame still holds
+    /// [`Self::FRAME_SAMPLES`] samples and a sustained note keeps its pitch.
+    pub fn set_tempo_multiplier(&mut self, multiplier: u16) {
+        self.player.tempo.set_multiplier(multiplier);
+    }
+
+    /// The player tempo multiplier, `0x100` unless
+    /// [`Self::set_tempo_multiplier`] changed it.
+    #[must_use]
+    pub fn tempo_multiplier(&self) -> u16 {
+        self.player.tempo.multiplier()
+    }
+
+    /// The base tempo the song header or the last `TEMPO` command set,
+    /// before the multiplier.
+    #[must_use]
+    pub fn base_tempo(&self) -> u16 {
+        self.player.tempo.base()
+    }
+
+    /// The tempo that drives sequence ticks: the base tempo scaled by the
+    /// player multiplier.
+    #[must_use]
+    pub fn effective_tempo(&self) -> u16 {
+        self.player.tempo.effective()
     }
 
     /// Advance the sequencer by one V-blank frame and render its audio into
@@ -411,7 +491,31 @@ impl Sequencer {
     /// Panics if `out.len() != Self::FRAME_SAMPLES`.
     pub fn render_frame(&mut self, out: &mut [f32]) {
         self.advance_frame();
+        self.render_completed_frame(out);
+    }
+
+    /// Runs this frame's ticks and post-tick propagation against the owned
+    /// mixer, without mixing.
+    fn advance_frame(&mut self) {
+        self.player.advance_frame(&mut self.mixer);
+    }
+
+    /// Runs one whole tick; `false` if a track's run yielded and the tick is
+    /// suspended.
+    #[cfg(test)]
+    fn do_tick(&mut self) -> bool {
+        self.player.finish_tick(&mut self.mixer, 0, true)
+    }
+
+    /// Mixes the frame, then applies the fade step that waited on a tick this
+    /// frame completed: `FadeOutBody` belongs to the next `MPlayMain`, after
+    /// the mix of the tick it waited on, so a terminal step cannot silence
+    /// that tick's first mix. A tick still suspended keeps the step waiting.
+    fn render_completed_frame(&mut self, out: &mut [f32]) {
         self.mix_committed_frame(out);
+        if self.player.suspended_tick.is_none() {
+            self.player.apply_pending_fade(&mut self.mixer);
+        }
     }
 
     /// Mixes the frame unless a tick is suspended. `SoundMain` mixes only
@@ -420,7 +524,7 @@ impl Sequencer {
     /// every voice, the reverb ring and the CGB clocks where they were, and
     /// the next frame mixes from the completed tick.
     fn mix_committed_frame(&mut self, out: &mut [f32]) {
-        if self.suspended_tick.is_some() && !self.paused {
+        if self.player.holds_mix() {
             assert_eq!(
                 out.len(),
                 Self::FRAME_SAMPLES,
@@ -463,44 +567,30 @@ impl Sequencer {
     /// A suspended tick is still the previous `MPlayMain`, whose tick upstream
     /// finishes before the next `FadeOutBody` runs, so a frame that resumes
     /// one applies no step before it: the step waits (the latest one wins)
-    /// and [`Self::advance_frame`] stages it, or pauses, after the yielded
-    /// frame's remaining ticks and propagation pass, whichever render path
-    /// completes it. The frame's notes therefore all share one `volX`, and
-    /// the terminal step never leaves a tick half-run.
+    /// and stages it, or pauses, after the yielded frame's remaining ticks,
+    /// propagation pass and mix, whichever render path completes it. The
+    /// frame's notes therefore all share one `volX`, the completed tick is
+    /// heard before a terminal step stops it, and the step never leaves a
+    /// tick half-run.
     pub fn render_frame_with_fade(&mut self, out: &mut [f32], fade_vol_x: Option<u8>) {
-        if self.suspended_tick.is_some() && !self.paused {
+        let Self { player, mixer } = self;
+        if player.holds_mix() {
             if fade_vol_x.is_some() {
-                self.pending_fade = fade_vol_x;
+                player.pending_fade = fade_vol_x;
             }
-            self.advance_frame();
-            self.mix_committed_frame(out);
+            player.advance_frame(mixer);
+            self.render_completed_frame(out);
             return;
         }
         match fade_vol_x {
-            Some(0) => self.pause(),
+            Some(0) => player.pause(mixer),
             Some(vol_x) => {
-                self.stage_fade_volume(vol_x);
-                self.advance_frame();
+                player.stage_fade_volume(vol_x);
+                player.advance_frame(mixer);
             }
-            None => self.advance_frame(),
+            None => player.advance_frame(mixer),
         }
-        self.mix_committed_frame(out);
-    }
-
-    /// Stops every not-yet-ended track's voices outright and latches
-    /// `paused`, matching `TrackStop` (`m4a_1.s:1469`-`:1506`) and
-    /// `MUSICPLAYER_STATUS_PAUSE` (`m4a.c:720`-`:740`).
-    fn pause(&mut self) {
-        if self.paused {
-            return;
-        }
-        self.paused = true;
-        let Self { tracks, mixer, .. } = self;
-        for (track_id, track) in tracks.iter().enumerate() {
-            if !track.ended {
-                mixer.stop_track(track_id);
-            }
-        }
+        self.render_completed_frame(out);
     }
 
     /// Returns every live track's `volX` to full scale, so a fade the caller
@@ -514,158 +604,7 @@ impl Sequencer {
     /// fade change does: staged mid-tick, a `Note` ahead in the run would
     /// consume the dirty flag and leave the earlier voice attenuated.
     pub fn restore_full_volume(&mut self) {
-        if self.suspended_tick.is_some() && !self.paused {
-            self.pending_fade = Some(TRACK_VOLUME_SCALE);
-            return;
-        }
-        self.pending_fade = None;
-        self.stage_fade_volume(TRACK_VOLUME_SCALE);
-    }
-
-    fn stage_fade_volume(&mut self, vol_x: u8) {
-        for track in &mut self.tracks {
-            if !track.ended && track.vol_x != vol_x {
-                track.vol_x = vol_x;
-                track.vol_dirty = true;
-            }
-        }
-    }
-
-    /// Run the tempo accumulator for one frame, firing ticks as it crosses
-    /// [`TEMPO_UNIT`] (`m4a_1.s:1169`..`:1359`).
-    ///
-    /// # Overflow
-    ///
-    /// `tempo_c += tempo_i` never overflows: the loop below leaves
-    /// `tempo_c < TEMPO_UNIT` unless a tick is suspended, and a frame that
-    /// resumes a suspended tick adds no tempo, and every `tempo_i` ingestion point
-    /// ([`Song::new`]'s initial tempo, [`Event::Tempo`]'s runtime assignment
-    /// in [`Self::handle_event`]) clamps to [`MAX_TEMPO_BPM`], so their sum
-    /// stays far under `u16::MAX`.
-    fn advance_frame(&mut self) {
-        if self.paused {
-            return;
-        }
-        debug_assert!(self.tempo_i <= MAX_TEMPO_BPM);
-        let resumed = if let Some(track_id) = self.suspended_tick {
-            // This frame continues the frame whose tick yielded: its tempo
-            // was already added, so only that frame's remaining ticks run.
-            if !self.finish_tick(track_id, false) {
-                return;
-            }
-            true
-        } else {
-            debug_assert!(self.tempo_c < TEMPO_UNIT);
-            self.tempo_c += self.tempo_i;
-            false
-        };
-        while self.tempo_c >= TEMPO_UNIT {
-            self.tempo_c -= TEMPO_UNIT;
-            if !self.do_tick() {
-                return;
-            }
-        }
-        // Once per frame after every tick, matching `MPlayMain`'s single
-        // pass after its tempo loop (`m4a_1.s:1169`-`:1175`, `:1341`-`:1360`).
-        // A suspended tick returns above, so a half-run burst's volume or
-        // pitch never reaches a voice.
-        self.propagate_dirty_tracks();
-        if resumed {
-            // The fade step that waited on the yielded frame is the next
-            // `MPlayMain`'s `FadeOutBody`, so it follows that frame's whole
-            // tempo loop and propagation pass, whichever render path drove it.
-            self.apply_pending_fade();
-        }
-    }
-
-    /// Stages the fade step that waited on a suspended tick, or pauses on its
-    /// terminal step.
-    fn apply_pending_fade(&mut self) {
-        match self.pending_fade.take() {
-            Some(0) => self.pause(),
-            Some(vol_x) => self.stage_fade_volume(vol_x),
-            None => {}
-        }
-    }
-
-    /// Runs one whole tick; `false` if a track's run yielded and the tick is
-    /// suspended.
-    fn do_tick(&mut self) -> bool {
-        self.finish_tick(0, true)
-    }
-
-    /// Runs the tick from `first` onward. `first_ticks_gates` is `false`
-    /// when `first` resumes a yielded run whose gates already expired this
-    /// tick. Returns `false` if a run yielded, recording where the tick
-    /// resumes.
-    fn finish_tick(&mut self, first: usize, first_ticks_gates: bool) -> bool {
-        self.suspended_tick = None;
-        for track_id in first..self.tracks.len() {
-            self.step_track(track_id, first_ticks_gates || track_id != first);
-            if self.bursts[track_id].yielded {
-                self.suspended_tick = Some(track_id);
-                return false;
-            }
-        }
-        true
-    }
-
-    fn step_track(&mut self, track_id: usize, tick_gates: bool) {
-        let Self {
-            song,
-            tracks,
-            bursts,
-            mixer,
-            tempo_i,
-            mem_acc,
-            ..
-        } = self;
-        // Per-track gate expiry precedes that track's commands, as in
-        // `MPlayMain`'s per-track chain walk (`m4a_1.s:1191`-`:1212`).
-        if tick_gates && !tracks[track_id].ended {
-            mixer.tick_gates(track_id);
-        }
-        let before = mem_acc.clone();
-        Self::process_track(
-            song,
-            &mut tracks[track_id],
-            &mut bursts[track_id],
-            mixer,
-            track_id,
-            tempo_i,
-            mem_acc,
-        );
-        // The accumulator is shared: a write here invalidates every other
-        // track's yielded snapshot, which compared against older contents.
-        if *mem_acc != before {
-            for (other, probe) in bursts.iter_mut().enumerate() {
-                if other != track_id && probe.snapshot.is_some() {
-                    probe.snapshot = None;
-                    probe.next_snapshot = Some(probe.steps.saturating_add(1));
-                }
-            }
-        }
-    }
-
-    /// The deferred recompute behind `MPT_FLG_VOLCHG`/`MPT_FLG_PITCHG`:
-    /// pushes each dirty, live track's volume and pitch into its voices and
-    /// clears both flags (`m4a_1.s:1361`-`:1441`). A track ended by `Fine`
-    /// this frame has no flags left to apply.
-    fn propagate_dirty_tracks(&mut self) {
-        let Self { tracks, mixer, .. } = self;
-        for (track_id, track) in tracks.iter_mut().enumerate() {
-            if track.ended {
-                continue;
-            }
-            if track.vol_dirty {
-                Self::apply_track_volume(track, mixer, track_id);
-                track.vol_dirty = false;
-            }
-            if track.pitch_dirty {
-                Self::apply_track_pitch(track, mixer, track_id);
-                track.pitch_dirty = false;
-            }
-        }
+        self.player.restore_full_volume();
     }
 
     fn process_track(
@@ -673,14 +612,14 @@ impl Sequencer {
         track: &mut TrackState,
         burst: &mut BurstProbe,
         mixer: &mut Mixer,
-        track_id: usize,
-        tempo_i: &mut u16,
+        track_key: TrackKey,
+        tempo: &mut TempoControl,
         mem_acc: &mut MemAccArea,
     ) {
         if track.ended {
             return;
         }
-        let events = &song.tracks()[track_id];
+        let events = &song.tracks()[track_key.track()];
 
         if track.wait == 0 {
             // Upstream's command loop has no bound: a finite burst of any
@@ -693,7 +632,7 @@ impl Sequencer {
             loop {
                 if let Some((seen_track, seen_acc)) = &burst.snapshot {
                     if seen_track == track && seen_acc == mem_acc {
-                        Self::finish_track(track, mixer, track_id);
+                        Self::finish_track(track, mixer, track_key);
                         break;
                     }
                 }
@@ -713,12 +652,12 @@ impl Sequencer {
                 }
                 if track.cursor >= events.len() {
                     // `decode_track` allows a stream with no trailing `FINE`.
-                    Self::finish_track(track, mixer, track_id);
+                    Self::finish_track(track, mixer, track_key);
                     break;
                 }
                 let event = events[track.cursor].clone();
                 track.cursor += 1;
-                Self::handle_event(song, track, mixer, track_id, tempo_i, mem_acc, &event);
+                Self::handle_event(song, track, mixer, track_key, tempo, mem_acc, &event);
                 if track.wait > 0 || track.ended {
                     break;
                 }
@@ -740,18 +679,23 @@ impl Sequencer {
         song: &Song,
         track: &mut TrackState,
         mixer: &mut Mixer,
-        track_id: usize,
-        tempo_i: &mut u16,
+        track_key: TrackKey,
+        tempo: &mut TempoControl,
         mem_acc: &mut MemAccArea,
         event: &Event,
     ) {
         match *event {
             Event::Wait(ticks) => track.wait = u16::from(ticks),
             Event::Fine => {
-                Self::finish_track(track, mixer, track_id);
+                Self::finish_track(track, mixer, track_key);
             }
             Event::Goto(index) => track.cursor = index,
-            Event::Voice(v) => track.voice = Some(usize::from(v)),
+            // `ply_voice` overwrites the whole local tone copy, discarding the
+            // ADSR overrides (`m4a_1.s:945`..`:965`).
+            Event::Voice(v) => {
+                track.voice = Some(usize::from(v));
+                track.adsr_override = AdsrOverride::default();
+            }
             Event::Volume(v) => {
                 track.vol = v;
                 track.vol_dirty = true;
@@ -762,10 +706,11 @@ impl Sequencer {
             }
             // Also reached from an `Event::Tempo` converted from the
             // asset-pack schema, which round-trips an unbounded on-disk
-            // `u16`; re-applying `clamp_tempo` here guards `tempo_c`'s
-            // accumulation against a malformed pack even though
-            // `decode_track`'s own `TEMPO` arm already clamped it.
-            Event::Tempo(bpm) => *tempo_i = clamp_tempo(bpm),
+            // `u16`; `set_base` re-applies `clamp_tempo` to the command's
+            // own bound even though `decode_track`'s `TEMPO` arm already
+            // clamped it. The player multiplier survives the command
+            // (`m4a_1.s:920`-`:929`).
+            Event::Tempo(bpm) => tempo.set_base(bpm),
             Event::KeyShift(k) => {
                 track.key_shift = k;
                 track.pitch_dirty = true;
@@ -820,7 +765,7 @@ impl Sequencer {
                 if note_track.lfo_delay != 0 {
                     note_track.reset_lfo();
                 }
-                if Self::note_on(song, &note_track, mixer, track_id, key, velocity, gate) {
+                if Self::note_on(song, &note_track, mixer, track_key, key, velocity, gate) {
                     track.lfo_delay_remaining = track.lfo_delay;
                     if track.lfo_delay != 0 {
                         Self::reset_lfo(track);
@@ -843,19 +788,25 @@ impl Sequencer {
                     }
                     None => track.key,
                 };
-                mixer.note_off_track(track_id, match_key);
+                mixer.note_off_track(track_key, match_key);
             }
             Event::Pattern(target) => {
                 if !track.call_pattern(target) {
-                    Self::finish_track(track, mixer, track_id);
+                    Self::finish_track(track, mixer, track_key);
                 }
             }
             Event::PatternEnd => track.return_from_pattern(),
             // Kinds 0 and 3 are `ply_xxx` -> `ply_fine` (`m4a_tables.c:293`,
             // `:296`; `m4a.c:1531`..`:1534`).
             Event::Xcmd { kind, .. } if xcmd_ends_track(kind) => {
-                Self::finish_track(track, mixer, track_id);
+                Self::finish_track(track, mixer, track_key);
             }
+            Event::Xcmd {
+                kind: kind @ XCMD_ATTA..=XCMD_RELE,
+                value,
+            } => track
+                .adsr_override
+                .set(kind, u8::try_from(value).unwrap_or(0)),
             Event::Xcmd {
                 kind: XCMD_WAIT,
                 value,
@@ -868,6 +819,12 @@ impl Sequencer {
                 kind: XCMD_IECL,
                 value,
             } => track.pseudo_echo_length = u8::try_from(value).unwrap_or(0),
+            // Applies only to DirectSound notes started afterwards; a sounding
+            // voice keeps its position (`ply_xcmd_0D`, `m4a.c:1639`..`:1653`).
+            Event::Xcmd {
+                kind: XCMD_SAMPLE_PROGRESS,
+                value,
+            } => track.sample_progress = value,
             Event::Repeat { count, target } => track.repeat(count, target),
             Event::MemAcc {
                 op,
@@ -882,8 +839,8 @@ impl Sequencer {
         }
     }
 
-    fn finish_track(track: &mut TrackState, mixer: &mut Mixer, track_id: usize) {
-        mixer.release_track(track_id);
+    fn finish_track(track: &mut TrackState, mixer: &mut Mixer, track_key: TrackKey) {
+        mixer.release_track(track_key);
         track.ended = true;
         // `ply_fine` zeroes the whole flags byte (`m4a_1.s:771`-`:773`).
         track.vol_dirty = false;
@@ -1035,14 +992,14 @@ impl Sequencer {
         Self::mark_modulation_dirty(track);
     }
 
-    fn apply_track_volume(track: &TrackState, mixer: &mut Mixer, track_id: usize) {
+    fn apply_track_volume(track: &TrackState, mixer: &mut Mixer, track_key: TrackKey) {
         let (right, left) = track_volume(track);
-        mixer.set_track_volume(track_id, right, left);
+        mixer.set_track_volume(track_key, right, left);
     }
 
-    fn apply_track_pitch(track: &TrackState, mixer: &mut Mixer, track_id: usize) {
+    fn apply_track_pitch(track: &TrackState, mixer: &mut Mixer, track_key: TrackKey) {
         let (key_offset, fine_adjust) = track_pitch(track);
-        mixer.set_track_pitch(track_id, key_offset, fine_adjust);
+        mixer.set_track_pitch(track_key, key_offset, fine_adjust);
     }
 
     /// Allocate a voice for a note, resolving its stereo volume and pitch from
@@ -1057,11 +1014,13 @@ impl Sequencer {
         song: &Song,
         track: &TrackState,
         mixer: &mut Mixer,
-        track_id: usize,
+        track_key: TrackKey,
         key: u8,
         velocity: u8,
         gate: u8,
     ) -> bool {
+        let track_id = track_key.track();
+        let owner = track_key.owner();
         let startup;
         let instrument = if let Some(index) = track.voice {
             let Some(instrument) = song.voice(index) else {
@@ -1071,6 +1030,14 @@ impl Sequencer {
         } else {
             startup = startup_tone();
             &startup
+        };
+        // Only a direct tone snapshots the track's local copy; a key-split or
+        // rhythm child is read from the bank, so it never sees an override
+        // (`m4a_1.s:1580`..`:1609`, `:1750`..`:1758`).
+        let overrides = if matches!(instrument, Instrument::KeySplit(_) | Instrument::Rhythm(_)) {
+            AdsrOverride::default()
+        } else {
+            track.adsr_override
         };
         let Some((instrument, pitch_key, rhythm_pan)) = resolve_instrument(instrument, key) else {
             return false;
@@ -1096,7 +1063,7 @@ impl Sequencer {
                 let freq = pitch::midi_key_to_freq(tone.wave.freq(), note_key, pit_m);
                 let voice = Voice::new(
                     tone.wave.clone(),
-                    tone.adsr,
+                    overrides.direct(tone.adsr),
                     freq,
                     right,
                     left,
@@ -1111,16 +1078,22 @@ impl Sequencer {
                 .with_rhythm_pan(rhythm_pan)
                 .fixed_rate(tone.is_fixed_rate())
                 .with_priority(priority);
+                // An out-of-range sample start fails closed before allocation,
+                // so the note neither sounds nor steals a channel.
+                let Some(voice) = voice.with_sample_progress(track.sample_progress) else {
+                    return false;
+                };
                 // A refused note simply never sounds -- upstream's `ply_note`
                 // returns without touching any channel (`m4a_1.s:1806`).
-                mixer.add_voice(voice)
+                mixer.add_voice_for(owner, voice)
             }
-            Instrument::CgbSquare1(sq) => mixer.add_cgb_voice(
+            Instrument::CgbSquare1(sq) => mixer.add_cgb_voice_for(
+                owner,
                 CgbVoice::square_with_fixed_rate(
                     CgbChannelNumber::Square1,
                     sq.duty,
                     Some(admitted_sweep_byte(sq.sweep)),
-                    sq.adsr,
+                    overrides.cgb(sq.adsr),
                     sq.fixed_rate,
                     note_key,
                     pit_m,
@@ -1138,12 +1111,13 @@ impl Sequencer {
                 .with_pitch_key(pitch_key)
                 .with_priority(priority),
             ),
-            Instrument::CgbSquare2(sq) => mixer.add_cgb_voice(
+            Instrument::CgbSquare2(sq) => mixer.add_cgb_voice_for(
+                owner,
                 CgbVoice::square_with_fixed_rate(
                     CgbChannelNumber::Square2,
                     sq.duty,
                     None,
-                    sq.adsr,
+                    overrides.cgb(sq.adsr),
                     sq.fixed_rate,
                     note_key,
                     pit_m,
@@ -1163,11 +1137,12 @@ impl Sequencer {
             ),
             Instrument::CgbWave(w) => {
                 let samples = WaveChannel::decode_wave_ram(&w.table);
-                mixer.add_cgb_voice(
+                mixer.add_cgb_voice_for(
+                    owner,
                     CgbVoice::wave(
                         w.wave_id.clone(),
                         samples,
-                        w.adsr,
+                        overrides.cgb(w.adsr),
                         w.fixed_rate,
                         note_key,
                         pit_m,
@@ -1186,9 +1161,10 @@ impl Sequencer {
                     .with_priority(priority),
                 )
             }
-            Instrument::CgbNoise(n) => mixer.add_cgb_voice(
+            Instrument::CgbNoise(n) => mixer.add_cgb_voice_for(
+                owner,
                 CgbVoice::noise(
-                    n.adsr,
+                    overrides.cgb(n.adsr),
                     note_key,
                     n.lfsr_width_selector,
                     vol_mr,
@@ -1339,6 +1315,8 @@ fn scale_lfo(depth: u8, triangle: i32) -> i8 {
 }
 
 #[cfg(test)]
+mod adsr_override_tests;
+#[cfg(test)]
 mod cgb_psg_tests;
 #[cfg(test)]
 mod core_tests;
@@ -1356,6 +1334,10 @@ mod memacc_tests;
 mod pattern_tests;
 #[cfg(test)]
 mod pseudo_echo_tests;
+#[cfg(test)]
+mod sample_progress_tests;
+#[cfg(test)]
+mod tempo_tests;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
