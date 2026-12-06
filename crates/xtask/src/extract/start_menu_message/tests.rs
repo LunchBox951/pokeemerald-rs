@@ -74,9 +74,7 @@ const u8 gText_BagFullCouldNotRemoveItem[] = _(\"h\\ni{PAUSE_UNTIL_PRESS}\");
 ";
 
 /// The streams `CHARMAP` spells for the fixtures, `EOS` included, in
-/// canonical (symbol) order: AlreadySavedFile, BagFull, ConfirmSave,
-/// DifferentSaveFile, MailMessageWillBeLost, MailSentToPC, MailTakenFromPkmn,
-/// PCMailboxFull, PlayerSavedGame, SaveError, SavingDontTurnOff, SendMailToPC.
+/// canonical (symbol) order, as `StartMenuMessage::ALL` lists them.
 fn expected() -> Vec<Vec<u8>> {
     vec![
         vec![0xC0, 0xC2, 0xFE, 0xC0, 0xC3, 0xFF],
