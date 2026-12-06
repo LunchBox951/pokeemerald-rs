@@ -212,7 +212,7 @@ pub fn require_evolution_scene(pack: &PackSource) -> Result<(), GenRomProfileErr
 /// The colour count each evolution-scene palette must hold, which `AssetPack::evolution_scene`
 /// requires of its handle: the 256-colour intro file, the 32-colour animation table, and the
 /// 16-colour sparkle palette.
-const EVOLUTION_PALETTE_COLORS: [(&str, u16); 3] = [
+pub(super) const EVOLUTION_PALETTE_COLORS: [(&str, u16); 3] = [
     ("evolution-scene/palette/bg_anim_intro", 256),
     ("evolution-scene/palette/bg_anim", 32),
     ("evolution-scene/palette/evo_sparkle", 16),
