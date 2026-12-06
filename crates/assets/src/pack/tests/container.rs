@@ -285,13 +285,46 @@ fn write_pack_does_not_follow_a_preplanted_symlink() {
     assert!(written == bytes, "fixture bytes differ");
 }
 
-/// Exclusive creation of an accepted candidate name. A leftover entry from an
-/// earlier run with this process id is unlinked first (`remove_file` never
-/// follows a symlink), so the expected name is free; the creation itself stays
-/// exclusive, so an entry planted after the unlink is refused, not written through.
-fn create_after_clearing_leftover(path: &std::path::Path) -> std::io::Result<std::fs::File> {
-    let _ = std::fs::remove_file(path);
-    super::shared::create_exclusive(path)
+/// A directory this test created, and so owns. `create_dir` refuses an existing
+/// entry (a symlink included), so a leftover from an earlier run with this
+/// process id is never adopted; the next name is tried instead. Dropping the
+/// guard removes only this directory.
+struct OwnedScratchDir(std::path::PathBuf);
+
+impl OwnedScratchDir {
+    fn new(hint: &str) -> Self {
+        for attempt in 0..64 {
+            let path = std::env::temp_dir().join(format!(
+                "pokeemerald-rs-assets-pack-test-{hint}-{}-{attempt}.dir",
+                std::process::id()
+            ));
+            match std::fs::create_dir(&path) {
+                Ok(()) => return Self(path),
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(err) => panic!("create scratch dir {}: {err}", path.display()),
+            }
+        }
+        panic!("no unowned scratch dir name for {hint}");
+    }
+
+    /// Where the fixture for the candidate `path` lives: inside this directory,
+    /// never at the shared temp-dir name the candidate asks for.
+    fn slot(&self, path: &std::path::Path) -> std::path::PathBuf {
+        self.0
+            .join(path.file_name().expect("a candidate names a file"))
+    }
+
+    /// Exclusive creation of the candidate's slot; an occupied slot answers
+    /// `AlreadyExists` and is left as found, so the writer moves to the next name.
+    fn create(&self, path: &std::path::Path) -> std::io::Result<std::fs::File> {
+        super::shared::create_exclusive(&self.slot(path))
+    }
+}
+
+impl Drop for OwnedScratchDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 fn panic_message(outcome: std::thread::Result<std::path::PathBuf>) -> String {
@@ -305,18 +338,18 @@ fn panic_message(outcome: std::thread::Result<std::path::PathBuf>) -> String {
 fn write_pack_skips_a_name_that_answers_access_denied() {
     const REFUSED_NAMES: usize = 2;
     let bytes = synthetic_pack();
+    let scratch = OwnedScratchDir::new("access-denied-skip");
     let mut asked = Vec::new();
     let path = write_pack_with("access-denied-skip", &bytes, |path| {
         asked.push(path.to_path_buf());
         if asked.len() <= REFUSED_NAMES {
             Err(std::io::ErrorKind::PermissionDenied.into())
         } else {
-            create_after_clearing_leftover(path)
+            scratch.create(path)
         }
     });
 
-    let written = std::fs::read(&path).unwrap();
-    let _ = std::fs::remove_file(&path);
+    let written = std::fs::read(scratch.slot(&path)).unwrap();
 
     assert_eq!(asked.len(), REFUSED_NAMES + 1, "names asked: {asked:?}");
     assert_eq!(Some(&path), asked.last(), "returned a name not accepted");
@@ -332,17 +365,17 @@ fn write_pack_tries_exactly_sixty_four_names_before_giving_up() {
     const LIMIT: usize = 64;
     let bytes = synthetic_pack();
 
+    let scratch = OwnedScratchDir::new("access-denied-limit-reached");
     let mut asked = Vec::new();
     let path = write_pack_with("access-denied-limit-reached", &bytes, |path| {
         asked.push(path.to_path_buf());
         if asked.len() < LIMIT {
             Err(std::io::ErrorKind::PermissionDenied.into())
         } else {
-            create_after_clearing_leftover(path)
+            scratch.create(path)
         }
     });
-    let written = std::fs::read(&path).unwrap();
-    let _ = std::fs::remove_file(&path);
+    let written = std::fs::read(scratch.slot(&path)).unwrap();
     assert_eq!(asked.len(), LIMIT, "names asked: {asked:?}");
     assert_eq!(Some(&path), asked.last(), "returned a name not accepted");
     assert!(written == bytes, "fixture bytes differ");
@@ -414,4 +447,55 @@ fn a_pack_from_the_format_without_the_keypad_sheet_is_refused_on_load() {
         Err(PackError::UnsupportedVersion(PREVIOUS_FORMAT_VERSION))
     );
     let _ = std::fs::remove_file(path);
+}
+
+/// Plants `contents` at `path` through exclusive creation, so the plant itself
+/// never overwrites an entry it does not own.
+fn plant_candidate(path: &std::path::Path, contents: &[u8]) {
+    use std::io::Write;
+    super::shared::create_exclusive(path)
+        .unwrap_or_else(|err| panic!("plant {}: {err}", path.display()))
+        .write_all(contents)
+        .unwrap();
+}
+
+#[test]
+fn access_denied_skip_fixture_leaves_a_preexisting_accepted_candidate_untouched() {
+    const PLANTED: &[u8] = b"not the fixture's file";
+    // The third candidate is the one the skip regression accepts.
+    let planted = super::shared::pack_fixture_path("access-denied-skip", 2);
+    plant_candidate(&planted, PLANTED);
+    let outcome = std::panic::catch_unwind(write_pack_skips_a_name_that_answers_access_denied);
+    let survived = std::fs::read(&planted).ok();
+    let _ = std::fs::remove_file(&planted);
+    assert_eq!(
+        survived.as_deref(),
+        Some(PLANTED),
+        "the skip fixture deleted an entry it did not create"
+    );
+    assert!(
+        outcome.is_ok(),
+        "the skip regression failed beside a planted entry"
+    );
+}
+
+#[test]
+fn limit_fixture_leaves_a_preexisting_accepted_candidate_untouched() {
+    const PLANTED: &[u8] = b"not the fixture's file";
+    // The sixty-fourth candidate is the one the limit regression accepts.
+    let planted = super::shared::pack_fixture_path("access-denied-limit-reached", 63);
+    plant_candidate(&planted, PLANTED);
+    let outcome =
+        std::panic::catch_unwind(write_pack_tries_exactly_sixty_four_names_before_giving_up);
+    let survived = std::fs::read(&planted).ok();
+    let _ = std::fs::remove_file(&planted);
+    assert_eq!(
+        survived.as_deref(),
+        Some(PLANTED),
+        "the limit fixture deleted an entry it did not create"
+    );
+    assert!(
+        outcome.is_ok(),
+        "the limit regression failed beside a planted entry"
+    );
 }
