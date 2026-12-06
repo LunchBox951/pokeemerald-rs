@@ -314,8 +314,6 @@ impl OwnedScratchDir {
             .join(path.file_name().expect("a candidate names a file"))
     }
 
-    /// Exclusive creation of the candidate's slot; an occupied slot answers
-    /// `AlreadyExists` and is left as found, so the writer moves to the next name.
     fn create(&self, path: &std::path::Path) -> std::io::Result<std::fs::File> {
         super::shared::create_exclusive(&self.slot(path))
     }
@@ -449,29 +447,65 @@ fn a_pack_from_the_format_without_the_keypad_sheet_is_refused_on_load() {
     let _ = std::fs::remove_file(path);
 }
 
-/// Plants `contents` at `path` through exclusive creation, so the plant itself
-/// never overwrites an entry it does not own.
-fn plant_candidate(path: &std::path::Path, contents: &[u8]) {
-    use std::io::Write;
-    super::shared::create_exclusive(path)
-        .unwrap_or_else(|err| panic!("plant {}: {err}", path.display()))
-        .write_all(contents)
-        .unwrap();
+/// An entry at a shared candidate name that the test must leave as it found it.
+/// A vacant name gets `contents`, created exclusively, and is the test's to
+/// remove; an occupied name belongs to someone else and is only observed.
+struct Occupant {
+    path: std::path::PathBuf,
+    owned: bool,
+    expected: Option<Vec<u8>>,
+}
+
+impl Occupant {
+    fn at(path: std::path::PathBuf, contents: &[u8]) -> Self {
+        use std::io::Write;
+        match super::shared::create_exclusive(&path) {
+            Ok(mut file) => {
+                file.write_all(contents).unwrap();
+                Self {
+                    path,
+                    owned: true,
+                    expected: Some(contents.to_vec()),
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                let expected = std::fs::read(&path).ok();
+                Self {
+                    path,
+                    owned: false,
+                    expected,
+                }
+            }
+            Err(err) => panic!("occupy {}: {err}", path.display()),
+        }
+    }
+
+    fn is_unchanged(&self) -> bool {
+        std::fs::symlink_metadata(&self.path).is_ok()
+            && std::fs::read(&self.path).ok() == self.expected
+    }
+}
+
+impl Drop for Occupant {
+    fn drop(&mut self) {
+        if self.owned {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
 }
 
 #[test]
 fn access_denied_skip_fixture_leaves_a_preexisting_accepted_candidate_untouched() {
     const PLANTED: &[u8] = b"not the fixture's file";
     // The third candidate is the one the skip regression accepts.
-    let planted = super::shared::pack_fixture_path("access-denied-skip", 2);
-    plant_candidate(&planted, PLANTED);
+    let planted = Occupant::at(
+        super::shared::pack_fixture_path("access-denied-skip", 2),
+        PLANTED,
+    );
     let outcome = std::panic::catch_unwind(write_pack_skips_a_name_that_answers_access_denied);
-    let survived = std::fs::read(&planted).ok();
-    let _ = std::fs::remove_file(&planted);
-    assert_eq!(
-        survived.as_deref(),
-        Some(PLANTED),
-        "the skip fixture deleted an entry it did not create"
+    assert!(
+        planted.is_unchanged(),
+        "the skip fixture changed an entry it did not create"
     );
     assert!(
         outcome.is_ok(),
@@ -483,19 +517,33 @@ fn access_denied_skip_fixture_leaves_a_preexisting_accepted_candidate_untouched(
 fn limit_fixture_leaves_a_preexisting_accepted_candidate_untouched() {
     const PLANTED: &[u8] = b"not the fixture's file";
     // The sixty-fourth candidate is the one the limit regression accepts.
-    let planted = super::shared::pack_fixture_path("access-denied-limit-reached", 63);
-    plant_candidate(&planted, PLANTED);
+    let planted = Occupant::at(
+        super::shared::pack_fixture_path("access-denied-limit-reached", 63),
+        PLANTED,
+    );
     let outcome =
         std::panic::catch_unwind(write_pack_tries_exactly_sixty_four_names_before_giving_up);
-    let survived = std::fs::read(&planted).ok();
-    let _ = std::fs::remove_file(&planted);
-    assert_eq!(
-        survived.as_deref(),
-        Some(PLANTED),
-        "the limit fixture deleted an entry it did not create"
+    assert!(
+        planted.is_unchanged(),
+        "the limit fixture changed an entry it did not create"
     );
     assert!(
         outcome.is_ok(),
         "the limit regression failed beside a planted entry"
     );
+}
+
+#[test]
+fn an_occupant_over_a_leftover_observes_it_and_never_removes_it() {
+    let scratch = OwnedScratchDir::new("occupant-leftover");
+    let leftover = scratch.0.join("leftover.pack");
+    std::fs::write(&leftover, b"leftover").unwrap();
+    {
+        let occupant = Occupant::at(leftover.clone(), b"not the leftover");
+        assert!(!occupant.owned);
+        assert!(occupant.is_unchanged());
+        std::fs::write(&leftover, b"edited").unwrap();
+        assert!(!occupant.is_unchanged(), "an edit went unnoticed");
+    }
+    assert_eq!(std::fs::read(&leftover).unwrap(), b"edited");
 }
