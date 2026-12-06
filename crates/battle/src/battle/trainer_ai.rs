@@ -118,6 +118,16 @@ const ALWAYS_HIT_ACCURACY_RANDOM_STAGE: i8 = -2;
 const ALWAYS_HIT_BONUS_THRESHOLD: u16 = 100;
 const HIGH_CRITICAL_ROLL_THRESHOLD: u16 = 128;
 
+/// `AI_CV_SpAtkUp` compares the user's raw Special Attack stage with 9
+/// (`data/battle_ai_scripts.s:967`-`:984`); as a signed offset that is 3.
+const SP_ATK_UP_BOOSTED_STAGE: i8 = 3;
+const SP_ATK_UP_FULL_HP_PERCENT: u32 = 100;
+const SP_ATK_UP_FULL_HP_BONUS_THRESHOLD: u16 = 128;
+const SP_ATK_UP_BOOSTED_PENALTY_THRESHOLD: u16 = 100;
+const SP_ATK_UP_HEALTHY_HP_PERCENT: u32 = 70;
+const SP_ATK_UP_LOW_HP_PERCENT: u32 = 40;
+const SP_ATK_UP_LOW_HP_PENALTY_THRESHOLD: u16 = 70;
+
 const AI_EFFECTIVENESS_QUARTER: u32 = 10;
 const AI_EFFECTIVENESS_QUARTER_WITH_STAB: u32 = 15;
 const AI_EFFECTIVENESS_HALF: u32 = 20;
@@ -251,8 +261,8 @@ enum ScoreableEffect {
     /// `AI_CheckViability` and `AI_SetupFirstTurn` branches are not ported,
     /// except that Defense Curl has no viability branch, Evasion-down has
     /// `AI_CV_EvasionDown`, Accuracy-down has `AI_CV_AccuracyDown`, the
-    /// Speed raises have `AI_CV_SpeedUp` and Special Defense Down 2 has
-    /// `AI_CV_SpDefDown`.
+    /// Speed raises have `AI_CV_SpeedUp`, the Special Attack raises have
+    /// `AI_CV_SpAtkUp` and Special Defense Down 2 has `AI_CV_SpDefDown`.
     StatLabel(MoveEffect, StatChangeEffect),
 }
 
@@ -314,6 +324,8 @@ impl ScoreableEffect {
                             | MoveEffect::EVASION_DOWN_2
                             | MoveEffect::ACCURACY_DOWN
                             | MoveEffect::ACCURACY_DOWN_2
+                            | MoveEffect::SPECIAL_ATTACK_UP
+                            | MoveEffect::SPECIAL_ATTACK_UP_2
                             | MoveEffect::SPECIAL_DEFENSE_DOWN_2
                     ) || SPEED_RAISE_EFFECTS.contains(&effect)
                         || !flags.contains(AiFlags::CHECK_VIABILITY))
@@ -1165,6 +1177,12 @@ fn score_viability(
         ScoreableEffect::StatLabel(MoveEffect::SPECIAL_DEFENSE_DOWN_2, _) => {
             score_sp_def_drop_viability(scores, slot, user, target, rng);
         }
+        ScoreableEffect::StatLabel(
+            MoveEffect::SPECIAL_ATTACK_UP | MoveEffect::SPECIAL_ATTACK_UP_2,
+            _,
+        ) => {
+            score_special_attack_up_viability(scores, slot, user, rng);
+        }
         // Defense Curl is absent from `AI_CheckViability`'s dispatch
         // (`data/battle_ai_scripts.s:652-776`); every other remaining label is unported.
         ScoreableEffect::StatLabel(effect, _) if effect == MoveEffect::DEFENSE_CURL => {}
@@ -1334,6 +1352,34 @@ fn score_speed_down_hit_viability(
         scores.adjust(slot, SPEED_DROP_NOT_FASTER_PENALTY);
     } else if random_roll_is_at_least(rng, SPEED_DROP_FASTER_BONUS_THRESHOLD) {
         scores.adjust(slot, ENCOURAGE);
+    }
+}
+
+/// `AI_CV_SpAtkUp` (`data/battle_ai_scripts.s:967`-`:984`).
+fn score_special_attack_up_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    let hp_percent = current_hp_percent(user);
+    if user.stages().sp_attack.offset() < SP_ATK_UP_BOOSTED_STAGE {
+        if hp_percent == SP_ATK_UP_FULL_HP_PERCENT
+            && random_roll_is_at_least(rng, SP_ATK_UP_FULL_HP_BONUS_THRESHOLD)
+        {
+            scores.adjust(slot, ENCOURAGE);
+        }
+    } else if random_roll_is_at_least(rng, SP_ATK_UP_BOOSTED_PENALTY_THRESHOLD) {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+
+    if hp_percent > SP_ATK_UP_HEALTHY_HP_PERCENT {
+        return;
+    }
+    if hp_percent < SP_ATK_UP_LOW_HP_PERCENT
+        || random_roll_is_at_least(rng, SP_ATK_UP_LOW_HP_PENALTY_THRESHOLD)
+    {
+        scores.adjust(slot, DISCOURAGE);
     }
 }
 
@@ -2856,6 +2902,8 @@ mod prologue_tests;
 mod quick_attack_tests;
 #[cfg(test)]
 mod sp_def_down_viability_tests;
+#[cfg(test)]
+mod special_attack_up_viability_tests;
 #[cfg(test)]
 mod speed_drop_viability_tests;
 #[cfg(test)]
