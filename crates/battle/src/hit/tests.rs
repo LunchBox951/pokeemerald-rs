@@ -11,7 +11,7 @@ use crate::dex::Dex;
 use crate::error::BattleError;
 use crate::pokemon::{BattlePokemon, Ivs};
 use crate::script_rng::SequenceRng;
-use crate::secondary::SecondaryApplication;
+use crate::secondary::{RecoilFraction, SecondaryApplication};
 use crate::stat_stage::StatStage;
 use crate::status1::Status1;
 use assets::species::AbilityId;
@@ -2118,11 +2118,15 @@ mod false_swipe {
 const TAKE_DOWN: MoveId = MoveId::TAKE_DOWN;
 /// `MOVE_SUBMISSION` (`EFFECT_RECOIL`, Fighting, power 80, accuracy 80).
 const SUBMISSION: MoveId = MoveId::SUBMISSION;
+/// `MOVE_DOUBLE_EDGE` (`EFFECT_DOUBLE_EDGE`, Normal, power 120, accuracy 100).
+const DOUBLE_EDGE: MoveId = MoveId::DOUBLE_EDGE;
+/// `MOVE_VOLT_TACKLE` shares `EFFECT_DOUBLE_EDGE`.
+const VOLT_TACKLE: MoveId = MoveId::VOLT_TACKLE;
 
 #[test]
-fn take_down_and_submission_are_admitted_without_being_ordinary_hits() {
+fn take_down_submission_and_double_edge_are_admitted_without_being_ordinary_hits() {
     let dex = Dex::new();
-    for move_id in [TAKE_DOWN, SUBMISSION] {
+    for move_id in [TAKE_DOWN, SUBMISSION, DOUBLE_EDGE, VOLT_TACKLE] {
         let effect = dex.move_data(move_id).unwrap().effect;
         assert!(!is_ordinary_hit_effect(effect), "{move_id:?}");
         assert_eq!(ensure_resolvable(&dex, move_id), Ok(()), "{move_id:?}");
@@ -2132,7 +2136,11 @@ fn take_down_and_submission_are_admitted_without_being_ordinary_hits() {
 #[test]
 fn an_effective_recoil_hit_spends_three_draws_and_signals_recoil() {
     let dex = Dex::new();
-    for (move_id, last_hitting_roll, damage) in [(TAKE_DOWN, 84, 12), (SUBMISSION, 79, 7)] {
+    for (move_id, last_hitting_roll, damage, fraction) in [
+        (TAKE_DOWN, 84, 12, RecoilFraction::Quarter),
+        (SUBMISSION, 79, 7, RecoilFraction::Quarter),
+        (DOUBLE_EDGE, 99, 15, RecoilFraction::Third),
+    ] {
         let attacker = mon(&dex, RATTATA, 5, vec![move_id]);
         let defender = mon(&dex, SQUIRTLE, 5, vec![TACKLE]);
         let mut rng = SequenceRng::new([last_hitting_roll, 1, 0]);
@@ -2147,7 +2155,10 @@ fn an_effective_recoil_hit_spends_three_draws_and_signals_recoil() {
             },
             "{move_id:?}"
         );
-        assert_eq!(resolution.secondary_effect, SecondaryApplication::Recoil);
+        assert_eq!(
+            resolution.secondary_effect,
+            SecondaryApplication::Recoil { fraction }
+        );
         assert_eq!(rng.draws(), 3, "{move_id:?}");
     }
 }
@@ -2155,8 +2166,13 @@ fn an_effective_recoil_hit_spends_three_draws_and_signals_recoil() {
 #[test]
 fn a_recoil_move_misses_on_its_own_accuracy_threshold() {
     let dex = Dex::new();
-    for (move_id, missing_roll) in [(TAKE_DOWN, 85), (SUBMISSION, 80)] {
-        let attacker = mon(&dex, RATTATA, 5, vec![move_id]);
+    for (move_id, missing_roll, accuracy_stage) in [
+        (TAKE_DOWN, 85, 0),
+        (SUBMISSION, 80, 0),
+        (DOUBLE_EDGE, 75, -1),
+    ] {
+        let mut attacker = mon(&dex, RATTATA, 5, vec![move_id]);
+        attacker.stages_mut().accuracy = StatStage::new(accuracy_stage).unwrap();
         let defender = mon(&dex, SQUIRTLE, 5, vec![TACKLE]);
         let mut rng = SequenceRng::new([missing_roll]);
 
@@ -2171,7 +2187,7 @@ fn a_recoil_move_misses_on_its_own_accuracy_threshold() {
 #[test]
 fn an_immune_recoil_hit_spends_a_fourth_discarded_draw() {
     let dex = Dex::new();
-    for move_id in [TAKE_DOWN, SUBMISSION] {
+    for move_id in [TAKE_DOWN, SUBMISSION, DOUBLE_EDGE] {
         for discarded in [0, 99, u16::MAX] {
             let attacker = mon(&dex, RATTATA, 5, vec![move_id]);
             let defender = mon(&dex, GASTLY, 5, vec![TACKLE]);

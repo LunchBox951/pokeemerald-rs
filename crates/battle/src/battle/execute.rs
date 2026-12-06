@@ -27,7 +27,7 @@ use crate::paralyze::{
 use crate::rollout::is_rollout_effect;
 use crate::secondary::{
     is_overheat_effect, poison_point_can_land, resolve_synchronize_poison_reflection,
-    SecondaryApplication, SynchronizePoisonReflectionOutcome, OVERHEAT_DROP,
+    RecoilFraction, SecondaryApplication, SynchronizePoisonReflectionOutcome, OVERHEAT_DROP,
 };
 use crate::stat_change::{
     is_stat_change_effect, resolve_stat_change_move, set_stage, stage_of, ChangedStat,
@@ -665,15 +665,19 @@ impl Battle {
                     rng,
                     events,
                 );
-                // The certain `MOVE_EFFECT_RECOIL_25` fires from the same
-                // `seteffectwithchance` step, still ahead of the target's own
-                // `tryfaintmon` (`data/battle_scripts_1.s:265`-`:266`), so the
-                // attacker's faint is settled first. It acts on the attacker,
-                // so a target the hit just knocked out does not suppress it.
-                if move_id == STRUGGLE
-                    || resolution.secondary_effect == SecondaryApplication::Recoil
-                {
-                    self.apply_recoil(attacker_is_player, move_id, hp_lost, events);
+                // The certain `MOVE_EFFECT_RECOIL_25` or `_33` fires from the
+                // same `seteffectwithchance` step, still ahead of the target's
+                // own `tryfaintmon` (`data/battle_scripts_1.s:265`-`:266`), so
+                // the attacker's faint is settled first. It acts on the
+                // attacker, so a target the hit just knocked out does not
+                // suppress it. Struggle's recoil is always a quarter.
+                let recoil_fraction = match resolution.secondary_effect {
+                    SecondaryApplication::Recoil { fraction } => Some(fraction),
+                    _ if move_id == STRUGGLE => Some(RecoilFraction::Quarter),
+                    _ => None,
+                };
+                if let Some(fraction) = recoil_fraction {
+                    self.apply_recoil(attacker_is_player, move_id, fraction, hp_lost, events);
                 }
                 self.settle_faint(!attacker_is_player, events);
                 if !user_drop_floored {
@@ -709,7 +713,7 @@ impl Battle {
         let mut poisoned_synchronize_holder = false;
         match secondary_effect {
             // Recoil acts on the attacker, so `execute_hit_move` applies it.
-            SecondaryApplication::None | SecondaryApplication::Recoil => {}
+            SecondaryApplication::None | SecondaryApplication::Recoil { .. } => {}
             SecondaryApplication::Poison => {
                 let defender = if attacker_is_player {
                     &mut self.enemy
@@ -896,15 +900,16 @@ impl Battle {
         hp_lost
     }
 
-    /// `MOVE_EFFECT_RECOIL_25`: a quarter of the HP just dealt, floored to
-    /// one, applied to the user and capped at its remaining HP
-    /// (`battle_script_commands.c:2636`-`:2642`). The user's current Rock Head
-    /// prevents it unless the move is Struggle
-    /// (`data/battle_scripts_1.s:3938`-`:3940`).
+    /// `MOVE_EFFECT_RECOIL_25` or `MOVE_EFFECT_RECOIL_33`: a quarter or a third
+    /// of the HP just dealt, floored to one, applied to the user and capped at
+    /// its remaining HP (`battle_script_commands.c:2636`-`:2642`, `:2843`-
+    /// `:2850`). The user's current Rock Head prevents it unless the move is
+    /// Struggle (`data/battle_scripts_1.s:3938`-`:3940`).
     fn apply_recoil(
         &mut self,
         attacker_is_player: bool,
         move_id: MoveId,
+        fraction: RecoilFraction,
         target_hp_lost: u32,
         events: &mut Vec<BattleEvent>,
     ) {
@@ -916,7 +921,7 @@ impl Battle {
         if move_id != STRUGGLE && attacker.ability() == AbilityId::ROCK_HEAD {
             return;
         }
-        let recoil_damage = (target_hp_lost / 4).max(1);
+        let recoil_damage = requested_recoil_damage(target_hp_lost, fraction);
         let hp_lost = recoil_damage.min(attacker.current_hp());
         attacker.apply_damage(hp_lost);
         events.push(BattleEvent::Recoil {
@@ -1403,6 +1408,40 @@ impl Battle {
     }
 }
 
+/// The recoil a landed hit requests: the given fraction of the HP the target
+/// actually lost, floored to one (`battle_script_commands.c:2636`-`:2642`,
+/// `:2843`-`:2850`). The caller caps it at the user's remaining HP.
+fn requested_recoil_damage(target_hp_lost: u32, fraction: RecoilFraction) -> u32 {
+    (target_hp_lost / fraction.divisor()).max(1)
+}
+
+#[cfg(test)]
+mod recoil_damage_tests {
+    use super::*;
+
+    #[test]
+    fn a_third_of_the_hp_lost_is_floored_to_one() {
+        for (lost, expected) in [(1, 1), (2, 1), (3, 1), (8, 2), (9, 3)] {
+            assert_eq!(
+                requested_recoil_damage(lost, RecoilFraction::Third),
+                expected,
+                "lost {lost}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_quarter_keeps_its_arithmetic() {
+        for (lost, expected) in [(1, 1), (3, 1), (8, 2), (9, 2), (13, 3)] {
+            assert_eq!(
+                requested_recoil_damage(lost, RecoilFraction::Quarter),
+                expected,
+                "lost {lost}"
+            );
+        }
+    }
+}
+
 #[cfg(test)]
 mod pipeline_agreement_tests {
     use assets::{MoveId, MOVES_COUNT};
@@ -1439,7 +1478,7 @@ mod pipeline_agreement_tests {
         (
             &[
                 0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 69, 70, 71, 73,
-                74, 76, 78, 96, 101, 103, 110, 125, 131, 138, 141, 150, 163, 204, 209,
+                74, 76, 78, 96, 101, 103, 110, 125, 131, 138, 141, 150, 163, 198, 204, 209,
             ],
             MovePipeline::OrdinaryHit,
         ),
