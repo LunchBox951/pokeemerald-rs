@@ -7,9 +7,10 @@ use rom_import::Encoding;
 
 use super::plan::{
     BagPlan, BattleAnimationPlan, BattleInterfacePlan, BattleMessagePlan, BattlerPlan, BlobPlan,
-    CryPlan, EvolutionScenePlan, FieldMessagePlan, ImagePlan, MapLayoutPlan, NamingScreenPlan,
-    OpeningScenePlan, PalettePlan, PartyMenuPlan, ProfilePlan, ReportLine, Resolution,
-    SightTrainerIntroSpeechPlan, StarterChooserPlan, TileAnimPlan, TilesetPlan,
+    CryPlan, EvolutionScenePlan, FieldMessagePlan, ImagePlan, MapLayoutPlan,
+    MomFreshSaveMessagePlan, NamingScreenPlan, OpeningScenePlan, PalettePlan, PartyMenuPlan,
+    ProfilePlan, ReportLine, Resolution, SightTrainerIntroSpeechPlan, StarterChooserPlan,
+    TileAnimPlan, TilesetPlan,
 };
 use super::plan::{
     TrainerBattlerPlan, TrainerClassNamePlan, TrainerDefeatSpeechPlan, TrainerFrontPlan,
@@ -74,6 +75,7 @@ fn header(sha1: &str, lines: &[ReportLine]) -> String {
 //! machine derived and checked it; change the generator and regenerate.
 
 use crate::reader::GbaPtr;
+use crate::roots::MomFreshSaveMessageRoot;
 use crate::roots::SightTrainerIntroSpeechRoot;
 use crate::roots::{{
     AnimProgramRoot, AnimSymbolRoot, AudioRoots, BagRoots, BattleAnimationRoots,
@@ -143,6 +145,7 @@ pub fn module(plan: &ProfilePlan, sha1: &str, lines: &[ReportLine]) -> String {
     field_message_roots(&mut out, &plan.field_messages);
     trainer_defeat_speech_roots(&mut out, &plan.trainer_defeat_speeches);
     sight_trainer_intro_speech_roots(&mut out, &plan.sight_trainer_intro_speeches);
+    mom_fresh_save_message_root(&mut out, &plan.mom_fresh_save_message);
     trainer_class_name_roots(&mut out, &plan.trainer_class_names);
     battle_anim_roots(&mut out, &plan.battle_anims);
 
@@ -535,6 +538,15 @@ fn sight_trainer_intro_speech_roots(out: &mut String, speeches: &SightTrainerInt
         );
     }
     let _ = writeln!(out, "    ],");
+}
+
+fn mom_fresh_save_message_root(out: &mut String, message: &MomFreshSaveMessagePlan) {
+    let _ = writeln!(
+        out,
+        "    mom_fresh_save_message: Some(MomFreshSaveMessageRoot {{ addr: {}, script: {} }}),",
+        gba_ptr_expression(message.addr),
+        gba_ptr_expression(message.script)
+    );
 }
 
 fn trainer_class_name_roots(out: &mut String, names: &TrainerClassNamePlan) {
@@ -985,8 +997,8 @@ mod bag_field_tests {
     use crate::gen_rom_profile::plan::{
         AudioPlan, BagPlan, BattleAnimationPlan, BattleInterfacePlan, BattleMessagePlan,
         BattlerPlan, BlobPlan, EvolutionScenePlan, FieldMessagePlan, ImagePlan, InterfacePlan,
-        NamingScreenPlan, OpeningScenePlan, PalettePlan, PartyMenuPlan, ProfilePlan,
-        SightTrainerIntroSpeechPlan, SpritePlan, StarterChooserPlan, TextWindowPlan,
+        MomFreshSaveMessagePlan, NamingScreenPlan, OpeningScenePlan, PalettePlan, PartyMenuPlan,
+        ProfilePlan, SightTrainerIntroSpeechPlan, SpritePlan, StarterChooserPlan, TextWindowPlan,
         TitleScreenPlan, TrainerBattlerPlan, TrainerClassNamePlan, TrainerDefeatSpeechPlan,
         TrainerFrontPlan,
     };
@@ -1475,6 +1487,10 @@ mod bag_field_tests {
             field_messages: FieldMessagePlan { messages: vec![] },
             trainer_defeat_speeches: TrainerDefeatSpeechPlan { speeches: vec![] },
             sight_trainer_intro_speeches: SightTrainerIntroSpeechPlan { speeches: vec![] },
+            mom_fresh_save_message: MomFreshSaveMessagePlan {
+                addr: base,
+                script: base,
+            },
             trainer_class_names: TrainerClassNamePlan { addr: base },
             battle_anims: BattleAnimationPlan {
                 tables: [base; 4],
