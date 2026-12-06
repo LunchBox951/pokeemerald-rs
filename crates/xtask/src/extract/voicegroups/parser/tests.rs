@@ -943,17 +943,52 @@ fn parse_link_order_treats_a_malformed_include_as_a_barrier() {
 }
 
 #[test]
-fn parse_link_order_treats_a_statement_trailing_an_include_as_a_barrier() {
+fn parse_link_order_keeps_an_include_whose_line_has_a_trailing_statement() {
     let text = "\
-.include \"sound/voicegroups/title.inc\"; .byte 0
-.include \"sound/voicegroups/intro.inc\"
+.include \"sound/voicegroups/a.inc\"
+.include \"sound/voicegroups/b.inc\"; .byte 0
 ";
     assert_eq!(
         parse_link_order(text),
         vec![
+            LinkOrderItem::VoiceGroup("a.inc".to_owned()),
+            LinkOrderItem::VoiceGroup("b.inc".to_owned()),
             LinkOrderItem::Foreign,
-            LinkOrderItem::VoiceGroup("intro.inc".to_owned()),
         ]
+    );
+}
+
+#[test]
+fn parse_link_order_keeps_an_include_whose_line_has_a_leading_statement() {
+    let text = "\
+.include \"sound/voicegroups/a.inc\"
+.byte 0; .include \"sound/voicegroups/b.inc\"
+";
+    assert_eq!(
+        parse_link_order(text),
+        vec![
+            LinkOrderItem::VoiceGroup("a.inc".to_owned()),
+            LinkOrderItem::Foreign,
+            LinkOrderItem::VoiceGroup("b.inc".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn parse_link_order_treats_a_foreign_include_with_a_trailing_statement_as_two_barriers() {
+    let text = ".include \"sound/cry_tables.inc\"; .byte 0\n";
+    assert_eq!(
+        parse_link_order(text),
+        vec![LinkOrderItem::Foreign, LinkOrderItem::Foreign]
+    );
+}
+
+#[test]
+fn parse_link_order_does_not_split_a_quoted_path_at_a_delimiter() {
+    let text = ".include \"sound/voicegroups/a;b@c.inc\" @ trailing\n";
+    assert_eq!(
+        parse_link_order(text),
+        vec![LinkOrderItem::VoiceGroup("a;b@c.inc".to_owned())]
     );
 }
 

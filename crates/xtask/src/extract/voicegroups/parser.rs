@@ -648,48 +648,8 @@ fn parse_keysplit_blocks(
     Ok((out, block_order))
 }
 
-/// The quoted path of a line that is only an `.include`, optionally followed
-/// by an `@` comment. A further statement on the line (`; .byte 0`) may emit
-/// bytes, so such a line has no include path.
-fn parse_include_path(line: &str) -> Option<&str> {
-    let operands = line.trim().strip_prefix(".include")?.trim_start();
-    let quoted_path = operands.strip_prefix('"')?;
-    let closing_quote = quoted_path.find('"')?;
-    let rest = quoted_path[closing_quote + 1..].trim_start();
-    (rest.is_empty() || rest.starts_with('@')).then(|| &quoted_path[..closing_quote])
-}
-
-/// Parses `sound/voice_groups.inc` into its linked order, in file order.
-///
-/// Only blank lines, `@` comments and well-formed `sound/voicegroups/`
-/// includes are known to emit nothing between their neighbours. Every other
-/// line -- a non-voicegroup include, a byte-emitting directive such as `.byte`
-/// or `.space`, or anything unrecognised -- becomes [`LinkOrderItem::Foreign`],
-/// so the voicegroups on either side of it are never treated as byte-adjacent.
-pub(super) fn parse_link_order(text: &str) -> Vec<LinkOrderItem> {
-    const VOICEGROUP_INCLUDE_PREFIX: &str = "sound/voicegroups/";
-    text.lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('@'))
-        .map(|line| {
-            match parse_include_path(line)
-                .and_then(|path| path.strip_prefix(VOICEGROUP_INCLUDE_PREFIX))
-            {
-                Some(relative) => LinkOrderItem::VoiceGroup(relative.to_owned()),
-                None => LinkOrderItem::Foreign,
-            }
-        })
-        .collect()
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum LinkOrderItem {
-    /// A `sound/voicegroups/<relative>` include -- carries `<relative>`.
-    VoiceGroup(String),
-    /// Any other non-comment line, which may emit bytes and so breaks
-    /// voicegroup adjacency.
-    Foreign,
-}
+mod link_order;
+pub(super) use link_order::{parse_link_order, LinkOrderItem};
 
 #[cfg(test)]
 mod tests;
