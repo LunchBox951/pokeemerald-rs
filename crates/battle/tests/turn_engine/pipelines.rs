@@ -1038,3 +1038,111 @@ fn a_psywave_miss_draws_no_sample() {
     assert_eq!(battle.enemy().current_hp(), enemy_max_hp);
     assert_eq!(rng.draws(), script.len());
 }
+
+/// Super Fang takes half the target's current HP, not its maximum: accuracy
+/// and the discarded effect chance are its only draws, with no crit roll and
+/// no damage roll.
+#[test]
+fn super_fang_halves_the_targets_current_hp_and_spends_exactly_its_draws() {
+    const SUPER_FANG: MoveId = MoveId::SUPER_FANG;
+    let dex = Dex::new();
+    let player = max_iv_mon(&dex, BULBASAUR, 50, vec![SUPER_FANG]);
+    let mut enemy = max_iv_mon(&dex, SQUIRTLE, 50, vec![TACKLE]);
+    enemy.apply_damage(enemy.current_hp() - 100);
+
+    // Battle start (3), Super Fang: accuracy, effect chance; then the
+    // enemy's Tackle (4).
+    let script = [0, 0, 0, 0, 0, 0, 1, 0, 0];
+    let mut rng = SequenceRng::new(script);
+    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let events = battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+
+    assert_eq!(
+        events[1],
+        BattleEvent::Hit {
+            by_player: true,
+            move_id: SUPER_FANG,
+            damage: 50,
+            is_critical: false,
+        },
+        "{events:?}"
+    );
+    assert_eq!(battle.enemy().current_hp(), 50);
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, BattleEvent::TypeEffectiveness { .. })),
+        "fixed damage clears the matchup flags: {events:?}"
+    );
+    assert_eq!(rng.draws(), script.len());
+}
+
+/// A Ghost target takes nothing, and the trailing effect-chance draw is
+/// still spent.
+#[test]
+fn super_fang_against_a_ghost_target_reports_no_effect() {
+    const SUPER_FANG: MoveId = MoveId::SUPER_FANG;
+    /// `SPECIES_GASTLY`: Ghost/Poison, immune to Normal.
+    const GASTLY: u16 = 92;
+    let dex = Dex::new();
+    let player = max_iv_mon(&dex, BULBASAUR, 50, vec![SUPER_FANG]);
+    let enemy = max_iv_mon(&dex, GASTLY, 5, vec![TACKLE]);
+    let enemy_max_hp = enemy.stats().max_hp;
+
+    // Battle start (3), Super Fang: accuracy, effect chance; then the
+    // enemy's Tackle (4).
+    let script = [0, 0, 0, 0, 0, 0, 1, 0, 0];
+    let mut rng = SequenceRng::new(script);
+    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let events = battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            BattleEvent::NoEffect {
+                by_player: true,
+                move_id: SUPER_FANG,
+            }
+        )),
+        "{events:?}"
+    );
+    assert_eq!(battle.enemy().current_hp(), enemy_max_hp);
+    assert_eq!(rng.draws(), script.len());
+}
+
+/// A miss spends only the accuracy draw.
+#[test]
+fn a_super_fang_miss_deals_nothing() {
+    const SUPER_FANG: MoveId = MoveId::SUPER_FANG;
+    /// `90 % 100 + 1 == 91`, above Super Fang's 90 accuracy.
+    const SUPER_FANG_ACCURACY_ROLL_MISSES: u16 = 90;
+    let dex = Dex::new();
+    let player = max_iv_mon(&dex, BULBASAUR, 50, vec![SUPER_FANG]);
+    let enemy = max_iv_mon(&dex, SQUIRTLE, 50, vec![TACKLE]);
+    let enemy_max_hp = enemy.stats().max_hp;
+
+    // Battle start (3), Super Fang's accuracy, then the enemy's Tackle (4).
+    let script = [0, 0, 0, SUPER_FANG_ACCURACY_ROLL_MISSES, 0, 1, 0, 0];
+    let mut rng = SequenceRng::new(script);
+    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let events = battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            BattleEvent::Missed {
+                by_player: true,
+                move_id: SUPER_FANG,
+            }
+        )),
+        "{events:?}"
+    );
+    assert_eq!(battle.enemy().current_hp(), enemy_max_hp);
+    assert_eq!(rng.draws(), script.len());
+}
