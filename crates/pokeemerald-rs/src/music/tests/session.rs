@@ -219,6 +219,25 @@ fn a_song_awaiting_its_first_tick_refuses_a_lower_priority_request() {
 
 /// The status mask upstream commits lags the tracks by one tick, so the
 /// `Fine` tick still reads as active and still guards the song.
+/// A guarded song mid-way through a first tick the command budget split is
+/// still running, so it refuses a lower-priority request.
+#[test]
+fn a_song_midway_through_a_yielded_first_tick_refuses_a_lower_priority_request() {
+    let (mut live, mut context) = session(held(20, 60, 400));
+    let mut track = vec![Event::Voice(0), Event::Volume(127)];
+    track.extend(std::iter::repeat_n(Event::Pan(0), 70_000));
+    track.push(Event::Fine);
+    let long = Song::new(vec![pcm(6)], vec![track], 150).with_priority(50);
+    assert_eq!(
+        live.start_cue(&mut context, cue(SessionSlot::Se1, long)),
+        StartOutcome::Started
+    );
+    advance(&mut live, 1);
+    assert_eq!(live.slot_activity(SessionSlot::Se1), SlotActivity::Playing);
+    let low = cue(SessionSlot::Se1, held(30, 72, 400).with_priority(49));
+    assert_eq!(live.start_cue(&mut context, low), StartOutcome::Rejected);
+}
+
 #[test]
 fn a_song_in_its_last_tick_still_refuses_a_lower_priority_request() {
     let (mut live, mut context) = session(held(20, 60, 400));

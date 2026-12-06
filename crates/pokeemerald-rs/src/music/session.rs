@@ -204,7 +204,7 @@ impl MusicSession {
         let Some(held) = self.mixer.player_status(slot.owner()) else {
             return true;
         };
-        let settled = !held.start_pending && (!held.tracks_live || held.paused);
+        let settled = !held.start_pending && (!held.has_track_status() || held.paused);
         settled || held.priority <= priority
     }
 
