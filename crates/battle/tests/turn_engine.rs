@@ -60,6 +60,8 @@ mod move_selection;
 mod obedience;
 #[path = "turn_engine/oran_berry.rs"]
 mod oran_berry;
+#[path = "turn_engine/overheat.rs"]
+mod overheat;
 #[path = "turn_engine/paralysis.rs"]
 mod paralysis;
 #[path = "turn_engine/participant_admission.rs"]
@@ -78,6 +80,8 @@ mod poison_status_stats;
 mod poison_support;
 #[path = "turn_engine/poison_synchronize.rs"]
 mod poison_synchronize;
+#[path = "turn_engine/poison_tail.rs"]
+mod poison_tail;
 #[path = "turn_engine/poison_trainer_aftermath.rs"]
 mod poison_trainer_aftermath;
 #[path = "turn_engine/pressure.rs"]
@@ -110,6 +114,8 @@ mod stat_changes;
 mod static_contact;
 #[path = "turn_engine/status_ability_matrix.rs"]
 mod status_ability_matrix;
+#[path = "turn_engine/superpower.rs"]
+mod superpower;
 #[path = "turn_engine/thaw_hit.rs"]
 mod thaw_hit;
 #[path = "turn_engine/tickle.rs"]
