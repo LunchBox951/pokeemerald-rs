@@ -74,7 +74,7 @@ pub use mixer::{Mixer, DEFAULT_MASTER_VOLUME, DEFAULT_MAX_VOICES};
 pub use pitch::{MIXER_RATE, SAMPLES_PER_FRAME};
 pub use sample::WaveData;
 pub use sequence::{decode_track, DecodeError, Event};
-pub use sequencer::{MultiSequencer, Sequencer};
+pub use sequencer::{MultiSequencer, PlayerStatus, Sequencer};
 pub use song::{
     rhythm_pan_from_pan_sweep, Instrument, KeySplit, Rhythm, RhythmChild, Song, ToneData, KEY_SLOTS,
 };

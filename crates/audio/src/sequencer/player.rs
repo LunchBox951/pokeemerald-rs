@@ -13,6 +13,23 @@ use super::{
 };
 use crate::mixer::{TrackKey, TrackOwner};
 
+/// The song status `MPlayStart`'s admission test reads (`m4a.c:622`..`:628`).
+#[derive(Debug)]
+pub(super) struct StatusLatch {
+    /// `MPT_FLG_START` on the first track: the song was started and its first
+    /// tick has not begun (`m4a.c:646`, cleared at `m4a_1.s:1185`).
+    pub(super) start_pending: bool,
+    /// The committed `MUSICPLAYER_STATUS_TRACK` mask, as a flag: whether any
+    /// track existed when the last whole tick began. Upstream builds the mask
+    /// during the tick and stores it after the last track, so the tick whose
+    /// `Fine` ends the final track still leaves it set (`m4a_1.s:1179`,
+    /// `:1341`).
+    pub(super) live: bool,
+    /// The mask the tick in progress is building; becomes [`Self::live`]
+    /// when the tick completes, so a yielded tick commits nothing early.
+    entry_live: bool,
+}
+
 /// Song and track state of one player.
 ///
 /// Fields are visible to the `sequencer` module and its test modules only;
@@ -44,6 +61,8 @@ pub struct Player {
     /// to complete and `render_completed_frame` applies it then, through
     /// either render path; a later step replaces it.
     pub(super) pending_fade: Option<u8>,
+    /// What `MPlayStart`'s admission test reads of the song.
+    pub(super) status: StatusLatch,
 }
 
 impl Player {
@@ -62,6 +81,11 @@ impl Player {
             paused: false,
             suspended_tick: None,
             pending_fade: None,
+            status: StatusLatch {
+                start_pending: true,
+                live: false,
+                entry_live: false,
+            },
         }
     }
 
@@ -93,6 +117,16 @@ impl Player {
                 mixer.stop_track(TrackKey::new(self.owner, track_id));
             }
         }
+    }
+
+    /// The terminal step of an ordinary fade: pauses like [`Self::pause`],
+    /// and also clears the track status and the pending `START` flag, which
+    /// upstream overwrites with the bare pause bit and zeroed track flags
+    /// (`m4a.c:725`..`:740`). A plain stop leaves both as they were.
+    pub(super) fn pause_after_fade(&mut self, mixer: &mut Mixer) {
+        self.pause(mixer);
+        self.status.live = false;
+        self.status.start_pending = false;
     }
 
     pub(super) fn stage_fade_volume(&mut self, vol_x: u8) {
@@ -162,7 +196,7 @@ impl Player {
     /// terminal step. Runs after the completed frame's mix.
     pub(super) fn apply_pending_fade(&mut self, mixer: &mut Mixer) {
         match self.pending_fade.take() {
-            Some(0) => self.pause(mixer),
+            Some(0) => self.pause_after_fade(mixer),
             Some(vol_x) => self.stage_fade_volume(vol_x),
             None => {}
         }
@@ -179,6 +213,10 @@ impl Player {
         first_ticks_gates: bool,
     ) -> bool {
         self.suspended_tick = None;
+        if first == 0 && first_ticks_gates {
+            self.status.start_pending = false;
+            self.status.entry_live = self.tracks.iter().any(|track| !track.ended);
+        }
         for track_id in first..self.tracks.len() {
             self.step_track(mixer, track_id, first_ticks_gates || track_id != first);
             if self.bursts[track_id].yielded {
@@ -186,6 +224,7 @@ impl Player {
                 return false;
             }
         }
+        self.status.live = self.status.entry_live;
         true
     }
 

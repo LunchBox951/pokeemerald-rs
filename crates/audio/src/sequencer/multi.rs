@@ -27,12 +27,19 @@
 //! other players, and the stopped player's own already-released tails, still
 //! sound.
 //!
+//! # Status and fade
+//!
+//! [`MultiSequencer::player_status`] exposes the state `MPlayStart`'s
+//! admission test reads (`m4a.c:622`..`:628`) so the caller can apply it.
+//! [`MultiSequencer::render_frame_with_fade`] stages one player's fade step
+//! the way [`Sequencer::render_frame_with_fade`] does, without touching any
+//! other player.
+//!
 //! # Not modelled
 //!
 //! Every player keeps its own `MEMACC` cell array; upstream's four table
-//! players share one (`m4a.c:88`). Fade, tempo-multiplier and the
-//! `MPlayStart` admission test (`m4a.c:622`..`:628`) are policy over this
-//! seam and left to the caller.
+//! players share one (`m4a.c:88`). Tempo multipliers and the admission
+//! decision itself are policy over this seam and left to the caller.
 
 use std::collections::BTreeMap;
 
@@ -41,6 +48,48 @@ use crate::mixer::TrackOwner;
 use crate::pitch::SAMPLES_PER_FRAME;
 use crate::song::Song;
 use crate::{Mixer, DEFAULT_MASTER_VOLUME, DEFAULT_MAX_VOICES};
+
+/// What `MPlayStart` reads from a music player to decide whether a new song
+/// may replace the one it holds (`m4a.c:622`..`:628`), taken from
+/// [`MultiSequencer::player_status`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlayerStatus {
+    /// The held song's header priority, which `MPlayStart` stores
+    /// (`m4a.c:632`). Not the per-track `Priority` command, which only ranks
+    /// that track's notes.
+    pub priority: u8,
+    /// The song was started and its first tick has not begun, which
+    /// upstream protects with the first track's `START` flag
+    /// (`m4a.c:646`).
+    pub start_pending: bool,
+    /// The committed track-status mask is nonzero. It lags the tracks by one
+    /// tick: the tick whose `Fine` ends the last track still leaves it set,
+    /// and the next whole tick clears it.
+    pub tracks_live: bool,
+    /// A tick yielded part-way and resumes next frame. Upstream's tick never
+    /// yields, so the song is mid-tick: still running, with nothing yet
+    /// committed.
+    pub tick_suspended: bool,
+    /// The player is stopped or its fade reached silence
+    /// (`MUSICPLAYER_STATUS_PAUSE`).
+    pub paused: bool,
+}
+
+impl PlayerStatus {
+    /// Whether the song has track status: waiting for its first tick, midway
+    /// through a tick, or holding a nonzero committed mask. A stopped player
+    /// keeps what it had.
+    #[must_use]
+    pub fn has_track_status(self) -> bool {
+        self.start_pending || self.tick_suspended || self.tracks_live
+    }
+
+    /// Whether the song is running: not paused and [`Self::has_track_status`].
+    #[must_use]
+    pub fn is_running(self) -> bool {
+        !self.paused && self.has_track_status()
+    }
+}
 
 /// Independent songs, one per [`TrackOwner`], rendered through one shared
 /// [`Mixer`].
@@ -125,6 +174,29 @@ impl MultiSequencer {
             .is_some_and(|player| !player.paused && !player.tracks_ended())
     }
 
+    /// The admission state of `owner`'s player, or `None` if no song was ever
+    /// started on it.
+    #[must_use]
+    pub fn player_status(&self, owner: TrackOwner) -> Option<PlayerStatus> {
+        self.players.get(&owner).map(|player| PlayerStatus {
+            priority: player.song.priority(),
+            start_pending: player.status.start_pending,
+            tracks_live: player.status.live,
+            tick_suspended: player.suspended_tick.is_some(),
+            paused: player.paused,
+        })
+    }
+
+    /// Returns every live track of `owner`'s song to full volume, so a fade
+    /// abandoned before its terminal step stops attenuating it; see
+    /// [`Sequencer::restore_full_volume`]. A paused player stays paused, and
+    /// an unknown `owner` is ignored.
+    pub fn restore_full_volume(&mut self, owner: TrackOwner) {
+        if let Some(player) = self.players.get_mut(&owner) {
+            player.restore_full_volume();
+        }
+    }
+
     /// Number of voices currently sounding, across every player.
     #[must_use]
     pub fn voice_count(&self) -> usize {
@@ -169,6 +241,37 @@ impl MultiSequencer {
     ///
     /// Panics if `out.len() != Self::FRAME_SAMPLES`.
     pub fn render_frame(&mut self, out: &mut [f32]) {
+        self.render_frame_with_fade(out, None);
+    }
+
+    /// [`Self::render_frame`] with one player's fade step: `fade` names the
+    /// player and the `volX` its tracks take before this frame's tick
+    /// (`m4a_1.s:1152`..`:1169`); `volX == 0` pauses that player outright.
+    /// No other player's volume or tick changes.
+    ///
+    /// A step for a player whose tick is suspended, or that already ran in
+    /// the frame being resumed, waits (the latest step wins) and applies
+    /// after the group commits its mix, so a terminal step cannot silence a
+    /// tick whose first mix has not happened yet; see
+    /// [`Sequencer::render_frame_with_fade`]. A step for an owner with no song
+    /// is ignored.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `out.len() != Self::FRAME_SAMPLES`.
+    pub fn render_frame_with_fade(&mut self, out: &mut [f32], fade: Option<(TrackOwner, u8)>) {
+        if let Some((owner, vol_x)) = fade {
+            let ran = self.ran_this_frame.contains(&owner);
+            if let Some(player) = self.players.get_mut(&owner) {
+                if ran || player.holds_mix() {
+                    player.pending_fade = Some(vol_x);
+                } else if vol_x == 0 {
+                    player.pause_after_fade(&mut self.mixer);
+                } else {
+                    player.stage_fade_volume(vol_x);
+                }
+            }
+        }
         assert_eq!(
             out.len(),
             Self::FRAME_SAMPLES,
@@ -187,6 +290,9 @@ impl MultiSequencer {
         }
         self.ran_this_frame.clear();
         self.mixer.mix_frame(out);
+        for player in self.players.values_mut() {
+            player.apply_pending_fade(&mut self.mixer);
+        }
     }
 
     /// Render whole frames into `out`, whose length must be a multiple of
@@ -210,3 +316,7 @@ impl MultiSequencer {
 #[cfg(test)]
 #[path = "multi_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "multi_status_tests.rs"]
+mod status_tests;
