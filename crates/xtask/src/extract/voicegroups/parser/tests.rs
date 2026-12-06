@@ -902,6 +902,81 @@ fn parse_link_order_marks_foreign_includes_as_barriers_in_file_order() {
 }
 
 #[test]
+fn parse_link_order_does_not_treat_groups_separated_by_emitted_bytes_as_adjacent() {
+    for directive in [
+        ".byte 0",
+        ".space 12",
+        "\t.2byte 0x1234",
+        ".word 0",
+        ".incbin \"sound/blob.bin\"",
+    ] {
+        let text = format!(
+            ".include \"sound/voicegroups/title.inc\"\n{directive}\n.include \"sound/voicegroups/intro.inc\"\n"
+        );
+        assert_eq!(
+            parse_link_order(&text),
+            vec![
+                LinkOrderItem::VoiceGroup("title.inc".to_owned()),
+                LinkOrderItem::Foreign,
+                LinkOrderItem::VoiceGroup("intro.inc".to_owned()),
+            ],
+            "`{directive}` emits bytes between the groups, so they must not be adjacent"
+        );
+    }
+}
+
+#[test]
+fn parse_link_order_treats_a_malformed_include_as_a_barrier() {
+    let text = "\
+.include \"sound/voicegroups/title.inc\"
+.include sound/voicegroups/middle.inc
+.include \"sound/voicegroups/intro.inc\"
+";
+    assert_eq!(
+        parse_link_order(text),
+        vec![
+            LinkOrderItem::VoiceGroup("title.inc".to_owned()),
+            LinkOrderItem::Foreign,
+            LinkOrderItem::VoiceGroup("intro.inc".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn parse_link_order_treats_a_statement_trailing_an_include_as_a_barrier() {
+    let text = "\
+.include \"sound/voicegroups/title.inc\"; .byte 0
+.include \"sound/voicegroups/intro.inc\"
+";
+    assert_eq!(
+        parse_link_order(text),
+        vec![
+            LinkOrderItem::Foreign,
+            LinkOrderItem::VoiceGroup("intro.inc".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn parse_link_order_ignores_blank_lines_and_comments_between_groups() {
+    let text = "\
+.include \"sound/voicegroups/title.inc\"
+
+   \t
+@ a comment emits nothing
+  @ an indented comment emits nothing
+.include \"sound/voicegroups/intro.inc\"
+";
+    assert_eq!(
+        parse_link_order(text),
+        vec![
+            LinkOrderItem::VoiceGroup("title.inc".to_owned()),
+            LinkOrderItem::VoiceGroup("intro.inc".to_owned()),
+        ]
+    );
+}
+
+#[test]
 fn parse_link_order_on_empty_text_is_empty() {
     assert_eq!(parse_link_order(""), Vec::<LinkOrderItem>::new());
 }
