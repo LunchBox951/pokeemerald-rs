@@ -321,6 +321,15 @@ pub enum ExtractError {
         /// What differs from the expected shape.
         detail: String,
     },
+    /// The intro-speech sources do not parse as the pinned upstream shape.
+    IntroSpeechSource {
+        /// Source path.
+        path: PathBuf,
+        /// One-based line, or zero when the fault is not tied to one line.
+        line: usize,
+        /// What differs from the expected shape.
+        detail: String,
+    },
     /// The Mom fresh-save message source does not parse as the pinned upstream shape.
     MomFreshSaveMessageSource {
         /// Source path.
@@ -647,6 +656,9 @@ impl fmt::Display for ExtractError {
             }
             Self::SightTrainerIntroSpeechSource { path, line, detail } => {
                 write!(f, "sight-trainer intro-speech source `{}` line {line}: {detail}", path.display())
+            }
+            Self::IntroSpeechSource { path, line, detail } => {
+                write!(f, "intro-speech source `{}` line {line}: {detail}", path.display())
             }
             Self::MomFreshSaveMessageSource { path, line, detail } => {
                 write!(f, "Mom fresh-save message source `{}` line {line}: {detail}", path.display())
