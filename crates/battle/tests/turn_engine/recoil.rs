@@ -560,3 +560,15 @@ fn double_edge_recoil_is_capped_at_the_users_remaining_hp() {
     );
     assert!(battle.player().is_fainted() && battle.enemy().is_fainted());
 }
+
+#[test]
+fn volt_tackle_emits_a_recoil_event_with_its_own_move_id() {
+    let dex = Dex::new();
+    let (player, enemy) = overkill_pair(&dex, vec![MoveId::VOLT_TACKLE]);
+    let (_battle, events) = run_turn(player, enemy, &PLAYER_ACTS_ALONE);
+    assert_eq!(
+        recoil_events(&events),
+        vec![&recoil(true, MoveId::VOLT_TACKLE, 4)],
+        "{events:?}"
+    );
+}

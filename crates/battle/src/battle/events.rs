@@ -285,7 +285,7 @@ pub enum BattleEvent {
         is_critical: bool,
     },
     /// The certain recoil of Struggle, Take Down, Submission (a quarter of the
-    /// HP lost, `MOVE_EFFECT_RECOIL_25`) or Double-Edge (a third,
+    /// HP lost, `MOVE_EFFECT_RECOIL_25`), Double-Edge or Volt Tackle (a third,
     /// `MOVE_EFFECT_RECOIL_33`), after its [`BattleEvent::Hit`] and before
     /// either battler's [`BattleEvent::Fainted`]
     /// (`data/battle_scripts_1.s:897-901`, `:2567-2569`, `:3938-3949`). A Rock
@@ -293,8 +293,8 @@ pub enum BattleEvent {
     Recoil {
         /// Whether the player used the recoil move.
         by_player: bool,
-        /// The move that caused the recoil: Struggle, Take Down, Submission or
-        /// Double-Edge.
+        /// The move that caused the recoil: Struggle, Take Down, Submission,
+        /// Double-Edge or Volt Tackle.
         move_id: MoveId,
         /// HP removed from the user, capped at its HP before the recoil.
         damage: u32,
