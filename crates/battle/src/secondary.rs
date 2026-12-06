@@ -25,7 +25,9 @@
 //! (its `MOVE_EFFECT_SP_ATK_MINUS_1` sibling), [`EFFECT_DEFENSE_DOWN_HIT`]
 //! (its `MOVE_EFFECT_DEF_MINUS_1` sibling), [`EFFECT_DEFENSE_UP_HIT`] (the
 //! user-side `MOVE_EFFECT_DEF_PLUS_1 | MOVE_EFFECT_AFFECTS_USER` case,
-//! `:2644-2664`) and the two flinch wrappers are the ported trampolines.
+//! `:2644-2664`), [`EFFECT_ALL_STATS_UP_HIT`] (its `MOVE_EFFECT_ALL_STATS_UP`
+//! sibling, `:2814-2817`) and the two flinch wrappers are the ported
+//! trampolines.
 
 use assets::{AbilityId, Effectiveness, MoveEffect, MoveId, Type};
 
@@ -48,6 +50,9 @@ pub const EFFECT_SPECIAL_ATTACK_DOWN_HIT: MoveEffect = MoveEffect::SPECIAL_ATTAC
 pub const EFFECT_DEFENSE_DOWN_HIT: MoveEffect = MoveEffect::DEFENSE_DOWN_HIT;
 /// Move effect of Steel Wing: a chance to raise the *user's* Defense.
 pub const EFFECT_DEFENSE_UP_HIT: MoveEffect = MoveEffect::DEFENSE_UP_HIT;
+/// Move effect shared by Ancient Power and Silver Wind: a chance to raise five
+/// of the *user's* stats.
+pub const EFFECT_ALL_STATS_UP_HIT: MoveEffect = MoveEffect::ALL_STATS_UP_HIT;
 /// Move effect shared by Mud-Slap and Octazooka.
 pub const EFFECT_ACCURACY_DOWN_HIT: MoveEffect = MoveEffect::ACCURACY_DOWN_HIT;
 /// Move effect shared by Confusion and Psybeam.
@@ -134,7 +139,7 @@ pub const SECONDARY_TRAMPOLINES: [Trampoline; 32] = [
     certain_on_user(MoveEffect::RAPID_SPIN, "MOVE_EFFECT_RAPIDSPIN"),
     chance_on_user(MoveEffect::DEFENSE_UP_HIT, "MOVE_EFFECT_DEF_PLUS_1"),
     chance_on_user(MoveEffect::ATTACK_UP_HIT, "MOVE_EFFECT_ATK_PLUS_1"),
-    chance_on_user(MoveEffect::ALL_STATS_UP_HIT, "MOVE_EFFECT_ALL_STATS_UP"),
+    chance_on_user(EFFECT_ALL_STATS_UP_HIT, "MOVE_EFFECT_ALL_STATS_UP"),
     chance_on_target(MoveEffect::TWISTER, "MOVE_EFFECT_FLINCH"),
     chance_on_target(MoveEffect::FLINCH_MINIMIZE_HIT, "MOVE_EFFECT_FLINCH"),
     certain_on_target(MoveEffect::FAKE_OUT, "MOVE_EFFECT_FLINCH"),
@@ -270,6 +275,25 @@ fn user_stat_hit(effect: MoveEffect) -> Option<&'static UserStatHit> {
 pub fn is_defense_up_hit_effect(effect: MoveEffect) -> bool {
     effect == EFFECT_DEFENSE_UP_HIT
 }
+
+/// Returns whether `effect` is [`EFFECT_ALL_STATS_UP_HIT`], the
+/// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves as
+/// [`SecondaryApplication::UserAllStatsUp`].
+#[must_use]
+pub fn is_all_stats_up_hit_effect(effect: MoveEffect) -> bool {
+    effect == EFFECT_ALL_STATS_UP_HIT
+}
+
+/// The stats [`SecondaryApplication::UserAllStatsUp`] raises, in the order
+/// `BattleScript_AllStatsUp` raises them (`data/battle_scripts_1.s:3461-3484`).
+/// Accuracy and Evasion are not among them.
+pub(crate) const ALL_STATS_UP_ORDER: [ChangedStat; 5] = [
+    ChangedStat::Attack,
+    ChangedStat::Defense,
+    ChangedStat::Speed,
+    ChangedStat::SpAttack,
+    ChangedStat::SpDefense,
+];
 
 /// Returns whether `effect` is [`MoveEffect::OVERHEAT`], the certain
 /// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves as a
@@ -604,8 +628,8 @@ fn confuse_hit_could_ever_land(defender: &BattlePokemon) -> bool {
 /// battle calculations, or [`BattleError::UnportedAbilityInteraction`] for
 /// the attacker's Serene Grace, when the move's secondary effect could land on
 /// the defender (poison, confusion, a stat drop, a flinch or, for
-/// [`EFFECT_THAW_HIT`], a burn) or is Steel Wing's user-side Defense raise,
-/// which no defender can stop; for the defender's Synchronize, when an
+/// [`EFFECT_THAW_HIT`], a burn) or is a user-side raise (Steel Wing's Defense,
+/// Ancient Power's and Silver Wind's five stats), which no defender can stop; for the defender's Synchronize, when an
 /// [`EFFECT_THAW_HIT`] burn could land on it; or for the defender's Liquid
 /// Ooze, when the move is Leech Seed and the defender is not a Grass type.
 pub fn ensure_admissible(
@@ -648,7 +672,7 @@ pub fn ensure_admissible(
         stat_drop_can_land(row.stat, defender)
     } else if is_confuse_hit_effect(mv.effect) {
         confuse_hit_could_ever_land(defender)
-    } else if user_stat_hit(mv.effect).is_some() {
+    } else if user_stat_hit(mv.effect).is_some() || is_all_stats_up_hit_effect(mv.effect) {
         // A user-side rise can always land; only the doubled chance is unported.
         true
     } else if is_flinch_hit_effect(mv.effect) {
@@ -783,6 +807,14 @@ pub enum SecondaryApplication {
     /// Psycho Boost, whose certain flag also skips the user's own Clear Body
     /// and White Smoke guards (`:6987-7007`).
     UserStatChange(StatChangeEffect),
+    /// The caller must raise the *user's* Attack, Defense, Speed, Special
+    /// Attack and Special Defense by one stage each, in that order
+    /// ([`ALL_STATS_UP_ORDER`]); no defender state gates it and a knocked-out
+    /// target does not suppress it. Unlike [`SecondaryApplication::UserStatChange`],
+    /// an already-maxed stat is reported and marks the move missed unless all
+    /// five are maxed, which returns silently
+    /// (`data/battle_scripts_1.s:3452-3486`, `battle_script_commands.c:7079-7105`).
+    UserAllStatsUp,
 }
 
 impl SecondaryApplication {
@@ -804,7 +836,9 @@ impl SecondaryApplication {
 /// modeled trampoline. A successful Take Down or Submission hit returns
 /// [`SecondaryApplication::Recoil`], to be applied to the attacker, and a
 /// successful Overheat or Psycho Boost hit returns the two-stage Special
-/// Attack drop of the user as [`SecondaryApplication::UserStatChange`].
+/// Attack drop of the user as [`SecondaryApplication::UserStatChange`]. A
+/// landed Ancient Power or Silver Wind proc returns
+/// [`SecondaryApplication::UserAllStatsUp`].
 ///
 /// # Errors
 ///
@@ -814,7 +848,8 @@ impl SecondaryApplication {
 /// [`EFFECT_CONFUSE_HIT`],
 /// [`EFFECT_SPEED_DOWN_HIT`], [`EFFECT_ACCURACY_DOWN_HIT`],
 /// [`EFFECT_ATTACK_DOWN_HIT`], [`EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
-/// [`EFFECT_DEFENSE_DOWN_HIT`], [`EFFECT_DEFENSE_UP_HIT`], [`EFFECT_THAW_HIT`],
+/// [`EFFECT_DEFENSE_DOWN_HIT`], [`EFFECT_DEFENSE_UP_HIT`],
+/// [`EFFECT_ALL_STATS_UP_HIT`], [`EFFECT_THAW_HIT`],
 /// [`MoveEffect::FLINCH_HIT`], [`MoveEffect::FLINCH_MINIMIZE_HIT`],
 /// `EFFECT_RECOIL` or [`MoveEffect::OVERHEAT`], or
 /// Struggle's certain recoil effect, would apply,
@@ -882,6 +917,10 @@ pub fn spend_effect_chance_draw(
     // The effect battler is the user, so no defender ability is consulted.
     if let Some(row) = user_stat_hit(mv.effect) {
         return Ok(SecondaryApplication::UserStatChange(row.change));
+    }
+
+    if is_all_stats_up_hit_effect(mv.effect) {
+        return Ok(SecondaryApplication::UserAllStatsUp);
     }
 
     if is_flinch_hit_effect(mv.effect) {
@@ -967,6 +1006,10 @@ mod defense_down_tests;
 #[cfg(test)]
 #[path = "secondary/defense_up_tests.rs"]
 mod defense_up_tests;
+
+#[cfg(test)]
+#[path = "secondary/all_stats_up_tests.rs"]
+mod all_stats_up_tests;
 
 #[cfg(test)]
 #[path = "secondary/overheat_tests.rs"]
