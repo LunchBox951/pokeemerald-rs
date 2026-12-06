@@ -8,6 +8,7 @@ use crate::save::{BoxPokemon, ItemSlot, Pokemon, PokemonSubstructures};
 
 mod corruption_tests;
 mod legacy_migration_tests;
+mod mixed_slot_tests;
 mod round_trip_tests;
 mod storage_donor_tests;
 mod storage_model_tests;
