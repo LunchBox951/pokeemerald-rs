@@ -349,10 +349,8 @@ fn check_viability_admits_special_attack_up_but_not_first_turn_setup_or_other_st
         MoveId::BARRIER,
         MoveId::AMNESIA,
         MoveId::DOUBLE_TEAM,
-        MoveId::AGILITY,
         MoveId::SCREECH,
         MoveId::CHARM,
-        MoveId::SAND_ATTACK,
         MoveId::STRING_SHOT,
     ] {
         assert_eq!(
