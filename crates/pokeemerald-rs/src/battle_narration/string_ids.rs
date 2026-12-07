@@ -23,6 +23,9 @@ pub(super) const PKMNWASPOISONED: u16 = 40;
 pub(super) const PKMNPOISONEDBY: u16 = 41;
 pub(super) const PKMNHURTBYPOISON: u16 = 42;
 pub(super) const PKMNENERGYDRAINED: u16 = 45;
+/// `STRINGID_PKMNDREAMEATEN`, which names the defender like
+/// [`PKMNENERGYDRAINED`] (`src/battle_message.c:93`, `:109`).
+pub(super) const PKMNDREAMEATEN: u16 = 60;
 pub(super) const PKMNREGAINEDHEALTH: u16 = 75;
 pub(super) const PKMNHPFULL: u16 = 76;
 pub(super) const PKMNWASBURNED: u16 = 46;

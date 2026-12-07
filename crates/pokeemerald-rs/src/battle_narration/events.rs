@@ -250,6 +250,18 @@ fn failure(base: NarrationContext, by_player: bool, move_id: MoveId) -> Narratio
     }
 }
 
+/// `BattleScript_EffectDreamEater` prints its own string
+/// (`data/battle_scripts_1.s:457`); the other drains share the table message
+/// (`src/battle_message.c:1122`). Both name the defender.
+fn drained(base: NarrationContext, by_player: bool, move_id: MoveId) -> NarrationRequest {
+    let template = if move_id == MoveId::DREAM_EATER {
+        id::PKMNDREAMEATEN
+    } else {
+        id::PKMNENERGYDRAINED
+    };
+    table(template, base.user_vs_target(Side::user(by_player)))
+}
+
 /// Announcements and failures printed in the user's own name.
 fn announcements(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
     let base = narrator.context();
@@ -300,10 +312,9 @@ fn announcements(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narrati
             context.defender = Some(Side::user(by_player));
             table(id::TARGETFAINTED, context)
         }
-        BattleEvent::Drained { by_player, .. } => table(
-            id::PKMNENERGYDRAINED,
-            base.user_vs_target(Side::user(by_player)),
-        ),
+        BattleEvent::Drained {
+            by_player, move_id, ..
+        } => drained(base, by_player, move_id),
         BattleEvent::LiquidOoze { .. } => table(id::ITSUCKEDLIQUIDOOZE, base),
         BattleEvent::NothingHappened { .. } => table(id::BUTNOTHINGHAPPENED, base),
         BattleEvent::ButItFailed { by_player, move_id } => failure(base, by_player, move_id),
