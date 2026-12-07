@@ -1182,7 +1182,7 @@ pub(crate) mod tests {
 
     /// Chunk names libpng's `check_chunk_name` refuses
     /// (`pngrutil.c:153-176`, called from `png_read_chunk_header`): one byte
-    /// outside A-Z/a-z in each position, including the issue's `t1Xt`.
+    /// outside A-Z/a-z, in each position.
     const INVALID_CHUNK_TYPES: [[u8; 4]; 5] = [
         *b"t1Xt",
         *b"1abC",
