@@ -813,13 +813,11 @@ impl Battle {
         // Upstream's yes/no box sits inside `HandleFaintedMonActions`,
         // which every path to the residual pass crosses first
         // (`src/battle_util.c:1912`-`:1923`).
-        match self.pending_residual_selection.take() {
-            Some(chosen) => self.run_end_of_turn_pass(chosen, events, rng),
-            None => {
-                self.finish_end_turn_cleanup();
-                Ok(())
-            }
+        if let Some(chosen) = self.pending_residual_selection.take() {
+            return self.run_end_of_turn_pass(chosen, events, rng);
         }
+        self.finish_end_turn_cleanup();
+        Ok(())
     }
 
     /// The cleanup runs behind a refusal too: the refusal is an engine limit,
