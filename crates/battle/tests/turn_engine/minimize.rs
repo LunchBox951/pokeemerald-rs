@@ -60,9 +60,7 @@ fn use_slot(battle: &mut Battle, rng: &mut SequenceRng, slot: usize) -> Vec<Batt
 }
 
 fn used_move(events: &[BattleEvent], by_player: bool, move_id: MoveId) -> bool {
-    events
-        .iter()
-        .any(|event| *event == BattleEvent::UsedMove { by_player, move_id })
+    events.contains(&BattleEvent::UsedMove { by_player, move_id })
 }
 
 fn stat_events(events: &[BattleEvent]) -> Vec<&BattleEvent> {
@@ -357,7 +355,7 @@ fn target_with(moves: Vec<MoveId>) -> BattlePokemon {
     let stats = squirtle.stats();
     squirtle.with_cached_stats(
         battle::Stats {
-            max_hp: u32::from(TARGET_HP),
+            max_hp: TARGET_HP,
             ..stats
         },
         TARGET_HP,
