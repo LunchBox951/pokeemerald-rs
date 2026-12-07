@@ -1448,7 +1448,7 @@ mod pipeline_agreement_tests {
             MovePipeline::StatChange,
         ),
         (&[205], MovePipeline::Tickle),
-        (&[3], MovePipeline::Drain),
+        (&[3, 8], MovePipeline::Drain),
         (&[40, 41, 87, 88, 130], MovePipeline::FixedDamage),
         (&[29, 44], MovePipeline::MultiHit),
         (&[47, 85, 174], MovePipeline::Flag),

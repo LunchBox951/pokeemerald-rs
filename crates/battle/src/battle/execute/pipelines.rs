@@ -90,7 +90,8 @@ impl Battle {
         self.push_type_effectiveness(attacker_is_player, move_id, events);
 
         let target_ability = self.battlers(attacker_is_player).1.ability();
-        if let Some(drain) = resolve_drain(target_hp_lost, target_ability) {
+        let effect = self.dex.move_data(move_id)?.effect;
+        if let Some(drain) = resolve_drain(target_hp_lost, target_ability, effect) {
             self.apply_drain_to_attacker(attacker_is_player, move_id, drain, events);
         }
 

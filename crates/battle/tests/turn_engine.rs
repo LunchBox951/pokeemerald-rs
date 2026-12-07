@@ -34,6 +34,8 @@ mod defense_down_hit;
 mod defense_up_hit;
 #[path = "turn_engine/double_hit.rs"]
 mod double_hit;
+#[path = "turn_engine/dream_eater.rs"]
+mod dream_eater;
 #[path = "turn_engine/effect_spore_contact/mod.rs"]
 mod effect_spore_contact;
 #[path = "turn_engine/escape.rs"]

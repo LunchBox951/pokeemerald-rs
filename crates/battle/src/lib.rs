@@ -34,7 +34,7 @@
 //! |---|---|
 //! | [`hit`] | `BattleScript_EffectHit` ([`hit::is_ordinary_hit_effect`]) |
 //! | [`stat_change`] | the `BattleScript_EffectStatUp`/`StatDown` family ([`stat_change::is_stat_change_effect`]) |
-//! | [`drain`] | `BattleScript_EffectAbsorb` ([`drain::is_drain_effect`]) |
+//! | [`drain`] | `BattleScript_EffectAbsorb` / `_EffectDreamEater` ([`drain::is_drain_effect`]) |
 //! | [`fixed_damage`] | `_Sonicboom` / `_DragonRage` / `_LevelDamage` / `_Psywave` / `_SuperFang` ([`fixed_damage::is_fixed_damage_effect`]) |
 //! | [`multi_hit`] | `BattleScript_EffectMultiHit` / `_EffectDoubleHit` ([`multi_hit::is_multi_hit_effect`]) |
 //! | [`flag_move`] | `_Splash` / `_FocusEnergy` / `_Charge` ([`flag_move::is_flag_move_effect`]) |

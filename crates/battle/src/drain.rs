@@ -6,6 +6,12 @@
 //! to the target's remaining HP, the drain magnitude is half of the HP removed,
 //! with a minimum of one. The caller clamps healing to missing HP or, for Liquid
 //! Ooze, clamps damage to the attacker's current HP.
+//!
+//! Dream Eater shares this pipeline with two differences. It fails with no
+//! effect, before any draw, unless the target is asleep at execution
+//! (`pokeemerald/data/battle_scripts_1.s:425-438`), and its script has no
+//! Liquid Ooze branch, so its transfer always heals the user
+//! (`data/battle_scripts_1.s:448-459`).
 
 use assets::species::AbilityId;
 use assets::{MoveEffect, MoveId};
@@ -21,10 +27,13 @@ use crate::pokemon::BattlePokemon;
 /// The move effect handled by draining-move resolution.
 pub const EFFECT_ABSORB: MoveEffect = MoveEffect::ABSORB;
 
+/// The drain effect that requires a sleeping target and ignores Liquid Ooze.
+pub const EFFECT_DREAM_EATER: MoveEffect = MoveEffect::DREAM_EATER;
+
 /// Whether `effect` uses the draining-move pipeline.
 #[must_use]
 pub fn is_drain_effect(effect: MoveEffect) -> bool {
-    effect == EFFECT_ABSORB
+    effect == EFFECT_ABSORB || effect == EFFECT_DREAM_EATER
 }
 
 /// The requested attacker HP transfer after a draining move deals damage.
@@ -64,19 +73,24 @@ pub const fn drain_amount(target_hp_lost: u32) -> u32 {
 
 /// Derives the requested attacker HP transfer from the target's actual HP loss.
 ///
-/// Returns `None` when the target lost no HP. Liquid Ooze changes the direction
-/// after the one-HP floor is applied, so it preserves the magnitude
-/// (`pokeemerald/data/battle_scripts_1.s:343-350`). This stage consumes no RNG
-/// draw.
+/// Returns `None` when the target lost no HP. For [`EFFECT_ABSORB`], Liquid Ooze
+/// changes the direction after the one-HP floor is applied, so it preserves the
+/// magnitude (`pokeemerald/data/battle_scripts_1.s:343-350`). Any other drain
+/// effect, namely Dream Eater, never inverts because its script has no ability
+/// branch (`:448-459`). This stage consumes no RNG draw.
 #[must_use]
-pub fn resolve_drain(target_hp_lost: u32, target_ability: AbilityId) -> Option<DrainOutcome> {
+pub fn resolve_drain(
+    target_hp_lost: u32,
+    target_ability: AbilityId,
+    effect: MoveEffect,
+) -> Option<DrainOutcome> {
     let amount = drain_amount(target_hp_lost);
     if amount == 0 {
         return None;
     }
     Some(DrainOutcome {
         amount,
-        inverted: inverts_drain(target_ability),
+        inverted: effect == EFFECT_ABSORB && inverts_drain(target_ability),
     })
 }
 
@@ -105,6 +119,10 @@ pub fn ensure_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> 
 /// returned damage to the target's remaining HP before passing the HP removed
 /// to [`resolve_drain`].
 ///
+/// Dream Eater returns [`HitOutcome::NoEffect`] before the accuracy draw when
+/// the target is not asleep. A zero-turn sleep counts as awake, matching
+/// [`crate::status1::Status1::is_asleep`].
+///
 /// # Errors
 ///
 /// Returns the errors from [`ensure_resolvable`], [`accuracy_roll`],
@@ -119,6 +137,9 @@ pub fn resolve_drain_move(
     rng: &mut impl BattleRng,
 ) -> Result<HitOutcome, BattleError> {
     ensure_resolvable(dex, move_id)?;
+    if dex.move_data(move_id)?.effect == EFFECT_DREAM_EATER && !defender.status1().is_asleep() {
+        return Ok(HitOutcome::NoEffect);
+    }
     if !accuracy_roll(dex, move_id, attacker, defender, rng)? {
         return classify_accuracy_failure(dex, move_id, defender);
     }
