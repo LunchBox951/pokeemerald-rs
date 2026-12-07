@@ -30,6 +30,7 @@ fn audio_upstream(dir: &Path) -> PathBuf {
     )
     .expect("write voicegroup");
     std::fs::write(upstream.join("sound/keysplit_tables.inc"), "").expect("write keysplits");
+    std::fs::write(upstream.join("sound/voice_groups.inc"), "").expect("write link order");
     std::fs::write(
         upstream.join("include/constants/songs.h"),
         "#define MUS_TITLE 1\n#define MUS_OTHER 2\n",

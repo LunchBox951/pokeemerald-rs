@@ -39,6 +39,8 @@ pub(super) struct Closure {
 
 pub(super) struct Sources<'a> {
     pub groups: &'a HashMap<String, RawVoiceGroup>,
+    /// Raw records the source link order places after each group label.
+    pub linked_successor_records: &'a HashMap<String, usize>,
     pub tables: &'a HashMap<String, RawKeySplitTable>,
     pub direct_sound: &'a [SampleCandidates],
     pub programmable_wave: &'a [SampleCandidates],
@@ -251,7 +253,13 @@ impl Walk<'_, '_> {
                 .note(format!("{} slots declared", group.slots.len()));
             line.symbol = voicegroup_symbol(label, group.starting_note);
             report.push(line);
-            voicegroups.push(plan_for(label, addr, group));
+            let successors = self
+                .sources
+                .linked_successor_records
+                .get(label)
+                .copied()
+                .unwrap_or(0);
+            voicegroups.push(plan_for(label, addr, group, successors));
         }
 
         let mut keysplits: Vec<KeysplitPlan> = self.keysplits.values().cloned().collect();

@@ -308,6 +308,17 @@ pub struct VoicegroupRoot {
     pub starting_note: u8,
     /// How many slots the upstream `.inc` declares.
     pub declared_slots: u16,
+    /// The exclusive end, counted from [`Self::addr`], of the contiguous
+    /// `ToneData` records the upstream sources prove follow this group: its
+    /// own `starting_note + declared_slots`, then the declared records of the
+    /// groups the link order places after it, up to a foreign include.
+    /// A key-split table may select a child index past `declared_slots`, and
+    /// the mixer reads whichever record the linker placed there
+    /// (`pokeemerald/src/m4a_1.s:1589-1607`); the importer reads such a
+    /// selected index only while it is below this bound, whether or not the
+    /// donor group is itself a root. Never below the declared end, never above
+    /// `addressable_slots`.
+    pub linked_slots: u16,
     /// How many slots a reader addresses. Always 128: the mixer's
     /// `voicegroup + voice * 12` fetch is unchecked, so a song may select a
     /// slot past the declared tail.

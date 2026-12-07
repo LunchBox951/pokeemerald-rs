@@ -88,6 +88,7 @@ const fn group(id: &'static str, addr: u32, declared: u16) -> VoicegroupRoot {
         addr: at(addr),
         starting_note: 0,
         declared_slots: declared,
+        linked_slots: declared,
         addressable_slots: 128,
     }
 }

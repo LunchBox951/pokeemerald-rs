@@ -84,12 +84,19 @@ pub fn locate(
     let direct_sound = locate_direct_sound(ctx)?;
     let programmable_wave = locate_programmable_wave(ctx)?;
 
-    let groups = index_voicegroup_sources(&ctx.upstream)
-        .map_err(|err| GenRomProfileError::UpstreamSource {
+    let source_index = index_voicegroup_sources(&ctx.upstream).map_err(|err| {
+        GenRomProfileError::UpstreamSource {
             path: ctx.upstream.join("sound/voicegroups"),
             reason: err.to_string(),
-        })?
-        .groups_by_label;
+        }
+    })?;
+    let linked_successor_records = source_index
+        .linked_successor_records(&ctx.upstream)
+        .map_err(|err| GenRomProfileError::UpstreamSource {
+            path: ctx.upstream.join("sound/voice_groups.inc"),
+            reason: err.to_string(),
+        })?;
+    let groups = source_index.groups_by_label;
     let tables = read_keysplit_tables(&ctx.upstream)?;
 
     let anchor_group = pack_song(ctx, SUPPORTED_SONG_ID)?.voicegroup().0.clone();
@@ -147,6 +154,7 @@ pub fn locate(
         ctx,
         &Sources {
             groups: &groups,
+            linked_successor_records: &linked_successor_records,
             tables: &tables,
             direct_sound: &direct_sound,
             programmable_wave: &programmable_wave,

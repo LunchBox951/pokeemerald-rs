@@ -56,7 +56,8 @@
 //! the linker placed before it, and pads the rest. The one
 //! addition is a key-split child: a table can select an index past the
 //! child's declared slots, and the child then also reads exactly those
-//! indices from the recorded `ToneData` linked after it (leaves only), as
+//! indices from the `ToneData` the sources prove linked after it
+//! ([`VoicegroupRoot::linked_slots`]; leaves only), as
 //! the checkout resolver does. A key-split table likewise reads every note
 //! whose byte is a recorded table's declared byte, not only its own subrange.
 
@@ -295,9 +296,11 @@ pub(crate) fn voicegroup(
 /// A key-split table can name a child index the child's `.inc` never
 /// declares, and the mixer then reads whatever `ToneData` the linker placed
 /// next (`pokeemerald/src/m4a_1.s:1589-1607`). Only the selected indices are
-/// materialized, as the checkout extraction does, and only while every slot
-/// up to them lies inside a recorded voicegroup's declared bytes: an
-/// unrecorded neighbour is never guessed.
+/// materialized, as the checkout extraction does, and only below
+/// [`VoicegroupRoot::linked_slots`], the contiguous records the upstream
+/// sources prove follow the group. That bound is source provenance, not the
+/// set of recorded roots: a donor the profile never reached by pointer still
+/// counts, and an unproven neighbour is never guessed.
 fn selected_tail_indices(
     reader: &RomReader<'_>,
     audio: &AudioRoots,
@@ -331,15 +334,18 @@ fn selected_tail_indices(
             );
         }
     }
-    let mut known_end = declared_end;
-    let furthest = selected.last().map_or(declared_end, |&last| last + 1);
-    while known_end < furthest && slot_is_declared(audio, root, known_end) {
-        known_end += 1;
-    }
+    let linked = usize::from(root.linked_slots);
     let addressable = usize::from(root.addressable_slots);
+    if linked < declared_end || linked > addressable {
+        return Err(ImportError::Length {
+            what: "voicegroup linked slot count",
+            value: linked,
+            max: addressable,
+        });
+    }
     Ok(selected
         .into_iter()
-        .filter(|&index| index < known_end.min(addressable))
+        .filter(|&index| index < linked)
         .collect())
 }
 
@@ -362,19 +368,6 @@ fn live_slots(audio: &AudioRoots, referrer: &VoicegroupRoot) -> std::ops::Range<
 /// `starting_note + declared_slots`: the slots read from a root's alias address.
 fn declared_slot_count(root: &VoicegroupRoot) -> usize {
     usize::from(root.starting_note).saturating_add(usize::from(root.declared_slots))
-}
-
-/// Whether slot `index` of `root` lies wholly inside some recorded
-/// voicegroup's declared bytes.
-fn slot_is_declared(audio: &AudioRoots, root: &VoicegroupRoot, index: usize) -> bool {
-    let start = root.addr.offset().saturating_add(index * SLOT_BYTES);
-    let end = start.saturating_add(SLOT_BYTES);
-    audio.voicegroups.iter().any(|candidate| {
-        let candidate_start = candidate.addr.offset();
-        let candidate_end = candidate_start
-            .saturating_add(declared_slot_count(candidate).saturating_mul(SLOT_BYTES));
-        candidate_start <= start && end <= candidate_end
-    })
 }
 
 /// A slot a non-song voicegroup borrows from its linked neighbours: the alias

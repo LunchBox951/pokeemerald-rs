@@ -54,7 +54,7 @@ pub(crate) struct VoiceGroupSourceIndex {
 /// One entry of `sound/voice_groups.inc`'s linked order: a parsed voicegroup
 /// (by label) or a foreign include, which bounds successor borrowing and
 /// predecessor aliasing alike.
-pub(super) enum IndexedLinkOrderItem {
+pub(crate) enum IndexedLinkOrderItem {
     VoiceGroup(String),
     ForeignInclude,
 }
@@ -121,6 +121,41 @@ pub(crate) fn index_voicegroup_sources(
     })
 }
 
+impl VoiceGroupSourceIndex {
+    /// How many raw `ToneData` records the link order places directly after
+    /// each indexed group, up to the first foreign include, keyed by label.
+    ///
+    /// This is the count of records a key-split child's selected tail indices
+    /// can borrow (`resolve::materialize_selected_child_tail`), counted with
+    /// the same rule as `resolve::link_successors`: raw declared slots of
+    /// each successor, in order, stopping at a foreign include. A label the
+    /// link order lacks is absent; one it lists twice counts from its first
+    /// listing. A successor the index does not know adds nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`ExtractError`] when `sound/voice_groups.inc` cannot be read or names
+    /// a file the index lacks.
+    pub(crate) fn linked_successor_records(
+        &self,
+        upstream: &Path,
+    ) -> Result<HashMap<String, usize>, ExtractError> {
+        let link_order = index_link_order(upstream, &self.labels_by_relative_path)?;
+        let mut records = HashMap::new();
+        let mut following = 0usize;
+        for item in link_order.iter().rev() {
+            match item {
+                IndexedLinkOrderItem::ForeignInclude => following = 0,
+                IndexedLinkOrderItem::VoiceGroup(label) => {
+                    records.insert(label.clone(), following);
+                    following += self.groups_by_label.get(label).map_or(0, |g| g.slots.len());
+                }
+            }
+        }
+        Ok(records)
+    }
+}
+
 /// Resolves `sound/voice_groups.inc` into the linked order of known groups and
 /// foreign-include barriers: successors fill an under-declared top-level group,
 /// and a biased group aliases the records physically preceding it.
@@ -182,7 +217,7 @@ pub(super) fn extract_voicegroups(
     extract_voicegroup_closure(upstream, &root_labels, writer)
 }
 
-fn extract_voicegroup_closure(
+pub(crate) fn extract_voicegroup_closure(
     upstream: &Path,
     root_labels: &[String],
     writer: &mut PackWriter,

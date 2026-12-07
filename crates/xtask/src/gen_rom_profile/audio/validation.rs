@@ -215,6 +215,7 @@ fn importer_roots(plan: &AudioPlan) -> Result<rom_import::AudioRoots, GenRomProf
                 addr: bus_ptr(&group.id, group.addr)?,
                 starting_note: group.starting_note,
                 declared_slots: group.declared_slots,
+                linked_slots: group.linked_slots,
                 addressable_slots: ADDRESSABLE_SLOTS,
             })
         })

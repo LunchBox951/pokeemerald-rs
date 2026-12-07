@@ -193,7 +193,16 @@ const fn group(id: &'static str, addr: u32, starting_note: u8, declared: u16) ->
         addr: at(addr),
         starting_note,
         declared_slots: declared,
+        linked_slots: starting_note as u16 + declared,
         addressable_slots: 8,
+    }
+}
+
+/// `root` with its source-proven linked coverage set to `linked` slots.
+const fn with_linked(root: VoicegroupRoot, linked: u16) -> VoicegroupRoot {
+    VoicegroupRoot {
+        linked_slots: linked,
+        ..root
     }
 }
 
@@ -534,7 +543,7 @@ static ADJ_KEYSPLITS: [KeysplitRoot; 2] = [
 ];
 static ADJ_GROUPS: [VoicegroupRoot; 3] = [
     group("audio/voicegroup/top", ADJ_TOP, 0, 1),
-    group("audio/voicegroup/kid", ADJ_KID, 0, 1),
+    with_linked(group("audio/voicegroup/kid", ADJ_KID, 0, 1), 3),
     group("audio/voicegroup/next", ADJ_NEXT, 0, 2),
 ];
 
@@ -640,7 +649,7 @@ static SPARSE_KEYSPLITS: [KeysplitRoot; 1] = [KeysplitRoot {
 }];
 static SPARSE_GROUPS: [VoicegroupRoot; 3] = [
     group("audio/voicegroup/stop", SPARSE_TOP, 0, 1),
-    group("audio/voicegroup/skid", SPARSE_KID, 0, 1),
+    with_linked(group("audio/voicegroup/skid", SPARSE_KID, 0, 1), 3),
     group("audio/voicegroup/snext", SPARSE_NEXT, 0, 2),
 ];
 
@@ -684,4 +693,84 @@ fn a_sparse_selected_child_tail_leaves_unselected_indices_empty() {
         Some(&VoiceEntry::Empty),
         "unselected index 1 populated"
     );
+}
+
+/// Decode the sparse fixture's child with only `roots` recorded, so the linked
+/// successor (`SPARSE_NEXT`) is not a root, as for a profile whose planner
+/// reached only the pointer-referenced groups.
+fn sparse_kid_without_a_recorded_successor(kid_root: VoicegroupRoot) -> VoiceGroup {
+    let leaf = |sample: u32| slot(0x00, 60, 0, 0, at(sample).raw(), [255, 0, 255, 0]);
+    let bytes = RomFixture::new()
+        .emerald_header()
+        .write(
+            LOOPED as usize,
+            &wave_data(0, 0x4000, 3_425_024, 2, &LOOPED_PCM),
+        )
+        .write(
+            ONE_SHOT as usize,
+            &wave_data(0, 0, 13_700_096, 0, &ONE_SHOT_PCM),
+        )
+        .write(SPARSE_TABLE as usize, &[0, 2])
+        .write(
+            SPARSE_TOP as usize,
+            &keysplit_slot(at(SPARSE_KID), at(SPARSE_TABLE)),
+        )
+        .write(SPARSE_KID as usize, &leaf(LOOPED))
+        .write(SPARSE_NEXT as usize, &leaf(ONE_SHOT))
+        .write(SPARSE_NEXT as usize + 12, &leaf(LOOPED))
+        .finish();
+    let rom = Rom::from_bytes(bytes).unwrap();
+    let roots: &'static [VoicegroupRoot] = Box::leak(Box::new([SPARSE_GROUPS[0], kid_root]));
+    let audio = AudioRoots {
+        song_table: GbaPtr::AT_BASE,
+        songs: &[],
+        voicegroups: roots,
+        keysplits: &SPARSE_KEYSPLITS,
+        direct_sound: &DIRECT_SOUND,
+        programmable_wave: &PROGRAMMABLE_WAVE,
+        cry: None,
+    };
+    let entry = voicegroup(&rom.reader(), &audio, &kid_root).unwrap();
+    VoiceGroup::decode(&entry.payload).unwrap()
+}
+
+/// Extraction (`xtask/src/extract/voicegroups/resolve/tests.rs`
+/// `a_key_split_child_tail_index_selects_the_linked_successors_first_record`)
+/// fills a selected child tail index from an unreferenced linked successor.
+/// The profile plans only pointer-reached groups, so the successor is no
+/// recorded root; the child's `linked_slots` carries the source proof instead.
+#[test]
+fn a_selected_child_tail_borrowed_from_an_unrecorded_successor_matches_extraction() {
+    let kid = sparse_kid_without_a_recorded_successor(SPARSE_GROUPS[1]);
+    assert_eq!(
+        kid.slot(2),
+        Some(&VoiceEntry::DirectSound(DirectSoundVoice {
+            base_key: 60,
+            pan: None,
+            sample: SampleId("audio/sample/direct-sound/looped".into()),
+            envelope: env(255, 0, 255, 0),
+            mode: DirectSoundMode::Resampled,
+        })),
+        "selected tail index 2 is the successor's second leaf"
+    );
+    assert_eq!(
+        kid.slot(1),
+        Some(&VoiceEntry::Empty),
+        "index 1 is unselected"
+    );
+    assert!(kid.slots()[3..].iter().all(|s| *s == VoiceEntry::Empty));
+}
+
+/// Without source-proven coverage the neighbouring bytes are never guessed,
+/// however plausible a `ToneData` they look.
+#[test]
+fn a_selected_child_tail_without_linked_coverage_is_never_guessed() {
+    for linked in [1, 2] {
+        let kid = sparse_kid_without_a_recorded_successor(with_linked(SPARSE_GROUPS[1], linked));
+        assert_eq!(
+            kid.slot(2),
+            Some(&VoiceEntry::Empty),
+            "linked_slots {linked} proves nothing at index 2"
+        );
+    }
 }
