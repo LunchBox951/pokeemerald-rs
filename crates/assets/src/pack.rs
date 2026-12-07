@@ -17,6 +17,7 @@ mod evolution_scene;
 mod field_message;
 mod format;
 mod handles;
+mod intro_speech;
 mod mom_fresh_save_message;
 mod naming_screen;
 mod opening_scene;
@@ -64,6 +65,9 @@ pub use evolution_scene::EvolutionSceneHandle;
 pub use field_message::{FieldMessage, FieldMessageError, FieldMessageTable, FIELD_MESSAGE_COUNT};
 pub use format::{DirectoryEntry, EntryKind, FORMAT_VERSION, MAGIC};
 pub use handles::{ImageRef, PaletteRef, TilesetHandle, WindowFrameHandle};
+pub use intro_speech::{
+    IntroSpeechError, IntroSpeechTable, INTRO_SPEECH_COUNT, INTRO_SPEECH_LABELS,
+};
 pub use mom_fresh_save_message::{
     MomFreshSaveMessage, MomFreshSaveMessageError, MOM_FRESH_SAVE_MESSAGE_LABEL,
 };
