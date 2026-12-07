@@ -367,7 +367,12 @@ impl OverworldPhase {
         // (`src/overworld.c:1465-1469`). Every branch below, a dialog or a
         // cutscene included, leaves the field's sprites animating.
         self.scene.seed_tall_grass_placement(&self.player);
-        self.step_field_frame(buttons);
+        // An animated door's exit task holds the field controls
+        // (`super::door_arrival`), so it takes the frame ahead of every
+        // consumer of `buttons`.
+        if !self.advance_door_arrival_frame() {
+            self.step_field_frame(buttons);
+        }
         self.advance_object_events();
         let maps = MapConnections::terrain_only(
             &self.connection_pack,
@@ -655,7 +660,7 @@ impl OverworldPhase {
     }
 
     /// Mirrors the player's logical tile into the retained save state.
-    fn sync_saved_position(&mut self) {
+    pub(super) fn sync_saved_position(&mut self) {
         let (x, y) = self.player.position();
         self.save1.pos = Coords16 {
             x: i16::try_from(x).unwrap_or(i16::MAX),

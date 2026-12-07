@@ -304,6 +304,22 @@ impl OverworldScene {
         Some(runtime.metatile_cell(pos.0, pos.1)?.metatile_id)
     }
 
+    /// Whether `pos` is a door tile whose arrival plays the door exit
+    /// (`MetatileBehavior_IsDoor`, `src/metatile_behavior.c:228-235`, which
+    /// `SetUpWarpExitTask` selects `Task_ExitDoor` on,
+    /// `src/field_screen_effect.c:262-270`). A door whose metatile has no
+    /// graphics is still one; only its animation is missing.
+    #[must_use]
+    pub fn is_door_tile(&self, pos: TilePos) -> bool {
+        self.door_metatile_at(pos).is_some()
+    }
+
+    /// Hides or shows the player's sprite (`SetPlayerVisibility`); every
+    /// other sprite, the camera and the door keep drawing.
+    pub fn set_player_hidden(&mut self, hidden: bool) {
+        self.sprites.set_player_hidden(hidden);
+    }
+
     /// Draws the door at `pos`, the bottom-left metatile of the door, open at
     /// once (`FieldSetDoorOpened`).
     ///

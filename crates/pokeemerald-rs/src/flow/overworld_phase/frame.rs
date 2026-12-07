@@ -46,7 +46,7 @@ impl OverworldPhase {
     /// bag trip that owns it.
     pub(in crate::flow) fn compose_frame(&self) -> Box<Frame> {
         self.compose_bag_trip_frame()
-            .unwrap_or_else(|| self.compose_frame_staged(PaletteStage::default()))
+            .unwrap_or_else(|| self.compose_frame_staged(self.door_arrival_palette_stage()))
     }
 
     /// Composes the finished frame under `palette`: the scene for the current

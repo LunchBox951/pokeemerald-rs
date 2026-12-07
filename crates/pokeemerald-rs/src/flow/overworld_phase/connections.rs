@@ -18,6 +18,7 @@ use std::cell::OnceCell;
 
 use crate::overworld;
 
+use super::door_arrival::DoorArrival;
 use super::{assert_scene_owns_map, OverworldPhase};
 
 /// Resolves map-edge connection-crossing geometry against the real
@@ -279,6 +280,9 @@ impl OverworldPhase {
     /// `SetWarpDestinationToMapWarp` (`overworld.c:638-641`) passes to
     /// `SetWarpDestination`.
     ///
+    /// A destination warp tile that is an animated door starts the door's exit
+    /// ([`DoorArrival`]); the frame this runs on is its `F0`.
+    ///
     /// If the destination can't be resolved -- an unknown map, missing
     /// event data, a room that fails to load, or no warp event at
     /// `warp_id` -- logs and leaves the player exactly where they stood.
@@ -326,6 +330,10 @@ impl OverworldPhase {
         self.scene = scene;
         self.object_events = object_events;
         self.map_id = map;
+        // `FieldCB_DefaultWarpExit` (`src/field_screen_effect.c:273-279`):
+        // landing on a door starts its exit task; any other tile, an
+        // escalator's included, leaves none.
+        self.door_arrival = DoorArrival::begin(&self.scene, self.player.position());
         // Upstream's own `InitTilesetAnimations` reset: animated tiles
         // start over on entry to a new map via warp.
         self.tick = 0;
@@ -414,6 +422,8 @@ impl OverworldPhase {
         self.scene = scene;
         self.object_events = object_events;
         self.map_id = map;
+        // An explicit placement runs no door exit, and supersedes any.
+        self.door_arrival = None;
         self.tick = 0;
         self.save1.event_data = transitioned_event_data;
         admit_object_events_at_map_load(

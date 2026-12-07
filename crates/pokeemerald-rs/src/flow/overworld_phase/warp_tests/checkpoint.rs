@@ -391,6 +391,82 @@ fn walking_onto_each_pokemon_center_escalator_warps_and_walks_off_east() {
     assert_eq!(escalators, 2, "one escalator on each floor");
 }
 
+/// An escalator arrival keeps its own walk and never starts a door exit: its
+/// next frame begins the east step whatever is held, the step drains on the
+/// sixteenth frame, and the frame after reads the held direction as a turn.
+#[test]
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn an_escalator_arrival_starts_no_door_exit() {
+    use platform::Buttons;
+    let mut escalators = 0;
+    for edge in edges() {
+        let (x, y) = (i32::from(edge.warp.x), i32::from(edge.warp.y));
+        let start = (x + 1, y);
+        let mut phase = checkpoint_phase(edge.source, start, 0);
+        let (behavior, standing) = {
+            let runtime = phase.scene.runtime();
+            (
+                runtime.metatile_behavior(x, y).unwrap(),
+                runtime.arrival_elevation(start.0, start.1).unwrap(),
+            )
+        };
+        if !matches!(behavior, MB_UP_ESCALATOR | MB_DOWN_ESCALATOR) {
+            continue;
+        }
+        escalators += 1;
+        phase.player = PlayerState::new(start, standing, Direction::West);
+        for _ in 0..40 {
+            if phase.map_id != edge.source {
+                break;
+            }
+            phase.step(super::super::test_support::held(Buttons::LEFT));
+        }
+        assert_eq!(phase.map_id, edge.destination, "{:?}", edge.source);
+        let arrival = (
+            i32::from(
+                assets::MapEventsTable::new()
+                    .resolve(edge.destination)
+                    .unwrap()
+                    .warp_events[usize::from(edge.destination_warp)]
+                .x,
+            ),
+            y,
+        );
+        assert!(phase.door_arrival.is_none(), "{:?}", edge.source);
+
+        phase.step(super::super::test_support::held(Buttons::LEFT));
+        assert_eq!(
+            phase.player.position().0,
+            arrival.0 + 1,
+            "{:?}",
+            edge.source
+        );
+        assert!(phase.player.in_transit(), "{:?}", edge.source);
+        for _ in 1..u32::from(engine::overworld::WALK_FRAMES_PER_TILE) {
+            phase.step(super::super::test_support::held(Buttons::LEFT));
+        }
+        assert!(
+            !phase.player.in_transit(),
+            "{:?}: sixteen frames",
+            edge.source
+        );
+        phase.step(super::super::test_support::held(Buttons::LEFT));
+        assert_eq!(
+            phase.player.position().0,
+            arrival.0 + 1,
+            "{:?}",
+            edge.source
+        );
+        assert_eq!(
+            phase.player.facing(),
+            Direction::West,
+            "{:?}: turned",
+            edge.source
+        );
+    }
+    assert_eq!(escalators, 2, "one escalator on each floor");
+}
+
 /// The arrival's east step is held movement, not a keypad step: it runs
 /// `ObjectEventSetHeldMovement(GetWalkNormalMovementAction(DIR_EAST))`
 /// (`field_effect.c:1813-1818`) and so bypasses `PlayerStep`

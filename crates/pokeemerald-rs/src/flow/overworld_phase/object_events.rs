@@ -8,6 +8,7 @@ use engine::overworld::object_event::FrameContext;
 use engine::overworld::{ConnectedMapData, MapRuntime, PlayerState};
 
 use super::connections::MapConnections;
+use super::door_arrival::DoorArrival;
 use super::sight_trainer_approach::SightApproach;
 use super::OverworldPhase;
 
@@ -79,7 +80,11 @@ impl OverworldPhase {
         let frozen = self.dialog.is_some()
             || self.sight_approach.is_some()
             || self.start_menu.is_some()
-            || self.in_battle();
+            || self.in_battle()
+            || self
+                .door_arrival
+                .as_ref()
+                .is_some_and(DoorArrival::freezes_objects);
         // Each object's spawn-time ground-effect pass opens its sprite
         // callback (`UpdateObjectEventCurrentMovement`, `:4931`), ahead of the
         // movement. A scene's first frame also seeds again after the scheduler, so an object

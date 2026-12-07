@@ -42,6 +42,10 @@ pub(super) struct SceneSprites {
     /// ([`update_object_elevations`]).
     cell_elevations: CellElevations,
     bindings: HashMap<&'static str, SpriteBinding>,
+    /// Whether the player's sprite is left out of every listing, as
+    /// `SetPlayerVisibility(FALSE)` leaves it while a door exit waits on its
+    /// fade (`src/field_screen_effect.c:329-336`).
+    player_hidden: bool,
     /// The previous frame's draw order, which an exact depth tie keeps
     /// (`sSpriteOrder`, `sprite.c:372-440`). Composing is `&self`, so the
     /// history is interior state; composing the same frame again changes nothing.
@@ -210,6 +214,7 @@ impl SceneSprites {
             },
             cell_elevations,
             bindings,
+            player_hidden: false,
             sprite_order: RefCell::default(),
         })
     }
@@ -217,6 +222,11 @@ impl SceneSprites {
     #[cfg(test)]
     pub(super) const fn grass_base_tile(&self) -> Option<u16> {
         self.grass_base_tile
+    }
+
+    /// Hides or shows the player's sprite in every listing.
+    pub(super) const fn set_player_hidden(&mut self, hidden: bool) {
+        self.player_hidden = hidden;
     }
 
     /// Forgets the draw-order history, as `ResetSpriteData` resets `sSpriteOrder`
@@ -279,9 +289,12 @@ impl SceneSprites {
             .iter()
             .map(|live| live.state().previous_elevation())
             .collect();
-        let mut sprites =
+        let mut sprites = if self.player_hidden {
+            Vec::new()
+        } else {
             vec![avatar::player_depth_sprite(player, self.run_base_tile)
-                .with_id(npc::SpriteId::Player)];
+                .with_id(npc::SpriteId::Player)]
+        };
         sprites.extend(npc::elevated_oam_entries(
             objects,
             &elevations,
