@@ -46,6 +46,7 @@ mod cute_charm;
 mod effect_spore;
 mod flail;
 mod pipelines;
+mod psych_up;
 mod refresh;
 mod restore_hp;
 mod rollout;
@@ -111,6 +112,7 @@ pub(super) enum MovePipeline {
     Yawn,
     RestoreHp,
     Refresh,
+    PsychUp,
     Smellingsalt,
     OrdinaryHit,
 }
@@ -171,6 +173,8 @@ impl MovePipeline {
             (Self::RestoreHp, restore_hp::ensure_resolvable)
         } else if refresh::is_refresh_effect(effect) {
             (Self::Refresh, refresh::ensure_resolvable)
+        } else if psych_up::is_psych_up_effect(effect) {
+            (Self::PsychUp, psych_up::ensure_resolvable)
         } else if smellingsalt::is_smellingsalt_effect(effect) {
             (Self::Smellingsalt, smellingsalt::ensure_resolvable)
         } else {
@@ -542,6 +546,10 @@ impl Battle {
             }
             MovePipeline::Refresh => {
                 self.execute_refresh_move(attacker_is_player, move_id, events);
+                Ok(())
+            }
+            MovePipeline::PsychUp => {
+                self.execute_psych_up_move(attacker_is_player, move_id, events);
                 Ok(())
             }
             MovePipeline::Smellingsalt => {
@@ -1531,6 +1539,7 @@ mod pipeline_agreement_tests {
         (&[187], MovePipeline::Yawn),
         (&[32], MovePipeline::RestoreHp),
         (&[193], MovePipeline::Refresh),
+        (&[143], MovePipeline::PsychUp),
         (&[171], MovePipeline::Smellingsalt),
         (
             &[
@@ -1577,6 +1586,7 @@ mod pipeline_agreement_tests {
                         move_id,
                         MoveId::RECOVER | MoveId::SLACK_OFF | MoveId::REFRESH
                     )
+                    || move_id == MoveId::PSYCH_UP
                     || move_id == MoveId::SMELLING_SALT;
                 if accepted {
                     Ok(())
