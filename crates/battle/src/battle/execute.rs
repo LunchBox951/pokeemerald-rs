@@ -100,6 +100,7 @@ pub(super) enum MovePipeline {
     Tickle,
     Drain,
     FixedDamage,
+    Endeavor,
     MultiHit,
     Flag,
     DefenseCurl,
@@ -149,6 +150,11 @@ impl MovePipeline {
             (Self::Drain, crate::drain::ensure_resolvable)
         } else if is_fixed_damage_effect(effect) {
             (Self::FixedDamage, crate::fixed_damage::ensure_resolvable)
+        } else if crate::fixed_damage::is_endeavor_effect(effect) {
+            (
+                Self::Endeavor,
+                crate::fixed_damage::ensure_endeavor_resolvable,
+            )
         } else if is_multi_hit_effect(effect) {
             (Self::MultiHit, crate::multi_hit::ensure_resolvable)
         } else if is_flag_move_effect(effect) {
@@ -510,6 +516,9 @@ impl Battle {
             }
             MovePipeline::FixedDamage => {
                 self.execute_fixed_damage_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::Endeavor => {
+                self.execute_endeavor_move(attacker_is_player, move_id, rng, events)
             }
             MovePipeline::MultiHit => {
                 self.execute_multi_hit_move(attacker_is_player, move_id, rng, events)
@@ -1527,6 +1536,7 @@ mod pipeline_agreement_tests {
         (&[205], MovePipeline::Tickle),
         (&[3], MovePipeline::Drain),
         (&[40, 41, 87, 88, 130], MovePipeline::FixedDamage),
+        (&[189], MovePipeline::Endeavor),
         (&[29, 44], MovePipeline::MultiHit),
         (&[47, 85, 174], MovePipeline::Flag),
         (&[156], MovePipeline::DefenseCurl),
@@ -1571,6 +1581,7 @@ mod pipeline_agreement_tests {
                 let accepted = crate::stat_change::ensure_resolvable(dex, move_id).is_ok()
                     || crate::drain::ensure_resolvable(dex, move_id).is_ok()
                     || crate::fixed_damage::ensure_resolvable(dex, move_id).is_ok()
+                    || crate::fixed_damage::ensure_endeavor_resolvable(dex, move_id).is_ok()
                     || crate::multi_hit::ensure_resolvable(dex, move_id).is_ok()
                     || crate::flag_move::ensure_resolvable(dex, move_id).is_ok()
                     || crate::defense_curl::ensure_resolvable(dex, move_id).is_ok()
