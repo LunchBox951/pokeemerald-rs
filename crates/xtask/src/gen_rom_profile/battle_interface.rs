@@ -51,6 +51,10 @@ const RAW_PALETTES: [&str; 3] = [
     "battle-interface/palette/ball_status_bar",
     "battle-interface/palette/ball_display",
 ];
+/// Colours in each raw palette: one full bank, as the runtime requires
+/// (`AssetPack::battle_interface` and `singles_healthbox_frames` read them
+/// with `BANK_COLORS`, `crates/assets/src/pack/battle_interface.rs`).
+const RAW_PALETTE_COLORS: u16 = 16;
 const TILEMAP_SYMBOL: &str = "gBattleTextboxTilemap";
 const ELEMENT_TABLE_SYMBOL: &str = "gHealthboxElementsGfxTable";
 const BATTLE_BAR_SYMBOL: &str = "gBattleInterfaceGfx_BattleBar";
@@ -92,7 +96,7 @@ fn palette_symbol(id: &str) -> SymbolExpectation {
 ///
 /// [`GenRomProfileError::MissingPackEntry`] for an expected entry the pack
 /// lacks, [`GenRomProfileError::StructMismatch`] for a surplus
-/// `battle-interface/` pack entry, [`GenRomProfileError::WrongPackEntryKind`]
+/// `battle-interface/` pack entry or a raw palette that is not 16 colours, [`GenRomProfileError::WrongPackEntryKind`]
 /// or [`GenRomProfileError::EntryShape`] for a malformed entry, and
 /// [`GenRomProfileError::NotFound`] or [`GenRomProfileError::Ambiguous`]
 /// for a root the ROM does not hold as expected.
@@ -101,6 +105,7 @@ pub fn locate(
     report: &mut Vec<ReportLine>,
 ) -> Result<BattleInterfacePlan, GenRomProfileError> {
     super::inventory::require_battle_interface(ctx.pack)?;
+    require_full_raw_banks(ctx)?;
     let queries: Vec<ImageQuery> = ids_under(IMAGE_PREFIX)
         .into_iter()
         .map(ImageQuery::lz77)
@@ -112,6 +117,28 @@ pub fn locate(
         healthbox_elements: locate_element_table(ctx, report)?,
         battle_bar: locate_battle_bar(ctx, report)?,
     })
+}
+
+/// Refuse a raw palette that is not exactly one 16-colour bank.
+///
+/// The ROM search matches the pack payload alone, so a unique prefix of a
+/// bank would otherwise become a root the runtime rejects. This runs before
+/// any root is located or reported.
+fn require_full_raw_banks(ctx: &Context<'_>) -> Result<(), GenRomProfileError> {
+    for id in RAW_PALETTES {
+        let (_, color_count) = ctx.pack.get(id)?.palette_payload(id)?;
+        if color_count != RAW_PALETTE_COLORS {
+            return Err(GenRomProfileError::StructMismatch {
+                id: id.to_owned(),
+                reason: format!(
+                    "must hold exactly {RAW_PALETTE_COLORS} colours ({} bytes), \
+                     found {color_count} colours",
+                    usize::from(RAW_PALETTE_COLORS) * 2
+                ),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Locate each palette under the encoding its symbol is linked with.
