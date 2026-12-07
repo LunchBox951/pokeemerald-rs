@@ -38,13 +38,27 @@ pub(super) fn keysplit_symbol(label: &str, starting_note: u8) -> SymbolExpectati
 }
 
 /// The plan entry for the voicegroup `label` at `addr`.
-pub(super) fn plan_for(label: &str, addr: u32, group: &RawVoiceGroup) -> VoicegroupPlan {
+///
+/// `successor_records` is how many raw records the source link order places
+/// after the group before a foreign include. They are the `ToneData` a
+/// key-split table's selected index past the group's declared slots reads, so
+/// `linked_slots` records them whether or not any pointer reaches the donor.
+pub(super) fn plan_for(
+    label: &str,
+    addr: u32,
+    group: &RawVoiceGroup,
+    successor_records: usize,
+) -> VoicegroupPlan {
+    let declared_end = usize::from(group.starting_note).saturating_add(group.slots.len());
+    let linked = declared_end.saturating_add(successor_records);
     VoicegroupPlan {
         id: format!("audio/voicegroup/{label}"),
         label: label.to_owned(),
         addr,
         starting_note: group.starting_note,
         declared_slots: u16::try_from(group.slots.len()).unwrap_or(ADDRESSABLE_SLOTS),
+        linked_slots: u16::try_from(linked.min(usize::from(ADDRESSABLE_SLOTS)))
+            .unwrap_or(ADDRESSABLE_SLOTS),
     }
 }
 

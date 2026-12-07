@@ -364,3 +364,43 @@ fn link_order_successors_rejects_an_unindexed_linked_file() {
         other => panic!("expected UnindexedLinkOrderFile, got {other:?}"),
     }
 }
+
+/// `linked_successor_records` counts the raw records following each group
+/// before a foreign include, the span `materialize_selected_child_tail`
+/// borrows from.
+#[test]
+fn linked_successor_records_counts_raw_slots_up_to_a_foreign_include() {
+    let owned = OwnedDir::create("pokeemerald-rs-voicegroup-successor-records-test").unwrap();
+    let root = owned.path().to_path_buf();
+    let groups = root.join("sound/voicegroups");
+    std::fs::create_dir_all(&groups).unwrap();
+    let leaf = "\tvoice_directsound 60, 0, DirectSoundWaveData_tone, 255, 0, 255, 165\n";
+    for (label, slots) in [("a", 1), ("b", 2), ("c", 3), ("d", 1)] {
+        std::fs::write(
+            groups.join(format!("{label}.inc")),
+            format!("voice_group {label}\n{}", leaf.repeat(slots)),
+        )
+        .unwrap();
+    }
+    std::fs::write(
+        root.join("sound/voice_groups.inc"),
+        ".include \"sound/voicegroups/a.inc\"\n\
+         .include \"sound/voicegroups/b.inc\"\n\
+         .include \"sound/cry_tables.inc\"\n\
+         .include \"sound/voicegroups/c.inc\"\n\
+         .include \"sound/voicegroups/d.inc\"\n",
+    )
+    .unwrap();
+    let index = index_voicegroup_sources(&root).unwrap();
+
+    let records = index.linked_successor_records(&root).unwrap();
+
+    assert_eq!(
+        records.get("a"),
+        Some(&2),
+        "b's two records, then a barrier"
+    );
+    assert_eq!(records.get("b"), Some(&0), "a barrier follows directly");
+    assert_eq!(records.get("c"), Some(&1), "d's one record");
+    assert_eq!(records.get("d"), Some(&0), "d is last");
+}

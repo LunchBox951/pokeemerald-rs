@@ -218,6 +218,7 @@ static VOICEGROUPS: [VoicegroupRoot; 1] = [VoicegroupRoot {
     addr: at(VOICEGROUP),
     starting_note: 0,
     declared_slots: 1,
+    linked_slots: 1,
     addressable_slots: 1,
 }];
 static SONGS: [SongRoot; 1] = [SongRoot {

@@ -353,6 +353,9 @@ pub struct VoicegroupPlan {
     pub starting_note: u8,
     /// How many slots the upstream `.inc` declares.
     pub declared_slots: u16,
+    /// The source-proven contiguous record coverage, counted from the alias
+    /// address (see `rom_import::VoicegroupRoot::linked_slots`).
+    pub linked_slots: u16,
 }
 
 /// One key-split table's roots, owned.

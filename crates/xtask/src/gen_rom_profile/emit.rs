@@ -413,12 +413,13 @@ fn audio_roots(out: &mut String, plan: &ProfilePlan) {
     for group in &audio.voicegroups {
         let _ = writeln!(
             out,
-            "            VoicegroupRoot {{ id: {:?}, label: {:?}, addr: {}, starting_note: {}, declared_slots: {}, addressable_slots: 128 }},",
+            "            VoicegroupRoot {{ id: {:?}, label: {:?}, addr: {}, starting_note: {}, declared_slots: {}, linked_slots: {}, addressable_slots: 128 }},",
             group.id,
             group.label,
             gba_ptr_expression(group.addr),
             group.starting_note,
-            group.declared_slots
+            group.declared_slots,
+            group.linked_slots
         );
     }
     let _ = writeln!(out, "        ],");

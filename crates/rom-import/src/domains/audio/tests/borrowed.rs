@@ -10,8 +10,8 @@ use assets::{DirectSoundMode, DirectSoundVoice, SampleId, VoiceEntry, VoiceGroup
 
 use super::super::voicegroup;
 use super::{
-    at, env, group, keysplit_slot, slot, wave_data, DIRECT_SOUND, LOOPED, LOOPED_PCM, ONE_SHOT,
-    ONE_SHOT_PCM, PROGRAMMABLE_WAVE,
+    at, env, group, keysplit_slot, slot, wave_data, with_linked, DIRECT_SOUND, LOOPED, LOOPED_PCM,
+    ONE_SHOT, ONE_SHOT_PCM, PROGRAMMABLE_WAVE,
 };
 use crate::fixture::RomFixture;
 use crate::reader::GbaPtr;
@@ -130,7 +130,7 @@ static ROOT_KEYSPLITS: [KeysplitRoot; 1] = [KeysplitRoot {
 }];
 static ROOT_GROUPS: [VoicegroupRoot; 3] = [
     group("audio/voicegroup/root", ROOT, 0, 1),
-    group("audio/voicegroup/kid", KID, 0, 1),
+    with_linked(group("audio/voicegroup/kid", KID, 0, 1), 2),
     group("audio/voicegroup/next", NEXT, 0, 1),
 ];
 static ROOT_SONGS: [SongRoot; 1] = [song(ROOT)];

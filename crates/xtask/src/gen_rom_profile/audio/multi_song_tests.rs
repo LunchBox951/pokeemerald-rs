@@ -6,6 +6,8 @@
 //! child and a key-split child, both the group `drums`, which plays a third
 //! sample. Only the second copy of `tone2` is pointed at.
 
+mod borrowed_tail;
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -173,6 +175,11 @@ struct World {
     rom: Vec<u8>,
     pack: BTreeMap<String, Vec<u8>>,
     songs_h: String,
+    /// The `sound/voicegroups/` sources, as (file name, text).
+    groups: Vec<(String, String)>,
+    /// The text of `sound/voice_groups.inc`: the link order. Empty links
+    /// nothing, so no group borrows a successor's records.
+    link_order: String,
 }
 
 impl World {
@@ -249,6 +256,8 @@ impl World {
             rom,
             pack,
             songs_h: "#define MUS_TITLE 1\n#define MUS_OTHER 2\n".to_owned(),
+            groups: default_groups(),
+            link_order: String::new(),
         }
     }
 
@@ -258,7 +267,7 @@ impl World {
 
     fn locate(&self, name: &str) -> Result<AudioPlan, GenRomProfileError> {
         let dir = scratch(name);
-        let upstream = write_upstream(&dir, &self.songs_h);
+        let upstream = write_upstream(&dir, self);
         let mut writer = PackWriter::new();
         for (id, payload) in &self.pack {
             writer.push(raw_entry(id.clone(), payload.clone()));
@@ -281,12 +290,9 @@ impl World {
     }
 }
 
-fn write_upstream(dir: &std::path::Path, songs_h: &str) -> PathBuf {
-    let upstream = dir.join("upstream");
-    let groups = upstream.join("sound/voicegroups");
-    std::fs::create_dir_all(&groups).expect("voicegroup dir");
-    std::fs::create_dir_all(upstream.join("include/constants")).expect("constants dir");
-    let files = [
+/// The voicegroup sources a world writes, as (file name, text).
+fn default_groups() -> Vec<(String, String)> {
+    [
         (
             "voicegroup_title.inc",
             "voice_group title\n\tvoice_directsound 60, 0, DirectSoundWaveData_tone, 255, 0, 255, 165\n",
@@ -302,16 +308,29 @@ fn write_upstream(dir: &std::path::Path, songs_h: &str) -> PathBuf {
             "voicegroup_drums.inc",
             "voice_group drums\n\tvoice_directsound 60, 0, DirectSoundWaveData_drum, 255, 0, 255, 165\n",
         ),
-    ];
-    for (name, text) in files {
+    ]
+    .into_iter()
+    .map(|(name, text)| (name.to_owned(), text.to_owned()))
+    .collect()
+}
+
+fn write_upstream(dir: &std::path::Path, world: &World) -> PathBuf {
+    let upstream = dir.join("upstream");
+    let groups = upstream.join("sound/voicegroups");
+    std::fs::create_dir_all(&groups).expect("voicegroup dir");
+    std::fs::create_dir_all(upstream.join("include/constants")).expect("constants dir");
+    for (name, text) in &world.groups {
         std::fs::write(groups.join(name), text).expect("write voicegroup");
     }
+    std::fs::write(upstream.join("sound/voice_groups.inc"), &world.link_order)
+        .expect("write the link order");
     std::fs::write(
         upstream.join("sound/keysplit_tables.inc"),
         "keysplit halves, 0\n\tsplit 0, 4\n\tsplit 1, 8\n",
     )
     .expect("write keysplits");
-    std::fs::write(upstream.join("include/constants/songs.h"), songs_h).expect("write songs.h");
+    std::fs::write(upstream.join("include/constants/songs.h"), &world.songs_h)
+        .expect("write songs.h");
     upstream
 }
 
