@@ -403,6 +403,47 @@ fn a_status_passed_on_by_an_ability_names_its_holder_and_its_victim() {
     );
 }
 
+/// A direct poison move names its target in both guard exits
+/// (`BattleScript_AlreadyPoisoned` / `_ImmunityProtected`,
+/// `data/battle_scripts_1.s:707-718`), from either side: the message ids are
+/// `STRINGID_PKMNALREADYPOISONED` (43) and
+/// `STRINGID_PKMNPREVENTSPOISONINGWITH` (201).
+#[test]
+fn a_direct_poison_guard_names_the_target_and_its_immunity() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        let target = Side::user(by_player).other();
+        let move_id = MoveId::POISON_POWDER;
+
+        let already = narrate(
+            &mut narrator,
+            &[BattleEvent::AlreadyPoisoned { by_player, move_id }],
+        );
+        assert_eq!(already.len(), 1, "player={by_player}");
+        assert_eq!(already[0].template, TemplateId::Table(43));
+        assert_eq!(already[0].context.attacker, Some(Side::user(by_player)));
+        assert_eq!(already[0].context.defender, Some(target));
+        assert_eq!(already[0].context.effect, Some(target));
+
+        let immune = narrate(
+            &mut narrator,
+            &[BattleEvent::ImmunityProtected { by_player, move_id }],
+        );
+        assert_eq!(immune.len(), 1, "player={by_player}");
+        assert_eq!(immune[0].template, TemplateId::Table(201));
+        assert_eq!(immune[0].context.defender, Some(target));
+        let holder = match target {
+            Side::Player => &immune[0].context.player,
+            Side::Opponent => &immune[0].context.opponent,
+        };
+        assert_eq!(
+            holder.as_ref().and_then(|battler| battler.ability),
+            Some(AbilityId::IMMUNITY),
+            "player={by_player}"
+        );
+    }
+}
+
 /// `ABILITY_EFFECT_SPORE` statuses the attacker through `SetMoveEffect`'s
 /// by-ability strings (`src/battle_util.c:2782`-`:2804`,
 /// `src/battle_script_commands.c:2491`-`:2499`), with the holder as the
