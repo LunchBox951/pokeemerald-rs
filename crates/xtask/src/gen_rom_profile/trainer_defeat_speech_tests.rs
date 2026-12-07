@@ -308,3 +308,159 @@ fn a_command_cut_by_the_end_of_the_image_is_refused() {
     let reason = struct_mismatch("tds-cut-command", rom);
     assert!(reason.contains("runs off the image"), "{reason}");
 }
+
+// The locator answers every speech from one batched text search and one
+// batched head search. These tests pin what batching must not change: each
+// needle keeps its own hits, its own cap and its own refusal, and the first
+// refusal in context order is the one reported.
+
+/// The pack entry for `streams`, one per context in ID order.
+fn pack_of(streams: &[Vec<u8>]) -> Vec<PackEntry> {
+    let table = TrainerDefeatSpeechTable::from_entries(
+        streams
+            .iter()
+            .enumerate()
+            .map(|(id, s)| (u16::try_from(id).unwrap(), s.as_slice())),
+    )
+    .expect("the streams are valid");
+    vec![raw_entry(PACK_ID.to_owned(), table.encode())]
+}
+
+fn default_streams() -> Vec<Vec<u8>> {
+    (0..Context::ALL.len()).map(stream_of).collect()
+}
+
+fn ambiguous(result: Located) -> (String, Vec<u32>) {
+    match result {
+        Err(GenRomProfileError::Ambiguous { id, addrs }) => (id, addrs),
+        other => panic!("expected Ambiguous, got {:?}", other.map(|_| ())),
+    }
+}
+
+#[test]
+fn two_speeches_sharing_a_stream_each_find_the_one_start() {
+    // Contexts 5 and 6 carry the same stream, which the ROM holds once, behind
+    // fifteen suffix matches that must not count against either needle's cap.
+    let mut streams = default_streams();
+    streams[6] = streams[5].clone();
+    let mut rom = full_rom();
+    for i in 0..15 {
+        let at = 0x8000 + i * 0x20;
+        rom = rom.write(at, &[0xAD]).write(at + 1, &streams[5]);
+    }
+    let (plan, report) = locate_in("tds-shared", rom, pack_of(&streams)).expect("one start");
+    assert_eq!(plan.speeches[5].addr, bus(stream_offset(5)));
+    assert_eq!(plan.speeches[6].addr, bus(stream_offset(5)));
+    assert_eq!(report[5].addr, report[6].addr);
+}
+
+#[test]
+fn two_speeches_sharing_a_stream_found_twice_are_each_ambiguous() {
+    let mut streams = default_streams();
+    streams[6] = streams[5].clone();
+    let rom = with_string(full_rom(), 0x5000, &streams[5]);
+    let (id, addrs) = ambiguous(locate_in("tds-shared-twice", rom, pack_of(&streams)));
+    // The earlier context is refused first, with both starts named.
+    assert_eq!(id, Context::ALL[5].symbol());
+    assert_eq!(addrs, [bus(stream_offset(5)), bus(0x5000)]);
+}
+
+#[test]
+fn an_ambiguous_speech_among_unambiguous_ones_is_the_only_one_refused() {
+    // Context 8 is planted twice; every other text speech is unique.
+    let rom = with_string(full_rom(), 0x5000, &stream_of(8));
+    let (id, addrs) = ambiguous(locate_in("tds-one-ambiguous", rom, pack()));
+    assert_eq!(id, Context::ALL[8].symbol());
+    assert_eq!(addrs, [bus(stream_offset(8)), bus(0x5000)]);
+}
+
+#[test]
+fn the_first_refusal_in_context_order_is_reported() {
+    // Context 11 is absent and context 3 is ambiguous: 3 comes first.
+    let rom = with_string(full_rom(), 0x5000, &stream_of(3))
+        .write(stream_offset(11) - 1, &[0xAD])
+        .write(stream_offset(11), &[0xAD; 8]);
+    let (id, _) = ambiguous(locate_in("tds-order-text", rom, pack()));
+    assert_eq!(id, Context::ALL[3].symbol());
+
+    // Context 3 is absent and context 11 is ambiguous: now 3 comes first.
+    let rom = with_string(full_rom(), 0x5000, &stream_of(11))
+        .write(stream_offset(3) - 1, &[0xAD])
+        .write(stream_offset(3), &[0xAD; 8]);
+    let err = locate_in("tds-order-absent", rom, pack()).unwrap_err();
+    assert!(
+        matches!(&err, GenRomProfileError::NotFound { id } if id == Context::ALL[3].symbol()),
+        "{err}"
+    );
+}
+
+#[test]
+fn isabelles_command_is_refused_in_context_order_among_text_speeches() {
+    // Isabelle (9) has two commands; context 11's text is absent. Her
+    // refusal precedes it. Context 3's absence precedes hers.
+    let absent = |rom: RomFixture, id: usize| {
+        rom.write(stream_offset(id) - 1, &[0xAD])
+            .write(stream_offset(id), &[0xAD; 8])
+    };
+    let two_commands = full_rom().write(0x1500, &command(bus(COPIES[2])));
+
+    let (id, addrs) = ambiguous(locate_in(
+        "tds-order-isabelle",
+        absent(two_commands, 11),
+        pack(),
+    ));
+    assert_eq!(id, ISABELLE_SYMBOL);
+    assert_eq!(addrs, [bus(COMMAND), bus(0x1500)]);
+
+    let two_commands = full_rom().write(0x1500, &command(bus(COPIES[2])));
+    let err = locate_in("tds-order-text-first", absent(two_commands, 3), pack()).unwrap_err();
+    assert!(
+        matches!(&err, GenRomProfileError::NotFound { id } if id == Context::ALL[3].symbol()),
+        "{err}"
+    );
+}
+
+#[test]
+fn the_hit_cap_is_per_needle_not_per_batch() {
+    // Context 4 starts a string twenty times: only the lowest sixteen are
+    // named, however many other needles the batch holds.
+    let mut rom = full_rom();
+    let starts: Vec<usize> = (0..20).map(|i| 0x8000 + i * 0x20).collect();
+    for at in &starts {
+        rom = with_string(rom, *at, &stream_of(4));
+    }
+    let (id, addrs) = ambiguous(locate_in("tds-cap", rom, pack()));
+    assert_eq!(id, Context::ALL[4].symbol());
+    let mut expected = vec![bus(stream_offset(4))];
+    expected.extend(starts.iter().take(15).map(|at| bus(*at)));
+    assert_eq!(addrs, expected);
+}
+
+#[test]
+fn a_shared_stream_is_capped_for_each_speech_separately() {
+    // Contexts 5 and 6 share a stream that starts sixteen strings, and a
+    // seventeenth is past the cap. Neither needle's list may be shortened by
+    // the other's hits: the earlier context reports a full sixteen.
+    let mut streams = default_streams();
+    streams[6] = streams[5].clone();
+    let mut rom = full_rom();
+    for i in 0..17 {
+        rom = with_string(rom, 0x8000 + i * 0x20, &streams[5]);
+    }
+    let (id, addrs) = ambiguous(locate_in("tds-shared-cap", rom, pack_of(&streams)));
+    assert_eq!(id, Context::ALL[5].symbol());
+    assert_eq!(addrs.len(), 16);
+}
+
+#[test]
+fn a_witness_head_is_not_capped_before_the_pointer_selects_the_copy() {
+    // Twenty commands share Isabelle's head; only the last names a string
+    // start holding her text, but the head list is not cut, so two stand.
+    let mut rom = full_rom().write(COMMAND, &[0xFF; 14]);
+    for i in 0..20 {
+        rom = rom.write(0x3000 + i * 0x20, &command(bus(COPIES[1])));
+    }
+    let (id, addrs) = ambiguous(locate_in("tds-heads", rom, pack()));
+    assert_eq!(id, ISABELLE_SYMBOL);
+    assert_eq!(addrs.len(), 20);
+}

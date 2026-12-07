@@ -66,13 +66,39 @@ pub fn locate(
         },
     )?;
 
+    // Heads are too short for `RawSearch::find_all` and unaligned, so
+    // `PointerIndex` cannot see the pointer behind them: one
+    // `find_all_short` pass answers every script. An unknown script gets an
+    // empty needle and is refused in inventory order below.
+    let heads: Vec<Option<Vec<u8>>> = SIGHT_TRAINER_INTRO_SCRIPTS
+        .into_iter()
+        .map(|script| {
+            rom_import::sight_trainer_intro_witness_head(script).map(|head| head.to_vec())
+        })
+        .collect();
+    let needles: Vec<Vec<u8>> = heads
+        .iter()
+        .map(|head| head.clone().unwrap_or_default())
+        .collect();
+    let head_hits = ctx.raw.find_all_short(&needles);
+
     let mut speeches = Vec::with_capacity(SIGHT_TRAINER_INTRO_SCRIPTS.len());
     let mut lines = Vec::with_capacity(SIGHT_TRAINER_INTRO_SCRIPTS.len());
-    for script in SIGHT_TRAINER_INTRO_SCRIPTS {
+    for ((script, head), found) in SIGHT_TRAINER_INTRO_SCRIPTS
+        .into_iter()
+        .zip(&heads)
+        .zip(&head_hits)
+    {
         let stream = expected
             .speech(script)
             .expect("a decoded table holds every inventory script");
-        let (root, line) = by_command(ctx, script, stream)?;
+        if head.is_none() {
+            return Err(GenRomProfileError::StructMismatch {
+                id: script.to_owned(),
+                reason: "the importer knows no witness command for this script".to_owned(),
+            });
+        }
+        let (root, line) = by_command(ctx, script, found, stream)?;
         speeches.push(root);
         lines.push(line);
     }
@@ -82,26 +108,17 @@ pub fn locate(
     Ok(plan)
 }
 
-/// The speech the one `trainerbattle` command of `script`'s shape names.
+/// The speech the one `trainerbattle` command of `script`'s shape names, among
+/// `heads`, the offsets at which the batched search found the script's head.
 fn by_command(
     ctx: &Context<'_>,
     script: &'static str,
+    heads: &[u32],
     stream: &[u8],
 ) -> Result<(SightTrainerIntroSpeechRootPlan, ReportLine), GenRomProfileError> {
-    let head = rom_import::sight_trainer_intro_witness_head(script).ok_or_else(|| {
-        GenRomProfileError::StructMismatch {
-            id: script.to_owned(),
-            reason: "the importer knows no witness command for this script".to_owned(),
-        }
-    })?;
-    // `RawSearch` skips needles this short and the head is unaligned, so
-    // `PointerIndex` cannot see the pointer behind it either.
-    let commands: Vec<u32> = ctx
-        .rom
-        .windows(head.len())
-        .enumerate()
-        .filter(|(_, window)| *window == head)
-        .map(|(offset, _)| u32::try_from(offset).expect("a ROM offset fits in u32"))
+    let commands: Vec<u32> = heads
+        .iter()
+        .copied()
         .filter(|offset| names_stream(ctx.rom, *offset, stream))
         .collect();
     let command = exactly_one(script, &commands)?;
