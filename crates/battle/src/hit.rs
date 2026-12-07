@@ -24,11 +24,11 @@ use crate::dex::Dex;
 use crate::error::BattleError;
 use crate::pokemon::BattlePokemon;
 use crate::secondary::{
-    is_accuracy_down_hit_effect, is_attack_down_hit_effect, is_confuse_hit_effect,
-    is_defense_down_hit_effect, is_defense_up_hit_effect, is_flinch_hit_effect, is_overheat_effect,
-    is_poison_hit_effect, is_recoil_effect, is_special_attack_down_hit_effect,
-    is_speed_down_hit_effect, is_superpower_effect, is_thaw_hit_effect, spend_effect_chance_draw,
-    SecondaryApplication,
+    is_accuracy_down_hit_effect, is_all_stats_up_hit_effect, is_attack_down_hit_effect,
+    is_confuse_hit_effect, is_defense_down_hit_effect, is_defense_up_hit_effect,
+    is_flinch_hit_effect, is_overheat_effect, is_poison_hit_effect, is_recoil_effect,
+    is_special_attack_down_hit_effect, is_speed_down_hit_effect, is_superpower_effect,
+    is_thaw_hit_effect, spend_effect_chance_draw, SecondaryApplication,
 };
 
 const ORDINARY_HIT_EFFECTS: [MoveEffect; 22] = [
@@ -139,8 +139,9 @@ pub fn ensure_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> 
     // `EFFECT_POISON_HIT`, `EFFECT_POISON_TAIL`, `EFFECT_CONFUSE_HIT`, `EFFECT_SPEED_DOWN_HIT`,
     // `EFFECT_ACCURACY_DOWN_HIT`, `EFFECT_ATTACK_DOWN_HIT`,
     // `EFFECT_SPECIAL_ATTACK_DOWN_HIT`, `EFFECT_DEFENSE_DOWN_HIT`,
-    // `EFFECT_DEFENSE_UP_HIT`, `EFFECT_THAW_HIT`, `EFFECT_RECOIL`, `EFFECT_OVERHEAT`,
-    // `EFFECT_SUPERPOWER` and the two flinch wrappers resolve through this same damage script while keeping
+    // `EFFECT_DEFENSE_UP_HIT`, `EFFECT_ALL_STATS_UP_HIT`, `EFFECT_THAW_HIT`, `EFFECT_RECOIL`,
+    // `EFFECT_OVERHEAT`, `EFFECT_SUPERPOWER` and the two flinch wrappers resolve through this
+    // same damage script while keeping
     // their own trampoline dispatch in `spend_effect_chance_draw`.
     if !is_ordinary_hit_effect(move_data.effect)
         && !is_poison_hit_effect(move_data.effect)
@@ -151,6 +152,7 @@ pub fn ensure_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> 
         && !is_special_attack_down_hit_effect(move_data.effect)
         && !is_defense_down_hit_effect(move_data.effect)
         && !is_defense_up_hit_effect(move_data.effect)
+        && !is_all_stats_up_hit_effect(move_data.effect)
         && !is_thaw_hit_effect(move_data.effect)
         && !is_flinch_hit_effect(move_data.effect)
         && !is_recoil_effect(move_data.effect)
@@ -667,6 +669,7 @@ pub struct HitResolution {
     /// own post-damage faint check, or to the attacker for
     /// [`SecondaryApplication::Recoil`] and
     /// [`SecondaryApplication::UserStatChange`] and
+    /// [`SecondaryApplication::UserAllStatsUp`] and
     /// [`SecondaryApplication::UserStatChanges`]
     /// ([`spend_effect_chance_draw`]).
     pub secondary_effect: SecondaryApplication,

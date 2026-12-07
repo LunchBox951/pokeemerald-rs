@@ -8,6 +8,8 @@ mod common;
 mod absorbing_abilities;
 #[path = "turn_engine/accuracy_down_hit.rs"]
 mod accuracy_down_hit;
+#[path = "turn_engine/all_stats_up_hit.rs"]
+mod all_stats_up_hit;
 #[path = "turn_engine/announcement.rs"]
 mod announcement;
 #[path = "turn_engine/attack_down_hit.rs"]
