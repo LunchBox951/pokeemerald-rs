@@ -367,7 +367,12 @@ impl OverworldPhase {
         // (`src/overworld.c:1465-1469`). Every branch below, a dialog or a
         // cutscene included, leaves the field's sprites animating.
         self.scene.seed_tall_grass_placement(&self.player);
-        self.step_field_frame(buttons);
+        // An animated door's exit task holds the field controls
+        // (`super::door_arrival`), so it takes the frame ahead of every
+        // consumer of `buttons`.
+        if !self.advance_door_arrival_frame() {
+            self.step_field_frame(buttons);
+        }
         self.advance_object_events();
         let maps = MapConnections::terrain_only(
             &self.connection_pack,
@@ -385,13 +390,6 @@ impl OverworldPhase {
     /// [`Self::step`]'s input, movement, and event pipeline for a frame no
     /// battle owns. See [`Self::step`] for the shape it follows.
     fn step_field_frame(&mut self, buttons: ButtonState) {
-        // An animated door's exit task holds the field controls
-        // (`super::door_arrival`), so it takes the frame ahead of every
-        // consumer of `buttons`.
-        if self.advance_door_arrival_frame() {
-            return;
-        }
-
         // A sight trainer's approach cutscene (S-5, issue #300,
         // `super::sight_trainer_approach`) owns every frame between the cone
         // check below and the battle above, and drives its own intro message

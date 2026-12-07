@@ -698,6 +698,10 @@ impl OverworldPhase {
     /// # Panics
     ///
     /// As [`Self::from_saved`].
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one initializer line per phase field"
+    )]
     pub(super) fn from_saved_seeded(
         scene: OverworldScene,
         map_id: assets::MapId,

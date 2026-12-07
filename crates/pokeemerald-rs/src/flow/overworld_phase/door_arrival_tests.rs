@@ -417,7 +417,8 @@ fn a_non_door_arrival_runs_no_exit() {
 #[test]
 fn the_fade_stages_the_frame_until_it_finishes() {
     let mut phase = animated_door_arrival_phase(&[DOOR_METATILE]);
-    let unstaged = |phase: &OverworldPhase| phase.compose_frame_staged(Default::default());
+    let unstaged =
+        |phase: &OverworldPhase| phase.compose_frame_staged(rendering::PaletteStage::default());
     assert_ne!(
         *phase.compose_frame(),
         *unstaged(&phase),
