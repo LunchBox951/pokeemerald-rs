@@ -338,9 +338,10 @@ pub fn is_speed_down_hit_effect(effect: MoveEffect) -> bool {
 /// Dispatch is by effect ID, never by the trampoline's symbolic
 /// `"MOVE_EFFECT_FLINCH"` string: [`MoveEffect::FAKE_OUT`] (certain, gated on
 /// the first turn) and [`MoveEffect::TWISTER`] (airborne rule) share it and
-/// stay unported. [`MoveEffect::FLINCH_MINIMIZE_HIT`] is modelled only for
-/// its non-Minimized path, since no Minimized volatile exists
-/// (`BattleScript_EffectStomp`, `data/battle_scripts_1.s:1898`-`:1901`).
+/// stay unported. [`MoveEffect::FLINCH_MINIMIZE_HIT`]'s doubled damage against
+/// a minimized target (`BattleScript_EffectStomp`,
+/// `data/battle_scripts_1.s:1898`-`:1901`) is applied by [`crate::hit`]; the
+/// flinch secondary itself is unchanged by it.
 #[must_use]
 pub fn is_flinch_hit_effect(effect: MoveEffect) -> bool {
     effect == MoveEffect::FLINCH_HIT || effect == MoveEffect::FLINCH_MINIMIZE_HIT

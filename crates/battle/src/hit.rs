@@ -766,6 +766,21 @@ pub(crate) fn resolve_hit_at_power(
     )
 }
 
+/// The calculated-damage multiplier `BattleScript_EffectStomp` hands to
+/// `Cmd_damagecalc`: two against a minimized target for the
+/// `EFFECT_FLINCH_MINIMIZE_HIT` moves, otherwise one
+/// (`data/battle_scripts_1.s:1898`-`:1901`). It scales the damage after the
+/// critical multiplier, not the base power. Accuracy is not affected.
+fn minimized_target_multiplier(
+    dex: &Dex,
+    move_id: MoveId,
+    defender: &BattlePokemon,
+) -> Result<u32, BattleError> {
+    let minimized_wrapper = dex.move_data(move_id)?.effect == MoveEffect::FLINCH_MINIMIZE_HIT
+        && defender.volatiles().minimized;
+    Ok(if minimized_wrapper { 2 } else { 1 })
+}
+
 fn resolve_admitted_hit(
     dex: &Dex,
     move_id: MoveId,
@@ -782,10 +797,13 @@ fn resolve_admitted_hit(
         });
     }
 
-    let outcome = damage_core_with_power(
+    let outcome = damage_core_scaled(
         dex,
         move_id,
-        power,
+        ScriptedDamage {
+            power,
+            multiplier: minimized_target_multiplier(dex, move_id, defender)?,
+        },
         attacker,
         defender,
         critical_hits_suppressed,

@@ -54,6 +54,11 @@ pub struct Volatiles {
     pub charge_timer: u8,
     /// Whether Defense Curl has been used.
     pub defense_curl: bool,
+    /// Whether Minimize has been used (`STATUS3_MINIMIZED`): a persistent
+    /// latch that survives turn cleanup and is cleared with the rest of the
+    /// battle scratch on switch or faint. Stomp, Needle Arm, Astonish and
+    /// Extrasensory double their calculated damage against it.
+    pub minimized: bool,
     /// The remaining action-gated ticks before confusion expires. Zero means
     /// inactive.
     pub confusion_turns: u8,
@@ -104,6 +109,13 @@ impl Volatiles {
     /// `STATUS2_DEFENSE_CURL`, with no already-set guard and no `Random()`.
     pub const fn set_defense_curl(&mut self) {
         self.defense_curl = true;
+    }
+
+    /// Latches Minimize's flag. `Cmd_setminimize`
+    /// (`src/battle_script_commands.c:9047`-`:9053`) ORs in `STATUS3_MINIMIZED`
+    /// only for an obeying action, with no already-set guard and no `Random()`.
+    pub const fn set_minimized(&mut self) {
+        self.minimized = true;
     }
 
     /// Latches Flash Fire's boost, reporting whether this activation was the
@@ -281,6 +293,7 @@ mod tests {
         assert!(!volatiles.charged_up());
         assert_eq!(volatiles.charge_timer, 0);
         assert!(!volatiles.defense_curl);
+        assert!(!volatiles.minimized);
         assert!(!volatiles.confused());
         assert_eq!(volatiles.confusion_turns, 0);
         assert!(!volatiles.flinched);
@@ -377,6 +390,15 @@ mod tests {
         assert!(volatiles.defense_curl);
         volatiles.set_defense_curl();
         assert!(volatiles.defense_curl);
+    }
+
+    #[test]
+    fn minimized_is_a_latch() {
+        let mut volatiles = Volatiles::default();
+        volatiles.set_minimized();
+        assert!(volatiles.minimized);
+        volatiles.set_minimized();
+        assert!(volatiles.minimized);
     }
 
     #[test]
