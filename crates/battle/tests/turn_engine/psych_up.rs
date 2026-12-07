@@ -292,9 +292,11 @@ fn two_all_neutral_battlers_still_succeed_and_spend_pp() {
 #[test]
 fn a_target_at_the_stage_limits_copies_without_a_cap_message() {
     let dex = Dex::new();
-    let mut target = StatStages::default();
-    target.attack = StatStage::MAX;
-    target.defense = StatStage::MIN;
+    let target = StatStages {
+        attack: StatStage::MAX,
+        defense: StatStage::MIN,
+        ..StatStages::default()
+    };
     let mut rng = rng_for(&[&C, &W]);
     let mut battle = start(
         user(&dex, StatStages::default()),
