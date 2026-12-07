@@ -628,3 +628,48 @@ fn a_level_on_another_filesystem_is_taken_back_when_one_descriptor_is_free() {
     assert!(on_shm.is_empty(), "left on /dev/shm: {on_shm:?}");
     assert_eq!(in_base, ["m"], "left in the base: {in_base:?}");
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_cross_device_take_back_runs_the_capture_hook_at_every_level() {
+    // As the cross-device test above: `more` is taken back through a
+    // quarantine on its own filesystem, `new` through the shared one. The
+    // caller's `in_quarantine` hook must see both stages at each level, not
+    // only at the shared quarantine's.
+    use super::take_back::CaptureStage::{BeforeCheck, Verified};
+    use std::os::unix::fs::MetadataExt as _;
+    let shm = std::path::Path::new("/dev/shm");
+    let dir = TempDir::new("cross-device-hook");
+    let Ok(shm_meta) = fs::metadata(shm) else {
+        panic!("this test needs /dev/shm");
+    };
+    assert_ne!(
+        shm_meta.dev(),
+        fs::metadata(&dir.path).unwrap().dev(),
+        "this test needs /dev/shm on another filesystem than the temp dir"
+    );
+    let other = shm.join(format!(
+        "pokeemerald-rs-cross-device-hook-{}",
+        std::process::id()
+    ));
+    fs::create_dir(&other).unwrap();
+    std::os::unix::fs::symlink(&other, dir.join("m")).unwrap();
+    let target = dir.join("new").join("..").join("m").join("more");
+    let created = super::create_directories(&target).unwrap();
+    assert!(other.join("more").is_dir(), "more was made on /dev/shm");
+
+    let mut stages = Vec::new();
+    super::take_back::undo_created_directories_with_capture_hooks(
+        &created,
+        &mut || {},
+        &mut |stage, _| stages.push(stage),
+    );
+
+    let on_shm = entry_names(&other);
+    let in_base = entry_names(&dir.path);
+    fs::remove_dir_all(&other).unwrap();
+    assert!(on_shm.is_empty(), "left on /dev/shm: {on_shm:?}");
+    assert_eq!(in_base, ["m"], "left in the base: {in_base:?}");
+    // `more` through its local quarantine, then `new` through the shared one.
+    assert_eq!(stages, [BeforeCheck, Verified, BeforeCheck, Verified]);
+}
