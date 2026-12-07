@@ -84,6 +84,9 @@ pub(super) const CRITICALHIT: u16 = 217;
 pub(super) const NOTVERYEFFECTIVE: u16 = 221;
 pub(super) const SUPEREFFECTIVE: u16 = 222;
 pub(super) const PKMNCHARGINGPOWER: u16 = 165;
+/// `STRINGID_PKMNCOPIEDSTATCHANGES`: the user copied the target's stat
+/// changes (`include/constants/battle_string_ids.h:156`).
+pub(super) const PKMNCOPIEDSTATCHANGES: u16 = 156;
 /// `STRINGID_PKMNSTATUSNORMAL`: the user's status returned to normal.
 pub(super) const PKMNSTATUSNORMAL: u16 = 167;
 pub(super) const POOF123: u16 = 219;

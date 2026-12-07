@@ -121,6 +121,9 @@ pub(super) fn requests(
     if let Some(requests) = direct_poison_results(narrator, event) {
         return Ok(requests);
     }
+    if let Some(requests) = psych_up_results(narrator, event) {
+        return Ok(requests);
+    }
     if let Some(requests) = status_results(narrator, event) {
         return Ok(requests);
     }
@@ -553,6 +556,20 @@ fn direct_poison_results(
         _ => return None,
     };
     Some(vec![request])
+}
+
+/// `BattleScript_EffectPsychUp`'s one message (`data/battle_scripts_1.s:1790`-
+/// `:1799`): `STRINGID_PKMNCOPIEDSTATCHANGES` names the user as attacker and
+/// the copied target as defender. The script prints no per-stat message and
+/// has no failure string, because `Cmd_copyfoestats` never fails.
+fn psych_up_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
+    let BattleEvent::CopiedStatChanges { by_player, .. } = *event else {
+        return None;
+    };
+    Some(vec![table(
+        id::PKMNCOPIEDSTATCHANGES,
+        narrator.context().user_vs_target(Side::user(by_player)),
+    )])
 }
 
 /// Flame Body's contact burn and its Synchronize reflection

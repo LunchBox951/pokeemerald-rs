@@ -519,6 +519,29 @@ fn yawn_names_the_user_the_target_and_the_battler_that_fell_asleep() {
     );
 }
 
+/// `BattleScript_EffectPsychUp` prints `STRINGID_PKMNCOPIEDSTATCHANGES` once
+/// (`data/battle_scripts_1.s:1797`), naming the user as attacker and the copied
+/// target as defender, and never a per-stat line.
+#[test]
+fn psych_up_prints_one_copied_stat_changes_line_naming_user_then_target() {
+    let copied = |by_player| BattleEvent::CopiedStatChanges {
+        by_player,
+        move_id: MoveId::PSYCH_UP,
+    };
+
+    for (by_player, expected) in [
+        (true, "TORCHIC copied\nWild RATTATA's stat changes!"),
+        (false, "Wild RATTATA copied\nTORCHIC's stat changes!"),
+    ] {
+        let mut narrator = narrator(BattleKind::Wild);
+        let requests = narrate(&mut narrator, &[copied(by_player)]);
+
+        assert_eq!(requests.len(), 1, "player={by_player}");
+        assert_eq!(requests[0].template, TemplateId::Table(156));
+        assert_eq!(lines(&requests), [expected], "player={by_player}");
+    }
+}
+
 /// `BattleScript_SpeedBoostActivates` names the holder as the scripting
 /// battler (`data/battle_scripts_1.s:3965`-`:3969`).
 #[test]

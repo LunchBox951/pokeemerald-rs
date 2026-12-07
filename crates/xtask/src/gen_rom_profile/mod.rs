@@ -35,6 +35,7 @@ mod field_messages;
 mod fonts;
 mod images;
 mod interface;
+mod intro_speeches;
 mod inventory;
 mod layouts;
 mod locate;
@@ -184,6 +185,7 @@ fn locate_profile(
         audio: audio::locate(ctx, lines)?,
         battle_messages: battle_messages::locate(ctx, lines)?,
         field_messages: field_messages::locate(ctx, lines)?,
+        intro_speeches: intro_speeches::locate(ctx, lines)?,
         trainer_defeat_speeches: trainer_defeat_speeches::locate(ctx, lines)?,
         sight_trainer_intro_speeches: sight_trainer_intro_speeches::locate(ctx, lines)?,
         trainer_class_names: trainer_class_names::locate(ctx, lines)?,
@@ -549,6 +551,8 @@ mod battle_anim_tests;
 mod battle_message_tests;
 #[cfg(test)]
 mod field_message_tests;
+#[cfg(test)]
+mod intro_speech_tests;
 #[cfg(test)]
 mod inventory_tests;
 #[cfg(test)]
