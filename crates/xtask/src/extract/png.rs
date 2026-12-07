@@ -61,6 +61,9 @@ pub enum PngError {
     /// A chunk type this decoder does not recognize has its critical bit
     /// set, so it may carry semantics required to interpret the image.
     UnknownCriticalChunk([u8; 4]),
+    /// A chunk type has a byte outside ASCII `A-Z`/`a-z`, which PNG 1.2 §3.3
+    /// forbids and libpng's `check_chunk_name` refuses.
+    InvalidChunkType([u8; 4]),
     /// The `PLTE` chunk is missing, empty, or contains a partial RGB entry.
     MissingOrBadPalette,
     /// The `PLTE` chunk exceeds PNG's 256-entry limit.
@@ -107,6 +110,11 @@ impl fmt::Display for PngError {
                 f,
                 "PNG has unrecognized critical chunk {}",
                 String::from_utf8_lossy(kind)
+            ),
+            Self::InvalidChunkType(kind) => write!(
+                f,
+                "PNG chunk type {} has a byte that is not an ASCII letter",
+                kind.escape_ascii()
             ),
             Self::MalformedChunkStructure(kind) => write!(
                 f,
@@ -249,9 +257,18 @@ fn read_chunks(mut rest: &[u8]) -> Result<Vec<Chunk<'_>>, PngError> {
     while !rest.is_empty() {
         let header = rest.get(..CHUNK_HEADER_SIZE).ok_or(PngError::Truncated)?;
         let data_len = read_u32(&header[..CHUNK_LENGTH_SIZE]) as usize;
-        let kind = header[CHUNK_LENGTH_SIZE..]
+        let kind: [u8; CHUNK_KIND_SIZE] = header[CHUNK_LENGTH_SIZE..]
             .try_into()
             .expect("chunk header contains a four-byte type");
+        // libpng validates the name as soon as it reads the chunk header
+        // (`png_read_chunk_header`, pngrutil.c:213-215), before the data and
+        // CRC, so a malformed name outranks a bad CRC or a truncated body.
+        // Only the letter rule is applied; a lowercase reserved third byte is
+        // left to the stage machine, as PNG 1.2 §3.3 tells decoders not to
+        // complain about it (libpng 1.6.51 refuses it, no upstream asset has one).
+        if !kind.iter().all(u8::is_ascii_alphabetic) {
+            return Err(PngError::InvalidChunkType(kind));
+        }
         let data_start = CHUNK_HEADER_SIZE;
         let data_end = data_start
             .checked_add(data_len)
@@ -1153,6 +1170,109 @@ pub(crate) mod tests {
 
         let err = decode_palette(&png).unwrap_err();
         assert_eq!(err, PngError::UnknownCriticalChunk(UNKNOWN_CRITICAL));
+    }
+
+    /// `png` with a CRC-valid empty chunk of `kind` inserted before `IEND`.
+    fn with_chunk_before_iend(mut png: Vec<u8>, kind: [u8; 4]) -> Vec<u8> {
+        let iend_size = chunk(super::IEND, &[]).len();
+        let insert_at = png.len() - iend_size;
+        png.splice(insert_at..insert_at, chunk(kind, &[]));
+        png
+    }
+
+    /// Chunk names libpng's `check_chunk_name` refuses
+    /// (`pngrutil.c:153-176`, called from `png_read_chunk_header`): one byte
+    /// outside A-Z/a-z, in each position.
+    const INVALID_CHUNK_TYPES: [[u8; 4]; 5] = [
+        *b"t1Xt",
+        *b"1abC",
+        *b"abC\0",
+        *b"ab C",
+        [b'a', b'b', b'C', 0xc9],
+    ];
+
+    #[test]
+    fn decode_rejects_a_chunk_type_with_a_non_letter_byte() {
+        for kind in INVALID_CHUNK_TYPES {
+            let png =
+                with_chunk_before_iend(tiny_indexed_png(super::EIGHT_BIT_DEPTH, 1, 1, &[0]), kind);
+            assert_eq!(decode(&png).unwrap_err(), PngError::InvalidChunkType(kind));
+        }
+    }
+
+    #[test]
+    fn decode_truncating_palette_rejects_a_chunk_type_with_a_non_letter_byte() {
+        for kind in INVALID_CHUNK_TYPES {
+            let png =
+                with_chunk_before_iend(tiny_indexed_png(super::EIGHT_BIT_DEPTH, 1, 1, &[0]), kind);
+            assert_eq!(
+                decode_truncating_palette(&png).unwrap_err(),
+                PngError::InvalidChunkType(kind)
+            );
+        }
+    }
+
+    #[test]
+    fn decode_palette_rejects_a_chunk_type_with_a_non_letter_byte() {
+        for kind in INVALID_CHUNK_TYPES {
+            let png = with_chunk_before_iend(indexed_png_with_palette(&[(1, 2, 3)]), kind);
+            assert_eq!(
+                decode_palette(&png).unwrap_err(),
+                PngError::InvalidChunkType(kind)
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_a_malformed_chunk_type_between_ihdr_and_plte() {
+        const INVALID_TYPE: [u8; 4] = *b"t1Xt";
+        let png = indexed_png_with_palette(&[(1, 2, 3)]);
+        let plte_at = png
+            .windows(4)
+            .position(|window| window == super::PLTE)
+            .unwrap()
+            - super::CHUNK_LENGTH_SIZE;
+        let mut spliced = png.clone();
+        spliced.splice(plte_at..plte_at, chunk(INVALID_TYPE, &[]));
+
+        let expected = PngError::InvalidChunkType(INVALID_TYPE);
+        assert_eq!(decode_palette(&spliced).unwrap_err(), expected);
+        assert_eq!(decode(&spliced).unwrap_err(), expected);
+    }
+
+    #[test]
+    fn a_malformed_chunk_type_is_refused_before_its_crc_is_checked() {
+        // libpng validates the name in png_read_chunk_header, before it reads
+        // the chunk data and CRC, so a bad name wins over a bad CRC.
+        const INVALID_TYPE: [u8; 4] = *b"t1Xt";
+        let mut png = with_chunk_before_iend(
+            tiny_indexed_png(super::EIGHT_BIT_DEPTH, 1, 1, &[0]),
+            INVALID_TYPE,
+        );
+        let iend_size = chunk(super::IEND, &[]).len();
+        let crc_at = png.len() - iend_size - super::CHUNK_CRC_SIZE;
+        png[crc_at] ^= 0xff;
+
+        assert_eq!(
+            decode(&png).unwrap_err(),
+            PngError::InvalidChunkType(INVALID_TYPE)
+        );
+    }
+
+    #[test]
+    fn accepts_unknown_ancillary_chunks_whose_types_are_all_letters() {
+        for kind in [*b"abCD", *b"tEXt", *b"zZzZ", *b"aaaa"] {
+            let png =
+                with_chunk_before_iend(tiny_indexed_png(super::EIGHT_BIT_DEPTH, 1, 1, &[0]), kind);
+            assert_eq!(decode(&png).unwrap().pixels, vec![0], "{kind:?}");
+            assert_eq!(
+                decode_truncating_palette(&png).unwrap().pixels,
+                vec![0],
+                "{kind:?}"
+            );
+        }
+        let png = with_chunk_before_iend(indexed_png_with_palette(&[(1, 2, 3)]), *b"abCD");
+        assert_eq!(decode_palette(&png).unwrap().len(), 1);
     }
 
     #[test]
