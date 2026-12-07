@@ -69,9 +69,11 @@ pub struct ResolvedCue {
 }
 
 impl ResolvedCue {
-    /// Pairs an already resolved song with the player it plays on.
+    /// Pairs an already resolved song with the player it plays on, keeping
+    /// only the tracks that player holds (`MPlayStart`, `m4a.c:643`).
     #[must_use]
     pub fn new(slot: SessionSlot, song: audio::Song) -> Self {
+        let song = song.with_track_limit(slot.track_capacity());
         Self { slot, song }
     }
 

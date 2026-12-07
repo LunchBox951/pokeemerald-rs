@@ -287,10 +287,7 @@ impl MusicSession {
     /// -`:1349`), not only after a stop or fade.
     #[must_use]
     pub fn is_se_playing(&self) -> bool {
-        let live = |slot| {
-            self.status(slot)
-                .is_some_and(PlayerStatus::has_track_status)
-        };
+        let live = |slot| self.status(slot).is_some_and(PlayerStatus::reads_track_bit);
         !(self.pause_bit(SessionSlot::Se1) && self.pause_bit(SessionSlot::Se2))
             && (live(SessionSlot::Se1) || live(SessionSlot::Se2))
     }
@@ -367,7 +364,8 @@ impl MusicSession {
     }
 
     fn track_running(&self, slot: SessionSlot) -> bool {
-        self.status(slot).is_some_and(PlayerStatus::is_running)
+        self.status(slot)
+            .is_some_and(PlayerStatus::reads_as_playing)
     }
 }
 

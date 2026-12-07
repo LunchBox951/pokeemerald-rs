@@ -353,6 +353,7 @@ fn slot_activity_distinguishes_vacant_playing_complete_and_stopped() {
 #[test]
 fn the_effect_queries_read_the_players_upstream_reads() {
     let (mut live, mut context) = session(held(20, 60, 400));
+    advance(&mut live, 1);
     assert!(live.is_bgm_playing());
     assert!(!live.is_se_playing() && !live.is_special_se_playing());
     assert!(!live.is_any_effect_playing());
@@ -390,6 +391,114 @@ fn a_finished_effect_player_counts_as_paused_for_is_se_playing() {
     assert_eq!(live.slot_activity(SessionSlot::Se1), SlotActivity::Complete);
     assert!(live.stop_slot(SessionSlot::Se2));
     assert!(!live.is_se_playing());
+}
+
+/// `MPlayStart` zeroes the status and each query reads it only (`m4a.c:629`,
+/// `sound.c:606`-`:631`), so a song reads as not playing until the next
+/// `MPlayMain`, while the session still treats it as the running song it is.
+#[test]
+fn the_queries_read_false_until_the_first_tick() {
+    let (mut live, mut context) = session(held(20, 60, 400));
+    // The session prefills its ring, so the first song has already ticked;
+    // each of these replaces a song that has not.
+    for slot in [SessionSlot::Bgm, SessionSlot::Se1, SessionSlot::Se3] {
+        assert_eq!(
+            live.start_cue(&mut context, cue(slot, held(6, 64, 400))),
+            StartOutcome::Started
+        );
+    }
+    assert_eq!(live.slot_activity(SessionSlot::Se1), SlotActivity::Playing);
+    assert_eq!(live.slot_activity(SessionSlot::Se3), SlotActivity::Playing);
+    assert!(live.is_any_effect_playing());
+    assert_eq!(
+        (
+            live.is_bgm_playing(),
+            live.is_se_playing(),
+            live.is_special_se_playing()
+        ),
+        (false, false, false)
+    );
+
+    advance(&mut live, 1);
+    assert_eq!(
+        (
+            live.is_bgm_playing(),
+            live.is_se_playing(),
+            live.is_special_se_playing()
+        ),
+        (true, true, true)
+    );
+}
+
+/// A tick the command budget splits is one upstream tick, so the song is
+/// already past `MPlayMain` and reads as playing.
+#[test]
+fn a_song_midway_through_a_yielded_first_tick_reads_as_playing() {
+    let (mut live, mut context) = session(held(20, 60, 400));
+    let mut track = vec![Event::Voice(0), Event::Volume(127)];
+    track.extend(std::iter::repeat_n(Event::Pan(0), 70_000));
+    track.push(Event::Fine);
+    let long = Song::new(vec![pcm(6)], vec![track], 150);
+    let _ = live.start_cue(&mut context, cue(SessionSlot::Se1, long));
+    assert!(!live.is_se_playing());
+    advance(&mut live, 1);
+    assert!(live.is_se_playing());
+}
+
+#[test]
+fn a_stopped_song_that_never_ticked_reads_as_not_playing() {
+    let (mut live, mut context) = session(held(20, 60, 400));
+    let _ = live.start_cue(&mut context, cue(SessionSlot::Se3, held(6, 64, 400)));
+    assert!(live.stop_slot(SessionSlot::Se3));
+    assert!(!live.is_special_se_playing());
+}
+
+/// A song with `tracks` tracks, of which only the last holds a note.
+fn last_track_holds(tracks: usize) -> Song {
+    let mut all = vec![vec![Event::Fine]; tracks - 1];
+    all.push(vec![
+        Event::Voice(0),
+        Event::Volume(127),
+        Event::Note {
+            key: 64,
+            velocity: 127,
+            gate: 0,
+        },
+        Event::Wait(96),
+        Event::Wait(96),
+        Event::Wait(96),
+        Event::Fine,
+    ]);
+    Song::new(vec![pcm(6)], all, 150)
+}
+
+/// `MPlayStart` keeps `i < trackCount` of the player's own tracks
+/// (`m4a.c:643`), whichever way the cue reached the session.
+#[test]
+fn a_direct_cue_keeps_only_the_tracks_its_player_holds() {
+    for (slot, capacity) in [
+        (SessionSlot::Se3, 1),
+        (SessionSlot::Se1, 3),
+        (SessionSlot::Se2, 9),
+        (SessionSlot::Bgm, 10),
+    ] {
+        for (extra, expected) in [(0, SlotActivity::Playing), (1, SlotActivity::Complete)] {
+            let (mut live, mut context) = session(held(20, 60, 400));
+            // The only note sits on the last track: it starts only if the
+            // player holds that track.
+            let song = last_track_holds(capacity + extra);
+            assert_eq!(
+                live.start_cue(&mut context, cue(slot, song)),
+                StartOutcome::Started
+            );
+            advance(&mut live, 3);
+            assert_eq!(
+                live.slot_activity(slot),
+                expected,
+                "{slot:?} with {extra} track(s) past its capacity"
+            );
+        }
+    }
 }
 
 #[test]
@@ -508,8 +617,13 @@ fn a_packed_effect_plays_on_its_assigned_player_and_reports_real_activity() {
         .expect("the effect resolves");
     assert_eq!(outcome, StartOutcome::Started);
     assert_eq!(live.slot_activity(SessionSlot::Se2), SlotActivity::Playing);
+    assert!(
+        !live.is_se_playing(),
+        "no MPlayMain has run since the start"
+    );
+    advance(&mut live, 1);
     assert!(live.is_se_playing());
-    advance(&mut live, 12);
+    advance(&mut live, 11);
     assert_eq!(live.slot_activity(SessionSlot::Se2), SlotActivity::Complete);
     assert!(!live.is_se_playing());
 }

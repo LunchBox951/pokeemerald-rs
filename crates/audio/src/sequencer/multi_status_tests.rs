@@ -181,6 +181,31 @@ fn a_started_song_is_pending_until_its_first_tick_begins() {
     );
 }
 
+/// `MPlayStart` zeroes the status word the queries read, while admission
+/// still protects the song (`m4a.c:629`, `:646`).
+#[test]
+fn a_pending_song_is_protected_but_reads_no_track_bit() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, held(60));
+    let status = group.player_status(FIRST).unwrap();
+    assert!(status.is_running() && !status.reads_track_bit() && !status.reads_as_playing());
+    frame(&mut group, None);
+    let status = group.player_status(FIRST).unwrap();
+    assert!(status.reads_track_bit() && status.reads_as_playing());
+    assert!(group.stop(FIRST));
+    let status = group.player_status(FIRST).unwrap();
+    assert!(status.reads_track_bit() && !status.reads_as_playing());
+}
+
+#[test]
+fn a_suspended_first_tick_reads_the_track_bit() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, yielding(60));
+    assert!(!group.player_status(FIRST).unwrap().reads_track_bit());
+    frame(&mut group, None);
+    assert!(group.player_status(FIRST).unwrap().reads_as_playing());
+}
+
 /// The mask upstream commits after a tick holds the tracks that existed when
 /// the tick began, so the `Fine` tick still reads as running.
 #[test]

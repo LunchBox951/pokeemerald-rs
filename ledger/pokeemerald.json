@@ -34437,7 +34437,7 @@
           "status": "stubbed"
         },
         "MPlayStart": {
-          "reason": "MPlayStart's admission test (m4a.c:622-628) reimplemented as MusicSession::admits over audio::MultiSequencer::player_status: a player whose gMPlayTable guard flag is set (SE1 and SE2, sound/music_player_table.inc:30-33; SessionSlot::priority_guarded) refuses a lower-priority song while its song has a pending first tick (MPT_FLG_START on track 0) or a running track status, and a stopped or finished song, or one of equal or lower priority, is replaced; BGM and SE3 are unguarded. The held priority is the song header's, kept across a stop as upstream's mplayInfo->priority is. The replacement stops the old song's tracks outright (audio::MultiSequencer::start, TrackStop m4a.c:640-657), keeps only the tracks the player holds (NUM_TRACKS_*, m4a.c:643; SessionSlot::track_capacity), carries a header reverb override into the shared level (m4a.c:661-662), and restarts tempo and the tick accumulator with the new Player. The committed track status lags one tick as upstream's (m4a_1.s:1179, :1341). Not modelled: the ident re-entrancy guard, tone-table pointers, and per-player MEMACC sharing (m4a.c:88).",
+          "reason": "MPlayStart's admission test (m4a.c:622-628) reimplemented as MusicSession::admits over audio::MultiSequencer::player_status: a player whose gMPlayTable guard flag is set (SE1 and SE2, sound/music_player_table.inc:30-33; SessionSlot::priority_guarded) refuses a lower-priority song while its song has a pending first tick (MPT_FLG_START on track 0) or a running track status, and a stopped or finished song, or one of equal or lower priority, is replaced; BGM and SE3 are unguarded. The held priority is the song header's, kept across a stop as upstream's mplayInfo->priority is. The replacement stops the old song's tracks outright (audio::MultiSequencer::start, TrackStop m4a.c:640-657), keeps only the tracks the player holds (NUM_TRACKS_*, m4a.c:643; SessionSlot::track_capacity, applied by ResolvedCue::new so a directly built cue is cut as a packed one is), carries a header reverb override into the shared level (m4a.c:661-662), and restarts tempo and the tick accumulator with the new Player. The committed track status lags one tick as upstream's (m4a_1.s:1179, :1341). Not modelled: the ident re-entrancy guard, tone-table pointers, and per-player MEMACC sharing (m4a.c:88).",
           "rust_target": "crates/pokeemerald-rs/src/music/session.rs",
           "spec": "S-3",
           "status": "stubbed"
@@ -36638,19 +36638,19 @@
     "src/sound.c": {
       "artifacts": {
         "IsBGMPlaying": {
-          "reason": "IsBGMPlaying (sound.c:615-622) reimplemented as MusicSession::is_bgm_playing: the background player is not paused and has track status. A song started but not yet ticked counts as having track status, where upstream's status reads zero until the next MPlayMain.",
+          "reason": "IsBGMPlaying (sound.c:615-622) reimplemented as MusicSession::is_bgm_playing: the background player is not paused and has track status. A song started but not yet ticked reads no track status, as MPlayStart zeroes it (m4a.c:629) until the next MPlayMain (PlayerStatus::reads_track_bit), though MPlayStart's admission test still protects that song.",
           "rust_target": "crates/pokeemerald-rs/src/music/session.rs",
           "spec": "S-3",
           "status": "rewritten"
         },
         "IsSEPlaying": {
-          "reason": "IsSEPlaying (sound.c:606-613) reimplemented as MusicSession::is_se_playing over SE1 and SE2 only: false when both have the pause bit, or when neither has track status, else true. The pause bit is set for a stopped or fully faded player, for a player that never held a song (MPlayOpen, m4a.c:586) and for one whose last tick found no live track (m4a_1.s:1345-1349); a stopped player keeps the track status it had, as m4aMPlayStop only ORs in the pause bit (m4a.c:668-688), and an ordinary fade's terminal step clears it (m4a.c:740). A song started but not yet ticked counts as having track status, where upstream's status reads zero until the next MPlayMain. SE3 is read by is_special_se_playing; is_any_effect_playing is a convenience, not an upstream function.",
+          "reason": "IsSEPlaying (sound.c:606-613) reimplemented as MusicSession::is_se_playing over SE1 and SE2 only: false when both have the pause bit, or when neither has track status, else true. The pause bit is set for a stopped or fully faded player, for a player that never held a song (MPlayOpen, m4a.c:586) and for one whose last tick found no live track (m4a_1.s:1345-1349); a stopped player keeps the track status it had, as m4aMPlayStop only ORs in the pause bit (m4a.c:668-688), and an ordinary fade's terminal step clears it (m4a.c:740). A song started but not yet ticked reads no track status, as MPlayStart zeroes it (m4a.c:629) until the next MPlayMain (PlayerStatus::reads_track_bit), though MPlayStart's admission test still protects that song. SE3 is read by is_special_se_playing; is_any_effect_playing is a convenience, not an upstream function.",
           "rust_target": "crates/pokeemerald-rs/src/music/session.rs",
           "spec": "S-3",
           "status": "rewritten"
         },
         "IsSpecialSEPlaying": {
-          "reason": "IsSpecialSEPlaying (sound.c:624-631) reimplemented as MusicSession::is_special_se_playing: SE3 is not paused and has track status. A song started but not yet ticked counts as having track status, where upstream's status reads zero until the next MPlayMain.",
+          "reason": "IsSpecialSEPlaying (sound.c:624-631) reimplemented as MusicSession::is_special_se_playing: SE3 is not paused and has track status. A song started but not yet ticked reads no track status, as MPlayStart zeroes it (m4a.c:629) until the next MPlayMain (PlayerStatus::reads_track_bit), though MPlayStart's admission test still protects that song.",
           "rust_target": "crates/pokeemerald-rs/src/music/session.rs",
           "spec": "S-3",
           "status": "rewritten"

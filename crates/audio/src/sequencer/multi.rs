@@ -93,6 +93,22 @@ impl PlayerStatus {
     pub fn is_running(self) -> bool {
         !self.paused && self.has_track_status()
     }
+
+    /// Whether the status word a query reads has its track bit: the song's
+    /// first tick has begun and the tick left tracks. `MPlayStart` zeroes the
+    /// word, so a song waiting for its first tick reads clear here, though
+    /// [`Self::has_track_status`] protects it from replacement.
+    #[must_use]
+    pub fn reads_track_bit(self) -> bool {
+        self.tick_suspended || self.tracks_live
+    }
+
+    /// Whether `IsBGMPlaying`'s test holds for this player: not paused and
+    /// [`Self::reads_track_bit`] (`sound.c:615`-`:631`).
+    #[must_use]
+    pub fn reads_as_playing(self) -> bool {
+        !self.paused && self.reads_track_bit()
+    }
 }
 
 /// Independent songs, one per [`TrackOwner`], rendered through one shared
