@@ -385,6 +385,13 @@ impl OverworldPhase {
     /// [`Self::step`]'s input, movement, and event pipeline for a frame no
     /// battle owns. See [`Self::step`] for the shape it follows.
     fn step_field_frame(&mut self, buttons: ButtonState) {
+        // An animated door's exit task holds the field controls
+        // (`super::door_arrival`), so it takes the frame ahead of every
+        // consumer of `buttons`.
+        if self.advance_door_arrival_frame() {
+            return;
+        }
+
         // A sight trainer's approach cutscene (S-5, issue #300,
         // `super::sight_trainer_approach`) owns every frame between the cone
         // check below and the battle above, and drives its own intro message
@@ -655,7 +662,7 @@ impl OverworldPhase {
     }
 
     /// Mirrors the player's logical tile into the retained save state.
-    fn sync_saved_position(&mut self) {
+    pub(super) fn sync_saved_position(&mut self) {
         let (x, y) = self.player.position();
         self.save1.pos = Coords16 {
             x: i16::try_from(x).unwrap_or(i16::MAX),

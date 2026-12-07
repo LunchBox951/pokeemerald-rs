@@ -93,6 +93,12 @@ impl super::OverworldScene {
         npc < player
     }
 
+    /// Whether a door is drawn open or closing over the map.
+    #[must_use]
+    pub(crate) fn door_drawn_for_test(&self) -> bool {
+        self.door_frame().is_some()
+    }
+
     /// The palette bank `graphics_id` is bound to.
     #[must_use]
     pub(crate) fn npc_palette_bank_for_test(&self, graphics_id: &str) -> u8 {
@@ -1177,4 +1183,50 @@ impl Drop for BirchsLabPack {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.path);
     }
+}
+
+/// A pack whose door table gives each of `metatiles` a one-tile door drawn
+/// from one invented 16x96 sheet of three frames; no map data. An empty list
+/// is a valid, empty table.
+pub(crate) fn synthetic_door_pack(metatiles: &[u16]) -> AssetPack {
+    let records = metatiles
+        .iter()
+        .map(|metatile| assets::DoorAnimationRecord {
+            metatile: *metatile,
+            sound: assets::DoorSound::Normal,
+            size: assets::DoorSize::OneTile,
+            palette_slots: [0; assets::DOOR_PALETTE_SLOTS],
+            sheet: "door".to_owned(),
+        })
+        .collect();
+    let sheet_pixels = (0..96usize)
+        .flat_map(|y| (0..16).map(move |_| u8::try_from(1 + y / 32).expect("three frames")))
+        .collect();
+    let path = std::env::temp_dir().join(format!(
+        "pokeemerald-rs-door-arrival-test-{}-{:?}.pack",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    write_scratch_exclusive(
+        &path,
+        write_synthetic_pack(vec![
+            Entry {
+                id: "door-animation/table".to_owned(),
+                kind_tag: RAW_KIND_TAG,
+                meta: vec![],
+                payload: assets::DoorAnimationTable::new(records)
+                    .expect("the invented table is valid")
+                    .encode(),
+            },
+            Entry {
+                id: "door-animation/image/door".to_owned(),
+                kind_tag: IMAGE_KIND_TAG,
+                meta: image_meta(16, 96, 4),
+                payload: sheet_pixels,
+            },
+        ]),
+    );
+    let pack = AssetPack::load(&path).expect("the door pack loads");
+    let _ = std::fs::remove_file(path);
+    pack
 }

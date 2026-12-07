@@ -33584,6 +33584,36 @@
           "rust_target": "crates/engine/src/overworld/warp.rs",
           "spec": "S-5",
           "status": "stubbed"
+        },
+        "FieldCB_DefaultWarpExit": {
+          "reason": "Partly modelled (field_screen_effect.c:273-279). OverworldPhase::warp_to begins the arrival's fade in and Task_ExitDoor on a door tile, with the field controls held by the task. Not modelled: Overworld_PlaySpecialMapMusic, the fade's colour (WarpFadeInScreen picks black or white by map-type pair; the port always fades from black), the weather's own fade, and the other warp callbacks (FieldCB_WarpExitFadeFromWhite, FieldCB_WarpExitFadeFromBlack, FieldCB_MossdeepGymWarpExit, FieldCB_SpinEnterWarp).",
+          "rust_target": "crates/pokeemerald-rs/src/flow/overworld_phase/connections.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
+        "SetPlayerVisibility": {
+          "reason": "Rewritten (field_screen_effect.c:114-117). OverworldScene::set_player_hidden leaves the player's sprite out of every live sprite listing; the camera, objects and door keep drawing. The door exit hides the player on its first state and shows it for the step.",
+          "rust_target": "crates/pokeemerald-rs/src/overworld/door.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "SetUpWarpExitTask": {
+          "reason": "Partly modelled (field_screen_effect.c:256-271). OverworldPhase::warp_to selects Task_ExitDoor (door_arrival::DoorArrival) when the destination tile is a door by MetatileBehavior_IsDoor, which is MB_ANIMATED_DOOR and MB_PETALBURG_GYM_DOOR. Not modelled: Task_ExitNonAnimDoor and Task_ExitNonDoor, so an arrival on a non-animated door or any other tile, an escalator's included, starts no task and is not frozen or locked.",
+          "rust_target": "crates/pokeemerald-rs/src/flow/overworld_phase/connections.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
+        "Task_ExitDoor": {
+          "reason": "Partly modelled (field_screen_effect.c:317-364). door_arrival::DoorArrival runs the five states on their upstream frames: hide the player, freeze the object events and draw the door open (FieldSetDoorOpened); wait for the fade; show the player and hold one normal step south; start FieldAnimateDoorClose once the player stands still; unfreeze when the close task is gone; unlock on the following state. Field input is ignored throughout. The waits derive from the fade, task-priority and movement timing in the module docs. Not modelled: the held step takes the keypad's collision test, where upstream's held movement takes none, so a blocked south tile stops the walk here; and the fade wait is the normal weather fade only (see WaitForWeatherFadeIn).",
+          "rust_target": "crates/pokeemerald-rs/src/flow/overworld_phase/door_arrival.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
+        "WaitForWeatherFadeIn": {
+          "reason": "Partly modelled (field_screen_effect.c:476-482). The door exit reports the fade done 24 frames after the warp's own: the normal palette fade's 22 updates, then the weather task seeing the palette finished a frame later and the exit task a frame after that. Not modelled: weather that runs its own fade (rain, snow, shade, drought, horizontal fog; field_weather.c:373-409), which waits a different count; every bundled arrival is on Sunny weather.",
+          "rust_target": "crates/pokeemerald-rs/src/flow/overworld_phase/door_arrival.rs",
+          "spec": "S-5",
+          "status": "stubbed"
         }
       },
       "category": "code.source",

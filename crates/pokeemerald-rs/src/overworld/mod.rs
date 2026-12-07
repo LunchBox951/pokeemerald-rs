@@ -75,6 +75,8 @@ pub use engine::event_data::EventData;
 pub use engine::overworld::Direction;
 /// Holds the player position and movement state used to compose a frame.
 pub use engine::overworld::PlayerState;
+/// Frames a turn in place takes before the player can step.
+pub use engine::overworld::TURN_IN_PLACE_FRAMES;
 /// Frames a normal on-foot step takes to cross one tile.
 pub use engine::overworld::WALK_FRAMES_PER_TILE;
 

@@ -503,6 +503,41 @@ pub(super) fn approaching_littleroot_lab_door_phase() -> OverworldPhase {
     )
 }
 
+/// [`littleroot_lab_door_scene`] with the player standing on the door, as an
+/// arrival leaves them, the exit task begun and no object event live. The door
+/// metatile is the fixture's first special one, `1`, which the pack's door
+/// table names for each of `door_metatiles`. Needs no pack.
+pub(super) fn animated_door_arrival_phase(door_metatiles: &[u16]) -> OverworldPhase {
+    let mut phase = OverworldPhase::for_test(
+        littleroot_lab_door_scene(),
+        LITTLEROOT,
+        PlayerState::new(
+            (
+                i32::from(LITTLEROOT_LAB_EVENT_TILE.0),
+                i32::from(LITTLEROOT_LAB_EVENT_TILE.1),
+            ),
+            FIXTURE_FLOOR_ELEVATION,
+            Direction::South,
+        ),
+        None,
+    );
+    phase
+        .connection_pack
+        .set(crate::overworld::test_support::synthetic_door_pack(
+            door_metatiles,
+        ))
+        .expect("the phase has loaded no pack");
+    phase.object_events =
+        engine::overworld::object_event::ObjectEventCollection::from_templates(&[]);
+    phase.door_arrival =
+        super::door_arrival::DoorArrival::begin(&phase.scene, phase.player.position());
+    assert!(
+        phase.door_arrival.is_some(),
+        "fixture precondition: the lab door tile is an animated door"
+    );
+    phase
+}
+
 const LITTLEROOT_HOUSE_WARP_INDEX: usize = 1;
 const LITTLEROOT_MOM_OBJECT_INDEX: usize = 3;
 const LITTLEROOT_HOUSE_EVENT_TILE: (i16, i16) = (5, 8);

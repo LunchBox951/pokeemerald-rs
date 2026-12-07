@@ -1,7 +1,7 @@
 use std::sync::OnceLock;
 
 use pokeemerald_rs::main_menu::MainMenuItem;
-use pokeemerald_rs::overworld::WALK_FRAMES_PER_TILE;
+use pokeemerald_rs::overworld::{TURN_IN_PLACE_FRAMES, WALK_FRAMES_PER_TILE};
 use pokeemerald_rs::{AppButtons, AppState};
 
 use super::{expand_segments, ScenarioFrame, Segment, FADE_WAIT_FRAMES, TITLE_INIT_FRAMES};
@@ -25,7 +25,21 @@ const B_CONFIRM_RUN_INDICES: &[usize] = &[
 const STEP_OFF_BEDROOM_STAIR_WARP_TILES: usize = 1;
 const REENTER_BEDROOM_STAIR_WARP_TILES: usize = 1;
 const HOUSE_HALL_TO_FRONT_DOOR_TILES: usize = 6;
-const CLEAR_TOWN_DOOR_LANDING_TILES: usize = 1;
+/// The frames the front door's exit task ignores input for, counted from the
+/// frame after the doormat warp's own (`F1` to `F61` of
+/// `pokeemerald_rs`'s `door_arrival` timeline): the fade's 22
+/// updates and the two frames the weather task and the exit task take to
+/// report it done (`F1`-`F23`), the sixteen frames of the held step south
+/// (`F24`-`F39`), the door close's twenty updates, which the exit task starts
+/// a frame after the step ends (`F40`-`F59`), and the frames its unfreeze and
+/// its unlock each take (`F60`, `F61`). The step replaces the tile the script
+/// used to walk off the door by hand.
+const DOOR_EXIT_FRAMES: usize = (22 + 1) + WALK_FRAMES_PER_TILE as usize + 20 + 1 + 1;
+/// The turn east the first direction pressed after the exit takes: the exit's
+/// step is held movement, which leaves the player at rest, so a direction
+/// other than the facing turns in place before it steps
+/// (`field_player_avatar.c:353-379,587-595`).
+const TURN_EAST_FRAMES: usize = TURN_IN_PLACE_FRAMES as usize;
 const TOWN_EAST_TO_ROUTE_COLUMN_TILES: usize = 6;
 const TOWN_NORTH_TO_ROUTE_EDGE_TILES: usize = 9;
 const CROSS_ROUTE_EDGE_TO_RESCUE_TRIGGER_TILES: usize = 1;
@@ -53,10 +67,14 @@ const FIRST_BATTLE_TEXT_PERIOD_FRAMES: usize = 16;
 /// `Random()` stream, which the walk's object events advance, so this count is
 /// measured against that stream and moves with it.
 ///
-/// Nine object-event draws precede the trigger landing on script frame 4498:
+/// Nine object-event draws precede the trigger landing on script frame 4551:
 /// eight from Littleroot Town's two wanderers and one from the Birch's bag on
-/// Route 101. The battle slot first empties on frame 5319, so
-/// `5319 - 4498 - 1 = 820`.
+/// Route 101. The door's exit holds the town's object events frozen until
+/// its sixtieth frame (`DOOR_EXIT_FRAMES`), which moves *when* each wanderer
+/// draws and which of the two takes each draw, not how many precede the
+/// landing: the fight's seed, and so its length, is the one it had before
+/// the exit was modelled. The battle slot first empties on frame 5372, so
+/// `5372 - 4551 - 1 = 820`.
 const FIRST_BATTLE_TEXT_FRAMES: usize = 820;
 const FIRST_BATTLE_CONCLUDING_FRAMES: usize = 1;
 const FINAL_RELEASE_FRAMES: usize = 1;
@@ -140,11 +158,8 @@ const SEGMENTS: &[ScenarioBlock] = &[
     // which reads `input->heldDirection` on that same landing frame -- so the
     // direction stays held rather than released here.
     held(AppButtons::DOWN, STEP_LANDING_FRAMES, AppState::Overworld),
-    walk(
-        AppButtons::DOWN,
-        CLEAR_TOWN_DOOR_LANDING_TILES,
-        AppState::Overworld,
-    ),
+    held(AppButtons::NONE, DOOR_EXIT_FRAMES, AppState::Overworld),
+    held(AppButtons::RIGHT, TURN_EAST_FRAMES, AppState::Overworld),
     walk(
         AppButtons::RIGHT,
         TOWN_EAST_TO_ROUTE_COLUMN_TILES,
@@ -264,7 +279,21 @@ mod tests {
     /// and the title's own before the first press (I-2, issue #2799).
     const EXPECTED_TITLE_AND_MENU_FRAMES: usize =
         super::TITLE_INIT_FRAMES + 2 * (2 + super::FADE_WAIT_FRAMES) + super::MENU_SETUP_FRAMES;
-    const EXPECTED_ROUTE_WALK_TILES: usize = 25;
+    /// The manual tiles: the bedroom stair's two, the hall's six, the town's
+    /// six east and nine north, and the route crossing's one. The tile below
+    /// the front door is no longer walked by the script: the door's exit task
+    /// walks it ([`EXPECTED_DOOR_EXIT_FRAMES`]), where the route used to count
+    /// it as a 25th.
+    const EXPECTED_ROUTE_WALK_TILES: usize = 2 + 6 + 6 + 9 + 1;
+    /// Frames `F1` to `F61` of the front door's exit, written here as its
+    /// upstream tasks rather than as `super::DOOR_EXIT_FRAMES` writes them:
+    /// `F1` to `F23` for the fade-in and its two reporting frames, `F24` to
+    /// `F59` for the held step and the door close, and `F60` and `F61` for
+    /// state 3 and state 4 of `Task_ExitDoor`.
+    const EXPECTED_DOOR_EXIT_FRAMES: usize = 23 + 36 + 2;
+    /// The turn east that follows the exit, `TURN_IN_PLACE_FRAMES` of the
+    /// engine's player.
+    const EXPECTED_DOOR_EXIT_TURN_FRAMES: usize = 8;
     /// The three completed-step landings the route runs a field event on
     /// rather than a step, each costing the script a frame of its own
     /// (`super::STEP_LANDING_FRAMES`): the bedroom stair warp, the front
@@ -284,6 +313,8 @@ mod tests {
         let expected_total = EXPECTED_TITLE_AND_MENU_FRAMES
             + pokeemerald_rs::intro::TRAVERSAL_FRAMES
             + WALK_FRAMES_PER_TILE as usize * EXPECTED_ROUTE_WALK_TILES
+            + EXPECTED_DOOR_EXIT_FRAMES
+            + EXPECTED_DOOR_EXIT_TURN_FRAMES
             + EXPECTED_STEP_LANDING_FRAMES
             + EXPECTED_FRAMES_AFTER_TRIGGER_LANDING
             + EXPECTED_BATTLE_CONCLUSION_FRAMES

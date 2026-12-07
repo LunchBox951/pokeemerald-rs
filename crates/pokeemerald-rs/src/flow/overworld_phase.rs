@@ -48,6 +48,7 @@ mod animated_door;
 mod battle_start_stats;
 mod birth_island_rock;
 mod connections;
+mod door_arrival;
 mod escalator_arrival;
 mod field_friendship;
 mod field_poison;
@@ -216,6 +217,9 @@ pub(crate) struct OverworldPhase {
     /// consumed: that landing is held movement, not a took-step
     /// ([`escalator_arrival`]).
     escalator_walk_off_landing: Option<TilePos>,
+    /// The exit task of an arrival on an animated door, until it ends
+    /// ([`door_arrival`]); it owns every frame it runs on.
+    door_arrival: Option<door_arrival::DoorArrival>,
     /// Active NPC dialog. While `Some`, [`OverworldPhase::step`] routes
     /// input to it instead of movement, and
     /// [`OverworldPhase::compose_frame`] draws it over the frame.
@@ -745,6 +749,7 @@ impl OverworldPhase {
             pending_turn: None,
             escalator_arrival_walk: None,
             escalator_walk_off_landing: None,
+            door_arrival: None,
             dialog: None,
             tick: 0,
             connection_pack: OnceCell::new(),
@@ -929,6 +934,7 @@ impl OverworldPhase {
             pending_turn: None,
             escalator_arrival_walk: None,
             escalator_walk_off_landing: None,
+            door_arrival: None,
             dialog,
             tick: 0,
             connection_pack: OnceCell::new(),
@@ -1196,6 +1202,8 @@ mod cute_charm_slot_zero_tests;
 mod decoration_tests;
 #[cfg(test)]
 mod dialog_pacing_tests;
+#[cfg(test)]
+mod door_arrival_tests;
 #[cfg(test)]
 mod door_sequencing_tests;
 /// Continue's active-battler selection ([`party::select_active_battler`])
