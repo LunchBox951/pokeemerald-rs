@@ -1089,7 +1089,7 @@ const ZUBAT: u16 = 41;
 const FLINCH_MOVES: [MoveId; 3] = [MoveId::HEADBUTT, MoveId::BITE, MoveId::ASTONISH];
 
 #[test]
-fn only_the_two_non_minimized_flinch_wrappers_are_the_modelled_flinch_trampolines() {
+fn only_the_two_flinch_wrappers_are_the_modelled_flinch_trampolines() {
     let dex = Dex::new();
     for move_id in FLINCH_MOVES {
         assert!(

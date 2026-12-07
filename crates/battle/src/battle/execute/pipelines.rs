@@ -10,6 +10,7 @@ use crate::error::BattleError;
 use crate::fixed_damage::resolve_fixed_damage_move;
 use crate::flag_move::{resolve_flag_move, FlagMoveOutcome};
 use crate::hit::{damage_before_roll, HitOutcome};
+use crate::minimize::{resolve_minimize_move, MinimizeOutcome};
 use crate::multi_hit::{resolve_multi_hit, spend_multi_hit_effect_chance_draw, MultiHitAdmission};
 use crate::stat_change::set_stage;
 
@@ -407,6 +408,51 @@ impl Battle {
         attacker.volatiles_mut().set_defense_curl();
 
         let DefenseCurlOutcome {
+            change,
+            new_stage,
+            capped,
+        } = outcome;
+        let by_player = attacker_is_player;
+        events.push(if capped {
+            BattleEvent::StatWontGoHigher {
+                by_player,
+                move_id,
+                stat: change.stat,
+            }
+        } else {
+            set_stage(attacker, change.stat, new_stage);
+            BattleEvent::StatRose {
+                by_player,
+                move_id,
+                stat: change.stat,
+                new_stage,
+                magnitude: change.magnitude.get(),
+            }
+        });
+        Ok(())
+    }
+
+    /// Sets the minimized flag before applying its Evasion-stage outcome. The
+    /// action gate has already passed, which is `Cmd_setminimize`'s obedience
+    /// condition (`src/battle_script_commands.c:9047`-`:9053`).
+    pub(in crate::battle) fn execute_minimize_move(
+        &mut self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        events: &mut Vec<BattleEvent>,
+    ) -> Result<(), BattleError> {
+        let outcome = {
+            let attacker = self.battlers(attacker_is_player).0;
+            resolve_minimize_move(&self.dex, move_id, attacker)?
+        };
+        let attacker = if attacker_is_player {
+            &mut self.player
+        } else {
+            &mut self.enemy
+        };
+        attacker.volatiles_mut().set_minimized();
+
+        let MinimizeOutcome {
             change,
             new_stage,
             capped,

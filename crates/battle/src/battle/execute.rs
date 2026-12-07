@@ -19,6 +19,7 @@ use crate::flag_move::is_flag_move_effect;
 use crate::flail::is_flail_effect;
 use crate::hit::{resolve_hit, HitOutcome, HitResolution};
 use crate::leech_seed::{is_leech_seed_effect, resolve_leech_seed_move, LeechSeedOutcome};
+use crate::minimize::is_minimize_effect;
 use crate::multi_hit::is_multi_hit_effect;
 use crate::paralyze::{
     is_paralyze_effect, resolve_paralyze_move, resolve_synchronize_reflection, ParalyzeOutcome,
@@ -101,6 +102,7 @@ pub(super) enum MovePipeline {
     MultiHit,
     Flag,
     DefenseCurl,
+    Minimize,
     Paralyze,
     Confuse,
     LeechSeed,
@@ -152,6 +154,8 @@ impl MovePipeline {
             (Self::Flag, crate::flag_move::ensure_resolvable)
         } else if is_defense_curl_effect(effect) {
             (Self::DefenseCurl, crate::defense_curl::ensure_resolvable)
+        } else if is_minimize_effect(effect) {
+            (Self::Minimize, crate::minimize::ensure_resolvable)
         } else if is_paralyze_effect(effect) {
             (Self::Paralyze, crate::paralyze::ensure_resolvable)
         } else if is_confuse_effect(effect) {
@@ -507,6 +511,9 @@ impl Battle {
             MovePipeline::Flag => self.execute_flag_move(attacker_is_player, move_id, events),
             MovePipeline::DefenseCurl => {
                 self.execute_defense_curl_move(attacker_is_player, move_id, events)
+            }
+            MovePipeline::Minimize => {
+                self.execute_minimize_move(attacker_is_player, move_id, events)
             }
             MovePipeline::Paralyze => {
                 self.execute_paralyze_move(attacker_is_player, move_id, rng, events)
@@ -1453,6 +1460,7 @@ mod pipeline_agreement_tests {
         (&[29, 44], MovePipeline::MultiHit),
         (&[47, 85, 174], MovePipeline::Flag),
         (&[156], MovePipeline::DefenseCurl),
+        (&[108], MovePipeline::Minimize),
         (&[67], MovePipeline::Paralyze),
         (&[49], MovePipeline::Confuse),
         (&[84], MovePipeline::LeechSeed),
@@ -1496,6 +1504,7 @@ mod pipeline_agreement_tests {
                     || crate::multi_hit::ensure_resolvable(dex, move_id).is_ok()
                     || crate::flag_move::ensure_resolvable(dex, move_id).is_ok()
                     || crate::defense_curl::ensure_resolvable(dex, move_id).is_ok()
+                    || crate::minimize::ensure_resolvable(dex, move_id).is_ok()
                     || crate::paralyze::ensure_resolvable(dex, move_id).is_ok()
                     || crate::confuse::ensure_resolvable(dex, move_id).is_ok()
                     || crate::leech_seed::ensure_resolvable(dex, move_id).is_ok()

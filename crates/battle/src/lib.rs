@@ -39,6 +39,7 @@
 //! | [`multi_hit`] | `BattleScript_EffectMultiHit` / `_EffectDoubleHit` ([`multi_hit::is_multi_hit_effect`]) |
 //! | [`flag_move`] | `_Splash` / `_FocusEnergy` / `_Charge` ([`flag_move::is_flag_move_effect`]) |
 //! | [`defense_curl`] | `_EffectDefenseCurl` ([`defense_curl::is_defense_curl_effect`]) |
+//! | [`minimize`] | `_EffectMinimize` ([`minimize::is_minimize_effect`]) |
 //! | [`paralyze`] | `BattleScript_EffectParalyze` ([`paralyze::is_paralyze_effect`]) |
 //! | [`confuse`] | `BattleScript_EffectConfuse` ([`confuse::is_confuse_effect`]) |
 //! | [`leech_seed`] | `BattleScript_EffectLeechSeed` ([`leech_seed::is_leech_seed_effect`]) |
@@ -275,7 +276,7 @@
 //! [`secondary::EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
 //! [`secondary::EFFECT_DEFENSE_DOWN_HIT`],
 //! [`secondary::EFFECT_DEFENSE_UP_HIT`] and [`secondary::EFFECT_THAW_HIT`],
-//! the two non-Minimized flinch wrappers
+//! the two flinch wrappers
 //! ([`secondary::is_flinch_hit_effect`]), `EFFECT_POISON_TAIL` (resolved with
 //! [`secondary::EFFECT_POISON_HIT`] by [`secondary::is_poison_hit_effect`])
 //! and `EFFECT_RECOIL` ([`secondary::is_recoil_effect`]) are the thirteen
@@ -309,6 +310,7 @@ pub mod flail;
 pub mod gender;
 pub mod hit;
 pub mod leech_seed;
+pub mod minimize;
 mod move_gate;
 pub mod multi_hit;
 pub mod nature;
@@ -361,6 +363,7 @@ pub use leech_seed::{
     is_leech_seed_effect, leech_seed_residual_damage, resolve_leech_seed_move, LeechSeedOutcome,
     EFFECT_LEECH_SEED,
 };
+pub use minimize::{is_minimize_effect, resolve_minimize_move, MinimizeOutcome, EFFECT_MINIMIZE};
 pub use multi_hit::{is_multi_hit_effect, roll_hit_count, MAX_HITS, MIN_HITS};
 pub use nature::{Nature, Stat};
 pub use obedience::{LoafMessage, PlayerObedience};

@@ -370,6 +370,7 @@ fn a_switch_resets_the_outgoing_battlers_scratch_and_history_only() {
     battle.enemy.volatiles_mut().set_focus_energy();
     battle.enemy.volatiles_mut().set_charge();
     battle.enemy.volatiles_mut().set_defense_curl();
+    battle.enemy.volatiles_mut().set_minimized();
     battle.enemy.volatiles_mut().set_confusion(3);
     battle.enemy.volatiles_mut().activate_flash_fire();
     battle.enemy.volatiles_mut().set_yawn();
