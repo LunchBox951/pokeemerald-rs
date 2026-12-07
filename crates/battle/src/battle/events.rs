@@ -395,6 +395,17 @@ pub enum BattleEvent {
         /// The move that cured the status.
         move_id: MoveId,
     },
+    /// Psych Up copied the target's stat stages onto its user
+    /// (`STRINGID_PKMNCOPIEDSTATCHANGES`, `BattleScript_EffectPsychUp`,
+    /// `data/battle_scripts_1.s:1790`-`:1799`; `Cmd_copyfoestats`,
+    /// `src/battle_script_commands.c:8809`-`:8819`). One event covers all
+    /// seven stats; the move never fails and prints no per-stat message.
+    CopiedStatChanges {
+        /// Whether the player used the move; the user is the one that copied.
+        by_player: bool,
+        /// The move that copied the stages.
+        move_id: MoveId,
+    },
     /// The target's Insomnia or Vital Spirit made Yawn ineffective
     /// (`STRINGID_PKMNSXMADEITINEFFECTIVE`,
     /// `BattleScript_PrintBankAbilityMadeIneffective`,

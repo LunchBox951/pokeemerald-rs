@@ -236,6 +236,12 @@
           "spec": "S-6",
           "status": "stubbed"
         },
+        "BattleScript_EffectPsychUp": {
+          "reason": "data/battle_scripts_1.s:1790-1799. Runs the stat-stage copy after shared action cancellation, announcement and PP spending (two PP against a Pressure target, since the move targets a selected battler), with no accuracy check, no failure path and no randomness: the failure pointer handed to copyfoestats is never read, so equal stages and two neutral battlers still succeed. Reports one CopiedStatChanges event, which the narration crate maps to message id 156 naming the user then the target, with no per-stat messages. Missing presentation: the move animation, the message waits, and any AI scoring of the move. Protect (which flags the target as missed without stopping this script), Snatch redirection and Magic Coat (Psych Up is not Magic Coat-affected) are outside the battle model.",
+          "rust_target": "crates/battle/src/battle/execute/psych_up.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
         "BattleScript_EffectPsywave": {
           "reason": "data/battle_scripts_1.s:1206-:1215, structurally identical to its sibling BattleScript_EffectLevelDamage (:1195-:1204, ledger data/battle_scripts_1.s#BattleScript_EffectSonicboom) with psywavedamageeffect in place of dmgtolevel. Reproduced in fixed_damage::resolve_fixed_damage_move: accuracycheck, typecalc read for its immunity verdict only (the bicbyte at :1212 discards the super/not-very-effective bits, so a resisted matchup still takes the figure while a no-effect row still nullifies it), the sampled figure (ledger src/battle_script_commands.c#Cmd_psywavedamageeffect), adjustsetdamage reduced to its roll-free, no-clamp path (ledger src/battle_script_commands.c#Cmd_adjustsetdamage), and the goto into BattleScript_HitFromAtkAnimation at :1215, which still reaches seteffectwithchance. The modelled path spends three draws for a landed move with no rejected sample (accuracy, the sample, the trailing effect-chance draw), plus one per rejected sample, and no critcalc or damage roll; a miss spends only the accuracy draw. NOT modelled: the animation/string instructions, and adjustsetdamage's survival branches (battle_script_commands.c:5865-:5895). Upstream would spend one further Random() % 100 there, after the sample draws and before the trailing effect-chance draw, whenever the target holds a Focus Band (the Focus Band hold-effect roll at :5878, evaluated as the second operand of the holdEffect test, so a target without one spends nothing); this crate models no held-item effects, so that draw is never made. The clamp that leaves the target at 1 HP (:5883-:5895) is likewise absent: upstream applies it to a target without a Substitute whose HP the damage would reach or pass, when the target endured or hung on via Focus Band (or the move is False Swipe, which is not Psywave's effect), and Endure is not modelled.",
           "rust_target": "crates/battle/src/fixed_damage.rs",
@@ -30167,6 +30173,12 @@
           "rust_target": "crates/battle/src/battle/execute.rs",
           "spec": "S-6",
           "status": "stubbed"
+        },
+        "Cmd_copyfoestats": {
+          "reason": "src/battle_script_commands.c:8809-8819. Overwrites all seven of the user's stat stages with the target's, unconditionally; the target is unchanged and the command reads no status, volatile, HP, ability or type, and consumes no randomness. The unused failure jump it carries is not modelled because it is never taken.",
+          "rust_target": "crates/battle/src/battle/execute/psych_up.rs",
+          "spec": "S-6",
+          "status": "rewritten"
         },
         "Cmd_critcalc": {
           "reason": "battle_script_commands.c:1253-:1286. Modelled (critical::crit_stage, critical::crit_roll): the sCriticalHitChance table, the four high-crit move-effect terms, the clamp to the table's last index, and -- since issue #321 gave the engine Focus Energy -- the 2 * ((status2 & STATUS2_FOCUS_ENERGY) != 0) term at :1267, reading crate::volatile::Volatiles::focus_energy. Of the three suppressors that short-circuit the crit Random() away in the :1279-:1283 && chain, two are modelled end to end: BATTLE_TYPE_FIRST_BATTLE (:1281) since issue #187 -- hit::damage_before_roll takes a suppress_crit flag that skips crit_roll and its draw entirely, threaded from Battle's first_battle flag -- and Battle Armor/Shell Armor on the target (:1279) since issue #391, read straight off the defender by crate::ability::suppresses_critical_hits and folded into the same short-circuit ahead of crit_roll, so the draw is skipped rather than made and discarded. NOT modelled: STATUS3_CANT_SCORE_A_CRIT (:1280), BATTLE_TYPE_WALLY_TUTORIAL (the other half of :1281), and the three held-item stage terms Scope Lens / Lucky Punch / Stick (:1272-:1274; held-item effects are not modelled anywhere in this crate). None of those draws.",

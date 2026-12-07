@@ -88,6 +88,8 @@ mod poison_tail;
 mod poison_trainer_aftermath;
 #[path = "turn_engine/pressure.rs"]
 mod pressure;
+#[path = "turn_engine/psych_up.rs"]
+mod psych_up;
 #[path = "turn_engine/recoil.rs"]
 mod recoil;
 #[path = "turn_engine/refresh.rs"]
