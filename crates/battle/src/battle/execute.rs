@@ -26,13 +26,13 @@ use crate::paralyze::{
 };
 use crate::rollout::is_rollout_effect;
 use crate::secondary::{
-    is_overheat_effect, is_superpower_effect, poison_point_can_land,
+    is_all_stats_up_hit_effect, is_overheat_effect, is_superpower_effect, poison_point_can_land,
     resolve_synchronize_poison_reflection, SecondaryApplication,
-    SynchronizePoisonReflectionOutcome, OVERHEAT_DROP, SUPERPOWER_DROPS,
+    SynchronizePoisonReflectionOutcome, ALL_STATS_UP_ORDER, OVERHEAT_DROP, SUPERPOWER_DROPS,
 };
 use crate::stat_change::{
     is_stat_change_effect, resolve_stat_change_move, set_stage, stage_of, ChangedStat,
-    StatChangeDirection, StatChangeEffect, StatChangeOutcome,
+    StatChangeDirection, StatChangeEffect, StatChangeMagnitude, StatChangeOutcome,
 };
 use crate::stat_stage::StatStage;
 use crate::status1::Status1;
@@ -62,8 +62,9 @@ const CONFUSION_SELF_HIT_POWER: u8 = 40;
 /// flag that turns the target's landed-move record into `MOVE_UNAVAILABLE`
 /// (`battle_script_commands.c:4419`-`:4433`). A miss, a type immunity,
 /// Levitate, Wonder Guard, a move an absorbing ability healed through or made
-/// useless, an explicit failure and a capped primary stat change set it
-/// (`data/battle_scripts_1.s:4088`, `:4098`); a blocked status that
+/// useless, an explicit failure, a capped primary stat change and a capped
+/// stat in Ancient Power's or Silver Wind's secondary set it
+/// (`data/battle_scripts_1.s:4088`, `:4098`; `battle_script_commands.c:7091`-`:7092`); a blocked status that
 /// leaves `gMoveResultFlags` alone (Limber, Own Tempo, an already-applied
 /// status, Flash Fire) does not.
 fn last_landed_from(events: &[BattleEvent], move_id: MoveId) -> LastLandedMove {
@@ -207,14 +208,19 @@ impl Battle {
                         if *by_player == attacker_is_player && *hit == move_id
                 )
             });
+        // A capped stat reported by the five-stat secondary marks the move
+        // missed after its damage landed; an all-capped proc reports nothing.
+        let all_stats_up_marked_move_missed =
+            self.all_stats_up_reported_cap(attacker_is_player, move_id, &events[events_before..])?;
+        let move_marked_missed = drop_marked_move_missed || all_stats_up_marked_move_missed;
         // Multi-hit moves run their contact abilities after each hit instead
         // (`data/battle_scripts_1.s:637`), inside their own loop.
         let target_was_damaged =
             self.battlers(attacker_is_player).1.current_hp() < target_hp_before;
-        if pipeline != MovePipeline::MultiHit && target_was_damaged && !drop_marked_move_missed {
+        if pipeline != MovePipeline::MultiHit && target_was_damaged && !move_marked_missed {
             self.apply_contact_abilities(attacker_is_player, move_id, rng, events)?;
         }
-        let landed = if silent_floor || drop_marked_move_missed {
+        let landed = if silent_floor || move_marked_missed {
             LastLandedMove::Unavailable
         } else {
             last_landed_from(&events[events_before..], move_id)
@@ -712,6 +718,9 @@ impl Battle {
         match secondary_effect {
             // Recoil acts on the attacker, so `execute_hit_move` applies it.
             SecondaryApplication::None | SecondaryApplication::Recoil => {}
+            SecondaryApplication::UserAllStatsUp => {
+                self.apply_secondary_user_all_stats_up(attacker_is_player, move_id, events);
+            }
             SecondaryApplication::Poison => {
                 let defender = if attacker_is_player {
                     &mut self.enemy
@@ -863,6 +872,66 @@ impl Battle {
                 magnitude,
             },
         });
+    }
+
+    /// `MOVE_EFFECT_ALL_STATS_UP | MOVE_EFFECT_AFFECTS_USER`
+    /// (`BattleScript_AllStatsUp`, `data/battle_scripts_1.s:3452`-`:3486`): a
+    /// surviving user with all five stats maxed gets no report. Otherwise each
+    /// stat in [`ALL_STATS_UP_ORDER`] is reported, a maxed one as
+    /// [`BattleEvent::StatWontGoHigher`] and the rest as a one-stage rise.
+    /// Like [`Self::apply_secondary_user_stat_change`], a knocked-out target
+    /// does not suppress it.
+    fn apply_secondary_user_all_stats_up(
+        &mut self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        events: &mut Vec<BattleEvent>,
+    ) {
+        let user = self.battlers(attacker_is_player).0;
+        if user.is_fainted()
+            || ALL_STATS_UP_ORDER
+                .iter()
+                .all(|&stat| stage_of(user, stat) == StatStage::MAX)
+        {
+            return;
+        }
+        for stat in ALL_STATS_UP_ORDER {
+            if stage_of(self.battlers(attacker_is_player).0, stat) == StatStage::MAX {
+                events.push(BattleEvent::StatWontGoHigher {
+                    by_player: attacker_is_player,
+                    move_id,
+                    stat,
+                });
+            } else {
+                let rise = StatChangeEffect {
+                    stat,
+                    magnitude: StatChangeMagnitude::One,
+                    direction: StatChangeDirection::Raise,
+                };
+                self.apply_secondary_user_stat_change(attacker_is_player, move_id, rise, events);
+            }
+        }
+    }
+
+    /// Whether `move_events` hold a maxed stat reported by the five-stat
+    /// secondary of `move_id`, which sets `MOVE_RESULT_MISSED`
+    /// (`battle_script_commands.c:7091`-`:7092`) after the hit's damage.
+    fn all_stats_up_reported_cap(
+        &self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        move_events: &[BattleEvent],
+    ) -> Result<bool, BattleError> {
+        if !is_all_stats_up_hit_effect(self.dex.move_data(move_id)?.effect) {
+            return Ok(false);
+        }
+        Ok(move_events.iter().any(|event| {
+            matches!(
+                event,
+                BattleEvent::StatWontGoHigher { by_player, move_id: capped, .. }
+                    if *by_player == attacker_is_player && *capped == move_id
+            )
+        }))
     }
 
     /// Whether a landed Overheat, Psycho Boost or Superpower finds a stat it
@@ -1466,7 +1535,7 @@ mod pipeline_agreement_tests {
         (
             &[
                 0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 69, 70, 71, 73,
-                74, 76, 78, 96, 101, 103, 110, 125, 131, 138, 141, 150, 163, 182, 204, 209,
+                74, 76, 78, 96, 101, 103, 110, 125, 131, 138, 140, 141, 150, 163, 182, 204, 209,
             ],
             MovePipeline::OrdinaryHit,
         ),
