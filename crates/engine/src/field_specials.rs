@@ -1,23 +1,32 @@
 //! Field-script specials, as pure functions of the values they read.
 //!
-//! Eight pure functions are modelled here: the friendship classifier, the
+//! Nine pure functions and one read model are modelled here: the friendship
+//! classifier, the
 //! starter-in-party membership check, the one-shot box-was-full message
 //! decision, the effort-value maxed-out predicate, the contest-condition
 //! threshold, the week count ([`week_count()`]), the Grass-type party check in
-//! `party_types` and, in `original_trainer`, the Name Rater's
-//! original-trainer check. Choosing the lead Pokemon or the party
+//! `party_types`, the Name Rater's original-trainer check in
+//! `original_trainer`, the Day Care withdrawal fee ([`daycare_fee`]) and, in
+//! `fan_club`, the read side of the Trainer Fan Club word.
+//! Choosing the lead Pokemon or the party
 //! Pokemon, resolving the starter, decoding and counting the party, reading
 //! the clock, dispatching the special and branching on its result belong to
 //! callers.
 
 mod contest_condition;
+mod daycare_cost;
 mod effort;
+mod fan_club;
 mod original_trainer;
 mod party_types;
 mod week_count;
 
 pub use contest_condition::is_condition_maxed;
+pub use daycare_cost::daycare_fee;
 pub use effort::evs_are_maxed_out;
+pub use fan_club::{
+    did_player_get_first_fans, fan_counter, is_fan_of_player, num_fans_of_player, FanClubMember,
+};
 pub use original_trainer::{mon_ot_name_not_player, GAME_LANGUAGE};
 pub use party_types::{party_has_grass_type, PartySlot};
 pub use week_count::{week_count, MAX_WEEK_COUNT};
