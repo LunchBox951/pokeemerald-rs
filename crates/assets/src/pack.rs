@@ -84,6 +84,7 @@ pub use sight_trainer_intro_speech::{
 };
 pub use starter_chooser::{StarterChooserHandle, StarterPreviewHandle, StarterSpecies};
 pub use text_printer::TextPrinterDownArrow;
+pub use text_tokens::{token_width, TokenWidthError};
 pub use trainer_class_names::TrainerClassNameError;
 pub use trainer_defeat_speech::TrainerDefeatSpeechError;
 
