@@ -447,13 +447,37 @@ fn a_pack_from_the_format_without_the_keypad_sheet_is_refused_on_load() {
     let _ = std::fs::remove_file(path);
 }
 
+/// What an entry at a shared candidate name is, seen without opening anything
+/// that could block: a regular file by its bytes, a symlink by its target, and
+/// any other kind (a FIFO, a socket, a device, a directory) by its type alone.
+#[derive(Debug, PartialEq, Eq)]
+enum Observed {
+    Regular(Vec<u8>),
+    Symlink(std::path::PathBuf),
+    Special(std::fs::FileType),
+}
+
+/// `symlink_metadata` names the entry's own type, so only a regular file is ever
+/// opened. `fs::read` of a FIFO with no writer, or of a symlink to one, waits
+/// forever. `None` means the entry is gone or unreadable.
+fn observe(path: &std::path::Path) -> Option<Observed> {
+    let kind = std::fs::symlink_metadata(path).ok()?.file_type();
+    if kind.is_symlink() {
+        std::fs::read_link(path).ok().map(Observed::Symlink)
+    } else if kind.is_file() {
+        std::fs::read(path).ok().map(Observed::Regular)
+    } else {
+        Some(Observed::Special(kind))
+    }
+}
+
 /// An entry at a shared candidate name that the test must leave as it found it.
 /// A vacant name gets `contents`, created exclusively, and is the test's to
 /// remove; an occupied name belongs to someone else and is only observed.
 struct Occupant {
     path: std::path::PathBuf,
     owned: bool,
-    expected: Option<Vec<u8>>,
+    expected: Option<Observed>,
 }
 
 impl Occupant {
@@ -465,11 +489,11 @@ impl Occupant {
                 Self {
                     path,
                     owned: true,
-                    expected: Some(contents.to_vec()),
+                    expected: Some(Observed::Regular(contents.to_vec())),
                 }
             }
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
-                let expected = std::fs::read(&path).ok();
+                let expected = observe(&path);
                 Self {
                     path,
                     owned: false,
@@ -481,8 +505,7 @@ impl Occupant {
     }
 
     fn is_unchanged(&self) -> bool {
-        std::fs::symlink_metadata(&self.path).is_ok()
-            && std::fs::read(&self.path).ok() == self.expected
+        std::fs::symlink_metadata(&self.path).is_ok() && observe(&self.path) == self.expected
     }
 }
 
@@ -546,4 +569,95 @@ fn an_occupant_over_a_leftover_observes_it_and_never_removes_it() {
         assert!(!occupant.is_unchanged(), "an edit went unnoticed");
     }
     assert_eq!(std::fs::read(&leftover).unwrap(), b"edited");
+}
+
+/// Makes a FIFO at `path`; std has no way to, and the assets crate carries no
+/// libc dependency, so the `mkfifo` tool does it as the engine's save tests do.
+#[cfg(unix)]
+fn make_fifo(path: &std::path::Path) {
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(path)
+            .status()
+            .expect("mkfifo must run")
+            .success(),
+        "mkfifo must create the FIFO this test stands on"
+    );
+}
+
+/// Runs `probe` off-thread so a regression that waits for a writer fails here
+/// rather than hanging the whole test run.
+#[cfg(unix)]
+fn returns_within_a_few_seconds<T: Send + 'static>(
+    probe: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || drop(sender.send(probe())));
+    receiver
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .ok()
+}
+
+#[cfg(unix)]
+#[test]
+fn an_occupant_over_a_writerless_fifo_observes_it_without_blocking() {
+    use std::os::unix::fs::FileTypeExt;
+    let scratch = OwnedScratchDir::new("occupant-fifo");
+    let fifo = scratch.0.join("fifo.pack");
+    make_fifo(&fifo);
+
+    let probe = fifo.clone();
+    let kept = returns_within_a_few_seconds(move || {
+        let occupant = Occupant::at(probe, b"not the fifo");
+        (occupant.owned, occupant.is_unchanged())
+    });
+    assert_eq!(kept, Some((false, true)), "a FIFO occupant blocked or lied");
+    assert!(
+        std::fs::symlink_metadata(&fifo)
+            .unwrap()
+            .file_type()
+            .is_fifo(),
+        "the occupant replaced the FIFO"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_occupant_over_a_symlink_to_a_writerless_fifo_observes_it_without_blocking() {
+    let scratch = OwnedScratchDir::new("occupant-fifo-link");
+    let fifo = scratch.0.join("fifo.pack");
+    let link = scratch.0.join("link.pack");
+    make_fifo(&fifo);
+    std::os::unix::fs::symlink(&fifo, &link).unwrap();
+
+    let probe = link.clone();
+    let kept = returns_within_a_few_seconds(move || {
+        let occupant = Occupant::at(probe, b"not the link");
+        (occupant.owned, occupant.is_unchanged())
+    });
+    assert_eq!(
+        kept,
+        Some((false, true)),
+        "a symlinked FIFO occupant blocked or lied"
+    );
+    assert_eq!(std::fs::read_link(&link).unwrap(), fifo);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_occupant_over_a_symlink_notices_it_being_retargeted() {
+    let scratch = OwnedScratchDir::new("occupant-retarget");
+    let first = scratch.0.join("first.pack");
+    let second = scratch.0.join("second.pack");
+    let link = scratch.0.join("link.pack");
+    std::fs::write(&first, b"same").unwrap();
+    std::fs::write(&second, b"same").unwrap();
+    std::os::unix::fs::symlink(&first, &link).unwrap();
+
+    let occupant = Occupant::at(link.clone(), b"not the link");
+    assert!(!occupant.owned);
+    assert!(occupant.is_unchanged());
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(&second, &link).unwrap();
+    assert!(!occupant.is_unchanged(), "a retargeted link went unnoticed");
 }
