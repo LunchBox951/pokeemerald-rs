@@ -118,7 +118,8 @@ pub(super) enum CaptureStage {
 
 /// [`undo_created_directories_with_hooks`] with `in_quarantine` run, with
 /// the held quarantine, at each [`CaptureStage`] of a take-back, where a
-/// test acts on the capture.
+/// test acts on the capture. A level on another filesystem is taken back
+/// through a quarantine beside it, and the hook runs with that one.
 pub(super) fn undo_created_directories_with_capture_hooks(
     created: &[CreatedDirectory],
     before_take: &mut dyn FnMut(),
@@ -499,7 +500,7 @@ fn take_back_beside(
         Claim::NoRoom => return take_back_aside(parent, dir, in_quarantine) == Outcome::Taken,
         Claim::Refused => return false,
     };
-    let outcome = take_back_into(&local, parent, dir, &mut |_, _| {});
+    let outcome = take_back_into(&local, parent, dir, in_quarantine);
     remove_quarantine(&local, &mut || {});
     match outcome {
         Outcome::Taken => true,
