@@ -8,6 +8,8 @@ mod common;
 mod absorbing_abilities;
 #[path = "turn_engine/accuracy_down_hit.rs"]
 mod accuracy_down_hit;
+#[path = "turn_engine/all_stats_up_hit.rs"]
+mod all_stats_up_hit;
 #[path = "turn_engine/announcement.rs"]
 mod announcement;
 #[path = "turn_engine/attack_down_hit.rs"]
@@ -90,6 +92,8 @@ mod poison_tail;
 mod poison_trainer_aftermath;
 #[path = "turn_engine/pressure.rs"]
 mod pressure;
+#[path = "turn_engine/psych_up.rs"]
+mod psych_up;
 #[path = "turn_engine/recoil.rs"]
 mod recoil;
 #[path = "turn_engine/refresh.rs"]
