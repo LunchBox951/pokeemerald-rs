@@ -586,14 +586,25 @@ fn retiring_from_a_low_clock_leaves_no_idle_tail() {
     voice.begin_frame(false);
     let mut acc = [(0i32, 0i32); 1];
     let mut raised = false;
+    let mut dropped = false;
     for _ in 0..MAX_SAMPLES_TO_LATCH_HIGH {
         match voice.noise_output_latch() {
             Some(level) if level > 0 => raised = true,
-            Some(0) if raised => break,
+            Some(0) if raised => {
+                dropped = true;
+                break;
+            }
             _ => {}
         }
         voice.render(&mut acc, &[]);
     }
+    assert!(
+        raised && dropped,
+        "sanity: the latch must rise and then a later low clock must drop it \
+         within {MAX_SAMPLES_TO_LATCH_HIGH} samples (raised: {raised}, dropped: {dropped}, \
+         final latch: {:?})",
+        voice.noise_output_latch()
+    );
     assert_eq!(voice.noise_output_latch(), Some(0), "sanity: low clock");
     let mut mixer = crate::mixer::Mixer::default();
     assert!(mixer.add_cgb_voice(voice));
