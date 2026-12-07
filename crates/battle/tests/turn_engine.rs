@@ -36,6 +36,8 @@ mod defense_up_hit;
 mod double_hit;
 #[path = "turn_engine/effect_spore_contact/mod.rs"]
 mod effect_spore_contact;
+#[path = "turn_engine/endeavor.rs"]
+mod endeavor;
 #[path = "turn_engine/escape.rs"]
 mod escape;
 #[path = "turn_engine/false_swipe.rs"]
