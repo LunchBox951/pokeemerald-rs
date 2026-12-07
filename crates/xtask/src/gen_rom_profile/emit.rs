@@ -79,10 +79,11 @@ use crate::roots::{{
     AnimProgramRoot, AnimSymbolRoot, AudioRoots, BagRoots, BattleAnimationRoots,
     BattleInterfaceRoots, BattleMessageRoots, BattlerRoot, BattlerRoots, BlobRoot, CryRoots,
     DoorAnimationRoots, DoorAnimationRow, Encoding, EvolutionSceneRoots, FieldMessageRoot,
-    FontRoot, ImageRoot, InterfaceRoots, IntroSpeechRoot, KeysplitRoot, MapLayoutRoot, NamingScreenRoots,
-    OpeningSceneRoots, PaletteRoot, PartyMenuRoots, PokeBallRoot, PokeBallRoots, Roots, SampleRoot,
-    SongRoot, SpecialMessageRoot, SpriteRoots, StarterChooserRoots, TextWindowRoots, TileAnimRoot,
-    TilesetRoot, TitleScreenRoots, TrainerDefeatSpeechRoot, VoicegroupRoot,
+    FontRoot, ImageRoot, InterfaceRoots, IntroSpeechRoot, KeysplitRoot, MapLayoutRoot,
+    NamingScreenRoots, OpeningSceneRoots, PaletteRoot, PartyMenuRoots, PokeBallRoot, PokeBallRoots,
+    Roots, SampleRoot, SongRoot, SpecialMessageRoot, SpriteRoots, StarterChooserRoots,
+    TextWindowRoots, TileAnimRoot, TilesetRoot, TitleScreenRoots, TrainerDefeatSpeechRoot,
+    VoicegroupRoot,
 }};
 use crate::roots::{{TrainerBackRoot, TrainerBattlerRoots}};
 use crate::roots::{{TrainerFrontRoot, TrainerFrontRoots}};
