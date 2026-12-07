@@ -69,13 +69,41 @@ pub fn locate(
             }
         })?;
 
+    // Both searches run once for all contexts, before any is judged; the
+    // loop below walks them in ID order, so the first refusal is unchanged.
+    let heads: Vec<Option<_>> = TrainerDefeatSpeechContext::ALL
+        .into_iter()
+        .map(rom_import::trainer_defeat_speech_witness_head)
+        .collect();
+    let text_needles: Vec<Vec<u8>> = TrainerDefeatSpeechContext::ALL
+        .into_iter()
+        .zip(&heads)
+        .filter(|(_, head)| head.is_none())
+        .map(|(context, _)| expected.speech(context).to_vec())
+        .collect();
+    // `RawSearch::find_all` skips needles this short and the head is
+    // unaligned, so `PointerIndex` cannot see the pointer behind it either:
+    // `find_all_short` tries every offset, once for all the heads.
+    let head_needles: Vec<Vec<u8>> = heads.iter().flatten().map(|head| head.to_vec()).collect();
+    // The string-start test runs inside the search, before the hit cap:
+    // suffix-only matches at lower offsets must not use up the cap and hide a
+    // second start or the only one. The cap counts per needle, not per batch.
+    let mut text_hits = ctx
+        .raw
+        .find_all_up_to_where(&text_needles, MATCH_LIMIT, |at| starts_string(ctx.rom, at))
+        .into_iter();
+    let mut head_hits = ctx.raw.find_all_short(&head_needles).into_iter();
+
     let mut speeches = Vec::with_capacity(TrainerDefeatSpeechContext::ALL.len());
     let mut lines = Vec::with_capacity(TrainerDefeatSpeechContext::ALL.len());
-    for context in TrainerDefeatSpeechContext::ALL {
+    for (context, head) in TrainerDefeatSpeechContext::ALL.into_iter().zip(&heads) {
         let stream = expected.speech(context);
-        let (root, line) = match rom_import::trainer_defeat_speech_witness_head(context) {
-            Some(head) => by_command(ctx, context, &head, stream)?,
-            None => by_text(ctx, context, stream)?,
+        let (root, line) = if head.is_some() {
+            let commands = head_hits.next().expect("one hit list per head");
+            by_command(ctx, context, &commands, stream)?
+        } else {
+            let hits = text_hits.next().expect("one hit list per text needle");
+            by_text(context, &hits, stream)?
         };
         speeches.push(root);
         lines.push(line);
@@ -86,24 +114,14 @@ pub fn locate(
     Ok(plan)
 }
 
-/// The speech's unique string start in the image.
+/// The speech's unique string start among `hits`, the string starts the
+/// batched search found for `stream`.
 fn by_text(
-    ctx: &Context<'_>,
     context: TrainerDefeatSpeechContext,
+    hits: &[u32],
     stream: &[u8],
 ) -> Result<(TrainerDefeatSpeechRootPlan, ReportLine), GenRomProfileError> {
-    // The string-start test runs inside the search, before the hit cap:
-    // suffix-only matches at lower offsets must not use up the cap and hide a
-    // second start or the only one.
-    let hits: Vec<u32> = ctx
-        .raw
-        .find_all_up_to_where(&[stream.to_vec()], MATCH_LIMIT, |at| {
-            starts_string(ctx.rom, at)
-        })
-        .into_iter()
-        .flatten()
-        .collect();
-    let addr = exactly_one(context.symbol(), &hits)?;
+    let addr = exactly_one(context.symbol(), hits)?;
     Ok((
         TrainerDefeatSpeechRootPlan {
             symbol: context.symbol(),
@@ -114,11 +132,12 @@ fn by_text(
     ))
 }
 
-/// The speech the one `trainerbattle` command with `head` names.
+/// The speech the one `trainerbattle` command among `commands` names, the
+/// offsets at which the batched head search found the context's head.
 fn by_command(
     ctx: &Context<'_>,
     context: TrainerDefeatSpeechContext,
-    head: &[u8],
+    commands: &[u32],
     stream: &[u8],
 ) -> Result<(TrainerDefeatSpeechRootPlan, ReportLine), GenRomProfileError> {
     let symbol = context.symbol();
@@ -126,16 +145,7 @@ fn by_command(
         id: symbol.to_owned(),
         reason,
     };
-    // `RawSearch` skips needles this short, so every offset is tried; the head
-    // is unaligned, so `PointerIndex` cannot see the pointer behind it either.
-    let commands: Vec<u32> = ctx
-        .rom
-        .windows(head.len())
-        .enumerate()
-        .filter(|(_, window)| *window == head)
-        .map(|(offset, _)| u32::try_from(offset).expect("a ROM offset fits in u32"))
-        .collect();
-    let script = exactly_one(symbol, &commands)?;
+    let script = exactly_one(symbol, commands)?;
 
     let defeat_offset = to_offset(script)
         .and_then(|offset| offset.checked_add(rom_import::TRAINER_BATTLE_DEFEAT_POINTER_OFFSET))

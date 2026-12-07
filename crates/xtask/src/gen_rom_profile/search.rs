@@ -107,6 +107,36 @@ impl<'a> RawSearch<'a> {
         self.find_all_up_to_where(needles, limit, |_| true)
     }
 
+    /// Every occurrence of each needle, however short, in one pass.
+    ///
+    /// For the few-byte command heads [`Self::find_all`] skips. Returns one
+    /// ascending ROM-offset list per needle, in the order given, with no cap:
+    /// a head is short, so a caller must see every copy before it filters. An
+    /// empty needle gets an empty list. Needles may repeat or overlap; each
+    /// gets its own list.
+    pub fn find_all_short(&self, needles: &[Vec<u8>]) -> Vec<Vec<u32>> {
+        // The needles that start with each byte value, so a ROM offset costs
+        // one lookup unless a needle could begin there.
+        let mut by_first: Vec<Vec<usize>> = vec![Vec::new(); 256];
+        for (index, needle) in needles.iter().enumerate() {
+            if let Some(&first) = needle.first() {
+                by_first[usize::from(first)].push(index);
+            }
+        }
+        let mut hits: Vec<Vec<u32>> = vec![Vec::new(); needles.len()];
+        if by_first.iter().all(Vec::is_empty) {
+            return hits;
+        }
+        for (offset, &byte) in self.rom.iter().enumerate() {
+            for &index in &by_first[usize::from(byte)] {
+                if self.rom[offset..].starts_with(&needles[index]) {
+                    hits[index].push(u32::try_from(offset).expect("a ROM offset fits in u32"));
+                }
+            }
+        }
+        hits
+    }
+
     /// [`Self::find_all_up_to`] counting only the offsets `accept` allows.
     ///
     /// A locator that discards raw hits afterwards (a string must begin
@@ -375,6 +405,54 @@ mod tests {
         assert_eq!(index.refs_to(0x0800_1234), [0x0800_0008, 0x0800_0020]);
         assert!(index.refs_to(0x0300_0000).is_empty());
         assert!(index.refs_to(0x0900_0000).is_empty());
+    }
+
+    #[test]
+    fn a_short_batch_matches_a_window_scan_per_needle_in_one_pass() {
+        let mut rom = vec![0u8; 256];
+        rom[3..6].copy_from_slice(&[0x5C, 1, 2]);
+        rom[40..43].copy_from_slice(&[0x5C, 1, 2]);
+        // Overlapping copies of the first byte, and a copy at the very end.
+        rom[60..64].copy_from_slice(&[0x5C, 0x5C, 1, 3]);
+        rom[253..256].copy_from_slice(&[0x5C, 1, 2]);
+        let needles = vec![
+            vec![0x5C, 1, 2],
+            vec![0x5C, 1, 3],
+            // The same needle twice: each gets its own list.
+            vec![0x5C, 1, 2],
+            vec![0x77, 7],
+            vec![],
+            // Cut by the end of the image.
+            vec![0x5C, 1, 2, 9],
+        ];
+        let hits = RawSearch::new(&rom).find_all_short(&needles);
+        for (index, needle) in needles.iter().enumerate().filter(|(_, n)| !n.is_empty()) {
+            let expected: Vec<u32> = rom
+                .windows(needle.len())
+                .enumerate()
+                .filter(|(_, window)| *window == needle.as_slice())
+                .map(|(at, _)| u32::try_from(at).unwrap())
+                .collect();
+            assert_eq!(hits[index], expected, "needle {index}");
+        }
+        assert_eq!(hits[0], vec![3, 40, 253]);
+        assert_eq!(hits[1], vec![61]);
+        assert_eq!(hits[2], hits[0]);
+        assert!(hits[3].is_empty());
+        assert!(hits[4].is_empty());
+        assert!(hits[5].is_empty());
+    }
+
+    #[test]
+    fn a_short_batch_is_not_capped() {
+        let mut rom = vec![0u8; 4096];
+        let copies = MATCH_LIMIT + 3;
+        for slot in 0..copies {
+            rom[slot * 64] = 0x5C;
+            rom[slot * 64 + 1] = 0xAB;
+        }
+        let hits = RawSearch::new(&rom).find_all_short(&[vec![0x5C, 0xAB]]);
+        assert_eq!(hits[0].len(), copies);
     }
 
     #[test]

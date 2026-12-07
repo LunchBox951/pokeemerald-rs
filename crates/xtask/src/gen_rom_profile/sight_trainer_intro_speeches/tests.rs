@@ -279,3 +279,161 @@ fn a_failed_location_appends_no_report_lines() {
     });
     assert_eq!(result, (true, 0));
 }
+
+// The locator answers every script from one batched head search. These tests
+// pin what batching must not change: a head shared by two scripts is
+// filtered by each script's own stream, the head list is not capped, and the
+// first refusal in inventory order is the one reported.
+
+#[test]
+fn scripts_sharing_a_head_each_keep_their_own_command() {
+    // Amy and Liv assemble the same head; only their streams tell them apart.
+    let heads: Vec<_> = [AMY, LIV]
+        .into_iter()
+        .map(|position| {
+            rom_import::sight_trainer_intro_witness_head(SIGHT_TRAINER_INTRO_SCRIPTS[position])
+        })
+        .collect();
+    assert_eq!(heads[0], heads[1]);
+    let (plan, _) = locate_in("stis-shared-head", full_rom(), pack()).expect("a matching ROM");
+    assert_eq!(plan.speeches[AMY].script, bus(command_offset(AMY)));
+    assert_eq!(plan.speeches[LIV].script, bus(command_offset(LIV)));
+}
+
+#[test]
+fn scripts_sharing_a_stream_each_find_their_own_command() {
+    // Scripts 2 and 3 carry identical text and have different heads; each
+    // command names the one copy.
+    let (one, two) = (
+        SIGHT_TRAINER_INTRO_SCRIPTS[2],
+        SIGHT_TRAINER_INTRO_SCRIPTS[3],
+    );
+    assert_ne!(
+        rom_import::sight_trainer_intro_witness_head(one),
+        rom_import::sight_trainer_intro_witness_head(two)
+    );
+    let mut streams: Vec<Vec<u8>> = (0..SIGHT_TRAINER_INTRO_SCRIPTS.len())
+        .map(stream_of)
+        .collect();
+    streams[3] = streams[2].clone();
+    let table = SightTrainerIntroSpeechTable::from_entries(
+        SIGHT_TRAINER_INTRO_SCRIPTS
+            .into_iter()
+            .zip(streams.iter().map(Vec::as_slice)),
+    )
+    .expect("the streams are valid")
+    .encode();
+    let rom = full_rom().write(command_offset(3), &command(two, bus(stream_offset(2))));
+    let (plan, _) = locate_in(
+        "stis-shared-stream",
+        rom,
+        vec![raw_entry(PACK_ID.to_owned(), table)],
+    )
+    .expect("each command names the shared text");
+    assert_eq!(plan.speeches[2].addr, plan.speeches[3].addr);
+    assert_eq!(plan.speeches[2].script, bus(command_offset(2)));
+    assert_eq!(plan.speeches[3].script, bus(command_offset(3)));
+}
+
+#[test]
+fn scripts_sharing_both_head_and_stream_are_each_ambiguous() {
+    // Amy and Liv share a head; give them one stream too and each head hit
+    // names it, exactly as a per-script search would have found.
+    let mut streams: Vec<Vec<u8>> = (0..SIGHT_TRAINER_INTRO_SCRIPTS.len())
+        .map(stream_of)
+        .collect();
+    streams[LIV] = streams[AMY].clone();
+    let table = SightTrainerIntroSpeechTable::from_entries(
+        SIGHT_TRAINER_INTRO_SCRIPTS
+            .into_iter()
+            .zip(streams.iter().map(Vec::as_slice)),
+    )
+    .expect("the streams are valid")
+    .encode();
+    let rom = full_rom().write(
+        command_offset(LIV),
+        &command(SIGHT_TRAINER_INTRO_SCRIPTS[LIV], bus(stream_offset(AMY))),
+    );
+    let err = locate_in(
+        "stis-shared-both",
+        rom,
+        vec![raw_entry(PACK_ID.to_owned(), table)],
+    )
+    .unwrap_err();
+    match err {
+        GenRomProfileError::Ambiguous { id, addrs } => {
+            assert_eq!(id, SIGHT_TRAINER_INTRO_SCRIPTS[AMY]);
+            assert_eq!(addrs, [bus(command_offset(AMY)), bus(command_offset(LIV))]);
+        }
+        other => panic!("expected Ambiguous, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_head_with_more_than_the_match_limit_of_decoys_still_finds_the_one_witness() {
+    // Twenty decoy commands share script 6's head and name other text; the
+    // real one sits above all of them. No cap may cut it from the head list.
+    let mut rom = full_rom();
+    for i in 0..20 {
+        rom = rom.write(
+            0x3000 + i * 0x20,
+            &command(SIGHT_TRAINER_INTRO_SCRIPTS[6], bus(stream_offset(0))),
+        );
+    }
+    rom = rom.write(
+        0x9001,
+        &command(SIGHT_TRAINER_INTRO_SCRIPTS[6], bus(stream_offset(6))),
+    );
+    // Make the original command a decoy too.
+    rom = rom.write(
+        command_offset(6),
+        &command(SIGHT_TRAINER_INTRO_SCRIPTS[6], bus(stream_offset(0))),
+    );
+    let (plan, _) = locate_in("stis-decoys", rom, pack()).expect("the witness is found");
+    assert_eq!(plan.speeches[6].script, bus(0x9001));
+}
+
+#[test]
+fn the_first_refusal_in_script_order_is_reported() {
+    // Script 7 has two witnesses and script 2 none: 2 comes first.
+    let rom = full_rom()
+        .write(
+            0x5001,
+            &command(SIGHT_TRAINER_INTRO_SCRIPTS[7], bus(stream_offset(7))),
+        )
+        .write(command_offset(2), &[0xFF; 14]);
+    let err = locate_in("stis-order-absent", rom, pack()).unwrap_err();
+    assert!(
+        matches!(&err, GenRomProfileError::NotFound { id } if id == SIGHT_TRAINER_INTRO_SCRIPTS[2]),
+        "{err}"
+    );
+
+    // Script 2 has two witnesses and script 7 none: 2 comes first.
+    let rom = full_rom()
+        .write(
+            0x5001,
+            &command(SIGHT_TRAINER_INTRO_SCRIPTS[2], bus(stream_offset(2))),
+        )
+        .write(command_offset(7), &[0xFF; 14]);
+    let err = locate_in("stis-order-ambiguous", rom, pack()).unwrap_err();
+    assert!(
+        matches!(&err, GenRomProfileError::Ambiguous { id, .. } if id == SIGHT_TRAINER_INTRO_SCRIPTS[2]),
+        "{err}"
+    );
+}
+
+#[test]
+fn an_ambiguous_script_among_unambiguous_ones_is_the_only_one_refused() {
+    let rom = full_rom().write(
+        0x5001,
+        &command(SIGHT_TRAINER_INTRO_SCRIPTS[5], bus(stream_offset(5))),
+    );
+    let err = locate_in("stis-one-ambiguous", rom, pack()).unwrap_err();
+    match err {
+        GenRomProfileError::Ambiguous { id, addrs } => {
+            assert_eq!(id, SIGHT_TRAINER_INTRO_SCRIPTS[5]);
+            assert_eq!(addrs, [bus(command_offset(5)), bus(0x5001)]);
+        }
+        other => panic!("expected Ambiguous, got {other:?}"),
+    }
+}
