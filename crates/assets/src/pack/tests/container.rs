@@ -450,24 +450,88 @@ fn a_pack_from_the_format_without_the_keypad_sheet_is_refused_on_load() {
 /// What an entry at a shared candidate name is, seen without opening anything
 /// that could block: a regular file by its bytes, a symlink by its target, and
 /// any other kind (a FIFO, a socket, a device, a directory) by its type alone.
+/// A regular file that cannot be read is seen by its length and modification
+/// time, so an edit to it still compares unequal.
 #[derive(Debug, PartialEq, Eq)]
 enum Observed {
     Regular(Vec<u8>),
+    Unreadable {
+        len: u64,
+        modified: Option<std::time::SystemTime>,
+    },
     Symlink(std::path::PathBuf),
     Special(std::fs::FileType),
 }
 
+/// `O_NONBLOCK` where its value is fixed for the target, as `xtask`'s
+/// `rom_build` pins it; the assets crate carries no libc dependency. It has no
+/// effect on reads from a regular file. Elsewhere the open is plain.
+#[cfg(unix)]
+const O_NONBLOCK: Option<i32> = if cfg!(all(
+    any(target_os = "linux", target_os = "android"),
+    any(
+        target_arch = "x86",
+        target_arch = "x86_64",
+        target_arch = "arm",
+        target_arch = "aarch64",
+        target_arch = "riscv64",
+        target_arch = "powerpc64",
+        target_arch = "s390x"
+    )
+)) {
+    Some(0o4000)
+} else if cfg!(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+)) {
+    Some(0x0004)
+} else {
+    None
+};
+
 /// `symlink_metadata` names the entry's own type, so only a regular file is ever
 /// opened. `fs::read` of a FIFO with no writer, or of a symlink to one, waits
-/// forever. `None` means the entry is gone or unreadable.
+/// forever, and a FIFO can replace the regular file between the type check and
+/// the open: the open is non-blocking and the opened handle is checked again,
+/// so a swapped-in entry is reported by its type instead of read. `None` means
+/// the entry is gone.
 fn observe(path: &std::path::Path) -> Option<Observed> {
-    let kind = std::fs::symlink_metadata(path).ok()?.file_type();
+    use std::io::Read;
+    let before = std::fs::symlink_metadata(path).ok()?;
+    let kind = before.file_type();
     if kind.is_symlink() {
-        std::fs::read_link(path).ok().map(Observed::Symlink)
-    } else if kind.is_file() {
-        std::fs::read(path).ok().map(Observed::Regular)
-    } else {
-        Some(Observed::Special(kind))
+        return std::fs::read_link(path).ok().map(Observed::Symlink);
+    }
+    if !kind.is_file() {
+        return Some(Observed::Special(kind));
+    }
+    let unreadable = Observed::Unreadable {
+        len: before.len(),
+        modified: before.modified().ok(),
+    };
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    if let Some(flag) = O_NONBLOCK {
+        std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, flag);
+    }
+    let Ok(mut file) = options.open(path) else {
+        return Some(unreadable);
+    };
+    let Ok(after) = file.metadata() else {
+        return Some(unreadable);
+    };
+    if !after.is_file() {
+        return Some(Observed::Special(after.file_type()));
+    }
+    let mut bytes = Vec::new();
+    match file.read_to_end(&mut bytes) {
+        Ok(_) => Some(Observed::Regular(bytes)),
+        Err(_) => Some(unreadable),
     }
 }
 
@@ -660,4 +724,61 @@ fn an_occupant_over_a_symlink_notices_it_being_retargeted() {
     std::fs::remove_file(&link).unwrap();
     std::os::unix::fs::symlink(&second, &link).unwrap();
     assert!(!occupant.is_unchanged(), "a retargeted link went unnoticed");
+}
+
+/// A permission-less user cannot read a write-only file; root can, and then the
+/// occupant compares bytes. Either way the edit must be noticed.
+#[cfg(unix)]
+#[test]
+fn an_occupant_over_an_unreadable_file_notices_its_contents_changing() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = OwnedScratchDir::new("occupant-unreadable");
+    let unreadable = scratch.0.join("unreadable.pack");
+    std::fs::write(&unreadable, b"before").unwrap();
+    std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o200)).unwrap();
+
+    let occupant = Occupant::at(unreadable.clone(), b"not the unreadable file");
+    assert!(!occupant.owned);
+    assert!(occupant.is_unchanged());
+    std::fs::write(&unreadable, b"after, a different length").unwrap();
+    assert!(
+        !occupant.is_unchanged(),
+        "an edit to an unreadable occupant went unnoticed"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn observe_does_not_block_when_a_regular_file_is_swapped_for_a_fifo() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let scratch = OwnedScratchDir::new("observe-swap-race");
+    let shared = scratch.0.join("shared.pack");
+    let regular = scratch.0.join("regular.pack");
+    let fifo = scratch.0.join("fifo.pack");
+    std::fs::write(&regular, b"regular").unwrap();
+    make_fifo(&fifo);
+
+    let stop = std::sync::Arc::new(AtomicBool::new(false));
+    let halt = stop.clone();
+    let (contested, plain, pipe) = (shared.clone(), regular, fifo);
+    let swapper = std::thread::spawn(move || {
+        while !halt.load(Ordering::Relaxed) {
+            let _ = std::fs::rename(&plain, &contested);
+            let _ = std::fs::rename(&contested, &plain);
+            let _ = std::fs::rename(&pipe, &contested);
+            let _ = std::fs::rename(&contested, &pipe);
+        }
+    });
+
+    let finished = returns_within_a_few_seconds(move || {
+        for _ in 0..200_000 {
+            let _ = observe(&shared);
+        }
+    });
+    stop.store(true, Ordering::Relaxed);
+    swapper.join().unwrap();
+    assert!(
+        finished.is_some(),
+        "observe blocked on a FIFO swapped in after its type check"
+    );
 }
