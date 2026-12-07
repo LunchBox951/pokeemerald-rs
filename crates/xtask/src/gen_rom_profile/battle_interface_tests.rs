@@ -203,3 +203,73 @@ fn a_compressed_palette_or_tilemap_present_twice_is_ambiguous() {
         });
     }
 }
+
+#[test]
+fn a_shortened_prefix_of_a_raw_palette_is_refused() {
+    // The ROM keeps each full 16-colour run once, so a shorter pack prefix is
+    // a unique raw hit. `AssetPack::battle_interface` and
+    // `singles_healthbox_frames` read these three as 16-colour banks
+    // (`crates/assets/src/pack/battle_interface.rs`, `BANK_COLORS`), so the
+    // locator must refuse the prefix rather than plan an unusable root.
+    for (id, seed) in [
+        (PP_TEXT_ID, 0x3000),
+        (BALL_STATUS_ID, 0x4000),
+        (BALL_DISPLAY_ID, 0x5000),
+    ] {
+        let (_, bytes) = palette_bytes(seed, 16);
+        for kept in [8usize, 15] {
+            let (rom, mut entries) = fixture();
+            let (colors, _) = palette_bytes(seed, 16);
+            for entry in &mut entries {
+                if entry.id == id {
+                    *entry = palette_entry(id.to_owned(), &colors[..kept]).expect("palette");
+                }
+            }
+            // The prefix is unique in the ROM, so only the size check can
+            // refuse it.
+            assert_eq!(
+                rom.windows(kept * 2)
+                    .filter(|w| *w == &bytes[..kept * 2])
+                    .count(),
+                1,
+                "{id}: the {kept}-colour prefix must be a unique raw hit"
+            );
+            with_context("battle-interface-prefix", &rom, entries, |ctx| {
+                let mut report = Vec::new();
+                let err = locate(ctx, &mut report).unwrap_err();
+                assert!(
+                    matches!(&err, GenRomProfileError::StructMismatch { id: named, reason }
+                        if named == id && reason.contains("16 colours")),
+                    "{id} ({kept} colours): {err}"
+                );
+                assert!(
+                    report.is_empty(),
+                    "{id}: no root is reported before the refusal"
+                );
+            });
+        }
+    }
+}
+
+#[test]
+fn a_longer_than_sixteen_colour_raw_palette_is_refused() {
+    // A 32-colour pack entry for a 16-colour bank is as unusable as a short
+    // one: the runtime requires exactly 16.
+    let (_, bytes) = palette_bytes(0x3000, 32);
+    let (mut rom, mut entries) = fixture();
+    rom[PP_TEXT_AT..PP_TEXT_AT + bytes.len()].copy_from_slice(&bytes);
+    let (colors, _) = palette_bytes(0x3000, 32);
+    for entry in &mut entries {
+        if entry.id == PP_TEXT_ID {
+            *entry = palette_entry(PP_TEXT_ID.to_owned(), &colors).expect("palette");
+        }
+    }
+    with_context("battle-interface-long", &rom, entries, |ctx| {
+        let err = locate(ctx, &mut Vec::new()).unwrap_err();
+        assert!(
+            matches!(&err, GenRomProfileError::StructMismatch { id, reason }
+                if id == PP_TEXT_ID && reason.contains("16 colours")),
+            "{err}"
+        );
+    });
+}
