@@ -993,6 +993,45 @@ fn parse_link_order_does_not_split_a_quoted_path_at_a_delimiter() {
 }
 
 #[test]
+fn parse_link_order_respects_an_escaped_quote_before_a_delimiter() {
+    let text = ".ascii \"x\\\"y\"; .include \"sound/voicegroups/b.inc\"\n";
+    assert_eq!(
+        parse_link_order(text),
+        vec![
+            LinkOrderItem::Foreign,
+            LinkOrderItem::VoiceGroup("b.inc".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn parse_link_order_closes_a_string_after_an_escaped_backslash() {
+    // `"x\\"` ends at its final quote: the backslash pair is one escape, so the
+    // `;` and `@` after it are real delimiters.
+    let text = ".ascii \"x\\\\\"; .include \"sound/voicegroups/b.inc\" @ \"c\n";
+    assert_eq!(
+        parse_link_order(text),
+        vec![
+            LinkOrderItem::Foreign,
+            LinkOrderItem::VoiceGroup("b.inc".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn parse_link_order_keeps_a_delimiter_inside_a_string_after_an_escaped_quote() {
+    // The `;` sits inside the string, so the whole line is one statement.
+    let text = ".ascii \"x\\\";y\"\n.include \"sound/voicegroups/b.inc\"\n";
+    assert_eq!(
+        parse_link_order(text),
+        vec![
+            LinkOrderItem::Foreign,
+            LinkOrderItem::VoiceGroup("b.inc".to_owned()),
+        ]
+    );
+}
+
+#[test]
 fn parse_link_order_ignores_blank_lines_and_comments_between_groups() {
     let text = "\
 .include \"sound/voicegroups/title.inc\"

@@ -14,13 +14,21 @@ fn parse_include_path(statement: &str) -> Option<&str> {
 }
 
 /// Splits a line into its `;`-separated statements, dropping any `@` comment.
-/// A `;` or `@` inside a quoted string is not a delimiter.
+/// A `;` or `@` inside a quoted string is not a delimiter. As in GNU as, a
+/// backslash inside a string escapes the next character, so `\"` does not end
+/// the string and `\\` leaves the following quote as the closing one.
 fn split_statements(line: &str) -> Vec<&str> {
     let mut statements = Vec::new();
     let mut start = 0;
     let mut quoted = false;
+    let mut escaped = false;
     for (index, ch) in line.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
         match ch {
+            '\\' if quoted => escaped = true,
             '"' => quoted = !quoted,
             ';' if !quoted => {
                 statements.push(&line[start..index]);
