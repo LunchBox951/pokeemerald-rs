@@ -42,9 +42,10 @@
 //! Battle Pyramid wild Pokémon rosters (see [`battle_pyramid_wild_mons`]), the Petalburg Gym
 //! sliding-door frame metatiles and delays (see [`petalburg_gym_door_frames`]),
 //! the type-boosting hold-effect table (see [`hold_effect_types`]), the
-//! Pokémon Lottery prize items (see [`lottery_prizes`]), and the roaming
-//! Pokémon location sets (see [`roamer_locations`]); more data follows as
-//! the crate fills out.
+//! Pokémon Lottery prize items (see [`lottery_prizes`]), the roaming
+//! Pokémon location sets (see [`roamer_locations`]),
+//! and the Roulette wheel-slot grid squares and hit flags (see
+//! [`roulette_slots`]); more data follows as the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
 //! audio-extraction backends emit into (S-4) live in [`audio`].
@@ -94,6 +95,7 @@ pub mod experience;
 pub mod facility_classes;
 pub mod fonts;
 pub mod frontier_banned_species;
+pub mod frontier_brain_ids;
 pub mod frontier_brain_thresholds;
 pub mod frontier_exchange_corner;
 pub mod frontier_held_items;
@@ -122,6 +124,7 @@ pub mod pokenav_city_maps;
 pub mod region_map_layout;
 pub mod ribbon_descriptions;
 pub mod roamer_locations;
+pub mod roulette_slots;
 pub mod script_refs;
 pub mod slot_machine_reel_time;
 pub mod slot_machine_reels;
@@ -273,8 +276,9 @@ pub use pack::{
     TrainerBattlerHandle, TrainerPicHandle, WallClockHandle, DOOR_PALETTE_SLOTS,
 };
 pub use pack::{
-    MomFreshSaveMessage, SightTrainerIntroSpeechTable, MOM_FRESH_SAVE_MESSAGE_LABEL,
-    SIGHT_TRAINER_INTRO_COUNT, SIGHT_TRAINER_INTRO_SCRIPTS,
+    IntroSpeechTable, MomFreshSaveMessage, SightTrainerIntroSpeechTable, INTRO_SPEECH_COUNT,
+    INTRO_SPEECH_LABELS, MOM_FRESH_SAVE_MESSAGE_LABEL, SIGHT_TRAINER_INTRO_COUNT,
+    SIGHT_TRAINER_INTRO_SCRIPTS,
 };
 pub use petalburg_gym_door_frames::{
     door_frame, door_frames, DoorFrame, DoorFrameError, DOOR_FRAME_COUNT,
@@ -285,6 +289,10 @@ pub use pokedex::{
 };
 pub use ribbon_descriptions::{
     NormalRibbonId, RibbonDescription, RibbonDescriptionTable, RibbonError, NORMAL_RIBBON_COUNT,
+};
+pub use roulette_slots::{
+    wheel_slot, wheel_slot_at, wheel_slots, GridSquare, RouletteSlot, RouletteSlotError, WheelSlot,
+    WHEEL_SLOT_COUNT,
 };
 pub use slot_machine_reel_time::{
     reel_time_number_at, reel_time_strip, ReelTimeError, ReelTimeNumber, REEL_TIME_POSITIONS,
