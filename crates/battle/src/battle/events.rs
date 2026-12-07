@@ -547,6 +547,25 @@ pub enum BattleEvent {
         /// The move whose paralysis was reflected.
         move_id: MoveId,
     },
+    /// A direct poison move's target already carried either poison, so no
+    /// accuracy draw occurred (`BattleScript_AlreadyPoisoned`,
+    /// `data/battle_scripts_1.s:707-712`; `STRINGID_PKMNALREADYPOISONED`).
+    AlreadyPoisoned {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that targeted the already-poisoned battler.
+        move_id: MoveId,
+    },
+    /// A direct poison move exited through its Immunity guard
+    /// (`BattleScript_ImmunityProtected`, `data/battle_scripts_1.s:713-718`;
+    /// `STRINGID_PKMNPREVENTSPOISONINGWITH`): the target's
+    /// [`AbilityId::IMMUNITY`] blocked the move before the accuracy draw.
+    ImmunityProtected {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move the ability blocked.
+        move_id: MoveId,
+    },
     /// A [`BattleEvent::Paralyzed`] target's Synchronize reflected the status
     /// back onto the original attacker at move end
     /// (`MOVEEND_SYNCHRONIZE_TARGET`, `src/battle_util.c:2971`-`:2984`).
