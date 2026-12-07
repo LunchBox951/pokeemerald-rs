@@ -118,6 +118,12 @@ pub(super) fn requests(
     if let Some(requests) = refresh_results(narrator, event) {
         return Ok(requests);
     }
+    if let Some(requests) = direct_poison_results(narrator, event) {
+        return Ok(requests);
+    }
+    if let Some(requests) = psych_up_results(narrator, event) {
+        return Ok(requests);
+    }
     if let Some(requests) = status_results(narrator, event) {
         return Ok(requests);
     }
@@ -525,6 +531,43 @@ fn refresh_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narra
     };
     Some(vec![table(
         id::PKMNSTATUSNORMAL,
+        narrator.context().user_vs_target(Side::user(by_player)),
+    )])
+}
+
+/// `BattleScript_EffectPoison`'s two named guard exits
+/// (`BattleScript_AlreadyPoisoned` / `_ImmunityProtected`,
+/// `data/battle_scripts_1.s:707-718`), both naming the target.
+fn direct_poison_results(
+    narrator: &Narrator,
+    event: &BattleEvent,
+) -> Option<Vec<NarrationRequest>> {
+    let base = narrator.context();
+    let request = match *event {
+        BattleEvent::AlreadyPoisoned { by_player, .. } => table(
+            id::PKMNALREADYPOISONED,
+            base.user_vs_target(Side::user(by_player)),
+        ),
+        BattleEvent::ImmunityProtected { by_player, .. } => table(
+            id::PKMNPREVENTSPOISONINGWITH,
+            base.user_vs_target(Side::user(by_player))
+                .with_ability(Side::user(by_player).other(), AbilityId::IMMUNITY),
+        ),
+        _ => return None,
+    };
+    Some(vec![request])
+}
+
+/// `BattleScript_EffectPsychUp`'s one message (`data/battle_scripts_1.s:1790`-
+/// `:1799`): `STRINGID_PKMNCOPIEDSTATCHANGES` names the user as attacker and
+/// the copied target as defender. The script prints no per-stat message and
+/// has no failure string, because `Cmd_copyfoestats` never fails.
+fn psych_up_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
+    let BattleEvent::CopiedStatChanges { by_player, .. } = *event else {
+        return None;
+    };
+    Some(vec![table(
+        id::PKMNCOPIEDSTATCHANGES,
         narrator.context().user_vs_target(Side::user(by_player)),
     )])
 }

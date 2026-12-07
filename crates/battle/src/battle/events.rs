@@ -395,6 +395,17 @@ pub enum BattleEvent {
         /// The move that cured the status.
         move_id: MoveId,
     },
+    /// Psych Up copied the target's stat stages onto its user
+    /// (`STRINGID_PKMNCOPIEDSTATCHANGES`, `BattleScript_EffectPsychUp`,
+    /// `data/battle_scripts_1.s:1790`-`:1799`; `Cmd_copyfoestats`,
+    /// `src/battle_script_commands.c:8809`-`:8819`). One event covers all
+    /// seven stats; the move never fails and prints no per-stat message.
+    CopiedStatChanges {
+        /// Whether the player used the move; the user is the one that copied.
+        by_player: bool,
+        /// The move that copied the stages.
+        move_id: MoveId,
+    },
     /// The target's Insomnia or Vital Spirit made Yawn ineffective
     /// (`STRINGID_PKMNSXMADEITINEFFECTIVE`,
     /// `BattleScript_PrintBankAbilityMadeIneffective`,
@@ -502,6 +513,9 @@ pub enum BattleEvent {
         magnitude: u8,
     },
     /// A move could not raise a user stat already at its maximum stage.
+    ///
+    /// Ancient Power's and Silver Wind's secondary reports it for each maxed
+    /// stat, in stat order among that proc's other rises.
     StatWontGoHigher {
         /// Whether the player used the move.
         by_player: bool,
@@ -545,6 +559,25 @@ pub enum BattleEvent {
         /// Whether the player used the paralysing move.
         by_player: bool,
         /// The move whose paralysis was reflected.
+        move_id: MoveId,
+    },
+    /// A direct poison move's target already carried either poison, so no
+    /// accuracy draw occurred (`BattleScript_AlreadyPoisoned`,
+    /// `data/battle_scripts_1.s:707-712`; `STRINGID_PKMNALREADYPOISONED`).
+    AlreadyPoisoned {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that targeted the already-poisoned battler.
+        move_id: MoveId,
+    },
+    /// A direct poison move exited through its Immunity guard
+    /// (`BattleScript_ImmunityProtected`, `data/battle_scripts_1.s:713-718`;
+    /// `STRINGID_PKMNPREVENTSPOISONINGWITH`): the target's
+    /// [`AbilityId::IMMUNITY`] blocked the move before the accuracy draw.
+    ImmunityProtected {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move the ability blocked.
         move_id: MoveId,
     },
     /// A [`BattleEvent::Paralyzed`] target's Synchronize reflected the status

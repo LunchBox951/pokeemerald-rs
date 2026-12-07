@@ -285,13 +285,40 @@ fn write_pack_does_not_follow_a_preplanted_symlink() {
     assert!(written == bytes, "fixture bytes differ");
 }
 
-/// Exclusive creation of an accepted candidate name. A leftover entry from an
-/// earlier run with this process id is unlinked first (`remove_file` never
-/// follows a symlink), so the expected name is free; the creation itself stays
-/// exclusive, so an entry planted after the unlink is refused, not written through.
-fn create_after_clearing_leftover(path: &std::path::Path) -> std::io::Result<std::fs::File> {
-    let _ = std::fs::remove_file(path);
-    super::shared::create_exclusive(path)
+/// `create_dir` refuses a symlink too, so a leftover under a reused process id
+/// is never adopted.
+struct OwnedScratchDir(std::path::PathBuf);
+
+impl OwnedScratchDir {
+    fn new(hint: &str) -> Self {
+        for attempt in 0..64 {
+            let path = std::env::temp_dir().join(format!(
+                "pokeemerald-rs-assets-pack-test-{hint}-{}-{attempt}.dir",
+                std::process::id()
+            ));
+            match std::fs::create_dir(&path) {
+                Ok(()) => return Self(path),
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(err) => panic!("create scratch dir {}: {err}", path.display()),
+            }
+        }
+        panic!("no unowned scratch dir name for {hint}");
+    }
+
+    fn slot(&self, path: &std::path::Path) -> std::path::PathBuf {
+        self.0
+            .join(path.file_name().expect("a candidate names a file"))
+    }
+
+    fn create(&self, path: &std::path::Path) -> std::io::Result<std::fs::File> {
+        super::shared::create_exclusive(&self.slot(path))
+    }
+}
+
+impl Drop for OwnedScratchDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 fn panic_message(outcome: std::thread::Result<std::path::PathBuf>) -> String {
@@ -305,18 +332,18 @@ fn panic_message(outcome: std::thread::Result<std::path::PathBuf>) -> String {
 fn write_pack_skips_a_name_that_answers_access_denied() {
     const REFUSED_NAMES: usize = 2;
     let bytes = synthetic_pack();
+    let scratch = OwnedScratchDir::new("access-denied-skip");
     let mut asked = Vec::new();
     let path = write_pack_with("access-denied-skip", &bytes, |path| {
         asked.push(path.to_path_buf());
         if asked.len() <= REFUSED_NAMES {
             Err(std::io::ErrorKind::PermissionDenied.into())
         } else {
-            create_after_clearing_leftover(path)
+            scratch.create(path)
         }
     });
 
-    let written = std::fs::read(&path).unwrap();
-    let _ = std::fs::remove_file(&path);
+    let written = std::fs::read(scratch.slot(&path)).unwrap();
 
     assert_eq!(asked.len(), REFUSED_NAMES + 1, "names asked: {asked:?}");
     assert_eq!(Some(&path), asked.last(), "returned a name not accepted");
@@ -332,17 +359,17 @@ fn write_pack_tries_exactly_sixty_four_names_before_giving_up() {
     const LIMIT: usize = 64;
     let bytes = synthetic_pack();
 
+    let scratch = OwnedScratchDir::new("access-denied-limit-reached");
     let mut asked = Vec::new();
     let path = write_pack_with("access-denied-limit-reached", &bytes, |path| {
         asked.push(path.to_path_buf());
         if asked.len() < LIMIT {
             Err(std::io::ErrorKind::PermissionDenied.into())
         } else {
-            create_after_clearing_leftover(path)
+            scratch.create(path)
         }
     });
-    let written = std::fs::read(&path).unwrap();
-    let _ = std::fs::remove_file(&path);
+    let written = std::fs::read(scratch.slot(&path)).unwrap();
     assert_eq!(asked.len(), LIMIT, "names asked: {asked:?}");
     assert_eq!(Some(&path), asked.last(), "returned a name not accepted");
     assert!(written == bytes, "fixture bytes differ");
@@ -414,4 +441,331 @@ fn a_pack_from_the_format_without_the_keypad_sheet_is_refused_on_load() {
         Err(PackError::UnsupportedVersion(PREVIOUS_FORMAT_VERSION))
     );
     let _ = std::fs::remove_file(path);
+}
+
+/// An entry at a shared candidate name, seen without opening anything that
+/// could block.
+#[derive(Debug, PartialEq, Eq)]
+enum Observed {
+    Regular(Vec<u8>),
+    Unreadable {
+        len: u64,
+        modified: Option<std::time::SystemTime>,
+    },
+    Symlink(std::path::PathBuf),
+    Special(std::fs::FileType),
+}
+
+/// The flag's value where the target fixes it, as `xtask`'s `rom_build` pins
+/// it: this crate has no libc dependency.
+#[cfg(unix)]
+const O_NONBLOCK: Option<i32> = if cfg!(all(
+    any(target_os = "linux", target_os = "android"),
+    any(
+        target_arch = "x86",
+        target_arch = "x86_64",
+        target_arch = "arm",
+        target_arch = "aarch64",
+        target_arch = "riscv64",
+        target_arch = "powerpc64",
+        target_arch = "s390x"
+    )
+)) {
+    Some(0o4000)
+} else if cfg!(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+)) {
+    Some(0x0004)
+} else {
+    None
+};
+
+/// Reading a FIFO with no writer waits forever, and one can replace a regular
+/// file between the type check and the open. `None` means the entry is gone.
+fn observe(path: &std::path::Path) -> Option<Observed> {
+    use std::io::Read;
+    let before = std::fs::symlink_metadata(path).ok()?;
+    let kind = before.file_type();
+    if kind.is_symlink() {
+        return std::fs::read_link(path).ok().map(Observed::Symlink);
+    }
+    if !kind.is_file() {
+        return Some(Observed::Special(kind));
+    }
+    let unreadable = Observed::Unreadable {
+        len: before.len(),
+        modified: before.modified().ok(),
+    };
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    if let Some(flag) = O_NONBLOCK {
+        std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, flag);
+    }
+    let Ok(mut file) = options.open(path) else {
+        return Some(unreadable);
+    };
+    let Ok(after) = file.metadata() else {
+        return Some(unreadable);
+    };
+    if !after.is_file() {
+        return Some(Observed::Special(after.file_type()));
+    }
+    let mut bytes = Vec::new();
+    match file.read_to_end(&mut bytes) {
+        Ok(_) => Some(Observed::Regular(bytes)),
+        Err(_) => Some(unreadable),
+    }
+}
+
+/// An occupied candidate name belongs to someone else: the test observes it
+/// and never removes it.
+struct Occupant {
+    path: std::path::PathBuf,
+    owned: bool,
+    expected: Option<Observed>,
+}
+
+impl Occupant {
+    fn at(path: std::path::PathBuf, contents: &[u8]) -> Self {
+        use std::io::Write;
+        match super::shared::create_exclusive(&path) {
+            Ok(mut file) => {
+                file.write_all(contents).unwrap();
+                Self {
+                    path,
+                    owned: true,
+                    expected: Some(Observed::Regular(contents.to_vec())),
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                let expected = observe(&path);
+                Self {
+                    path,
+                    owned: false,
+                    expected,
+                }
+            }
+            Err(err) => panic!("occupy {}: {err}", path.display()),
+        }
+    }
+
+    fn is_unchanged(&self) -> bool {
+        std::fs::symlink_metadata(&self.path).is_ok() && observe(&self.path) == self.expected
+    }
+}
+
+impl Drop for Occupant {
+    fn drop(&mut self) {
+        if self.owned {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+#[test]
+fn access_denied_skip_fixture_leaves_a_preexisting_accepted_candidate_untouched() {
+    const PLANTED: &[u8] = b"not the fixture's file";
+    // The third candidate is the one the skip regression accepts.
+    let planted = Occupant::at(
+        super::shared::pack_fixture_path("access-denied-skip", 2),
+        PLANTED,
+    );
+    let outcome = std::panic::catch_unwind(write_pack_skips_a_name_that_answers_access_denied);
+    assert!(
+        planted.is_unchanged(),
+        "the skip fixture changed an entry it did not create"
+    );
+    assert!(
+        outcome.is_ok(),
+        "the skip regression failed beside a planted entry"
+    );
+}
+
+#[test]
+fn limit_fixture_leaves_a_preexisting_accepted_candidate_untouched() {
+    const PLANTED: &[u8] = b"not the fixture's file";
+    // The sixty-fourth candidate is the one the limit regression accepts.
+    let planted = Occupant::at(
+        super::shared::pack_fixture_path("access-denied-limit-reached", 63),
+        PLANTED,
+    );
+    let outcome =
+        std::panic::catch_unwind(write_pack_tries_exactly_sixty_four_names_before_giving_up);
+    assert!(
+        planted.is_unchanged(),
+        "the limit fixture changed an entry it did not create"
+    );
+    assert!(
+        outcome.is_ok(),
+        "the limit regression failed beside a planted entry"
+    );
+}
+
+#[test]
+fn an_occupant_over_a_leftover_observes_it_and_never_removes_it() {
+    let scratch = OwnedScratchDir::new("occupant-leftover");
+    let leftover = scratch.0.join("leftover.pack");
+    std::fs::write(&leftover, b"leftover").unwrap();
+    {
+        let occupant = Occupant::at(leftover.clone(), b"not the leftover");
+        assert!(!occupant.owned);
+        assert!(occupant.is_unchanged());
+        std::fs::write(&leftover, b"edited").unwrap();
+        assert!(!occupant.is_unchanged(), "an edit went unnoticed");
+    }
+    assert_eq!(std::fs::read(&leftover).unwrap(), b"edited");
+}
+
+/// Makes a FIFO at `path`; std has no way to, and the assets crate carries no
+/// libc dependency, so the `mkfifo` tool does it as the engine's save tests do.
+#[cfg(unix)]
+fn make_fifo(path: &std::path::Path) {
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(path)
+            .status()
+            .expect("mkfifo must run")
+            .success(),
+        "mkfifo must create the FIFO this test stands on"
+    );
+}
+
+/// Runs `probe` off-thread so a regression that waits for a writer fails here
+/// rather than hanging the whole test run.
+#[cfg(unix)]
+fn returns_within_a_few_seconds<T: Send + 'static>(
+    probe: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || drop(sender.send(probe())));
+    receiver
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .ok()
+}
+
+#[cfg(unix)]
+#[test]
+fn an_occupant_over_a_writerless_fifo_observes_it_without_blocking() {
+    use std::os::unix::fs::FileTypeExt;
+    let scratch = OwnedScratchDir::new("occupant-fifo");
+    let fifo = scratch.0.join("fifo.pack");
+    make_fifo(&fifo);
+
+    let probe = fifo.clone();
+    let kept = returns_within_a_few_seconds(move || {
+        let occupant = Occupant::at(probe, b"not the fifo");
+        (occupant.owned, occupant.is_unchanged())
+    });
+    assert_eq!(kept, Some((false, true)), "a FIFO occupant blocked or lied");
+    assert!(
+        std::fs::symlink_metadata(&fifo)
+            .unwrap()
+            .file_type()
+            .is_fifo(),
+        "the occupant replaced the FIFO"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_occupant_over_a_symlink_to_a_writerless_fifo_observes_it_without_blocking() {
+    let scratch = OwnedScratchDir::new("occupant-fifo-link");
+    let fifo = scratch.0.join("fifo.pack");
+    let link = scratch.0.join("link.pack");
+    make_fifo(&fifo);
+    std::os::unix::fs::symlink(&fifo, &link).unwrap();
+
+    let probe = link.clone();
+    let kept = returns_within_a_few_seconds(move || {
+        let occupant = Occupant::at(probe, b"not the link");
+        (occupant.owned, occupant.is_unchanged())
+    });
+    assert_eq!(
+        kept,
+        Some((false, true)),
+        "a symlinked FIFO occupant blocked or lied"
+    );
+    assert_eq!(std::fs::read_link(&link).unwrap(), fifo);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_occupant_over_a_symlink_notices_it_being_retargeted() {
+    let scratch = OwnedScratchDir::new("occupant-retarget");
+    let first = scratch.0.join("first.pack");
+    let second = scratch.0.join("second.pack");
+    let link = scratch.0.join("link.pack");
+    std::fs::write(&first, b"same").unwrap();
+    std::fs::write(&second, b"same").unwrap();
+    std::os::unix::fs::symlink(&first, &link).unwrap();
+
+    let occupant = Occupant::at(link.clone(), b"not the link");
+    assert!(!occupant.owned);
+    assert!(occupant.is_unchanged());
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(&second, &link).unwrap();
+    assert!(!occupant.is_unchanged(), "a retargeted link went unnoticed");
+}
+
+/// A permission-less user cannot read a write-only file; root can, and then the
+/// occupant compares bytes. Either way the edit must be noticed.
+#[cfg(unix)]
+#[test]
+fn an_occupant_over_an_unreadable_file_notices_its_contents_changing() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = OwnedScratchDir::new("occupant-unreadable");
+    let unreadable = scratch.0.join("unreadable.pack");
+    std::fs::write(&unreadable, b"before").unwrap();
+    std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o200)).unwrap();
+
+    let occupant = Occupant::at(unreadable.clone(), b"not the unreadable file");
+    assert!(!occupant.owned);
+    assert!(occupant.is_unchanged());
+    std::fs::write(&unreadable, b"after, a different length").unwrap();
+    assert!(
+        !occupant.is_unchanged(),
+        "an edit to an unreadable occupant went unnoticed"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn observe_does_not_block_when_a_regular_file_is_swapped_for_a_fifo() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let scratch = OwnedScratchDir::new("observe-swap-race");
+    let shared = scratch.0.join("shared.pack");
+    let regular = scratch.0.join("regular.pack");
+    let fifo = scratch.0.join("fifo.pack");
+    std::fs::write(&regular, b"regular").unwrap();
+    make_fifo(&fifo);
+
+    let stop = std::sync::Arc::new(AtomicBool::new(false));
+    let halt = stop.clone();
+    let (contested, plain, pipe) = (shared.clone(), regular, fifo);
+    let swapper = std::thread::spawn(move || {
+        while !halt.load(Ordering::Relaxed) {
+            let _ = std::fs::rename(&plain, &contested);
+            let _ = std::fs::rename(&contested, &plain);
+            let _ = std::fs::rename(&pipe, &contested);
+            let _ = std::fs::rename(&contested, &pipe);
+        }
+    });
+
+    let finished = returns_within_a_few_seconds(move || {
+        for _ in 0..200_000 {
+            let _ = observe(&shared);
+        }
+    });
+    stop.store(true, Ordering::Relaxed);
+    swapper.join().unwrap();
+    assert!(
+        finished.is_some(),
+        "observe blocked on a FIFO swapped in after its type check"
+    );
 }

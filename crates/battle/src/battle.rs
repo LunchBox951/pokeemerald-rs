@@ -753,7 +753,8 @@ impl Battle {
     /// it, which draw from `rng`: the decision is committed and the error
     /// carries every event committed before it, as [`Battle::take_turn`]
     /// reports the same failure in an ordinary turn. Neither battle state nor
-    /// `rng` is rolled back. These are [`BattleError::UnportedAbilityInteraction`]
+    /// `rng` is rolled back, and the end-of-turn cleanup still runs behind the
+    /// refusal. These are [`BattleError::UnportedAbilityInteraction`]
     /// when a Trace copy or replacement there is refused, and
     /// [`BattleError::UnknownSpecies`] when the pass fells a battler whose
     /// reward needs a dex lookup.
@@ -813,16 +814,30 @@ impl Battle {
         // which every path to the residual pass crosses first
         // (`src/battle_util.c:1912`-`:1923`).
         if let Some(chosen) = self.pending_residual_selection.take() {
-            // Upstream zeroes `gCurrentMove` as each action closes, before
-            // the residual pass runs, regardless of a move-learn prompt
-            // deferring that pass to this later call
-            // (`pokeemerald/src/battle_util.c:658`-`:671`).
-            self.last_move_used = MOVE_NONE;
-            self.residual_effects(chosen, events, rng)?;
-            self.handle_fainted_mons(events)?;
+            return self.run_end_of_turn_pass(chosen, events, rng);
         }
         self.finish_end_turn_cleanup();
         Ok(())
+    }
+
+    /// The cleanup runs behind a refusal too: the refusal is an engine limit,
+    /// not a turn the battle can replay, so the cleanup it owes must not wait
+    /// on a later turn that may never complete one.
+    fn run_end_of_turn_pass(
+        &mut self,
+        chosen: ChosenMoves,
+        events: &mut Vec<BattleEvent>,
+        rng: &mut impl BattleRng,
+    ) -> Result<(), BattleError> {
+        // Upstream zeroes `gCurrentMove` as each action closes, before the
+        // residual pass runs, regardless of a move-learn prompt deferring that
+        // pass to a later call (`pokeemerald/src/battle_util.c:658`-`:671`).
+        self.last_move_used = MOVE_NONE;
+        let settled = self
+            .residual_effects(chosen, events, rng)
+            .and_then(|()| self.handle_fainted_mons(events));
+        self.finish_end_turn_cleanup();
+        settled
     }
 
     /// Returns the number of ordinary run attempts made in this battle. A
@@ -887,7 +902,9 @@ impl Battle {
     /// Returns [`TurnError`] for an invalid state or action. Pre-turn failures
     /// consume no RNG and contain no events, and keep any opening
     /// [`BattleEvent::TracedAbility`] for the next valid turn. A pending move-learning decision
-    /// takes precedence over an existing outcome.
+    /// takes precedence over an existing outcome. A refusal inside the
+    /// end-of-turn faint handling still runs the end-of-turn cleanup, and the
+    /// error carries the events committed before it.
     pub fn take_turn(
         &mut self,
         player_action: PlayerAction,
@@ -1221,13 +1238,7 @@ impl Battle {
             self.pending_residual_selection = Some(chosen);
             return Ok(());
         }
-        // Upstream zeroes `gCurrentMove` as each action closes, before the
-        // residual pass runs (`pokeemerald/src/battle_util.c:658`-`:671`).
-        self.last_move_used = MOVE_NONE;
-        self.residual_effects(chosen, events, rng)?;
-        self.handle_fainted_mons(events)?;
-        self.finish_end_turn_cleanup();
-        Ok(())
+        self.run_end_of_turn_pass(chosen, events, rng)
     }
 
     /// `BattleTurnPassed`'s closing `TurnValuesCleanUp(FALSE)`, which runs
@@ -1236,8 +1247,8 @@ impl Battle {
     /// (`pokeemerald/src/battle_main.c:3960`-`:3974`, `:4875`-`:4876`). A
     /// replacement sent out behind the residual pass is therefore already past
     /// its suppressed turn, while one sent out earlier this turn is not.
-    /// Runs even when the faint handling decided the battle, and waits while a
-    /// move-learn prompt holds the replacement back.
+    /// Runs even when the faint handling decided the battle or refused, and
+    /// waits while a move-learn prompt holds the replacement back.
     fn finish_end_turn_cleanup(&mut self) {
         if !self.end_turn_cleanup_pending {
             return;
@@ -1274,8 +1285,8 @@ impl Battle {
         // Speed, so a Speed-stage change or a surviving tie is re-decided
         // rather than inherited from the action phase
         // (`src/battle_util.c:1199`-`:1210`).
-        self.end_turn_cleanup_pending = true;
         let priorities = self.priorities_of(chosen, true)?;
+        self.end_turn_cleanup_pending = true;
         let order = resolve_order(
             priorities.player,
             priorities.enemy,
