@@ -502,6 +502,9 @@ pub enum BattleEvent {
         magnitude: u8,
     },
     /// A move could not raise a user stat already at its maximum stage.
+    ///
+    /// Ancient Power's and Silver Wind's secondary reports it for each maxed
+    /// stat, in stat order among that proc's other rises.
     StatWontGoHigher {
         /// Whether the player used the move.
         by_player: bool,
