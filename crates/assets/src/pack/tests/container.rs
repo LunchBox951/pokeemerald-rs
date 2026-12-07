@@ -285,10 +285,8 @@ fn write_pack_does_not_follow_a_preplanted_symlink() {
     assert!(written == bytes, "fixture bytes differ");
 }
 
-/// A directory this test created, and so owns. `create_dir` refuses an existing
-/// entry (a symlink included), so a leftover from an earlier run with this
-/// process id is never adopted; the next name is tried instead. Dropping the
-/// guard removes only this directory.
+/// `create_dir` refuses a symlink too, so a leftover under a reused process id
+/// is never adopted.
 struct OwnedScratchDir(std::path::PathBuf);
 
 impl OwnedScratchDir {
@@ -307,8 +305,6 @@ impl OwnedScratchDir {
         panic!("no unowned scratch dir name for {hint}");
     }
 
-    /// Where the fixture for the candidate `path` lives: inside this directory,
-    /// never at the shared temp-dir name the candidate asks for.
     fn slot(&self, path: &std::path::Path) -> std::path::PathBuf {
         self.0
             .join(path.file_name().expect("a candidate names a file"))
@@ -447,11 +443,8 @@ fn a_pack_from_the_format_without_the_keypad_sheet_is_refused_on_load() {
     let _ = std::fs::remove_file(path);
 }
 
-/// What an entry at a shared candidate name is, seen without opening anything
-/// that could block: a regular file by its bytes, a symlink by its target, and
-/// any other kind (a FIFO, a socket, a device, a directory) by its type alone.
-/// A regular file that cannot be read is seen by its length and modification
-/// time, so an edit to it still compares unequal.
+/// An entry at a shared candidate name, seen without opening anything that
+/// could block.
 #[derive(Debug, PartialEq, Eq)]
 enum Observed {
     Regular(Vec<u8>),
@@ -463,9 +456,8 @@ enum Observed {
     Special(std::fs::FileType),
 }
 
-/// `O_NONBLOCK` where its value is fixed for the target, as `xtask`'s
-/// `rom_build` pins it; the assets crate carries no libc dependency. It has no
-/// effect on reads from a regular file. Elsewhere the open is plain.
+/// The flag's value where the target fixes it, as `xtask`'s `rom_build` pins
+/// it: this crate has no libc dependency.
 #[cfg(unix)]
 const O_NONBLOCK: Option<i32> = if cfg!(all(
     any(target_os = "linux", target_os = "android"),
@@ -493,12 +485,8 @@ const O_NONBLOCK: Option<i32> = if cfg!(all(
     None
 };
 
-/// `symlink_metadata` names the entry's own type, so only a regular file is ever
-/// opened. `fs::read` of a FIFO with no writer, or of a symlink to one, waits
-/// forever, and a FIFO can replace the regular file between the type check and
-/// the open: the open is non-blocking and the opened handle is checked again,
-/// so a swapped-in entry is reported by its type instead of read. `None` means
-/// the entry is gone.
+/// Reading a FIFO with no writer waits forever, and one can replace a regular
+/// file between the type check and the open. `None` means the entry is gone.
 fn observe(path: &std::path::Path) -> Option<Observed> {
     use std::io::Read;
     let before = std::fs::symlink_metadata(path).ok()?;
@@ -535,9 +523,8 @@ fn observe(path: &std::path::Path) -> Option<Observed> {
     }
 }
 
-/// An entry at a shared candidate name that the test must leave as it found it.
-/// A vacant name gets `contents`, created exclusively, and is the test's to
-/// remove; an occupied name belongs to someone else and is only observed.
+/// An occupied candidate name belongs to someone else: the test observes it
+/// and never removes it.
 struct Occupant {
     path: std::path::PathBuf,
     owned: bool,
