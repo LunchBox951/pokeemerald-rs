@@ -41,21 +41,7 @@ pub(in crate::extract) fn tokenize(src: &str) -> Result<Vec<Token>, Fault> {
                         format!("conditional directive `#{name}` is not supported"),
                     ));
                 }
-                // Preprocessor line, with backslash continuations.
-                while i < c.len() && c[i] != '\n' {
-                    if c[i] == '\\' && c.get(i + 1) == Some(&'\n') {
-                        line += 1;
-                        i += 1;
-                    } else if c[i] == '/' && c.get(i + 1) == Some(&'*') {
-                        i += 2;
-                        while i < c.len() && !(c[i] == '*' && c.get(i + 1) == Some(&'/')) {
-                            line += usize::from(c[i] == '\n');
-                            i += 1;
-                        }
-                        i += 1;
-                    }
-                    i += 1;
-                }
+                (i, line) = skip_directive(&c, i, line);
             }
             '/' if c.get(i + 1) == Some(&'/') => {
                 while i < c.len() && c[i] != '\n' {
@@ -139,11 +125,9 @@ const CONDITIONAL_DIRECTIVES: [&str; 8] = [
     "if", "ifdef", "ifndef", "elif", "elifdef", "elifndef", "else", "endif",
 ];
 
-/// The conditional directive named after the `#` before index `i`, if any.
-/// Whitespace, block comments, and line splices may precede or interrupt the
-/// name, as they do in C translation phases 2 and 3.
-fn conditional_directive(c: &[char], mut i: usize) -> Option<&'static str> {
-    let skip_trivia = |mut i: usize| loop {
+/// Index past the whitespace, block comments, and splices from `i`.
+fn skip_trivia(c: &[char], mut i: usize) -> usize {
+    loop {
         match (c.get(i), c.get(i + 1)) {
             (Some(' ' | '\t'), _) => i += 1,
             (Some('/'), Some('*')) => {
@@ -159,8 +143,34 @@ fn conditional_directive(c: &[char], mut i: usize) -> Option<&'static str> {
                 n => i += n,
             },
         }
-    };
-    i = skip_trivia(i);
+    }
+}
+
+/// Past a preprocessor line from its `#` at `i`, with backslash continuations
+/// and block comments that run on across lines; returns the index and line.
+fn skip_directive(c: &[char], mut i: usize, mut line: usize) -> (usize, usize) {
+    while i < c.len() && c[i] != '\n' {
+        if c[i] == '\\' && c.get(i + 1) == Some(&'\n') {
+            line += 1;
+            i += 1;
+        } else if c[i] == '/' && c.get(i + 1) == Some(&'*') {
+            i += 2;
+            while i < c.len() && !(c[i] == '*' && c.get(i + 1) == Some(&'/')) {
+                line += usize::from(c[i] == '\n');
+                i += 1;
+            }
+            i += 1;
+        }
+        i += 1;
+    }
+    (i, line)
+}
+
+/// The conditional directive named after the `#` before index `i`, if any.
+/// Whitespace, block comments, and line splices may precede or interrupt the
+/// name, as they do in C translation phases 2 and 3.
+fn conditional_directive(c: &[char], i: usize) -> Option<&'static str> {
+    let mut i = skip_trivia(c, i);
     let mut word = String::new();
     while let Some(&ch) = c.get(i) {
         if ch.is_ascii_alphanumeric() || ch == '_' {
