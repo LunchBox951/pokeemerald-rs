@@ -6,18 +6,28 @@
 //! ineffective hits therefore consume a discarded draw, while a certain
 //! effect on a successful hit consumes none.
 //!
-//! Struggle is the explicit move exception outside [`SECONDARY_TRAMPOLINES`].
-//! Its full recoil script prepares a certain user-side effect
-//! (`pokeemerald/data/battle_scripts_1.s:897-898`). Effect application is not
-//! implemented, so an effect that would apply fails closed after consuming
-//! exactly the draw Emerald consumes.
+//! Take Down and Submission share Struggle's recoil script, which prepares a
+//! certain user-side effect (`pokeemerald/data/battle_scripts_1.s:897-898`).
+//! An effective hit returns [`SecondaryApplication::Recoil`] without a draw;
+//! the caller applies it. Struggle stays the explicit move exception:
+//! [`resolve_hit`](crate::hit::resolve_hit) never reaches this module for it,
+//! and a direct call still fails closed after consuming exactly the draw
+//! Emerald consumes.
 //!
-//! [`EFFECT_POISON_HIT`] (`battle_script_commands.c:2299-2340`),
+//! [`EFFECT_POISON_HIT`] and [`MoveEffect::POISON_TAIL`]
+//! (`battle_script_commands.c:2299-2340`),
 //! [`EFFECT_CONFUSE_HIT`] (the `status2` `MOVE_EFFECT_CONFUSION` case,
 //! `:2528-2544`), [`EFFECT_SPEED_DOWN_HIT`] (the `MOVE_EFFECT_SPD_MINUS_1`
 //! case, `:2666-2683`), [`EFFECT_ACCURACY_DOWN_HIT`] (its
 //! `MOVE_EFFECT_ACC_MINUS_1` sibling) and [`EFFECT_THAW_HIT`] (the
-//! `STATUS1_BURN` case, `:2341-2379`) are the five ported trampolines.
+//! `STATUS1_BURN` case, `:2341-2379`), [`EFFECT_ATTACK_DOWN_HIT`] (its
+//! `MOVE_EFFECT_ATK_MINUS_1` sibling), [`EFFECT_SPECIAL_ATTACK_DOWN_HIT`]
+//! (its `MOVE_EFFECT_SP_ATK_MINUS_1` sibling), [`EFFECT_DEFENSE_DOWN_HIT`]
+//! (its `MOVE_EFFECT_DEF_MINUS_1` sibling), [`EFFECT_DEFENSE_UP_HIT`] (the
+//! user-side `MOVE_EFFECT_DEF_PLUS_1 | MOVE_EFFECT_AFFECTS_USER` case,
+//! `:2644-2664`), [`EFFECT_ALL_STATS_UP_HIT`] (its `MOVE_EFFECT_ALL_STATS_UP`
+//! sibling, `:2814-2817`) and the two flinch wrappers are the ported
+//! trampolines.
 
 use assets::{AbilityId, Effectiveness, MoveEffect, MoveId, Type};
 
@@ -26,11 +36,23 @@ use crate::dex::Dex;
 use crate::error::BattleError;
 use crate::leech_seed::is_leech_seed_effect;
 use crate::pokemon::BattlePokemon;
+use crate::stat_change::{ChangedStat, StatChangeDirection, StatChangeEffect, StatChangeMagnitude};
 
 /// Move effect shared by Poison Sting, Smog, Sludge, and Sludge Bomb.
 pub const EFFECT_POISON_HIT: MoveEffect = MoveEffect::POISON_HIT;
 /// Move effect shared by Constrict, Bubble, Bubble Beam, Icy Wind and Mud Shot.
 pub const EFFECT_SPEED_DOWN_HIT: MoveEffect = MoveEffect::SPEED_DOWN_HIT;
+/// Move effect of Aurora Beam.
+pub const EFFECT_ATTACK_DOWN_HIT: MoveEffect = MoveEffect::ATTACK_DOWN_HIT;
+/// Move effect of Mist Ball.
+pub const EFFECT_SPECIAL_ATTACK_DOWN_HIT: MoveEffect = MoveEffect::SPECIAL_ATTACK_DOWN_HIT;
+/// Move effect shared by Acid, Iron Tail, Rock Smash and Crush Claw.
+pub const EFFECT_DEFENSE_DOWN_HIT: MoveEffect = MoveEffect::DEFENSE_DOWN_HIT;
+/// Move effect of Steel Wing: a chance to raise the *user's* Defense.
+pub const EFFECT_DEFENSE_UP_HIT: MoveEffect = MoveEffect::DEFENSE_UP_HIT;
+/// Move effect shared by Ancient Power and Silver Wind: a chance to raise five
+/// of the *user's* stats.
+pub const EFFECT_ALL_STATS_UP_HIT: MoveEffect = MoveEffect::ALL_STATS_UP_HIT;
 /// Move effect shared by Mud-Slap and Octazooka.
 pub const EFFECT_ACCURACY_DOWN_HIT: MoveEffect = MoveEffect::ACCURACY_DOWN_HIT;
 /// Move effect shared by Confusion and Psybeam.
@@ -40,8 +62,8 @@ pub const EFFECT_CONFUSE_HIT: MoveEffect = MoveEffect::CONFUSE_HIT;
 /// byte but stays unported with the rest of the trampolines.
 pub const EFFECT_THAW_HIT: MoveEffect = MoveEffect::THAW_HIT;
 
-/// Metadata for a damaging move-effect script ending in `setmoveeffect`
-/// followed immediately by `goto BattleScript_EffectHit`.
+/// Metadata for a damaging move-effect script that prepares one
+/// `setmoveeffect` and then enters `BattleScript_EffectHit`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Trampoline {
     /// The damaging move effect that uses the trampoline.
@@ -92,7 +114,7 @@ const fn certain_on_user(effect: MoveEffect, move_effect: &'static str) -> Tramp
 
 /// The complete sorted set of damaging move effects with a [`Trampoline`]
 /// script suffix.
-pub const SECONDARY_TRAMPOLINES: [Trampoline; 31] = [
+pub const SECONDARY_TRAMPOLINES: [Trampoline; 32] = [
     chance_on_target(EFFECT_POISON_HIT, "MOVE_EFFECT_POISON"),
     chance_on_target(MoveEffect::BURN_HIT, "MOVE_EFFECT_BURN"),
     chance_on_target(MoveEffect::FREEZE_HIT, "MOVE_EFFECT_FREEZE"),
@@ -101,13 +123,11 @@ pub const SECONDARY_TRAMPOLINES: [Trampoline; 31] = [
     chance_on_target(MoveEffect::PAY_DAY, "MOVE_EFFECT_PAYDAY"),
     chance_on_target(MoveEffect::TRI_ATTACK, "MOVE_EFFECT_TRI_ATTACK"),
     chance_on_target(MoveEffect::TRAP, "MOVE_EFFECT_WRAP"),
-    chance_on_target(MoveEffect::ATTACK_DOWN_HIT, "MOVE_EFFECT_ATK_MINUS_1"),
-    chance_on_target(MoveEffect::DEFENSE_DOWN_HIT, "MOVE_EFFECT_DEF_MINUS_1"),
+    certain_on_user(MoveEffect::RECOIL, "MOVE_EFFECT_RECOIL_25"),
+    chance_on_target(EFFECT_ATTACK_DOWN_HIT, "MOVE_EFFECT_ATK_MINUS_1"),
+    chance_on_target(EFFECT_DEFENSE_DOWN_HIT, "MOVE_EFFECT_DEF_MINUS_1"),
     chance_on_target(EFFECT_SPEED_DOWN_HIT, "MOVE_EFFECT_SPD_MINUS_1"),
-    chance_on_target(
-        MoveEffect::SPECIAL_ATTACK_DOWN_HIT,
-        "MOVE_EFFECT_SP_ATK_MINUS_1",
-    ),
+    chance_on_target(EFFECT_SPECIAL_ATTACK_DOWN_HIT, "MOVE_EFFECT_SP_ATK_MINUS_1"),
     chance_on_target(
         MoveEffect::SPECIAL_DEFENSE_DOWN_HIT,
         "MOVE_EFFECT_SP_DEF_MINUS_1",
@@ -119,7 +139,7 @@ pub const SECONDARY_TRAMPOLINES: [Trampoline; 31] = [
     certain_on_user(MoveEffect::RAPID_SPIN, "MOVE_EFFECT_RAPIDSPIN"),
     chance_on_user(MoveEffect::DEFENSE_UP_HIT, "MOVE_EFFECT_DEF_PLUS_1"),
     chance_on_user(MoveEffect::ATTACK_UP_HIT, "MOVE_EFFECT_ATK_PLUS_1"),
-    chance_on_user(MoveEffect::ALL_STATS_UP_HIT, "MOVE_EFFECT_ALL_STATS_UP"),
+    chance_on_user(EFFECT_ALL_STATS_UP_HIT, "MOVE_EFFECT_ALL_STATS_UP"),
     chance_on_target(MoveEffect::TWISTER, "MOVE_EFFECT_FLINCH"),
     chance_on_target(MoveEffect::FLINCH_MINIMIZE_HIT, "MOVE_EFFECT_FLINCH"),
     certain_on_target(MoveEffect::FAKE_OUT, "MOVE_EFFECT_FLINCH"),
@@ -144,21 +164,191 @@ pub fn is_secondary_effect(effect: MoveEffect) -> bool {
     trampoline_for_effect(effect).is_some()
 }
 
-/// Returns whether `effect` is [`EFFECT_POISON_HIT`], one of the two
-/// [`SECONDARY_TRAMPOLINES`] entries [`spend_effect_chance_draw`] resolves.
+/// Returns whether `effect` is [`EFFECT_POISON_HIT`] or
+/// [`MoveEffect::POISON_TAIL`], the [`SECONDARY_TRAMPOLINES`] entries
+/// [`spend_effect_chance_draw`] resolves as `MOVE_EFFECT_POISON`.
+///
+/// Both use `BattleScript_EffectPoisonHit`
+/// (`data/battle_scripts_1.s:23`, `:230`, `:319-321`). Poison Tail keeps its own
+/// effect, which `crate::critical` reads for its extra critical stage.
 #[must_use]
 pub fn is_poison_hit_effect(effect: MoveEffect) -> bool {
-    effect == EFFECT_POISON_HIT
+    effect == EFFECT_POISON_HIT || effect == MoveEffect::POISON_TAIL
 }
 
-/// Returns whether `effect` is [`EFFECT_CONFUSE_HIT`], the other
+/// Returns whether `effect` is `EFFECT_RECOIL`, the [`SECONDARY_TRAMPOLINES`]
+/// entry shared by Take Down, Submission and Struggle.
+#[must_use]
+pub fn is_recoil_effect(effect: MoveEffect) -> bool {
+    effect == MoveEffect::RECOIL
+}
+
+/// Returns whether `effect` is [`EFFECT_CONFUSE_HIT`], a
 /// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves.
 #[must_use]
 pub fn is_confuse_hit_effect(effect: MoveEffect) -> bool {
     effect == EFFECT_CONFUSE_HIT
 }
 
-/// Returns whether `effect` is [`EFFECT_SPEED_DOWN_HIT`], the third
+/// One [`SECONDARY_TRAMPOLINES`] entry whose secondary lowers one stage of a
+/// single target stat (`MOVE_EFFECT_*_MINUS_1`,
+/// `battle_script_commands.c:2665-2684`).
+///
+/// A further stat is one more row here, one more [`SecondaryApplication`]
+/// variant, and the variant's name in `Battle::apply_hit_secondary_effect`'s
+/// stat-drop arm.
+struct StatDropHit {
+    effect: MoveEffect,
+    stat: ChangedStat,
+    application: SecondaryApplication,
+}
+
+const STAT_DROP_HITS: [StatDropHit; 5] = [
+    StatDropHit {
+        effect: EFFECT_ATTACK_DOWN_HIT,
+        stat: ChangedStat::Attack,
+        application: SecondaryApplication::AttackDown,
+    },
+    StatDropHit {
+        effect: EFFECT_DEFENSE_DOWN_HIT,
+        stat: ChangedStat::Defense,
+        application: SecondaryApplication::DefenseDown,
+    },
+    StatDropHit {
+        effect: EFFECT_SPEED_DOWN_HIT,
+        stat: ChangedStat::Speed,
+        application: SecondaryApplication::SpeedDown,
+    },
+    StatDropHit {
+        effect: EFFECT_SPECIAL_ATTACK_DOWN_HIT,
+        stat: ChangedStat::SpAttack,
+        application: SecondaryApplication::SpecialAttackDown,
+    },
+    StatDropHit {
+        effect: EFFECT_ACCURACY_DOWN_HIT,
+        stat: ChangedStat::Accuracy,
+        application: SecondaryApplication::AccuracyDown,
+    },
+];
+
+fn stat_drop_hit(effect: MoveEffect) -> Option<&'static StatDropHit> {
+    STAT_DROP_HITS.iter().find(|row| row.effect == effect)
+}
+
+/// One [`SECONDARY_TRAMPOLINES`] entry whose secondary raises a stat of the
+/// *user* (`MOVE_EFFECT_AFFECTS_USER | MOVE_EFFECT_*_PLUS_1`,
+/// `battle_script_commands.c:2240-2251,2644-2664`).
+///
+/// Kept apart from the target-side [`STAT_DROP_HITS`], whose defender guards
+/// sit in `ChangeStatBuffs`'s decrease branch (`:6987-7037`). Every row must
+/// raise: the applier reports `BattleEvent::StatRose`.
+pub(crate) struct UserStatHit {
+    pub(crate) effect: MoveEffect,
+    pub(crate) change: StatChangeEffect,
+}
+
+pub(crate) const USER_STAT_HITS: [UserStatHit; 1] = [UserStatHit {
+    effect: EFFECT_DEFENSE_UP_HIT,
+    change: StatChangeEffect {
+        stat: ChangedStat::Defense,
+        magnitude: StatChangeMagnitude::One,
+        direction: StatChangeDirection::Raise,
+    },
+}];
+
+/// `MOVE_EFFECT_SP_ATK_TWO_DOWN | MOVE_EFFECT_AFFECTS_USER | MOVE_EFFECT_CERTAIN`
+/// (`data/battle_scripts_1.s:2648-2650,3698-3707`).
+pub(crate) const OVERHEAT_DROP: StatChangeEffect = StatChangeEffect {
+    stat: ChangedStat::SpAttack,
+    magnitude: StatChangeMagnitude::Two,
+    direction: StatChangeDirection::Lower,
+};
+
+/// `MOVE_EFFECT_ATK_DEF_DOWN | MOVE_EFFECT_AFFECTS_USER | MOVE_EFFECT_CERTAIN`
+/// (`data/battle_scripts_1.s:2388-2390,3624-3641`): one stage off the user's
+/// Attack, then one off its Defense, in that order.
+pub(crate) const SUPERPOWER_DROPS: [StatChangeEffect; 2] = [
+    StatChangeEffect {
+        stat: ChangedStat::Attack,
+        magnitude: StatChangeMagnitude::One,
+        direction: StatChangeDirection::Lower,
+    },
+    StatChangeEffect {
+        stat: ChangedStat::Defense,
+        magnitude: StatChangeMagnitude::One,
+        direction: StatChangeDirection::Lower,
+    },
+];
+
+fn user_stat_hit(effect: MoveEffect) -> Option<&'static UserStatHit> {
+    USER_STAT_HITS.iter().find(|row| row.effect == effect)
+}
+
+/// Returns whether `effect` is [`EFFECT_DEFENSE_UP_HIT`], the
+/// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves as a
+/// raise of the user's Defense.
+#[must_use]
+pub fn is_defense_up_hit_effect(effect: MoveEffect) -> bool {
+    effect == EFFECT_DEFENSE_UP_HIT
+}
+
+/// Returns whether `effect` is [`EFFECT_ALL_STATS_UP_HIT`], the
+/// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves as
+/// [`SecondaryApplication::UserAllStatsUp`].
+#[must_use]
+pub fn is_all_stats_up_hit_effect(effect: MoveEffect) -> bool {
+    effect == EFFECT_ALL_STATS_UP_HIT
+}
+
+/// The stats [`SecondaryApplication::UserAllStatsUp`] raises, in the order
+/// `BattleScript_AllStatsUp` raises them (`data/battle_scripts_1.s:3461-3484`).
+/// Accuracy and Evasion are not among them.
+pub(crate) const ALL_STATS_UP_ORDER: [ChangedStat; 5] = [
+    ChangedStat::Attack,
+    ChangedStat::Defense,
+    ChangedStat::Speed,
+    ChangedStat::SpAttack,
+    ChangedStat::SpDefense,
+];
+
+/// Returns whether `effect` is [`MoveEffect::OVERHEAT`], the certain
+/// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves as a
+/// two-stage Special Attack drop of the user.
+#[must_use]
+pub fn is_overheat_effect(effect: MoveEffect) -> bool {
+    effect == MoveEffect::OVERHEAT
+}
+
+/// Returns whether `effect` is [`MoveEffect::SUPERPOWER`], the certain
+/// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves as an
+/// ordered one-stage Attack then Defense drop of the user.
+#[must_use]
+pub fn is_superpower_effect(effect: MoveEffect) -> bool {
+    effect == MoveEffect::SUPERPOWER
+}
+
+/// Returns whether `effect` is [`EFFECT_ATTACK_DOWN_HIT`], a
+/// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves.
+#[must_use]
+pub fn is_attack_down_hit_effect(effect: MoveEffect) -> bool {
+    effect == EFFECT_ATTACK_DOWN_HIT
+}
+
+/// Returns whether `effect` is [`EFFECT_SPECIAL_ATTACK_DOWN_HIT`], a
+/// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves.
+#[must_use]
+pub fn is_special_attack_down_hit_effect(effect: MoveEffect) -> bool {
+    effect == EFFECT_SPECIAL_ATTACK_DOWN_HIT
+}
+
+/// Returns whether `effect` is [`EFFECT_DEFENSE_DOWN_HIT`], a
+/// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves.
+#[must_use]
+pub fn is_defense_down_hit_effect(effect: MoveEffect) -> bool {
+    effect == EFFECT_DEFENSE_DOWN_HIT
+}
+
+/// Returns whether `effect` is [`EFFECT_SPEED_DOWN_HIT`], a
 /// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves.
 #[must_use]
 pub fn is_speed_down_hit_effect(effect: MoveEffect) -> bool {
@@ -194,14 +384,14 @@ fn flinch_can_land(defender: &BattlePokemon) -> bool {
     )
 }
 
-/// Returns whether `effect` is [`EFFECT_ACCURACY_DOWN_HIT`], the fourth
+/// Returns whether `effect` is [`EFFECT_ACCURACY_DOWN_HIT`], a
 /// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves.
 #[must_use]
 pub fn is_accuracy_down_hit_effect(effect: MoveEffect) -> bool {
     effect == EFFECT_ACCURACY_DOWN_HIT
 }
 
-/// Returns whether `effect` is [`EFFECT_THAW_HIT`], the fifth
+/// Returns whether `effect` is [`EFFECT_THAW_HIT`], a
 /// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves.
 /// `EFFECT_BURN_HIT` and Blaze Kick share its symbolic `MOVE_EFFECT_BURN`
 /// byte but stay unported.
@@ -232,6 +422,22 @@ fn burn_could_ever_land(defender: &BattlePokemon) -> bool {
         && defender.ability() != AbilityId::SHIELD_DUST
 }
 
+/// Whether a defender's current primary status, read at an admission
+/// checkpoint, can clear on the defender's own action before the attacker's
+/// move executes: a sleeper can wake and a frozen defender thaw, and any other
+/// primary status is cured by a Refresh-effect move it knows
+/// (`battle_script_commands.c:9119-9133`). Move order is not decided at the
+/// checkpoint, so a slower defender's Refresh counts too.
+fn defender_status_may_clear(dex: &Dex, defender: &BattlePokemon) -> bool {
+    let status = defender.status1();
+    status.is_asleep()
+        || status.is_frozen()
+        || defender.moves().iter().any(|slot| {
+            dex.move_data(slot.move_id)
+                .is_ok_and(|mv| mv.effect == MoveEffect::REFRESH)
+        })
+}
+
 /// Whether the defender's primary status, as read at an admission checkpoint,
 /// can still clear before the attacker's move executes.
 fn status_may_clear(defender: &BattlePokemon) -> bool {
@@ -239,26 +445,29 @@ fn status_may_clear(defender: &BattlePokemon) -> bool {
     status.is_healthy() || status.is_asleep() || status.is_frozen()
 }
 
-/// `MOVE_EFFECT_SPD_MINUS_1`'s silent guards on a secondary landing: Clear
-/// Body and White Smoke refuse any stat drop that is not `certain`, and Shield
-/// Dust refuses it when `ChangeStatBuffs` runs with `flags == 0`, which is how
+/// A `MOVE_EFFECT_*_MINUS_1` secondary's silent guards on a landing: Clear Body
+/// and White Smoke refuse any stat drop that is not `certain`, and Shield Dust
+/// refuses it when `ChangeStatBuffs` runs with `flags == 0`, which is how
 /// `SetMoveEffect` calls it (`battle_script_commands.c:6987-7007,7035-7037`).
-/// Each leaves the defender unchanged with no message, unlike the
-/// `STAT_CHANGE_ALLOW_PTR` path a stat-lowering move takes.
+/// Keen Eye additionally refuses an Accuracy drop and Hyper Cutter an Attack
+/// drop, each only for its own stat (`:7009-7033`). Every guard leaves the
+/// defender unchanged with no message, unlike the `STAT_CHANGE_ALLOW_PTR` path
+/// a stat-lowering move takes.
 #[must_use]
-fn speed_drop_can_land(defender: &BattlePokemon) -> bool {
-    !matches!(
-        defender.ability(),
-        AbilityId::CLEAR_BODY | AbilityId::WHITE_SMOKE | AbilityId::SHIELD_DUST
-    )
-}
-
-/// `MOVE_EFFECT_ACC_MINUS_1`'s silent guards on a secondary landing: the same
-/// three as [`speed_drop_can_land`], plus Keen Eye, which refuses an Accuracy
-/// drop that is not `certain` (`battle_script_commands.c:6987-7020,7035-7037`).
-#[must_use]
-fn accuracy_drop_can_land(defender: &BattlePokemon) -> bool {
-    speed_drop_can_land(defender) && defender.ability() != AbilityId::KEEN_EYE
+fn stat_drop_can_land(stat: ChangedStat, defender: &BattlePokemon) -> bool {
+    let ability = defender.ability();
+    // `None` is "no own-stat guard"; `AbilityId::NONE` is a real value a
+    // defender can hold (`ABILITY_NONE`) and must never match it.
+    let own_stat_guard = match stat {
+        ChangedStat::Accuracy => Some(AbilityId::KEEN_EYE),
+        ChangedStat::Attack => Some(AbilityId::HYPER_CUTTER),
+        _ => None,
+    };
+    own_stat_guard != Some(ability)
+        && !matches!(
+            ability,
+            AbilityId::CLEAR_BODY | AbilityId::WHITE_SMOKE | AbilityId::SHIELD_DUST
+        )
 }
 
 /// `SetMoveEffect`'s silent `STATUS1_POISON` guards
@@ -279,8 +488,10 @@ fn poison_can_land(move_type: Type, defender: &BattlePokemon) -> bool {
 /// ([`crate::status1::tick_sleep`], including Early Bird's two-turn
 /// decrement) before this attacker's move executes, and a frozen defender can
 /// thaw on its own canceller draw ([`crate::status1::draw_freeze_canceller`])
-/// the same way. Only a sleeper's or a frozen defender's status is skipped
-/// here, because no other primary status can clear mid-turn.
+/// the same way. A burned, paralysed or poisoned defender that knows a
+/// Refresh-effect move can cure itself on its own earlier action
+/// (`Cmd_cureifburnedparalyzedorpoisoned`, `battle_script_commands.c:9119-9133`),
+/// so [`defender_status_may_clear`] skips its status too.
 #[must_use]
 fn poison_can_land_ignoring_status(move_type: Type, defender: &BattlePokemon) -> bool {
     let types = defender.types();
@@ -403,7 +614,8 @@ fn confuse_hit_could_ever_land(defender: &BattlePokemon) -> bool {
     defender.ability() != AbilityId::OWN_TEMPO && defender.ability() != AbilityId::SHIELD_DUST
 }
 
-/// Rejects an [`EFFECT_POISON_HIT`] move when landing the status would
+/// Rejects an [`EFFECT_POISON_HIT`] or [`MoveEffect::POISON_TAIL`] move when
+/// landing the status would
 /// activate an unsupported ability interaction.
 ///
 /// A no-op whenever the poison guards already refuse the target. Upstream's
@@ -438,9 +650,12 @@ fn confuse_hit_could_ever_land(defender: &BattlePokemon) -> bool {
 /// Returns [`BattleError::UnknownMove`] when `move_id` is not in `dex`,
 /// [`BattleError::UnsupportedMoveType`] when its type cannot participate in
 /// battle calculations, or [`BattleError::UnportedAbilityInteraction`] for
-/// either the attacker's Serene Grace, when the move would newly poison or
-/// confuse the defender, or the defender's Liquid Ooze, when the move is
-/// Leech Seed and the defender is not a Grass type.
+/// the attacker's Serene Grace, when the move's secondary effect could land on
+/// the defender (poison, confusion, a stat drop, a flinch or, for
+/// [`EFFECT_THAW_HIT`], a burn) or is a user-side raise (Steel Wing's Defense,
+/// Ancient Power's and Silver Wind's five stats), which no defender can stop; for the defender's Synchronize, when an
+/// [`EFFECT_THAW_HIT`] burn could land on it; or for the defender's Liquid
+/// Ooze, when the move is Leech Seed and the defender is not a Grass type.
 pub fn ensure_admissible(
     dex: &Dex,
     move_id: MoveId,
@@ -462,8 +677,7 @@ pub fn ensure_admissible(
             .move_type
             .battle_type()
             .ok_or(BattleError::UnsupportedMoveType(move_id))?;
-        let status_can_clear = defender.status1().is_asleep() || defender.status1().is_frozen();
-        let could_land = if status_can_clear {
+        let could_land = if defender_status_may_clear(dex, defender) {
             poison_can_land_ignoring_status(move_type, defender)
         } else {
             poison_can_land(move_type, defender)
@@ -478,8 +692,13 @@ pub fn ensure_admissible(
     if is_thaw_hit_effect(mv.effect) {
         return ensure_thaw_hit_admissible(mv.secondary_effect_chance, attacker, defender);
     }
-    let status_could_ever_land = if is_confuse_hit_effect(mv.effect) {
+    let status_could_ever_land = if let Some(row) = stat_drop_hit(mv.effect) {
+        stat_drop_can_land(row.stat, defender)
+    } else if is_confuse_hit_effect(mv.effect) {
         confuse_hit_could_ever_land(defender)
+    } else if user_stat_hit(mv.effect).is_some() || is_all_stats_up_hit_effect(mv.effect) {
+        // A user-side rise can always land; only the doubled chance is unported.
+        true
     } else if is_flinch_hit_effect(mv.effect) {
         // The defender's current ability is read, so a Trace copy of Shield
         // Dust or Inner Focus counts and the Trace projection screen covers
@@ -487,8 +706,7 @@ pub fn ensure_admissible(
         // are execution-time facts deliberately not read.
         flinch_can_land(defender)
     } else {
-        is_speed_down_hit_effect(mv.effect) && speed_drop_can_land(defender)
-            || is_accuracy_down_hit_effect(mv.effect) && accuracy_drop_can_land(defender)
+        false
     };
     if status_could_ever_land
         && mv.secondary_effect_chance < GUARANTEED_EFFECT_CHANCE
@@ -580,24 +798,95 @@ pub enum SecondaryApplication {
     /// and Shield Dust never reach this point
     /// (`battle_script_commands.c:6987-7037`).
     AccuracyDown,
+    /// The caller must lower the defender's Attack stage by one, subject to
+    /// the same post-damage faint check and silent stage floor as
+    /// [`SecondaryApplication::SpeedDown`]. Hyper Cutter, Clear Body, White
+    /// Smoke and Shield Dust never reach this point
+    /// (`battle_script_commands.c:6987-7037`).
+    AttackDown,
+    /// The caller must lower the defender's Special Attack stage by one,
+    /// subject to the same post-damage faint check and silent stage floor as
+    /// [`SecondaryApplication::SpeedDown`]. Clear Body, White Smoke and Shield
+    /// Dust never reach this point; Hyper Cutter guards Attack only, so it
+    /// does not stop this drop (`battle_script_commands.c:6987-7037`).
+    SpecialAttackDown,
+    /// The caller must apply a quarter of the HP the target lost, floored to
+    /// one, to the attacker unless its Rock Head prevents it
+    /// (`battle_script_commands.c:2636`-`:2642`;
+    /// `data/battle_scripts_1.s:3938`-`:3949`). It is the certain effect of
+    /// an effective hit, so no chance draw was spent, and it applies even
+    /// when the target fainted: the attacker, not the target, is the effect's
+    /// battler (`battle_script_commands.c:2240`-`:2264`).
+    Recoil,
+    /// The caller must lower the defender's Defense stage by one, subject to
+    /// the same post-damage faint check and silent stage floor as
+    /// [`SecondaryApplication::SpeedDown`]. Clear Body, White Smoke and Shield
+    /// Dust never reach this point; Hyper Cutter and Keen Eye guard Attack and
+    /// Accuracy only, so neither stops this drop
+    /// (`battle_script_commands.c:6987-7037`).
+    DefenseDown,
+    /// The caller must apply the stat change to the *user*, the effect
+    /// battler of `MOVE_EFFECT_AFFECTS_USER` (`battle_script_commands.c:2240-2251`);
+    /// no defender state gates it. A lowering change comes from Overheat and
+    /// Psycho Boost, whose certain flag also skips the user's own Clear Body
+    /// and White Smoke guards (`:6987-7007`).
+    UserStatChange(StatChangeEffect),
+    /// The caller must raise the *user's* Attack, Defense, Speed, Special
+    /// Attack and Special Defense by one stage each, in that order
+    /// ([`ALL_STATS_UP_ORDER`]); no defender state gates it and a knocked-out
+    /// target does not suppress it. Unlike [`SecondaryApplication::UserStatChange`],
+    /// an already-maxed stat is reported and marks the move missed unless all
+    /// five are maxed, which returns silently
+    /// (`data/battle_scripts_1.s:3452-3486`, `battle_script_commands.c:7079-7105`).
+    UserAllStatsUp,
+    /// The caller must apply both stat changes to the *user*, in array order,
+    /// each independently of the other: a capped first stat never stops the
+    /// second (`data/battle_scripts_1.s:3624-3641`). It comes from Superpower,
+    /// whose certain effect skips the user's own Clear Body, White Smoke and
+    /// Hyper Cutter guards for both calls (`battle_script_commands.c:6987-7033`).
+    UserStatChanges([StatChangeEffect; 2]),
+}
+
+impl SecondaryApplication {
+    /// The stat a stage-drop application lowers by one, or `None` for every
+    /// other application.
+    #[must_use]
+    pub fn dropped_stat(self) -> Option<ChangedStat> {
+        STAT_DROP_HITS
+            .iter()
+            .find(|row| row.application == self)
+            .map(|row| row.stat)
+    }
 }
 
 /// Spends the post-damage effect-chance draw for `move_id`.
 ///
 /// A certain effect on a successful hit skips the draw. Every other path
 /// spends one draw, even when the hit had no effect or the move has no
-/// modeled trampoline.
+/// modeled trampoline. A successful Take Down or Submission hit returns
+/// [`SecondaryApplication::Recoil`], to be applied to the attacker, and a
+/// successful Overheat or Psycho Boost hit returns the two-stage Special
+/// Attack drop of the user as [`SecondaryApplication::UserStatChange`]. A
+/// landed Ancient Power or Silver Wind proc returns
+/// [`SecondaryApplication::UserAllStatsUp`], and a successful Superpower hit
+/// returns its ordered Attack and Defense drops as
+/// [`SecondaryApplication::UserStatChanges`].
 ///
 /// # Errors
 ///
 /// Returns [`BattleError::UnknownMove`] before drawing when `move_id` is not
 /// in `dex`. Returns [`BattleError::UnportedSecondaryEffect`] when a modeled
-/// trampoline effect other than [`EFFECT_POISON_HIT`], [`EFFECT_CONFUSE_HIT`],
-/// [`EFFECT_SPEED_DOWN_HIT`], [`EFFECT_ACCURACY_DOWN_HIT`], [`EFFECT_THAW_HIT`],
-/// [`MoveEffect::FLINCH_HIT`] or [`MoveEffect::FLINCH_MINIMIZE_HIT`], or
+/// trampoline effect other than [`EFFECT_POISON_HIT`], [`MoveEffect::POISON_TAIL`],
+/// [`EFFECT_CONFUSE_HIT`],
+/// [`EFFECT_SPEED_DOWN_HIT`], [`EFFECT_ACCURACY_DOWN_HIT`],
+/// [`EFFECT_ATTACK_DOWN_HIT`], [`EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
+/// [`EFFECT_DEFENSE_DOWN_HIT`], [`EFFECT_DEFENSE_UP_HIT`],
+/// [`EFFECT_ALL_STATS_UP_HIT`], [`EFFECT_THAW_HIT`],
+/// [`MoveEffect::FLINCH_HIT`], [`MoveEffect::FLINCH_MINIMIZE_HIT`],
+/// `EFFECT_RECOIL`, [`MoveEffect::OVERHEAT`] or [`MoveEffect::SUPERPOWER`], or
 /// Struggle's certain recoil effect, would apply,
-/// or [`BattleError::UnsupportedMoveType`] for an [`EFFECT_POISON_HIT`] move
-/// whose type cannot participate in battle calculations; either way, any
+/// or [`BattleError::UnsupportedMoveType`] for an [`EFFECT_POISON_HIT`] or
+/// [`MoveEffect::POISON_TAIL`] move whose type cannot participate in battle calculations; either way, any
 /// required chance draw has already been consumed.
 pub fn spend_effect_chance_draw(
     dex: &Dex,
@@ -613,6 +902,15 @@ pub fn spend_effect_chance_draw(
     let modeled_effect_is_certain = is_struggle || trampoline.is_some_and(|effect| effect.certain);
 
     if hit_had_effect && modeled_effect_is_certain {
+        if !is_struggle && is_recoil_effect(mv.effect) {
+            return Ok(SecondaryApplication::Recoil);
+        }
+        if is_overheat_effect(mv.effect) {
+            return Ok(SecondaryApplication::UserStatChange(OVERHEAT_DROP));
+        }
+        if is_superpower_effect(mv.effect) {
+            return Ok(SecondaryApplication::UserStatChanges(SUPERPOWER_DROPS));
+        }
         return Err(BattleError::UnportedSecondaryEffect(move_id));
     }
 
@@ -643,25 +941,26 @@ pub fn spend_effect_chance_draw(
         });
     }
 
-    if is_speed_down_hit_effect(mv.effect) {
-        return Ok(if speed_drop_can_land(defender) {
-            SecondaryApplication::SpeedDown
+    if let Some(row) = stat_drop_hit(mv.effect) {
+        return Ok(if stat_drop_can_land(row.stat, defender) {
+            row.application
         } else {
             SecondaryApplication::None
         });
+    }
+
+    // The effect battler is the user, so no defender ability is consulted.
+    if let Some(row) = user_stat_hit(mv.effect) {
+        return Ok(SecondaryApplication::UserStatChange(row.change));
+    }
+
+    if is_all_stats_up_hit_effect(mv.effect) {
+        return Ok(SecondaryApplication::UserAllStatsUp);
     }
 
     if is_flinch_hit_effect(mv.effect) {
         return Ok(if flinch_can_land(defender) {
             SecondaryApplication::Flinch
-        } else {
-            SecondaryApplication::None
-        });
-    }
-
-    if is_accuracy_down_hit_effect(mv.effect) {
-        return Ok(if accuracy_drop_can_land(defender) {
-            SecondaryApplication::AccuracyDown
         } else {
             SecondaryApplication::None
         });
@@ -726,3 +1025,31 @@ mod thaw_hit_tests;
 #[cfg(test)]
 #[path = "secondary/accuracy_down_tests.rs"]
 mod accuracy_down_tests;
+
+#[cfg(test)]
+#[path = "secondary/attack_down_tests.rs"]
+mod attack_down_tests;
+
+#[cfg(test)]
+#[path = "secondary/special_attack_down_tests.rs"]
+mod special_attack_down_tests;
+
+#[cfg(test)]
+#[path = "secondary/defense_down_tests.rs"]
+mod defense_down_tests;
+
+#[cfg(test)]
+#[path = "secondary/defense_up_tests.rs"]
+mod defense_up_tests;
+
+#[cfg(test)]
+#[path = "secondary/all_stats_up_tests.rs"]
+mod all_stats_up_tests;
+
+#[cfg(test)]
+#[path = "secondary/overheat_tests.rs"]
+mod overheat_tests;
+
+#[cfg(test)]
+#[path = "secondary/superpower_tests.rs"]
+mod superpower_tests;

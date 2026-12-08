@@ -44,27 +44,17 @@ pub(in crate::extract) fn tokenize(src: &str) -> Result<Vec<Token>, Fault> {
             }
             '/' if c.get(i + 1) == Some(&'/') => {
                 while i < c.len() && c[i] != '\n' {
-                    i += 1;
+                    match splice_len(&c, i) {
+                        0 => i += 1,
+                        n => {
+                            line += 1;
+                            i += n;
+                        }
+                    }
                 }
             }
             '/' if c.get(i + 1) == Some(&'*') => {
-                let start = line;
-                i += 2;
-                loop {
-                    match (c.get(i), c.get(i + 1)) {
-                        (Some('*'), Some('/')) => {
-                            i += 2;
-                            break;
-                        }
-                        (Some(&d), _) => {
-                            if d == '\n' {
-                                line += 1;
-                            }
-                            i += 1;
-                        }
-                        (None, _) => return Err(Fault::new(start, "unterminated block comment")),
-                    }
-                }
+                (i, line) = skip_block_comment(&c, i + 2, line)?;
             }
             '"' => {
                 line_start = false;
@@ -114,6 +104,51 @@ pub(in crate::extract) fn tokenize(src: &str) -> Result<Vec<Token>, Fault> {
     Ok(out)
 }
 
+/// Length of the backslash-newline splice starting at `i` (LF or CRLF), or 0
+/// when none starts there.
+fn splice_len(c: &[char], i: usize) -> usize {
+    match (c.get(i), c.get(i + 1), c.get(i + 2)) {
+        (Some('\\'), Some('\n'), _) => 2,
+        (Some('\\'), Some('\r'), Some('\n')) => 3,
+        _ => 0,
+    }
+}
+
+/// Index of the `/` reached from `i` across zero or more splices, and how many
+/// splices were crossed; `None` when another character comes first.
+fn spliced_slash(c: &[char], mut i: usize) -> Option<(usize, usize)> {
+    let mut splices = 0;
+    loop {
+        match splice_len(c, i) {
+            0 => break,
+            n => {
+                splices += 1;
+                i += n;
+            }
+        }
+    }
+    (c.get(i) == Some(&'/')).then_some((i, splices))
+}
+
+/// Skip a block comment whose body starts at `i`, on physical line `line`;
+/// returns the index past its terminator and the line reached.
+fn skip_block_comment(c: &[char], mut i: usize, mut line: usize) -> Result<(usize, usize), Fault> {
+    let start = line;
+    loop {
+        match c.get(i) {
+            Some('*') => {
+                if let Some((slash, splices)) = spliced_slash(c, i + 1) {
+                    return Ok((slash + 1, line + splices));
+                }
+            }
+            Some('\n') => line += 1,
+            Some(_) => {}
+            None => return Err(Fault::new(start, "unterminated block comment")),
+        }
+        i += 1;
+    }
+}
+
 /// Read a string-literal body from just past the opening quote; returns the raw
 /// body (escapes kept) and the index past the closing quote.
 fn string_body(c: &[char], mut i: usize, line: usize) -> Result<(String, usize), Fault> {
@@ -135,5 +170,85 @@ fn string_body(c: &[char], mut i: usize, line: usize) -> Result<(String, usize),
                 i += 1;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::parse_definitions;
+    use super::{tokenize, Tok};
+
+    #[test]
+    fn a_spliced_line_comment_hides_the_next_definition() {
+        let src = "// disabled \\\nconst u8 gText_PkmnFainted_FldPsn[] = _(\"a\");\nconst u8 gText_PkmnFainted_FldPsn[] = _(\"b\");\n";
+        let tokens = tokenize(src).expect("tokenizes");
+        let defs = parse_definitions(&tokens).expect("C sees exactly one definition");
+        assert_eq!(defs["gText_PkmnFainted_FldPsn"].0, "b");
+    }
+
+    #[test]
+    fn a_splice_may_continue_a_comment_across_several_lines_and_a_crlf() {
+        let tokens = tokenize("// a \\\r\n b \\\n c\nx\n").unwrap();
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].tok, Tok::Ident("x".to_owned()));
+        assert_eq!(tokens[0].line, 4);
+    }
+
+    #[test]
+    fn a_backslash_pair_before_the_newline_still_splices() {
+        let tokens = tokenize("// a \\\\\nx\ny\n").unwrap();
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].tok, Tok::Ident("y".to_owned()));
+        assert_eq!(tokens[0].line, 3);
+    }
+
+    #[test]
+    fn a_backslash_not_before_a_newline_ends_nothing() {
+        let tokens = tokenize("// a \\ b\nx\n").unwrap();
+        assert_eq!(tokens[0].tok, Tok::Ident("x".to_owned()));
+        assert_eq!(tokens[0].line, 2);
+    }
+
+    #[test]
+    fn a_spliced_block_comment_terminator_ends_the_comment() {
+        let src = "const u8 gText_PkmnFainted_FldPsn[] = _(\"a\" /*x*\\\n/ \"a\" /*y*/);\n";
+        let tokens = tokenize(src).expect("tokenizes");
+        let defs = parse_definitions(&tokens).expect("parses");
+        assert_eq!(defs["gText_PkmnFainted_FldPsn"].0, "aa");
+    }
+
+    #[test]
+    fn several_splices_and_a_crlf_may_sit_inside_a_block_comment_terminator() {
+        let tokens = tokenize("/* a *\\\r\n\\\n/ x\ny\n").unwrap();
+        assert_eq!(tokens.len(), 2);
+        assert_eq!(tokens[0].tok, Tok::Ident("x".to_owned()));
+        assert_eq!(tokens[0].line, 3);
+        assert_eq!(tokens[1].line, 4);
+    }
+
+    #[test]
+    fn a_star_before_a_splice_that_does_not_reach_a_slash_stays_in_the_comment() {
+        let tokens = tokenize("/* a *\\\n b */ x\n").unwrap();
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].line, 2);
+    }
+
+    // Sized so that rescanning the chain from every character could not finish.
+    const LONG_CHAIN: usize = 200_000;
+
+    #[test]
+    fn a_long_splice_chain_inside_a_block_comment_lexes_in_linear_time() {
+        let src = format!("/*{}*/ x\n", "\\\n".repeat(LONG_CHAIN));
+        let tokens = tokenize(&src).unwrap();
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].line, LONG_CHAIN + 1);
+    }
+
+    #[test]
+    fn repeated_stars_before_long_splice_chains_that_miss_the_slash_lex_in_linear_time() {
+        let chain = "\\\n".repeat(LONG_CHAIN / 100);
+        let src = format!("/*{}*/ x\n", format!("*{chain} ").repeat(100));
+        let tokens = tokenize(&src).unwrap();
+        assert_eq!(tokens.len(), 1);
     }
 }

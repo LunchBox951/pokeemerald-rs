@@ -176,6 +176,31 @@ fn a_burn_and_a_fire_move_defrost_name_the_target_not_the_user() {
 }
 
 #[test]
+fn a_paralysis_cure_names_the_target_not_the_user() {
+    let fixture = Fixture::new(&[(59, "{B_DEF_NAME_WITH_PREFIX} cured marker")], SPECIALS);
+    let mut narrator = narrator(BattleKind::Trainer);
+
+    for (by_player, name) in [(true, "Foe RATTATA"), (false, "TORCHIC")] {
+        let requests = narrator
+            .requests(
+                &AssetNames,
+                &BattleEvent::TargetParalysisCured {
+                    by_player,
+                    move_id: MoveId::SMELLING_SALT,
+                },
+            )
+            .unwrap();
+
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].template, TemplateId::Table(59));
+        assert_eq!(
+            render(&expand(&fixture.table(), &AssetNames, &requests[0]).unwrap()),
+            format!("{name} cured marker")
+        );
+    }
+}
+
+#[test]
 fn a_loafing_user_prints_loafing_around_in_place_of_its_move() {
     let mut narrator = narrator(BattleKind::Trainer);
     let events = [
@@ -272,6 +297,55 @@ fn a_stat_change_expands_its_nested_stat_and_degree_buffers() {
     );
 }
 
+/// The user's own drop names the user, where a target's drop names the target
+/// (`STRINGID_ATTACKERSSTATFELL` against `STRINGID_DEFENDERSSTATFELL`).
+#[test]
+fn a_users_own_stat_fall_names_the_user_not_the_target() {
+    let fell = |by_player| BattleEvent::UserStatFell {
+        by_player,
+        move_id: MoveId::OVERHEAT,
+        stat: ChangedStat::SpAttack,
+        new_stage: StatStage::new(-2).unwrap(),
+        magnitude: 2,
+    };
+
+    let mut narrator = narrator(BattleKind::Wild);
+    assert_eq!(
+        lines(&narrate(&mut narrator, &[fell(true)])),
+        ["TORCHIC's SP. ATK\nharshly fell!"]
+    );
+    assert_eq!(
+        lines(&narrate(&mut narrator, &[fell(false)])),
+        ["Wild RATTATA's SP. ATK\nharshly fell!"]
+    );
+}
+
+#[test]
+fn tickles_failure_names_the_target_while_every_other_failure_stays_generic() {
+    let failed = |by_player, move_id| BattleEvent::ButItFailed { by_player, move_id };
+
+    for (by_player, target) in [(true, "Wild RATTATA"), (false, "TORCHIC")] {
+        let mut narrator = narrator(BattleKind::Wild);
+
+        assert_eq!(
+            lines(&narrate(
+                &mut narrator,
+                &[failed(by_player, MoveId::TICKLE)]
+            )),
+            [format!("{target}'s stats won't\ngo any lower!")],
+            "player={by_player}"
+        );
+        assert_eq!(
+            lines(&narrate(
+                &mut narrator,
+                &[failed(by_player, MoveId::ATTRACT)]
+            )),
+            ["But it failed!"],
+            "player={by_player}"
+        );
+    }
+}
+
 #[test]
 fn a_critical_hit_prints_but_a_plain_hit_prints_nothing() {
     let mut narrator = narrator(BattleKind::Wild);
@@ -327,6 +401,47 @@ fn a_status_passed_on_by_an_ability_names_its_holder_and_its_victim() {
             "TORCHIC's LIMBER\nprevents Wild RATTATA's SYNCHRONIZE from working!"
         ]
     );
+}
+
+/// A direct poison move names its target in both guard exits
+/// (`BattleScript_AlreadyPoisoned` / `_ImmunityProtected`,
+/// `data/battle_scripts_1.s:707-718`), from either side: the message ids are
+/// `STRINGID_PKMNALREADYPOISONED` (43) and
+/// `STRINGID_PKMNPREVENTSPOISONINGWITH` (201).
+#[test]
+fn a_direct_poison_guard_names_the_target_and_its_immunity() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        let target = Side::user(by_player).other();
+        let move_id = MoveId::POISON_POWDER;
+
+        let already = narrate(
+            &mut narrator,
+            &[BattleEvent::AlreadyPoisoned { by_player, move_id }],
+        );
+        assert_eq!(already.len(), 1, "player={by_player}");
+        assert_eq!(already[0].template, TemplateId::Table(43));
+        assert_eq!(already[0].context.attacker, Some(Side::user(by_player)));
+        assert_eq!(already[0].context.defender, Some(target));
+        assert_eq!(already[0].context.effect, Some(target));
+
+        let immune = narrate(
+            &mut narrator,
+            &[BattleEvent::ImmunityProtected { by_player, move_id }],
+        );
+        assert_eq!(immune.len(), 1, "player={by_player}");
+        assert_eq!(immune[0].template, TemplateId::Table(201));
+        assert_eq!(immune[0].context.defender, Some(target));
+        let holder = match target {
+            Side::Player => &immune[0].context.player,
+            Side::Opponent => &immune[0].context.opponent,
+        };
+        assert_eq!(
+            holder.as_ref().and_then(|battler| battler.ability),
+            Some(AbilityId::IMMUNITY),
+            "player={by_player}"
+        );
+    }
 }
 
 /// `ABILITY_EFFECT_SPORE` statuses the attacker through `SetMoveEffect`'s
@@ -402,6 +517,29 @@ fn yawn_names_the_user_the_target_and_the_battler_that_fell_asleep() {
             "Wild RATTATA\nfell asleep!",
         ]
     );
+}
+
+/// `BattleScript_EffectPsychUp` prints `STRINGID_PKMNCOPIEDSTATCHANGES` once
+/// (`data/battle_scripts_1.s:1797`), naming the user as attacker and the copied
+/// target as defender, and never a per-stat line.
+#[test]
+fn psych_up_prints_one_copied_stat_changes_line_naming_user_then_target() {
+    let copied = |by_player| BattleEvent::CopiedStatChanges {
+        by_player,
+        move_id: MoveId::PSYCH_UP,
+    };
+
+    for (by_player, expected) in [
+        (true, "TORCHIC copied\nWild RATTATA's stat changes!"),
+        (false, "Wild RATTATA copied\nTORCHIC's stat changes!"),
+    ] {
+        let mut narrator = narrator(BattleKind::Wild);
+        let requests = narrate(&mut narrator, &[copied(by_player)]);
+
+        assert_eq!(requests.len(), 1, "player={by_player}");
+        assert_eq!(requests[0].template, TemplateId::Table(156));
+        assert_eq!(lines(&requests), [expected], "player={by_player}");
+    }
 }
 
 /// `BattleScript_SpeedBoostActivates` names the holder as the scripting
