@@ -25,7 +25,7 @@ pub(super) const NUM_TILES_IN_PRIMARY: usize = 512;
 
 const TILES_PER_METATILE: usize = 8;
 const METATILE_ENTRY_BYTES: usize = TILES_PER_METATILE * 2;
-const SCREEN_ENTRY_TILE_CAPACITY: usize = 1 << 10;
+pub(super) const SCREEN_ENTRY_TILE_CAPACITY: usize = 1 << 10;
 
 const PRIMARY_PALETTE_BANKS: usize = 6;
 const WORLD_PALETTE_BANKS: usize = 13;
@@ -328,6 +328,7 @@ pub(super) fn build_tilemaps(
     primary_attrs: &MetatileAttributeTable<'_>,
     secondary_attrs: &MetatileAttributeTable<'_>,
     blank_tile_index: u16,
+    door: Option<&super::door::DoorOverlay>,
 ) -> FrameViewport {
     let (base_x, base_y) = player.position();
 
@@ -363,13 +364,17 @@ pub(super) fn build_tilemaps(
 
     for my in 0..rows_metatiles {
         for mx in 0..cols_metatiles {
-            let cell = cell_at(
-                grid,
-                border,
-                connections,
-                anchor_x + i64::from(mx),
-                anchor_y + i64::from(my),
-            );
+            let (world_x, world_y) = (anchor_x + i64::from(mx), anchor_y + i64::from(my));
+            #[expect(clippy::cast_sign_loss, reason = "the loop coordinates begin at zero")]
+            let (tile_col, tile_row) = ((mx * 2) as usize, (my * 2) as usize);
+            // A door frame replaces the metatile outright, routed as a
+            // covered metatile whose upper half is blank
+            // (`DrawDoorMetatileAt`, `src/field_door.c`).
+            if let Some(door_quad) = door.and_then(|door| door.quad_at(world_x, world_y)) {
+                write_quad(&mut bottom, cols_tiles, tile_col, tile_row, door_quad);
+                continue;
+            }
+            let cell = cell_at(grid, border, connections, world_x, world_y);
             let Some((entries, layer_type)) = metatile_layers(
                 cell.metatile_id,
                 primary_metatiles,
@@ -380,8 +385,6 @@ pub(super) fn build_tilemaps(
                 continue;
             };
             let (bottom_quad, middle_quad, top_quad) = route_layers(entries, layer_type, blank);
-            #[expect(clippy::cast_sign_loss, reason = "the loop coordinates begin at zero")]
-            let (tile_col, tile_row) = ((mx * 2) as usize, (my * 2) as usize);
             write_quad(&mut bottom, cols_tiles, tile_col, tile_row, bottom_quad);
             write_quad(&mut middle, cols_tiles, tile_col, tile_row, middle_quad);
             write_quad(&mut top, cols_tiles, tile_col, tile_row, top_quad);
@@ -1260,6 +1263,7 @@ mod tests {
             &attrs,
             &no_secondary,
             0,
+            None,
         );
 
         let (expected_cols, expected_rows) = (
@@ -1316,6 +1320,7 @@ mod tests {
                 &attrs,
                 &no_secondary,
                 0,
+                None,
             );
             assert_eq!(viewport.bottom.width_tiles(), (VIEW_COLS * 2) as usize);
             assert_eq!(
@@ -1367,6 +1372,7 @@ mod tests {
                 &attrs,
                 &no_secondary,
                 0,
+                None,
             )
         };
 
@@ -1440,6 +1446,7 @@ mod tests {
             &attrs,
             &no_secondary,
             0,
+            None,
         );
 
         let tileset = solid_color_tileset(3);
@@ -1546,6 +1553,7 @@ mod tests {
             &attrs,
             &no_secondary,
             0,
+            None,
         );
 
         let players_tile_index = labeled_metatile_id(MAP_SIZE, PLAYER.0, PLAYER.1) + 1;
@@ -1605,6 +1613,7 @@ mod tests {
                 &attrs,
                 &no_secondary,
                 0,
+                None,
             )
         };
 
@@ -1677,6 +1686,7 @@ mod tests {
                 &attrs,
                 &no_secondary,
                 0,
+                None,
             )
         };
 

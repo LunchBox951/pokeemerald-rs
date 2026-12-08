@@ -410,6 +410,15 @@ pub enum ImportError {
         /// What the schema objected to.
         source: assets::pack::FieldMessageError,
     },
+    /// The intro-speech schema refused what the ROM holds: a stream with no
+    /// well-formed terminator, a missing `{PLAYER}` placeholder, or roots the
+    /// inventory cannot be filled from.
+    IntroSpeech {
+        /// The pack id being built.
+        id: &'static str,
+        /// What the schema objected to.
+        source: assets::pack::IntroSpeechError,
+    },
     /// The trainer defeat-speech schema refused what the ROM holds: a stream
     /// with no well-formed terminator, or roots the inventory cannot be filled
     /// from.
@@ -427,6 +436,14 @@ pub enum ImportError {
         id: &'static str,
         /// What the schema objected to.
         source: assets::pack::SightTrainerIntroSpeechError,
+    },
+    /// Mom's fresh-save message schema refused what the ROM holds: a stream
+    /// with no well-formed terminator or no player placeholder.
+    MomFreshSaveMessage {
+        /// The pack id being built.
+        id: &'static str,
+        /// What the schema objected to.
+        source: assets::pack::MomFreshSaveMessageError,
     },
     /// The trainer class-name schema refused what the ROM holds: a fixed-width
     /// row with no well-formed terminator, or a nonzero byte after a name.
@@ -631,8 +648,10 @@ impl fmt::Display for ImportError {
             Self::Audio { id, source } => write!(f, "`{id}`: {source}"),
             Self::BattleMessage { id, source } => write!(f, "`{id}`: {source}"),
             Self::FieldMessage { id, source } => write!(f, "`{id}`: {source}"),
+            Self::IntroSpeech { id, source } => write!(f, "`{id}`: {source}"),
             Self::TrainerDefeatSpeech { id, source } => write!(f, "`{id}`: {source}"),
             Self::SightTrainerIntroSpeech { id, source } => write!(f, "`{id}`: {source}"),
+            Self::MomFreshSaveMessage { id, source } => write!(f, "`{id}`: {source}"),
             Self::TrainerClassName { id, source } => write!(f, "`{id}`: {source}"),
             Self::BattleAnimation { id, source } => write!(f, "`{id}`: {}", OneLineText(source)),
             Self::AnimationOpcode { at, opcode } => write!(
@@ -699,8 +718,10 @@ impl std::error::Error for ImportError {
             Self::Audio { source, .. } => Some(source),
             Self::BattleMessage { source, .. } => Some(source),
             Self::FieldMessage { source, .. } => Some(source),
+            Self::IntroSpeech { source, .. } => Some(source),
             Self::TrainerDefeatSpeech { source, .. } => Some(source),
             Self::SightTrainerIntroSpeech { source, .. } => Some(source),
+            Self::MomFreshSaveMessage { source, .. } => Some(source),
             Self::TrainerClassName { source, .. } => Some(source),
             Self::BattleAnimation { source, .. } => Some(source),
             _ => None,
@@ -923,6 +944,10 @@ mod tests {
                 id: "field-message/table",
                 source: assets::pack::FieldMessageError::Truncated,
             },
+            ImportError::IntroSpeech {
+                id: "intro-speech/table",
+                source: assets::pack::IntroSpeechError::Truncated,
+            },
             ImportError::TrainerDefeatSpeech {
                 id: "trainer-defeat-speech/table",
                 source: assets::pack::TrainerDefeatSpeechError::Truncated,
@@ -930,6 +955,10 @@ mod tests {
             ImportError::SightTrainerIntroSpeech {
                 id: "sight-trainer-intro-speech/table",
                 source: assets::pack::SightTrainerIntroSpeechError::Truncated,
+            },
+            ImportError::MomFreshSaveMessage {
+                id: "mom-fresh-save-message/table",
+                source: assets::pack::MomFreshSaveMessageError::Truncated,
             },
             ImportError::TrainerClassName {
                 id: "trainer-class-name/table",

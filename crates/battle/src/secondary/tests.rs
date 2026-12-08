@@ -247,7 +247,7 @@ fn lookup_returns_metadata_for_table_members() {
 }
 
 #[test]
-fn only_effect_poison_hit_is_the_modelled_poison_trampoline() {
+fn both_poison_wrappers_are_modelled_with_distinct_effect_identities() {
     let dex = Dex::new();
     assert!(is_poison_hit_effect(EFFECT_POISON_HIT));
     assert_eq!(
@@ -255,18 +255,20 @@ fn only_effect_poison_hit_is_the_modelled_poison_trampoline() {
         EFFECT_POISON_HIT
     );
 
-    assert!(!is_poison_hit_effect(MoveEffect::POISON_TAIL));
+    assert!(is_poison_hit_effect(MoveEffect::POISON_TAIL));
     assert_eq!(
         dex.move_data(POISON_TAIL).unwrap().effect,
         MoveEffect::POISON_TAIL
     );
-    assert_eq!(
-        trampoline_for_effect(MoveEffect::POISON_TAIL)
-            .unwrap()
-            .move_effect,
-        "MOVE_EFFECT_POISON",
-        "fixture sanity: Poison Tail really does share the symbolic effect name"
-    );
+    assert_ne!(EFFECT_POISON_HIT, MoveEffect::POISON_TAIL);
+    for effect in [EFFECT_POISON_HIT, MoveEffect::POISON_TAIL] {
+        let row = trampoline_for_effect(effect).unwrap();
+        assert_eq!(row.move_effect, "MOVE_EFFECT_POISON");
+        assert!(!row.certain && !row.affects_user);
+    }
+
+    assert!(!is_poison_hit_effect(MoveEffect::POISON_FANG));
+    assert!(!is_poison_hit_effect(dex.move_data(TACKLE).unwrap().effect));
 }
 
 #[test]
@@ -332,19 +334,62 @@ fn a_successful_unported_effect_chance_fails_closed_after_drawing() {
 }
 
 #[test]
-fn poison_tail_stays_unported_like_every_other_trampoline() {
+fn poison_tail_poisons_on_roll_nine_and_not_on_roll_ten() {
     let dex = Dex::new();
     let defender = mon(&dex, ZIGZAGOON);
+    let tail = dex.move_data(POISON_TAIL).unwrap();
+    assert_eq!(tail.secondary_effect_chance, 10);
+    assert_eq!(tail.power, 50);
+    assert_eq!(tail.accuracy, 100);
+    assert_eq!(tail.pp, 25);
+    assert!(tail.flags.makes_contact());
+
+    for (roll, expected) in [
+        (9, SecondaryApplication::Poison),
+        (10, SecondaryApplication::None),
+        (109, SecondaryApplication::Poison),
+        (110, SecondaryApplication::None),
+    ] {
+        let mut rng = SequenceRng::new([roll]);
+        assert_eq!(
+            spend_effect_chance_draw(&dex, POISON_TAIL, true, &defender, &mut rng),
+            Ok(expected),
+            "roll {roll}"
+        );
+        assert_eq!(rng.draws(), 1, "roll {roll}");
+    }
+
+    let mut ineffective_hit = SequenceRng::new([9]);
     assert_eq!(
-        dex.move_data(POISON_TAIL).unwrap().secondary_effect_chance,
-        10
+        spend_effect_chance_draw(&dex, POISON_TAIL, false, &defender, &mut ineffective_hit),
+        Ok(SecondaryApplication::None)
     );
+    assert_eq!(ineffective_hit.draws(), 1);
+}
+
+#[test]
+fn poison_tail_keeps_every_poison_guard_but_still_draws() {
+    let dex = Dex::new();
+    for species in [EKANS, MAGNEMITE, ZANGOOSE, WURMPLE] {
+        let defender = mon(&dex, species);
+        let mut rng = SequenceRng::new([9]);
+        assert_eq!(
+            spend_effect_chance_draw(&dex, POISON_TAIL, true, &defender, &mut rng),
+            Ok(SecondaryApplication::None),
+            "species {species}"
+        );
+        assert_eq!(rng.draws(), 1, "species {species}");
+    }
+
+    let mut statused = mon(&dex, ZIGZAGOON);
+    statused.set_status1(Status1::Paralysed);
     let mut rng = SequenceRng::new([9]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, POISON_TAIL, true, &defender, &mut rng),
-        Err(BattleError::UnportedSecondaryEffect(POISON_TAIL)),
-        "Poison Tail prepares MOVE_EFFECT_POISON too, but only EFFECT_POISON_HIT resolves"
+        spend_effect_chance_draw(&dex, POISON_TAIL, true, &statused, &mut rng),
+        Ok(SecondaryApplication::None)
     );
+    assert_eq!(rng.draws(), 1);
+    assert_eq!(statused.status1(), Status1::Paralysed);
 }
 
 #[test]
@@ -747,7 +792,7 @@ fn a_marvel_scale_defender_is_admitted() {
 }
 
 #[test]
-fn ensure_admissible_is_a_no_op_for_every_non_poison_hit_move() {
+fn ensure_admissible_is_a_no_op_for_a_move_without_a_poison_secondary() {
     let dex = Dex::new();
     let attacker = mon(&dex, DUNSPARCE);
     let defender = mon(&dex, RALTS);
@@ -755,11 +800,37 @@ fn ensure_admissible_is_a_no_op_for_every_non_poison_hit_move() {
         ensure_admissible(&dex, TACKLE, &attacker, &defender),
         Ok(())
     );
-    assert_eq!(
-        ensure_admissible(&dex, POISON_TAIL, &attacker, &defender),
-        Ok(()),
-        "Poison Tail is not EFFECT_POISON_HIT, so it never reaches these guards"
-    );
+}
+
+#[test]
+fn poison_tail_admission_matches_poison_sting() {
+    let dex = Dex::new();
+    let serene_grace = mon(&dex, DUNSPARCE);
+    let healthy = mon(&dex, ZIGZAGOON);
+    let cases: [(&BattlePokemon, &BattlePokemon, Result<(), BattleError>); 6] = [
+        (
+            &serene_grace,
+            &healthy,
+            Err(BattleError::UnportedAbilityInteraction(
+                AbilityId::SERENE_GRACE,
+            )),
+        ),
+        (&serene_grace, &mon(&dex, EKANS), Ok(())),
+        (&healthy, &mon(&dex, RALTS), Ok(())),
+        (&healthy, &mon(&dex, DRATINI), Ok(())),
+        (&healthy, &mon(&dex, MACHOP), Ok(())),
+        (&healthy, &mon(&dex, MILOTIC), Ok(())),
+    ];
+    for (attacker, defender, expected) in cases {
+        for move_id in [POISON_STING, POISON_TAIL] {
+            assert_eq!(
+                ensure_admissible(&dex, move_id, attacker, defender),
+                expected,
+                "move {move_id:?}, defender {:?}",
+                defender.ability()
+            );
+        }
+    }
 }
 
 #[test]
