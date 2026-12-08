@@ -460,6 +460,47 @@ fn a_status_passed_on_by_an_ability_names_its_holder_and_its_victim() {
     );
 }
 
+/// A direct poison move names its target in both guard exits
+/// (`BattleScript_AlreadyPoisoned` / `_ImmunityProtected`,
+/// `data/battle_scripts_1.s:707-718`), from either side: the message ids are
+/// `STRINGID_PKMNALREADYPOISONED` (43) and
+/// `STRINGID_PKMNPREVENTSPOISONINGWITH` (201).
+#[test]
+fn a_direct_poison_guard_names_the_target_and_its_immunity() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        let target = Side::user(by_player).other();
+        let move_id = MoveId::POISON_POWDER;
+
+        let already = narrate(
+            &mut narrator,
+            &[BattleEvent::AlreadyPoisoned { by_player, move_id }],
+        );
+        assert_eq!(already.len(), 1, "player={by_player}");
+        assert_eq!(already[0].template, TemplateId::Table(43));
+        assert_eq!(already[0].context.attacker, Some(Side::user(by_player)));
+        assert_eq!(already[0].context.defender, Some(target));
+        assert_eq!(already[0].context.effect, Some(target));
+
+        let immune = narrate(
+            &mut narrator,
+            &[BattleEvent::ImmunityProtected { by_player, move_id }],
+        );
+        assert_eq!(immune.len(), 1, "player={by_player}");
+        assert_eq!(immune[0].template, TemplateId::Table(201));
+        assert_eq!(immune[0].context.defender, Some(target));
+        let holder = match target {
+            Side::Player => &immune[0].context.player,
+            Side::Opponent => &immune[0].context.opponent,
+        };
+        assert_eq!(
+            holder.as_ref().and_then(|battler| battler.ability),
+            Some(AbilityId::IMMUNITY),
+            "player={by_player}"
+        );
+    }
+}
+
 /// `ABILITY_EFFECT_SPORE` statuses the attacker through `SetMoveEffect`'s
 /// by-ability strings (`src/battle_util.c:2782`-`:2804`,
 /// `src/battle_script_commands.c:2491`-`:2499`), with the holder as the
@@ -533,6 +574,29 @@ fn yawn_names_the_user_the_target_and_the_battler_that_fell_asleep() {
             "Wild RATTATA\nfell asleep!",
         ]
     );
+}
+
+/// `BattleScript_EffectPsychUp` prints `STRINGID_PKMNCOPIEDSTATCHANGES` once
+/// (`data/battle_scripts_1.s:1797`), naming the user as attacker and the copied
+/// target as defender, and never a per-stat line.
+#[test]
+fn psych_up_prints_one_copied_stat_changes_line_naming_user_then_target() {
+    let copied = |by_player| BattleEvent::CopiedStatChanges {
+        by_player,
+        move_id: MoveId::PSYCH_UP,
+    };
+
+    for (by_player, expected) in [
+        (true, "TORCHIC copied\nWild RATTATA's stat changes!"),
+        (false, "Wild RATTATA copied\nTORCHIC's stat changes!"),
+    ] {
+        let mut narrator = narrator(BattleKind::Wild);
+        let requests = narrate(&mut narrator, &[copied(by_player)]);
+
+        assert_eq!(requests.len(), 1, "player={by_player}");
+        assert_eq!(requests[0].template, TemplateId::Table(156));
+        assert_eq!(lines(&requests), [expected], "player={by_player}");
+    }
 }
 
 /// `BattleScript_SpeedBoostActivates` names the holder as the scripting

@@ -425,6 +425,20 @@ pub struct FieldMessageRoot {
     pub addr: GbaPtr,
 }
 
+/// One intro-speech message and the upstream symbol it is.
+///
+/// The ROM string is `EOS`-terminated, so no length is recorded: the reader
+/// finds its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IntroSpeechRoot {
+    /// The upstream symbol, which must be the matching entry of
+    /// `assets::INTRO_SPEECH_LABELS`. Recorded so a profile whose roots
+    /// drifted out of inventory order is refused rather than mislabelled.
+    pub symbol: &'static str,
+    /// Where the message's `EOS`-terminated token stream starts.
+    pub addr: GbaPtr,
+}
+
 /// One trainer defeat speech and the context it is.
 ///
 /// The ROM string is `EOS`-terminated, so no length is recorded: the reader
@@ -777,6 +791,8 @@ pub struct Roots {
     pub battle_messages: BattleMessageRoots,
     /// The field-message token table.
     pub field_messages: &'static [FieldMessageRoot],
+    /// The intro-speech token table.
+    pub intro_speeches: &'static [IntroSpeechRoot],
     /// The trainer defeat-speech table.
     pub trainer_defeat_speeches: &'static [TrainerDefeatSpeechRoot],
     /// The sight-trainer intro-speech table.
@@ -856,6 +872,7 @@ impl Roots {
         },
         battle_messages: BattleMessageRoots::NONE,
         field_messages: &[],
+        intro_speeches: &[],
         trainer_defeat_speeches: &[],
         sight_trainer_intro_speeches: &[],
         trainer_class_names: None,
