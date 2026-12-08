@@ -36209,6 +36209,12 @@
     },
     "src/roulette.c": {
       "artifacts": {
+        "sGridSelections": {
+          "reason": "src/roulette.c:471-733 sGridSelections (struct at :281-294), transcribed as the twenty selection records indexed by selection ID 0 to 19 (SELECTION_NONE, COL_*, ROW_*, SQU_*; src/roulette.c:49-69), behind grid_selection/grid_selection_at, which refuse an ID of 20 or more with no clamp. Retained fields: spriteIdOffset, baseMultiplier (column 4, row 3, square 12, none 0), x, y, tilemapOffset, flag (F_*, src/roulette.c:81-100), inSelectionFlags and flashFlags (F_FLASH_*, :102-120). The fields upstream marks never read (column, row, var05) are NOT retained. Pinned record by record by unit tests with independent fixtures, a mutation check, and an ignored test that re-parses the numeric fields of src/roulette.c. Data only: betting interaction, the dynamic multiplier calculation, payouts, coin changes, rendering, ball physics, sRouletteTables and sTableMinBets are NOT modelled; src/roulette.c stays pending.",
+          "rust_target": "crates/assets/src/roulette_grid_selections.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
         "sRouletteSlots": {
           "reason": "src/roulette.c:735-809 sRouletteSlots, transcribed as the twelve wheel slots in wheel order (not grid order), each with its gridSquare (SQU_*, src/roulette.c:49-69) and flag (F_*, src/roulette.c:81-100), behind wheel_slot/wheel_slot_at, which refuse a slot of 12 or more, and GridSquare::new, which refuses a value that is not one of the twelve squares. Pinned row by row by unit tests, a mutation check on the table, and an ignored test that re-parses src/roulette.c. Data only: the unread id1 and id2 fields, grid rendering, bet selection, ball physics, payouts and coin changes are NOT modelled; src/roulette.c stays pending.",
           "rust_target": "crates/assets/src/roulette_slots.rs",
