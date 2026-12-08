@@ -260,7 +260,7 @@ fn failure(base: NarrationContext, by_player: bool, move_id: MoveId) -> Narratio
 }
 
 /// `BattleScript_EffectDreamEater` prints its own string
-/// (`data/battle_scripts_1.s:457`); the other drains share the table message
+/// (`data/battle_scripts_1.s:458`); the other drains share the table message
 /// (`src/battle_message.c:1122`). Both name the defender.
 fn drained(base: NarrationContext, by_player: bool, move_id: MoveId) -> NarrationRequest {
     let template = if move_id == MoveId::DREAM_EATER {

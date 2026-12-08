@@ -153,7 +153,7 @@ fn a_target_that_is_not_asleep_wasnt_affected_for_pp_and_no_move_draws() {
 /// Requested healing is half the HP the target actually lost, floored at one:
 /// 1, 3 and 9 lost heal 1, 1 and 4. The formula damage at level 50 against a
 /// level-2 target far exceeds all three, so each is the HP-clamped overkill
-/// (`Cmd_datahpupdate`'s `gHpDealt`, `battle_script_commands.c:1928-1932`).
+/// (`Cmd_datahpupdate`'s `gHpDealt`, `battle_script_commands.c:1921-1929`).
 #[test]
 fn healing_is_half_the_hp_actually_lost_with_a_floor_of_one() {
     for attacker_is_player in [true, false] {
