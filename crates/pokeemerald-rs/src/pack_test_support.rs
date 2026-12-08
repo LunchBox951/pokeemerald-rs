@@ -1,6 +1,7 @@
 //! Synthetic [`assets::pack::AssetPack`] fixtures shared by the crate's scene
 //! test suites.
 
+use engine::text::{Token, EXT_CTRL_CODE_PAUSE, PLACEHOLDER_PLAYER};
 use pack_format::{PackEntry, PackWriter};
 use rendering::Bgr555;
 
@@ -101,6 +102,91 @@ pub(crate) fn pack_bytes_with_fonts(mut entries: Vec<PackEntry>) -> Vec<u8> {
         );
     }
     pack_bytes(entries)
+}
+
+/// The pack id of the intro-speech table.
+pub(crate) const INTRO_SPEECH_PACK_ID: &str = "intro-speech/table";
+
+/// The invented messages of the intro-speech fixture, as token streams in
+/// display order. Pages 3 to 5 carry no closing prompt, as a real message that
+/// a transition ends does not; pages 5 and 6 name the player.
+pub(crate) fn invented_intro_speech_tokens() -> [Vec<Token>; 8] {
+    let chars = |text: &str| text.chars().map(Token::Char).collect::<Vec<_>>();
+    let player = || {
+        vec![
+            Token::Placeholder(PLACEHOLDER_PLAYER),
+            Token::Placeholder(5),
+        ]
+    };
+    let pause = |frames| {
+        vec![Token::ExtCtrl {
+            sub: EXT_CTRL_CODE_PAUSE,
+            args: vec![frames],
+        }]
+    };
+    let end = vec![Token::End];
+    let close = vec![Token::PromptClear, Token::End];
+    [
+        [
+            chars("Lantern zero here"),
+            vec![Token::PromptClear],
+            chars("Next lantern"),
+            close.clone(),
+        ]
+        .concat(),
+        [chars("Copper one"), pause(40), close.clone()].concat(),
+        [
+            chars("Silver two"),
+            vec![Token::Newline],
+            chars("rows"),
+            vec![Token::PromptScroll],
+            chars("scrolled"),
+            close.clone(),
+        ]
+        .concat(),
+        [chars("Amber three?"), end.clone()].concat(),
+        [chars("Indigo four?"), end.clone()].concat(),
+        [chars("Pilot's "), player(), chars("?"), end].concat(),
+        [
+            chars("Cobalt "),
+            player(),
+            vec![Token::PromptClear],
+            chars("six"),
+            close.clone(),
+        ]
+        .concat(),
+        [chars("Orbit seven"), close].concat(),
+    ]
+}
+
+/// The invented streams of [`invented_intro_speech_tokens`], encoded.
+pub(crate) fn invented_intro_speech_streams() -> [Vec<u8>; 8] {
+    invented_intro_speech_tokens().map(|tokens| engine::text::encode(&tokens).unwrap())
+}
+
+/// The canonical encoding of an intro-speech table over `streams`, in
+/// display order.
+pub(crate) fn intro_speech_table_bytes(streams: &[Vec<u8>; 8]) -> Vec<u8> {
+    assets::pack::IntroSpeechTable::from_entries(
+        assets::pack::INTRO_SPEECH_LABELS
+            .into_iter()
+            .zip(streams.iter().map(Vec::as_slice)),
+    )
+    .unwrap()
+    .encode()
+}
+
+/// The intro-speech entry over the invented messages.
+pub(crate) fn intro_speech_entry() -> PackEntry {
+    intro_speech_entry_from(&invented_intro_speech_streams())
+}
+
+/// The intro-speech entry over `streams`.
+pub(crate) fn intro_speech_entry_from(streams: &[Vec<u8>; 8]) -> PackEntry {
+    pack_format::raw_entry(
+        INTRO_SPEECH_PACK_ID.into(),
+        intro_speech_table_bytes(streams),
+    )
 }
 
 /// Asserts `printer` carries a source for every modelled [`assets::fonts::FontId`],
