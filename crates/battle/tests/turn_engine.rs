@@ -124,6 +124,8 @@ mod stat_changes;
 mod static_contact;
 #[path = "turn_engine/status_ability_matrix.rs"]
 mod status_ability_matrix;
+#[path = "turn_engine/stockpile.rs"]
+mod stockpile;
 #[path = "turn_engine/superpower.rs"]
 mod superpower;
 #[path = "turn_engine/thaw_hit.rs"]

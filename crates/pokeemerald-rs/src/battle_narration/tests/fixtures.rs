@@ -269,6 +269,8 @@ pub(super) const SLOTS: &[(u16, &str)] = &[
     (279, "{B_ATK_NAME_WITH_PREFIX} won't\nobey!"),
     (280, "{B_ATK_NAME_WITH_PREFIX} turned away!"),
     (281, "{B_ATK_NAME_WITH_PREFIX} pretended\nnot to notice!"),
+    (115, "{B_ATK_NAME_WITH_PREFIX} STOCKPILED\n{B_BUFF1}!"),
+    (116, "{B_ATK_NAME_WITH_PREFIX} can't\nSTOCKPILE any more!"),
     (156, "{B_ATK_NAME_WITH_PREFIX} copied\n{B_DEF_NAME_WITH_PREFIX}'s stat changes!"),
     (182, "{B_ATK_NAME_WITH_PREFIX} made\n{B_DEF_NAME_WITH_PREFIX} drowsy!"),
     (198, "{B_DEF_NAME_WITH_PREFIX}'s {B_DEF_ABILITY}\nmade it the {B_BUFF1} type!"),

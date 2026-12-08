@@ -160,6 +160,12 @@ fn ability_and_status_events() -> Vec<BattleEvent> {
         BattleEvent::HpAlreadyFull { by_player, move_id },
         BattleEvent::MadeDrowsy { by_player, move_id },
         BattleEvent::StatusNormal { by_player, move_id },
+        BattleEvent::Stockpiled {
+            by_player,
+            move_id,
+            count: 1,
+        },
+        BattleEvent::CantStockpile { by_player, move_id },
         BattleEvent::CopiedStatChanges { by_player, move_id },
         BattleEvent::YawnAbilityProtected {
             by_player,
@@ -290,7 +296,7 @@ fn party_events() -> Vec<BattleEvent> {
 }
 
 /// How many variants `BattleEvent` has.
-const VARIANTS: usize = 105;
+const VARIANTS: usize = 107;
 
 /// A variant's position in `BattleEvent`. The match has no wildcard, so a new
 /// variant stops this file compiling until it is listed here and in the
@@ -403,6 +409,8 @@ const fn variant(event: &BattleEvent) -> usize {
         BattleEvent::CopiedStatChanges { .. } => 102,
         BattleEvent::AlreadyPoisoned { .. } => 103,
         BattleEvent::ImmunityProtected { .. } => 104,
+        BattleEvent::Stockpiled { .. } => 105,
+        BattleEvent::CantStockpile { .. } => 106,
     }
 }
 

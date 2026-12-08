@@ -3,7 +3,7 @@
 //! Upstream keeps these in arrays indexed by battler (`gLastLandedMoves`,
 //! `gLastHitBy`, `gStatuses3[].perishSongTimer`, `gLockedMoves`,
 //! `gDisableStructs[].rolloutTimer`, `gDisableStructs[].truantCounter`,
-//! `gStatuses3[].STATUS3_TRACE`) that `SwitchInClearSetData` and
+//! `gDisableStructs[].stockpileCounter`, `gStatuses3[].STATUS3_TRACE`) that `SwitchInClearSetData` and
 //! `FaintClearSetData` reset, so they belong to the battler's occupancy of the
 //! field and not to a party member. None of it reaches a save.
 
@@ -81,10 +81,16 @@ pub struct BattlerState {
     move_lock: Option<MoveLock>,
     truant_loafing: bool,
     trace_pending: bool,
+    /// `gDisableStructs[].stockpileCounter`, from zero to [`MAX_STOCKPILE`].
+    stockpile_count: u8,
     /// `isFirstTurn`: 2 until the first end-of-turn cleanup after the battler
     /// entered, then 1, then 0. Speed Boost is suppressed only while it is 2.
     first_turn: u8,
 }
+
+/// The counter value at which `Cmd_stockpile` refuses another use
+/// (`src/battle_script_commands.c:6852`).
+const MAX_STOCKPILE: u8 = 3;
 
 impl Default for BattlerState {
     /// A battler that has just entered the field (a send-out or a faint
@@ -98,6 +104,7 @@ impl Default for BattlerState {
             move_lock: None,
             truant_loafing: false,
             trace_pending: false,
+            stockpile_count: 0,
             first_turn: FRESH_FIRST_TURN,
         }
     }
@@ -116,6 +123,7 @@ impl BattlerState {
             move_lock: None,
             truant_loafing: false,
             trace_pending: false,
+            stockpile_count: 0,
             first_turn: FRESH_FIRST_TURN - 1,
         }
     }
@@ -190,6 +198,22 @@ impl BattlerState {
     /// state and stay.
     pub(super) fn cancel_multi_turn_moves(&mut self) {
         self.move_lock = None;
+    }
+
+    /// Returns the Stockpile counter, from zero to three.
+    #[must_use]
+    pub const fn stockpile_count(&self) -> u8 {
+        self.stockpile_count
+    }
+
+    /// Raises the Stockpile counter and returns the new count, or `None`
+    /// with the counter unchanged when it is already at three.
+    pub(super) fn try_stockpile(&mut self) -> Option<u8> {
+        if self.stockpile_count == MAX_STOCKPILE {
+            return None;
+        }
+        self.stockpile_count += 1;
+        Some(self.stockpile_count)
     }
 
     /// Whether this occupant's Truant counter (`gDisableStructs[].truantCounter`)

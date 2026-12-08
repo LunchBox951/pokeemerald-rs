@@ -52,6 +52,7 @@ mod refresh;
 mod restore_hp;
 mod rollout;
 mod smellingsalt;
+mod stockpile;
 mod tickle;
 mod yawn;
 use pipelines::hit_failure_event;
@@ -64,7 +65,8 @@ const CONFUSION_SELF_HIT_POWER: u8 = 40;
 /// flag that turns the target's landed-move record into `MOVE_UNAVAILABLE`
 /// (`battle_script_commands.c:4419`-`:4433`). A miss, a type immunity,
 /// Levitate, Wonder Guard, a move an absorbing ability healed through or made
-/// useless, an explicit failure, a capped primary stat change and a capped
+/// useless, an explicit failure, a capped Stockpile
+/// (`battle_script_commands.c:6854`), a capped primary stat change and a capped
 /// stat in Ancient Power's or Silver Wind's secondary set it
 /// (`data/battle_scripts_1.s:4088`, `:4098`; `battle_script_commands.c:7091`-`:7092`); a blocked status that
 /// leaves `gMoveResultFlags` alone (Limber, Own Tempo, an already-applied
@@ -81,6 +83,7 @@ fn last_landed_from(events: &[BattleEvent], move_id: MoveId) -> LastLandedMove {
                 | BattleEvent::AbilityHealed { .. }
                 | BattleEvent::AbsorbMadeMoveUseless { .. }
                 | BattleEvent::ButItFailed { .. }
+                | BattleEvent::CantStockpile { .. }
                 | BattleEvent::StatWontGoHigher { .. }
                 | BattleEvent::StatWontGoLower { .. }
         )
@@ -115,6 +118,7 @@ pub(super) enum MovePipeline {
     Yawn,
     RestoreHp,
     Refresh,
+    Stockpile,
     PsychUp,
     Smellingsalt,
     OrdinaryHit,
@@ -183,6 +187,8 @@ impl MovePipeline {
             (Self::RestoreHp, restore_hp::ensure_resolvable)
         } else if refresh::is_refresh_effect(effect) {
             (Self::Refresh, refresh::ensure_resolvable)
+        } else if stockpile::is_stockpile_effect(effect) {
+            (Self::Stockpile, stockpile::ensure_resolvable)
         } else if psych_up::is_psych_up_effect(effect) {
             (Self::PsychUp, psych_up::ensure_resolvable)
         } else if smellingsalt::is_smellingsalt_effect(effect) {
@@ -562,6 +568,10 @@ impl Battle {
             }
             MovePipeline::Refresh => {
                 self.execute_refresh_move(attacker_is_player, move_id, events);
+                Ok(())
+            }
+            MovePipeline::Stockpile => {
+                self.execute_stockpile_move(attacker_is_player, move_id, events);
                 Ok(())
             }
             MovePipeline::PsychUp => {
@@ -1557,6 +1567,7 @@ mod pipeline_agreement_tests {
         (&[187], MovePipeline::Yawn),
         (&[32], MovePipeline::RestoreHp),
         (&[193], MovePipeline::Refresh),
+        (&[160], MovePipeline::Stockpile),
         (&[143], MovePipeline::PsychUp),
         (&[171], MovePipeline::Smellingsalt),
         (
@@ -1606,6 +1617,7 @@ mod pipeline_agreement_tests {
                         move_id,
                         MoveId::RECOVER | MoveId::SLACK_OFF | MoveId::REFRESH
                     )
+                    || move_id == MoveId::STOCKPILE
                     || move_id == MoveId::PSYCH_UP
                     || move_id == MoveId::SMELLING_SALT;
                 if accepted {

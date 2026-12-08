@@ -653,7 +653,7 @@ impl Battle {
         }
     }
 
-    /// Returns a battler's move history, Perish Song and Truant state.
+    /// Returns a battler's move history, Perish Song, Truant and Stockpile state.
     #[must_use]
     pub const fn battler_state(&self, side: BattlerSide) -> &BattlerState {
         &self.battler_states[side.index()]
