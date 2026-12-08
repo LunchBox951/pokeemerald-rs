@@ -152,6 +152,13 @@ pub enum ExtractError {
         /// Decoded bit depth.
         bit_depth: u8,
     },
+    /// The tall-grass palette is not one 16-colour bank.
+    TallGrassPaletteWrongColorCount {
+        /// Source path.
+        path: PathBuf,
+        /// Actual colour count.
+        colors: usize,
+    },
     /// The tall-grass sheet violates its 80x16 four-bit contract.
     TallGrassSheetWrongShape {
         /// Source path.
@@ -583,6 +590,11 @@ impl fmt::Display for ExtractError {
                 f,
                 "keypad-icon sheet `{}` is {width}x{height} at {bit_depth}bpp: expected exactly \
                  128x32 at 4bpp",
+                path.display()
+            ),
+            Self::TallGrassPaletteWrongColorCount { path, colors } => write!(
+                f,
+                "tall-grass palette `{}` has {colors} colours: expected exactly 16",
                 path.display()
             ),
             Self::TallGrassSheetWrongShape {
