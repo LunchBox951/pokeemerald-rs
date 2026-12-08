@@ -225,3 +225,57 @@ fn a_result_message_holds_the_menu_until_a_fresh_press() {
     }
     panic!("the result message never opened");
 }
+
+/// Drives the flow to the open send YES/NO window.
+fn menu_at_the_send_choice(fake: &mut FakeTarget) -> StartMenu {
+    let mut menu = synthetic_start_menu();
+    menu.begin_take_mail();
+    for _ in 0..FRAME_BUDGET {
+        if menu.yes_no_cursor().is_some() {
+            break;
+        }
+        menu.tick(pressed(Buttons::A), fake);
+    }
+    assert!(menu.yes_no_cursor().is_some(), "the send YES/NO never opened");
+    assert_eq!(menu.mail_messages_shown(), [MailMessage::SendMailToPc]);
+    menu
+}
+
+fn assert_loss_prompt_is_open(menu: &StartMenu) {
+    assert_eq!(
+        menu.mail_messages_shown(),
+        [MailMessage::SendMailToPc, MailMessage::MessageWillBeLost],
+        "Task_HandleSendMailToPCYesNoInput calls DisplayPartyMenuMessage in the B/NO case itself"
+    );
+    assert_eq!(
+        menu.yes_no_cursor(),
+        None,
+        "the loss prompt is still printing, and the send window is gone"
+    );
+    assert!(menu.taking_mail());
+}
+
+#[test]
+fn b_at_the_send_choice_opens_the_loss_prompt_on_the_same_tick() {
+    let mut fake = target();
+    let mut menu = menu_at_the_send_choice(&mut fake);
+    assert_eq!(
+        menu.tick(pressed(Buttons::B), &mut fake),
+        StartMenuOutcome::Open
+    );
+    assert_loss_prompt_is_open(&menu);
+}
+
+#[test]
+fn no_at_the_send_choice_opens_the_loss_prompt_on_the_same_tick() {
+    let mut fake = target();
+    let mut menu = menu_at_the_send_choice(&mut fake);
+    menu.tick(pressed(Buttons::DOWN), &mut fake);
+    assert_eq!(menu.yes_no_cursor(), Some(1), "the cursor moved to NO");
+    assert_eq!(menu.mail_messages_shown(), [MailMessage::SendMailToPc]);
+    assert_eq!(
+        menu.tick(pressed(Buttons::A), &mut fake),
+        StartMenuOutcome::Open
+    );
+    assert_loss_prompt_is_open(&menu);
+}
