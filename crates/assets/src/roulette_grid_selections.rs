@@ -500,14 +500,15 @@ mod tests {
         assert_eq!(COLUMN_BASE_MULTIPLIER, 4);
         assert_eq!(ROW_BASE_MULTIPLIER, 3);
         assert_eq!(SQUARE_BASE_MULTIPLIER, 12);
-        let multipliers: Vec<u8> = grid_selections()
-            .iter()
-            .map(|r| r.base_multiplier)
-            .collect();
-        assert_eq!(multipliers.iter().filter(|&&m| m == 4).count(), 4);
-        assert_eq!(multipliers.iter().filter(|&&m| m == 3).count(), 3);
-        assert_eq!(multipliers.iter().filter(|&&m| m == 12).count(), 12);
-        assert_eq!(multipliers.iter().filter(|&&m| m == 0).count(), 1);
+        let count = |wanted: u8| {
+            grid_selections()
+                .iter()
+                .fold(0, |n, row| n + usize::from(row.base_multiplier == wanted))
+        };
+        assert_eq!(count(4), 4);
+        assert_eq!(count(3), 3);
+        assert_eq!(count(12), 12);
+        assert_eq!(count(0), 1);
     }
 
     #[test]
