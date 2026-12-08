@@ -234,6 +234,16 @@ pub enum BattleEvent {
         /// The move that had no effect.
         move_id: MoveId,
     },
+    /// Dream Eater's target was not asleep, so the move ended through
+    /// `BattleScript_WasntAffected` before the accuracy draw
+    /// (`data/battle_scripts_1.s:427-433`; `STRINGID_PKMNWASNTAFFECTED`).
+    /// A typing immunity reports [`BattleEvent::NoEffect`] instead.
+    WasntAffected {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that did not affect its target.
+        move_id: MoveId,
+    },
     /// `Cmd_typecalc`'s Levitate branch (`battle_script_commands.c:1375-1383`).
     LevitateBlocked {
         /// Whether the player used the move.

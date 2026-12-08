@@ -200,6 +200,102 @@ fn a_paralysis_cure_names_the_target_not_the_user() {
     }
 }
 
+/// `BattleScript_WasntAffected` prints `STRINGID_PKMNWASNTAFFECTED` (table 39),
+/// while a typing immunity keeps `STRINGID_ITDOESNTAFFECT` (table 27); both
+/// name the defender (`src/battle_message.c:87`, `:546`).
+#[test]
+fn a_wasnt_affected_exit_prints_table_39_and_a_typing_immunity_keeps_table_27() {
+    let fixture = Fixture::new(
+        &[
+            (27, "{B_DEF_NAME_WITH_PREFIX} immune marker"),
+            (39, "{B_DEF_NAME_WITH_PREFIX} wasnt marker"),
+        ],
+        SPECIALS,
+    );
+    let mut narrator = narrator(BattleKind::Trainer);
+    let (by_player, move_id) = (true, MoveId::DREAM_EATER);
+
+    for (event, table, marker) in [
+        (
+            BattleEvent::WasntAffected { by_player, move_id },
+            39,
+            "wasnt marker",
+        ),
+        (
+            BattleEvent::NoEffect { by_player, move_id },
+            27,
+            "immune marker",
+        ),
+    ] {
+        let requests = narrator.requests(&AssetNames, &event).unwrap();
+
+        assert_eq!(requests.len(), 1, "{event:?}");
+        assert_eq!(requests[0].template, TemplateId::Table(table), "{event:?}");
+        assert_eq!(
+            render(&expand(&fixture.table(), &AssetNames, &requests[0]).unwrap()),
+            format!("Foe RATTATA {marker}"),
+            "{event:?}"
+        );
+    }
+}
+
+#[test]
+fn a_landed_dream_eater_heal_prints_the_dream_eaten_line() {
+    let mut narrator = narrator(BattleKind::Wild);
+    let requests = narrate(
+        &mut narrator,
+        &[BattleEvent::Drained {
+            by_player: true,
+            move_id: MoveId::DREAM_EATER,
+            healed: 4,
+        }],
+    );
+    let templates: Vec<TemplateId> = requests.iter().map(|r| r.template).collect();
+    assert_eq!(templates, [TemplateId::Table(60)]);
+}
+
+/// Both drain strings name the defender (`src/battle_message.c:93`, `:109`),
+/// and only Dream Eater selects table 60; the Absorb family keeps table 45.
+#[test]
+fn drain_lines_name_the_target_and_only_dream_eater_selects_the_dream_line() {
+    let fixture = Fixture::new(
+        &[
+            (45, "{B_DEF_NAME_WITH_PREFIX} drained marker"),
+            (60, "{B_DEF_NAME_WITH_PREFIX} dream marker"),
+        ],
+        SPECIALS,
+    );
+    let mut narrator = narrator(BattleKind::Trainer);
+
+    for (move_id, table, marker) in [
+        (MoveId::DREAM_EATER, 60, "dream marker"),
+        (MoveId::ABSORB, 45, "drained marker"),
+        (MoveId::MEGA_DRAIN, 45, "drained marker"),
+        (MoveId::GIGA_DRAIN, 45, "drained marker"),
+    ] {
+        for (by_player, name) in [(true, "Foe RATTATA"), (false, "TORCHIC")] {
+            let requests = narrator
+                .requests(
+                    &AssetNames,
+                    &BattleEvent::Drained {
+                        by_player,
+                        move_id,
+                        healed: 4,
+                    },
+                )
+                .unwrap();
+
+            assert_eq!(requests.len(), 1);
+            assert_eq!(requests[0].template, TemplateId::Table(table));
+            assert_eq!(
+                render(&expand(&fixture.table(), &AssetNames, &requests[0]).unwrap()),
+                format!("{name} {marker}"),
+                "{move_id:?} by_player={by_player}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_loafing_user_prints_loafing_around_in_place_of_its_move() {
     let mut narrator = narrator(BattleKind::Trainer);
