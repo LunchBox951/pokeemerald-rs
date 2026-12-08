@@ -61,6 +61,13 @@ pub struct Player {
     /// to complete and `render_completed_frame` applies it then, through
     /// either render path; a later step replaces it.
     pub(super) pending_fade: Option<u8>,
+    /// A fade step a [`MultiSequencer`](super::MultiSequencer) frame handed
+    /// to this player before its turn came. `FadeOutBody` runs inside this
+    /// player's own `MPlayMain`, after the players ahead of it
+    /// (`m4a_1.s:1140`..`:1144`, `:1163`), so the step applies when the group
+    /// reaches this player, which may be in a later call if an earlier
+    /// player's tick yields first; a later step replaces it.
+    pub(super) turn_fade: Option<u8>,
     /// What `MPlayStart`'s admission test reads of the song.
     pub(super) status: StatusLatch,
 }
@@ -81,6 +88,7 @@ impl Player {
             paused: false,
             suspended_tick: None,
             pending_fade: None,
+            turn_fade: None,
             status: StatusLatch {
                 start_pending: true,
                 live: false,
@@ -141,6 +149,7 @@ impl Player {
     /// Returns every live track's `volX` to full scale; see
     /// [`Sequencer::restore_full_volume`].
     pub(super) fn restore_full_volume(&mut self) {
+        self.turn_fade = None;
         if self.holds_mix() {
             self.pending_fade = Some(TRACK_VOLUME_SCALE);
             return;
@@ -195,7 +204,20 @@ impl Player {
     /// Stages the fade step that waited on a suspended tick, or pauses on its
     /// terminal step. Runs after the completed frame's mix.
     pub(super) fn apply_pending_fade(&mut self, mixer: &mut Mixer) {
-        match self.pending_fade.take() {
+        let step = self.pending_fade.take();
+        self.apply_fade_step(mixer, step);
+    }
+
+    /// Stages the fade step a group handed to this player before its turn,
+    /// or pauses on its terminal step. Runs at the player's turn, before it
+    /// advances.
+    pub(super) fn apply_turn_fade(&mut self, mixer: &mut Mixer) {
+        let step = self.turn_fade.take();
+        self.apply_fade_step(mixer, step);
+    }
+
+    fn apply_fade_step(&mut self, mixer: &mut Mixer, step: Option<u8>) {
+        match step {
             Some(0) => self.pause_after_fade(mixer),
             Some(vol_x) => self.stage_fade_volume(vol_x),
             None => {}

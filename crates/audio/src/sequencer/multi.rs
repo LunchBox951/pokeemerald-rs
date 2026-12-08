@@ -269,6 +269,13 @@ impl MultiSequencer {
     /// (`m4a_1.s:1152`..`:1169`); `volX == 0` pauses that player outright.
     /// No other player's volume or tick changes.
     ///
+    /// Any other step applies at that player's turn, just before it advances
+    /// (`FadeOutBody` runs inside the player's own `MPlayMain`, after the
+    /// players ahead of it, `m4a_1.s:1140`..`:1144`, `:1163`), so a terminal
+    /// step still holds its voices while earlier players allocate. If an
+    /// earlier player's tick yields first, the step waits for the resumed
+    /// frame to reach that player (the latest step wins).
+    ///
     /// A step for a player whose tick is suspended, or that already ran in
     /// the frame being resumed, waits (the latest step wins) and applies
     /// after the group commits its mix, so a terminal step cannot silence a
@@ -285,10 +292,8 @@ impl MultiSequencer {
             if let Some(player) = self.players.get_mut(&owner) {
                 if ran || player.holds_mix() {
                     player.pending_fade = Some(vol_x);
-                } else if vol_x == 0 {
-                    player.pause_after_fade(&mut self.mixer);
                 } else {
-                    player.stage_fade_volume(vol_x);
+                    player.turn_fade = Some(vol_x);
                 }
             }
         }
@@ -301,6 +306,7 @@ impl MultiSequencer {
             if self.ran_this_frame.contains(&owner) {
                 continue;
             }
+            player.apply_turn_fade(&mut self.mixer);
             player.advance_frame(&mut self.mixer);
             if player.holds_mix() {
                 out.fill(0.0);

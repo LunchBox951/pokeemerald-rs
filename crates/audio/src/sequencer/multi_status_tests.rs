@@ -260,3 +260,83 @@ fn a_terminal_fade_clears_the_status_a_stop_keeps() {
     assert!(stopped.paused && stopped.tracks_live);
     assert!(faded.paused && !faded.tracks_live && !faded.start_pending);
 }
+
+/// A track that waits `wait` ticks, then holds `key` at track priority
+/// `priority`.
+fn prioritised(priority: u8, wait: u8, key: u8) -> Song {
+    let mut track = vec![
+        Event::Voice(0),
+        Event::Volume(127),
+        Event::Priority(priority),
+    ];
+    if wait > 0 {
+        track.push(Event::Wait(wait));
+    }
+    track.extend([
+        tied_note(key),
+        Event::Wait(96),
+        Event::Wait(96),
+        Event::Fine,
+    ]);
+    test_song(vec![track], 150)
+}
+
+fn sounding_keys(group: &MultiSequencer) -> Vec<u8> {
+    group.mixer.voices().iter().map(|v| v.midi_key()).collect()
+}
+
+/// `FadeOutBody` runs inside each player's own `MPlayMain`, after the players
+/// ahead of it (`m4a_1.s:1140`..`:1144`, `:1163`). The earlier player's
+/// low-priority note therefore meets the later player's held voice and is
+/// refused before that player's terminal step stops it.
+#[test]
+fn a_terminal_step_frees_its_voices_only_at_its_own_turn() {
+    let mut group = MultiSequencer::with_config(crate::DEFAULT_MASTER_VOLUME, 1, 0);
+    group.start(FIRST, prioritised(1, 1, 60));
+    group.start(SECOND, prioritised(20, 0, 64));
+    frame(&mut group, None);
+    assert_eq!(sounding_keys(&group), [64]);
+
+    frame(&mut group, Some((SECOND, 0)));
+    assert!(group.player_status(SECOND).unwrap().paused);
+    assert_eq!(
+        sounding_keys(&group),
+        [] as [u8; 0],
+        "the earlier player's note met the occupied voice"
+    );
+}
+
+/// An earlier player's yielded tick holds the frame before the faded player
+/// runs. Upstream's tick never yields, so the step lands after that tick
+/// completes, at the faded player's turn in the resumed frame.
+#[test]
+fn a_terminal_step_waits_behind_an_earlier_players_yielded_tick() {
+    let mut track = vec![
+        Event::Voice(0),
+        Event::Volume(127),
+        Event::Priority(1),
+        Event::Wait(1),
+    ];
+    track.extend(std::iter::repeat_n(
+        Event::Pan(0),
+        TRACK_COMMANDS_PER_TICK as usize + 10,
+    ));
+    track.extend([tied_note(60), Event::Wait(96), Event::Fine]);
+    let mut group = MultiSequencer::with_config(crate::DEFAULT_MASTER_VOLUME, 1, 0);
+    group.start(FIRST, test_song(vec![track], 150));
+    group.start(SECOND, prioritised(20, 0, 64));
+    frame(&mut group, None);
+    assert_eq!(sounding_keys(&group), [64]);
+
+    frame(&mut group, Some((SECOND, 0)));
+    assert!(group.players[&FIRST].suspended_tick.is_some());
+    assert!(
+        !group.player_status(SECOND).unwrap().paused,
+        "the faded player has not had its turn"
+    );
+    assert_eq!(sounding_keys(&group), [64]);
+
+    frame(&mut group, None);
+    assert!(group.player_status(SECOND).unwrap().paused);
+    assert_eq!(sounding_keys(&group), [] as [u8; 0]);
+}
