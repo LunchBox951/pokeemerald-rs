@@ -124,6 +124,9 @@ pub(super) fn requests(
     if let Some(requests) = psych_up_results(narrator, event) {
         return Ok(requests);
     }
+    if let Some(requests) = belly_drum_results(narrator, event) {
+        return Ok(requests);
+    }
     if let Some(requests) = status_results(narrator, event) {
         return Ok(requests);
     }
@@ -568,6 +571,19 @@ fn psych_up_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narr
     };
     Some(vec![table(
         id::PKMNCOPIEDSTATCHANGES,
+        narrator.context().user_vs_target(Side::user(by_player)),
+    )])
+}
+
+/// `BattleScript_EffectBellyDrum`'s success message (`data/battle_scripts_1.s:1786`):
+/// `STRINGID_PKMNCUTHPMAXEDATTACK` names the user as attacker. The failure
+/// reuses the generic `STRINGID_BUTITFAILED` through [`failure`].
+fn belly_drum_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
+    let BattleEvent::CutHpMaxedAttack { by_player, .. } = *event else {
+        return None;
+    };
+    Some(vec![table(
+        id::PKMNCUTHPMAXEDATTACK,
         narrator.context().user_vs_target(Side::user(by_player)),
     )])
 }

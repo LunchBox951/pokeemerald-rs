@@ -84,6 +84,9 @@ pub(super) const CRITICALHIT: u16 = 217;
 pub(super) const NOTVERYEFFECTIVE: u16 = 221;
 pub(super) const SUPEREFFECTIVE: u16 = 222;
 pub(super) const PKMNCHARGINGPOWER: u16 = 165;
+/// `STRINGID_PKMNCUTHPMAXEDATTACK`: the user paid HP and maximized Attack
+/// (`include/constants/battle_string_ids.h:155`).
+pub(super) const PKMNCUTHPMAXEDATTACK: u16 = 155;
 /// `STRINGID_PKMNCOPIEDSTATCHANGES`: the user copied the target's stat
 /// changes (`include/constants/battle_string_ids.h:156`).
 pub(super) const PKMNCOPIEDSTATCHANGES: u16 = 156;

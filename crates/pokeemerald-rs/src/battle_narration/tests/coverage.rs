@@ -161,6 +161,11 @@ fn ability_and_status_events() -> Vec<BattleEvent> {
         BattleEvent::MadeDrowsy { by_player, move_id },
         BattleEvent::StatusNormal { by_player, move_id },
         BattleEvent::CopiedStatChanges { by_player, move_id },
+        BattleEvent::CutHpMaxedAttack {
+            by_player,
+            move_id,
+            hp_lost: 4,
+        },
         BattleEvent::YawnAbilityProtected {
             by_player,
             move_id,
@@ -290,7 +295,7 @@ fn party_events() -> Vec<BattleEvent> {
 }
 
 /// How many variants `BattleEvent` has.
-const VARIANTS: usize = 105;
+const VARIANTS: usize = 106;
 
 /// A variant's position in `BattleEvent`. The match has no wildcard, so a new
 /// variant stops this file compiling until it is listed here and in the
@@ -403,6 +408,7 @@ const fn variant(event: &BattleEvent) -> usize {
         BattleEvent::CopiedStatChanges { .. } => 102,
         BattleEvent::AlreadyPoisoned { .. } => 103,
         BattleEvent::ImmunityProtected { .. } => 104,
+        BattleEvent::CutHpMaxedAttack { .. } => 105,
     }
 }
 
@@ -529,6 +535,39 @@ fn refresh_outcomes_print_the_status_normal_and_failure_strings() {
 
     assert_eq!(cured.len(), 1);
     assert_eq!(cured[0].template, TemplateId::Table(167));
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].template, TemplateId::Table(229));
+}
+
+/// Belly Drum's success prints `STRINGID_PKMNCUTHPMAXEDATTACK` and its failure
+/// the generic `STRINGID_BUTITFAILED`.
+#[test]
+fn belly_drum_outcomes_print_the_cut_hp_and_failure_strings() {
+    let mut narrator = narrator(BattleKind::Wild);
+    let move_id = MoveId::BELLY_DRUM;
+
+    let paid = narrator
+        .requests(
+            &AssetNames,
+            &BattleEvent::CutHpMaxedAttack {
+                by_player: false,
+                move_id,
+                hp_lost: 20,
+            },
+        )
+        .unwrap();
+    let failed = narrator
+        .requests(
+            &AssetNames,
+            &BattleEvent::ButItFailed {
+                by_player: false,
+                move_id,
+            },
+        )
+        .unwrap();
+
+    assert_eq!(paid.len(), 1);
+    assert_eq!(paid[0].template, TemplateId::Table(155));
     assert_eq!(failed.len(), 1);
     assert_eq!(failed[0].template, TemplateId::Table(229));
 }

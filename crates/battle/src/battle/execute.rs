@@ -40,6 +40,7 @@ use crate::status1::Status1;
 use super::{Battle, BattleEvent, BattlerSide, BattlerState, LastLandedMove};
 
 mod attract;
+mod belly_drum;
 mod burn;
 mod color_change;
 mod cute_charm;
@@ -116,6 +117,7 @@ pub(super) enum MovePipeline {
     RestoreHp,
     Refresh,
     PsychUp,
+    BellyDrum,
     Smellingsalt,
     OrdinaryHit,
 }
@@ -185,6 +187,8 @@ impl MovePipeline {
             (Self::Refresh, refresh::ensure_resolvable)
         } else if psych_up::is_psych_up_effect(effect) {
             (Self::PsychUp, psych_up::ensure_resolvable)
+        } else if belly_drum::is_belly_drum_effect(effect) {
+            (Self::BellyDrum, belly_drum::ensure_resolvable)
         } else if smellingsalt::is_smellingsalt_effect(effect) {
             (Self::Smellingsalt, smellingsalt::ensure_resolvable)
         } else {
@@ -566,6 +570,10 @@ impl Battle {
             }
             MovePipeline::PsychUp => {
                 self.execute_psych_up_move(attacker_is_player, move_id, events);
+                Ok(())
+            }
+            MovePipeline::BellyDrum => {
+                self.execute_belly_drum_move(attacker_is_player, move_id, events);
                 Ok(())
             }
             MovePipeline::Smellingsalt => {
@@ -1558,6 +1566,7 @@ mod pipeline_agreement_tests {
         (&[32], MovePipeline::RestoreHp),
         (&[193], MovePipeline::Refresh),
         (&[143], MovePipeline::PsychUp),
+        (&[142], MovePipeline::BellyDrum),
         (&[171], MovePipeline::Smellingsalt),
         (
             &[
@@ -1607,6 +1616,7 @@ mod pipeline_agreement_tests {
                         MoveId::RECOVER | MoveId::SLACK_OFF | MoveId::REFRESH
                     )
                     || move_id == MoveId::PSYCH_UP
+                    || move_id == MoveId::BELLY_DRUM
                     || move_id == MoveId::SMELLING_SALT;
                 if accepted {
                     Ok(())

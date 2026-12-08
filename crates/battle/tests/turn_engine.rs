@@ -20,6 +20,8 @@ mod attract;
 mod bad_poison;
 #[path = "turn_engine/badge_boosts.rs"]
 mod badge_boosts;
+#[path = "turn_engine/belly_drum.rs"]
+mod belly_drum;
 #[path = "turn_engine/burn.rs"]
 mod burn;
 #[path = "turn_engine/color_change.rs"]
