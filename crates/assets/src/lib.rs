@@ -44,8 +44,9 @@
 //! the type-boosting hold-effect table (see [`hold_effect_types`]), the
 //! Pokémon Lottery prize items (see [`lottery_prizes`]), the roaming
 //! Pokémon location sets (see [`roamer_locations`]),
-//! and the Roulette wheel-slot grid squares and hit flags (see
-//! [`roulette_slots`]); more data follows as the crate fills out.
+//! the Roulette wheel-slot grid squares and hit flags (see
+//! [`roulette_slots`]), and the Roulette betting-grid selection records (see
+//! [`roulette_grid_selections`]); more data follows as the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
 //! audio-extraction backends emit into (S-4) live in [`audio`].
@@ -124,6 +125,7 @@ pub mod pokenav_city_maps;
 pub mod region_map_layout;
 pub mod ribbon_descriptions;
 pub mod roamer_locations;
+pub mod roulette_grid_selections;
 pub mod roulette_slots;
 pub mod script_refs;
 pub mod slot_machine_reel_time;
@@ -289,6 +291,11 @@ pub use pokedex::{
 };
 pub use ribbon_descriptions::{
     NormalRibbonId, RibbonDescription, RibbonDescriptionTable, RibbonError, NORMAL_RIBBON_COUNT,
+};
+pub use roulette_grid_selections::{
+    grid_selection, grid_selection_at, grid_selections, GridSelection, GridSelectionId,
+    RouletteGridSelectionError, COLUMN_BASE_MULTIPLIER, GRID_SELECTION_COUNT, ROW_BASE_MULTIPLIER,
+    SQUARE_BASE_MULTIPLIER,
 };
 pub use roulette_slots::{
     wheel_slot, wheel_slot_at, wheel_slots, GridSquare, RouletteSlot, RouletteSlotError, WheelSlot,
