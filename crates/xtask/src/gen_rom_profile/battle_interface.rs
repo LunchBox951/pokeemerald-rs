@@ -51,6 +51,13 @@ const RAW_PALETTES: [&str; 3] = [
     "battle-interface/palette/ball_status_bar",
     "battle-interface/palette/ball_display",
 ];
+/// The colour count upstream links each compressed palette with: the textbox
+/// palette is `textbox_0.pal` and `textbox_1.pal` joined into 32 colours
+/// (`graphics_file_rules.mk`), and the window-text palette is one 16-colour bank.
+const COMPRESSED_PALETTE_COLORS: [(&str, u16); 2] = [
+    ("battle-interface/palette/textbox", 32),
+    ("battle-interface/palette/window_text", 16),
+];
 const TILEMAP_SYMBOL: &str = "gBattleTextboxTilemap";
 const ELEMENT_TABLE_SYMBOL: &str = "gHealthboxElementsGfxTable";
 const BATTLE_BAR_SYMBOL: &str = "gBattleInterfaceGfx_BattleBar";
@@ -122,6 +129,7 @@ fn locate_palettes(
     let (raw, compressed): (Vec<String>, Vec<String>) = ids_under(PALETTE_PREFIX)
         .into_iter()
         .partition(|id| RAW_PALETTES.contains(&id.as_str()));
+    check_compressed_colors(ctx, &compressed)?;
     let mut plans = locate_unique(ctx, &raw, &palette_symbol, report)?;
     plans.extend(locate_unique_as(
         ctx,
@@ -132,6 +140,32 @@ fn locate_palettes(
     )?);
     plans.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(plans)
+}
+
+/// Refuse a compressed palette whose pack entry does not hold the colour count
+/// upstream links it with. A compressed palette matches by its decompressed
+/// colours, so a wrong-sized stream in the ROM that the pack entry mirrors would
+/// otherwise locate and produce a root every import rejects.
+fn check_compressed_colors(
+    ctx: &Context<'_>,
+    compressed: &[String],
+) -> Result<(), GenRomProfileError> {
+    for id in compressed {
+        let Some((_, expected)) = COMPRESSED_PALETTE_COLORS
+            .iter()
+            .find(|(known, _)| known == id)
+        else {
+            continue;
+        };
+        let (_, colors) = ctx.pack.get(id)?.palette_payload(id)?;
+        if colors != *expected {
+            return Err(GenRomProfileError::StructMismatch {
+                id: id.clone(),
+                reason: format!("holds {colors} colours: upstream links {expected}"),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Locate each `battle-interface/raw/*` tilemap as the LZ77 stream it is.
