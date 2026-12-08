@@ -44,8 +44,9 @@
 //! the type-boosting hold-effect table (see [`hold_effect_types`]), the
 //! Pokémon Lottery prize items (see [`lottery_prizes`]), the roaming
 //! Pokémon location sets (see [`roamer_locations`]),
-//! and the Roulette wheel-slot grid squares and hit flags (see
-//! [`roulette_slots`]); more data follows as the crate fills out.
+//! the Roulette wheel-slot grid squares and hit flags (see
+//! [`roulette_slots`]), and the Battle Dome per-round match numbers by
+//! tournament position (see [`battle_dome_matches`]); more data follows as the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
 //! audio-extraction backends emit into (S-4) live in [`audio`].
@@ -72,6 +73,7 @@ pub mod audio;
 pub mod bard_events;
 pub mod battle_anim;
 pub mod battle_arena_prizes;
+pub mod battle_dome_matches;
 pub mod battle_factory_styles;
 pub mod battle_moves;
 pub mod battle_palace;
@@ -151,6 +153,10 @@ pub use audio::{
     Square2Voice, VoiceEntry, VoiceGroup, VoiceGroupId, MAX_TRACKS, VOICE_SLOT_COUNT,
 };
 pub use bard_events::{BardEventsError, BardSlot, BardSoundTemplate, EventsBardTemplates};
+pub use battle_dome_matches::{
+    match_number, match_number_at, match_numbers, DomeMatchError, DomeRound, TournamentPosition,
+    DOME_ROUND_COUNT, TOURNAMENT_POSITION_COUNT,
+};
 pub use battle_factory_styles::{FactoryStyle, FACTORY_LISTED_STYLE_COUNT};
 pub use battle_moves::{
     MoveData, MoveEffect, MoveFlags, MoveId, MoveTable, MoveTarget, MoveType, MOVES_COUNT,
