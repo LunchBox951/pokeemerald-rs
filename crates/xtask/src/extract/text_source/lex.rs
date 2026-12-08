@@ -35,13 +35,14 @@ pub(in crate::extract) fn tokenize(src: &str) -> Result<Vec<Token>, Fault> {
             }
             _ if ch.is_whitespace() => i += 1,
             '#' if line_start => {
-                if let Some(name) = conditional_directive(&c, i + 1) {
+                let (end, end_line, text) = read_directive(&c, i, line)?;
+                if let Some(name) = conditional_directive(&text) {
                     return Err(Fault::new(
                         line,
                         format!("conditional directive `#{name}` is not supported"),
                     ));
                 }
-                (i, line) = skip_directive(&c, i, line);
+                (i, line) = (end, end_line);
             }
             '/' if c.get(i + 1) == Some(&'/') => {
                 while i < c.len() && c[i] != '\n' {
@@ -125,65 +126,124 @@ const CONDITIONAL_DIRECTIVES: [&str; 8] = [
     "if", "ifdef", "ifndef", "elif", "elifdef", "elifndef", "else", "endif",
 ];
 
-/// Index past the whitespace, block comments, and splices from `i`.
-fn skip_trivia(c: &[char], mut i: usize) -> usize {
-    loop {
-        match (c.get(i), c.get(i + 1)) {
-            (Some(' ' | '\t'), _) => i += 1,
-            (Some('/'), Some('*')) => {
-                let end =
-                    (i + 2..c.len().saturating_sub(1)).find(|&k| c[k] == '*' && c[k + 1] == '/');
-                match end {
-                    Some(k) => i = k + 2,
-                    None => return c.len(),
+/// A position read through backslash-newline splices, which C removes before
+/// it recognises comments, literals, or directive names.
+#[derive(Clone, Copy)]
+struct Spliced<'a> {
+    c: &'a [char],
+    i: usize,
+    line: usize,
+}
+
+impl Spliced<'_> {
+    fn settle(&mut self) {
+        loop {
+            match splice_len(self.c, self.i) {
+                0 => break,
+                n => {
+                    self.line += 1;
+                    self.i += n;
                 }
             }
-            _ => match splice_len(c, i) {
-                0 => return i,
-                n => i += n,
-            },
+        }
+    }
+
+    fn peek(mut self) -> Option<char> {
+        self.bump()
+    }
+
+    fn bump(&mut self) -> Option<char> {
+        self.settle();
+        let ch = *self.c.get(self.i)?;
+        self.i += 1;
+        Some(ch)
+    }
+}
+
+/// Reads the preprocessor line whose `#` is at `i` as one logical line:
+/// splices removed, comments replaced by a space, literals kept. Returns the
+/// index of the terminating newline, the line number there, and the text after
+/// the `#`. A literal or comment it cannot close is refused, since the text
+/// after it could hide a conditional directive.
+fn read_directive(c: &[char], i: usize, line: usize) -> Result<(usize, usize, String), Fault> {
+    let mut cur = Spliced { c, i: i + 1, line };
+    let mut text = String::new();
+    while let Some(ch) = cur.peek().filter(|&ch| ch != '\n') {
+        cur.bump();
+        match (ch, cur.peek()) {
+            ('/', Some('/')) => {
+                while cur.peek().is_some_and(|d| d != '\n') {
+                    cur.bump();
+                }
+            }
+            ('/', Some('*')) => {
+                cur.bump();
+                skip_block_comment(&mut cur, line)?;
+                text.push(' ');
+            }
+            ('"' | '\'', _) => {
+                text.push(ch);
+                copy_literal(&mut cur, ch, &mut text, line)?;
+            }
+            _ => text.push(ch),
+        }
+    }
+    cur.settle();
+    Ok((cur.i, cur.line, text))
+}
+
+fn skip_block_comment(cur: &mut Spliced<'_>, start: usize) -> Result<(), Fault> {
+    loop {
+        match cur.bump() {
+            None => return Err(Fault::new(start, "unterminated block comment")),
+            Some('\n') => cur.line += 1,
+            Some('*') if cur.peek() == Some('/') => {
+                cur.bump();
+                return Ok(());
+            }
+            Some(_) => {}
         }
     }
 }
 
-/// Past a preprocessor line from its `#` at `i`, with backslash continuations
-/// and block comments that run on across lines; returns the index and line.
-fn skip_directive(c: &[char], mut i: usize, mut line: usize) -> (usize, usize) {
-    while i < c.len() && c[i] != '\n' {
-        if c[i] == '\\' && c.get(i + 1) == Some(&'\n') {
-            line += 1;
-            i += 1;
-        } else if c[i] == '/' && c.get(i + 1) == Some(&'*') {
-            i += 2;
-            while i < c.len() && !(c[i] == '*' && c.get(i + 1) == Some(&'/')) {
-                line += usize::from(c[i] == '\n');
-                i += 1;
+fn copy_literal(
+    cur: &mut Spliced<'_>,
+    quote: char,
+    text: &mut String,
+    line: usize,
+) -> Result<(), Fault> {
+    loop {
+        match cur.peek() {
+            None | Some('\n') => {
+                return Err(Fault::new(
+                    line,
+                    "unterminated literal in a preprocessor line",
+                ))
             }
-            i += 1;
+            Some(d) => {
+                cur.bump();
+                text.push(d);
+                if d == '\\' {
+                    if let Some(escaped) = cur.peek().filter(|&e| e != '\n') {
+                        cur.bump();
+                        text.push(escaped);
+                    }
+                } else if d == quote {
+                    return Ok(());
+                }
+            }
         }
-        i += 1;
     }
-    (i, line)
 }
 
-/// The conditional directive named after the `#` before index `i`, if any.
-/// Whitespace, block comments, and line splices may precede or interrupt the
-/// name, as they do in C translation phases 2 and 3.
-fn conditional_directive(c: &[char], i: usize) -> Option<&'static str> {
-    let mut i = skip_trivia(c, i);
-    let mut word = String::new();
-    while let Some(&ch) = c.get(i) {
-        if ch.is_ascii_alphanumeric() || ch == '_' {
-            word.push(ch);
-            i += 1;
-        } else {
-            match splice_len(c, i) {
-                0 => break,
-                n => i += n,
-            }
-        }
-    }
-    CONDITIONAL_DIRECTIVES.into_iter().find(|d| *d == word)
+/// The conditional directive a preprocessor line's text (after the `#`) names.
+fn conditional_directive(text: &str) -> Option<&'static str> {
+    let name: String = text
+        .trim_start_matches(char::is_whitespace)
+        .chars()
+        .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+        .collect();
+    CONDITIONAL_DIRECTIVES.into_iter().find(|d| *d == name)
 }
 
 /// Length of the backslash-newline splice starting at `i` (LF or CRLF), or 0
@@ -290,6 +350,59 @@ mod tests {
         let tokens = tokenize("#define UNUSED /*\n#if 0 */\nx\n").expect("comment text");
         assert_eq!(tokens.len(), 1);
         assert_eq!(tokens[0].line, 3);
+    }
+
+    #[test]
+    fn a_comment_opener_in_a_directive_string_or_line_comment_does_not_hide_a_conditional() {
+        for src in [
+            "#define MARK \"/*\"\n#if 0\nconst u8 hidden[] = _(\"x\");\n#endif\n",
+            "#define MARK 1 // /*\n#if 0\nconst u8 hidden[] = _(\"x\");\n#endif\n",
+            "#define MARK '\"' /* \" */\n#if 0\n",
+        ] {
+            let fault = tokenize(src).expect_err(src);
+            assert!(fault.detail.contains("conditional directive"), "{src}");
+        }
+    }
+
+    #[test]
+    fn a_conditional_directive_is_refused_when_a_splice_splits_a_comment_delimiter() {
+        for src in [
+            "# /\\\n**/if 0\nconst u8 x[] = _(\"a\");\n# /\\\n**/endif\n",
+            "#/*\\\n*/if 0\n",
+            "#/* a *\\\n/ if 0\n",
+            "#/\\\r\n/ c\n#if 0\n",
+        ] {
+            let fault = tokenize(src).expect_err(src);
+            assert!(fault.detail.contains("conditional directive"), "{src}");
+        }
+    }
+
+    #[test]
+    fn a_conditional_directive_is_refused_after_form_feed_or_vertical_tab() {
+        for src in ["#\x0cif 0\nx\n#\x0cendif\n", "#\x0bif 0\nx\n#\x0bendif\n"] {
+            let fault = tokenize(src).expect_err(src);
+            assert!(fault.detail.contains("conditional directive"), "{src:?}");
+        }
+    }
+
+    #[test]
+    fn a_crlf_continued_define_hides_its_continuation_from_the_conditional_check() {
+        let tokens = tokenize("#define UNUSED \\\r\n#if 0\r\nx\r\n").expect("one directive");
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].tok, Tok::Ident("x".to_owned()));
+        assert_eq!(tokens[0].line, 3);
+    }
+
+    #[test]
+    fn a_directive_line_the_scanner_cannot_close_is_refused() {
+        for src in [
+            "#define A \"open\nx\n",
+            "#define A 'o\nx\n",
+            "#define A /* open\nx\n",
+        ] {
+            let fault = tokenize(src).expect_err(src);
+            assert!(fault.detail.contains("unterminated"), "{src}");
+        }
     }
 
     #[test]
