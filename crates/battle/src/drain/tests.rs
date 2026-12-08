@@ -1,6 +1,6 @@
 use super::{
     drain_amount, ensure_resolvable, is_drain_effect, resolve_drain, resolve_drain_move,
-    EFFECT_ABSORB, EFFECT_DREAM_EATER,
+    DrainMoveOutcome, EFFECT_ABSORB, EFFECT_DREAM_EATER,
 };
 use crate::ability::{suppresses_critical_hits, LIQUID_OOZE, OVERGROW};
 use crate::dex::Dex;
@@ -135,16 +135,26 @@ fn dream_eater_requests_healing_even_against_liquid_ooze() {
     );
 }
 
+/// The hit half of a drain resolution; the test names the guard exit itself.
+fn hit_outcome(outcome: DrainMoveOutcome) -> HitOutcome {
+    match outcome {
+        DrainMoveOutcome::Resolved(hit) => hit,
+        DrainMoveOutcome::WasntAffected => panic!("unexpected wasn't-affected exit"),
+    }
+}
+
 fn sleeping(mut pokemon: BattlePokemon, turns: u8) -> BattlePokemon {
     pokemon.set_status1(Status1::Asleep { turns });
     pokemon
 }
 
-/// A target that is not asleep ends the move with no effect before the
-/// accuracy draw (`data/battle_scripts_1.s:425-438`). `Asleep { turns: 0 }`
-/// normalises to healthy, as upstream's sleep mask is the counter bits.
+/// A target that is not asleep ends the move through
+/// `BattleScript_WasntAffected` before the accuracy draw
+/// (`data/battle_scripts_1.s:425-438`), a failure distinct from typing
+/// immunity. `Asleep { turns: 0 }` normalises to healthy, as upstream's sleep
+/// mask is the counter bits.
 #[test]
-fn dream_eater_against_an_awake_target_has_no_effect_and_draws_nothing() {
+fn dream_eater_against_an_awake_target_wasnt_affected_and_draws_nothing() {
     let dex = Dex::new();
     let attacker = mon(&dex, BULBASAUR, 5, vec![DREAM_EATER]);
     for status in [
@@ -159,7 +169,7 @@ fn dream_eater_against_an_awake_target_has_no_effect_and_draws_nothing() {
         let outcome =
             resolve_drain_move(&dex, DREAM_EATER, &attacker, &defender, false, &mut rng).unwrap();
 
-        assert_eq!(outcome, HitOutcome::NoEffect, "{status:?}");
+        assert_eq!(outcome, DrainMoveOutcome::WasntAffected, "{status:?}");
         assert_eq!(rng.draws(), 0, "{status:?}");
     }
 }
@@ -171,8 +181,9 @@ fn dream_eater_against_a_sleeping_target_draws_accuracy_critical_and_damage_only
     let defender = sleeping(mon(&dex, SQUIRTLE, 5, vec![TACKLE]), 3);
     let mut rng = SequenceRng::new(LANDED_DRAIN_DRAWS);
 
-    let outcome =
-        resolve_drain_move(&dex, DREAM_EATER, &attacker, &defender, false, &mut rng).unwrap();
+    let outcome = hit_outcome(
+        resolve_drain_move(&dex, DREAM_EATER, &attacker, &defender, false, &mut rng).unwrap(),
+    );
 
     assert!(matches!(
         outcome,
@@ -192,8 +203,9 @@ fn dream_eater_miss_against_a_sleeping_target_draws_only_accuracy() {
     let defender = sleeping(mon(&dex, SQUIRTLE, 5, vec![TACKLE]), 3);
     let mut rng = SequenceRng::new([MEGA_DRAIN_MISS_DRAW]);
 
-    let outcome =
-        resolve_drain_move(&dex, DREAM_EATER, &attacker, &defender, false, &mut rng).unwrap();
+    let outcome = hit_outcome(
+        resolve_drain_move(&dex, DREAM_EATER, &attacker, &defender, false, &mut rng).unwrap(),
+    );
 
     assert_eq!(outcome, HitOutcome::Miss);
     assert_eq!(rng.draws(), 1);
@@ -208,8 +220,9 @@ fn dream_eater_against_a_sleeping_dark_type_has_no_effect_after_all_draws() {
     let defender = sleeping(mon(&dex, POOCHYENA, 5, vec![TACKLE]), 3);
     let mut rng = SequenceRng::new(LANDED_DRAIN_DRAWS);
 
-    let outcome =
-        resolve_drain_move(&dex, DREAM_EATER, &attacker, &defender, false, &mut rng).unwrap();
+    let outcome = hit_outcome(
+        resolve_drain_move(&dex, DREAM_EATER, &attacker, &defender, false, &mut rng).unwrap(),
+    );
 
     assert_eq!(outcome, HitOutcome::NoEffect);
     assert_eq!(rng.draws(), LANDED_DRAIN_DRAWS.len());
@@ -223,7 +236,9 @@ fn absorb_against_an_awake_target_is_unchanged() {
     let defender = mon(&dex, SQUIRTLE, 5, vec![TACKLE]);
     let mut rng = SequenceRng::new(LANDED_DRAIN_DRAWS);
 
-    let outcome = resolve_drain_move(&dex, ABSORB, &attacker, &defender, false, &mut rng).unwrap();
+    let outcome = hit_outcome(
+        resolve_drain_move(&dex, ABSORB, &attacker, &defender, false, &mut rng).unwrap(),
+    );
 
     assert!(matches!(outcome, HitOutcome::Hit { .. }));
     assert_eq!(rng.draws(), LANDED_DRAIN_DRAWS.len());
@@ -236,7 +251,9 @@ fn a_landed_drain_move_draws_accuracy_critical_and_damage() {
     let defender = mon(&dex, SQUIRTLE, 5, vec![TACKLE]);
     let mut rng = SequenceRng::new(LANDED_DRAIN_DRAWS);
 
-    let outcome = resolve_drain_move(&dex, ABSORB, &attacker, &defender, false, &mut rng).unwrap();
+    let outcome = hit_outcome(
+        resolve_drain_move(&dex, ABSORB, &attacker, &defender, false, &mut rng).unwrap(),
+    );
 
     assert_eq!(
         outcome,
@@ -257,8 +274,9 @@ fn a_missed_drain_move_draws_only_for_accuracy() {
     let miss_draws = [MEGA_DRAIN_MISS_DRAW];
     let mut rng = SequenceRng::new(miss_draws);
 
-    let outcome =
-        resolve_drain_move(&dex, MEGA_DRAIN, &attacker, &defender, false, &mut rng).unwrap();
+    let outcome = hit_outcome(
+        resolve_drain_move(&dex, MEGA_DRAIN, &attacker, &defender, false, &mut rng).unwrap(),
+    );
 
     assert_eq!(outcome, HitOutcome::Miss);
     assert_eq!(rng.draws(), miss_draws.len());
@@ -271,7 +289,9 @@ fn caller_critical_suppression_omits_the_critical_draw() {
     let defender = mon(&dex, SQUIRTLE, 5, vec![TACKLE]);
     let mut rng = SequenceRng::new(CRITICAL_SUPPRESSED_DRAWS);
 
-    let outcome = resolve_drain_move(&dex, ABSORB, &attacker, &defender, true, &mut rng).unwrap();
+    let outcome = hit_outcome(
+        resolve_drain_move(&dex, ABSORB, &attacker, &defender, true, &mut rng).unwrap(),
+    );
 
     assert_eq!(
         outcome,
@@ -291,7 +311,9 @@ fn battle_armor_omits_the_critical_draw() {
     assert!(suppresses_critical_hits(defender.ability()));
     let mut rng = SequenceRng::new(CRITICAL_SUPPRESSED_DRAWS);
 
-    let outcome = resolve_drain_move(&dex, ABSORB, &attacker, &defender, false, &mut rng).unwrap();
+    let outcome = hit_outcome(
+        resolve_drain_move(&dex, ABSORB, &attacker, &defender, false, &mut rng).unwrap(),
+    );
 
     assert_eq!(
         outcome,
@@ -317,10 +339,13 @@ fn overgrow_boosts_a_grass_drain_at_one_third_max_hp() {
     assert_eq!(at_threshold.current_hp(), OVERGROW_HP_THRESHOLD);
 
     let mut rng = SequenceRng::new(LANDED_DRAIN_DRAWS);
-    let unboosted = resolve_drain_move(&dex, ABSORB, &healthy, &defender, false, &mut rng).unwrap();
+    let unboosted = hit_outcome(
+        resolve_drain_move(&dex, ABSORB, &healthy, &defender, false, &mut rng).unwrap(),
+    );
     let mut rng = SequenceRng::new(LANDED_DRAIN_DRAWS);
-    let boosted =
-        resolve_drain_move(&dex, ABSORB, &at_threshold, &defender, false, &mut rng).unwrap();
+    let boosted = hit_outcome(
+        resolve_drain_move(&dex, ABSORB, &at_threshold, &defender, false, &mut rng).unwrap(),
+    );
 
     assert_eq!(
         unboosted,
@@ -341,7 +366,10 @@ fn overgrow_boosts_a_grass_drain_at_one_third_max_hp() {
     above_threshold.apply_damage(BULBASAUR_MAX_HP - (OVERGROW_HP_THRESHOLD + 1));
     let mut rng = SequenceRng::new(LANDED_DRAIN_DRAWS);
     assert_eq!(
-        resolve_drain_move(&dex, ABSORB, &above_threshold, &defender, false, &mut rng,).unwrap(),
+        hit_outcome(
+            resolve_drain_move(&dex, ABSORB, &above_threshold, &defender, false, &mut rng,)
+                .unwrap()
+        ),
         unboosted
     );
 }
@@ -353,7 +381,9 @@ fn a_resisted_drain_still_uses_all_three_draws() {
     let defender = mon(&dex, CATERPIE, 5, vec![TACKLE]);
     let mut rng = SequenceRng::new(LANDED_DRAIN_DRAWS);
 
-    let outcome = resolve_drain_move(&dex, ABSORB, &attacker, &defender, false, &mut rng).unwrap();
+    let outcome = hit_outcome(
+        resolve_drain_move(&dex, ABSORB, &attacker, &defender, false, &mut rng).unwrap(),
+    );
 
     assert_eq!(
         outcome,
@@ -408,15 +438,17 @@ fn a_missed_drain_move_against_wonder_guard_reports_wonder_guard() {
     assert_eq!(shedinja_defender.ability(), AbilityId::WONDER_GUARD);
     let mut rng = SequenceRng::new([MEGA_DRAIN_MISS_DRAW]);
 
-    let outcome = resolve_drain_move(
-        &dex,
-        MEGA_DRAIN,
-        &attacker,
-        &shedinja_defender,
-        false,
-        &mut rng,
-    )
-    .unwrap();
+    let outcome = hit_outcome(
+        resolve_drain_move(
+            &dex,
+            MEGA_DRAIN,
+            &attacker,
+            &shedinja_defender,
+            false,
+            &mut rng,
+        )
+        .unwrap(),
+    );
 
     assert_eq!(outcome, HitOutcome::WonderGuardBlocked);
     assert_eq!(

@@ -309,6 +309,10 @@ fn announcements(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narrati
             id::ITDOESNTAFFECT,
             base.user_vs_target(Side::user(by_player)),
         ),
+        BattleEvent::WasntAffected { by_player, .. } => table(
+            id::PKMNWASNTAFFECTED,
+            base.user_vs_target(Side::user(by_player)),
+        ),
         BattleEvent::Recoil { by_player, .. } => table(
             id::PKMNHITWITHRECOIL,
             base.user_vs_target(Side::user(by_player)),

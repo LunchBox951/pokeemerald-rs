@@ -5,7 +5,7 @@ use assets::{Effectiveness, MoveId};
 
 use crate::damage::{aggregate_type_effectiveness, apply_damage_roll, BattleRng, STRUGGLE};
 use crate::defense_curl::{resolve_defense_curl_move, DefenseCurlOutcome};
-use crate::drain::{resolve_drain, resolve_drain_move};
+use crate::drain::{resolve_drain, resolve_drain_move, DrainMoveOutcome};
 use crate::error::BattleError;
 use crate::fixed_damage::{resolve_endeavor_move, resolve_fixed_damage_move, EndeavorOutcome};
 use crate::flag_move::{resolve_flag_move, FlagMoveOutcome};
@@ -59,7 +59,7 @@ impl Battle {
         rng: &mut impl BattleRng,
         events: &mut Vec<BattleEvent>,
     ) -> Result<(), BattleError> {
-        let outcome = {
+        let resolved = {
             let (attacker, defender) = self.battlers(attacker_is_player);
             resolve_drain_move(
                 &self.dex,
@@ -69,6 +69,16 @@ impl Battle {
                 self.is_first_battle(),
                 rng,
             )?
+        };
+        let outcome = match resolved {
+            DrainMoveOutcome::Resolved(outcome) => outcome,
+            DrainMoveOutcome::WasntAffected => {
+                events.push(BattleEvent::WasntAffected {
+                    by_player: attacker_is_player,
+                    move_id,
+                });
+                return Ok(());
+            }
         };
 
         let HitOutcome::Hit {

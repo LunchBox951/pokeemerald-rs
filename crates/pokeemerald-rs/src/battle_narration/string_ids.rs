@@ -19,6 +19,9 @@ pub(super) const PLAYERWHITEOUT2: u16 = 32;
 pub(super) const HITXTIMES: u16 = 34;
 pub(super) const PKMNFELLASLEEP: u16 = 35;
 pub(super) const PKMNMADESLEEP: u16 = 36;
+/// `STRINGID_PKMNWASNTAFFECTED`, `BattleScript_WasntAffected`'s line
+/// (`include/constants/battle_string_ids.h:39`).
+pub(super) const PKMNWASNTAFFECTED: u16 = 39;
 pub(super) const PKMNWASPOISONED: u16 = 40;
 pub(super) const PKMNPOISONEDBY: u16 = 41;
 pub(super) const PKMNHURTBYPOISON: u16 = 42;

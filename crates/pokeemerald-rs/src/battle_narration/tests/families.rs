@@ -200,6 +200,45 @@ fn a_paralysis_cure_names_the_target_not_the_user() {
     }
 }
 
+/// `BattleScript_WasntAffected` prints `STRINGID_PKMNWASNTAFFECTED` (table 39),
+/// while a typing immunity keeps `STRINGID_ITDOESNTAFFECT` (table 27); both
+/// name the defender (`src/battle_message.c:87`, `:546`).
+#[test]
+fn a_wasnt_affected_exit_prints_table_39_and_a_typing_immunity_keeps_table_27() {
+    let fixture = Fixture::new(
+        &[
+            (27, "{B_DEF_NAME_WITH_PREFIX} immune marker"),
+            (39, "{B_DEF_NAME_WITH_PREFIX} wasnt marker"),
+        ],
+        SPECIALS,
+    );
+    let mut narrator = narrator(BattleKind::Trainer);
+    let (by_player, move_id) = (true, MoveId::DREAM_EATER);
+
+    for (event, table, marker) in [
+        (
+            BattleEvent::WasntAffected { by_player, move_id },
+            39,
+            "wasnt marker",
+        ),
+        (
+            BattleEvent::NoEffect { by_player, move_id },
+            27,
+            "immune marker",
+        ),
+    ] {
+        let requests = narrator.requests(&AssetNames, &event).unwrap();
+
+        assert_eq!(requests.len(), 1, "{event:?}");
+        assert_eq!(requests[0].template, TemplateId::Table(table), "{event:?}");
+        assert_eq!(
+            render(&expand(&fixture.table(), &AssetNames, &requests[0]).unwrap()),
+            format!("Foe RATTATA {marker}"),
+            "{event:?}"
+        );
+    }
+}
+
 #[test]
 fn a_landed_dream_eater_heal_prints_the_dream_eaten_line() {
     let mut narrator = narrator(BattleKind::Wild);

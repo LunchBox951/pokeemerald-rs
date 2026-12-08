@@ -96,7 +96,7 @@ fn is_transfer_or_hit(event: &BattleEvent) -> bool {
 }
 
 #[test]
-fn a_target_that_is_not_asleep_gets_no_effect_for_pp_and_no_move_draws() {
+fn a_target_that_is_not_asleep_wasnt_affected_for_pp_and_no_move_draws() {
     for attacker_is_player in [true, false] {
         for status in [
             Status1::Healthy,
@@ -119,11 +119,17 @@ fn a_target_that_is_not_asleep_gets_no_effect_for_pp_and_no_move_draws() {
                 "{label}: {events:?}"
             );
             assert!(
-                events.contains(&BattleEvent::NoEffect {
+                events.contains(&BattleEvent::WasntAffected {
                     by_player: attacker_is_player,
                     move_id: DREAM_EATER,
                 }),
                 "{label}: {events:?}"
+            );
+            assert!(
+                !events
+                    .iter()
+                    .any(|event| matches!(event, BattleEvent::NoEffect { .. })),
+                "the sleep guard is not a typing immunity: {label}: {events:?}"
             );
             assert!(
                 !events.iter().any(is_transfer_or_hit),
@@ -284,6 +290,12 @@ fn dark_immunity_heals_nothing() {
             }),
             "{events:?}"
         );
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, BattleEvent::WasntAffected { .. })),
+            "Dark immunity is a typing failure, not the sleep guard: {events:?}"
+        );
         assert!(!events.iter().any(is_transfer_or_hit), "{events:?}");
         let attacker = attacker_of(&battle, attacker_is_player);
         assert_eq!(attacker.current_hp(), attacker_hp);
@@ -377,7 +389,7 @@ fn a_target_that_wakes_on_its_earlier_action_is_no_longer_a_legal_target() {
             assert_eq!(attacker.moves()[0].pp, STARTING_PP - 1);
             if wakes {
                 assert!(
-                    events.contains(&BattleEvent::NoEffect {
+                    events.contains(&BattleEvent::WasntAffected {
                         by_player: attacker_is_player,
                         move_id: DREAM_EATER,
                     }),

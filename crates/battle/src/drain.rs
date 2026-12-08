@@ -7,8 +7,9 @@
 //! with a minimum of one. The caller clamps healing to missing HP or, for Liquid
 //! Ooze, clamps damage to the attacker's current HP.
 //!
-//! Dream Eater shares this pipeline with two differences. It fails with no
-//! effect, before any draw, unless the target is asleep at execution
+//! Dream Eater shares this pipeline with two differences. It exits through
+//! `BattleScript_WasntAffected` ([`DrainMoveOutcome::WasntAffected`]), before
+//! any draw, unless the target is asleep at execution
 //! (`pokeemerald/data/battle_scripts_1.s:425-438`), and its script has no
 //! Liquid Ooze branch, so its transfer always heals the user
 //! (`data/battle_scripts_1.s:448-459`).
@@ -108,6 +109,18 @@ pub fn ensure_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> 
     ensure_resolvable_effect(dex, move_id, is_drain_effect)
 }
 
+/// How a draining move's damage half ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DrainMoveOutcome {
+    /// Dream Eater's sleep guard failed, so the script jumped to
+    /// `BattleScript_WasntAffected` (`data/battle_scripts_1.s:427-433`,
+    /// `STRINGID_PKMNWASNTAFFECTED`) before any draw. Typing immunity is
+    /// [`HitOutcome::NoEffect`] instead.
+    WasntAffected,
+    /// The move reached the accuracy check and ended with this outcome.
+    Resolved(HitOutcome),
+}
+
 /// Resolves the damage half of a draining move against one target.
 ///
 /// A landed move consumes accuracy, critical-hit, and damage-variance draws in
@@ -119,9 +132,10 @@ pub fn ensure_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> 
 /// returned damage to the target's remaining HP before passing the HP removed
 /// to [`resolve_drain`].
 ///
-/// Dream Eater returns [`HitOutcome::NoEffect`] before the accuracy draw when
-/// the target is not asleep. A zero-turn sleep counts as awake, matching
-/// [`crate::status1::Status1::is_asleep`].
+/// Dream Eater returns [`DrainMoveOutcome::WasntAffected`] before the accuracy
+/// draw when the target is not asleep. A zero-turn sleep counts as awake,
+/// matching [`crate::status1::Status1::is_asleep`]. That exit is distinct from
+/// the [`HitOutcome::NoEffect`] a typing immunity reports after the draws.
 ///
 /// # Errors
 ///
@@ -135,13 +149,13 @@ pub fn resolve_drain_move(
     defender: &BattlePokemon,
     critical_hits_suppressed: bool,
     rng: &mut impl BattleRng,
-) -> Result<HitOutcome, BattleError> {
+) -> Result<DrainMoveOutcome, BattleError> {
     ensure_resolvable(dex, move_id)?;
     if dex.move_data(move_id)?.effect == EFFECT_DREAM_EATER && !defender.status1().is_asleep() {
-        return Ok(HitOutcome::NoEffect);
+        return Ok(DrainMoveOutcome::WasntAffected);
     }
     if !accuracy_roll(dex, move_id, attacker, defender, rng)? {
-        return classify_accuracy_failure(dex, move_id, defender);
+        return classify_accuracy_failure(dex, move_id, defender).map(DrainMoveOutcome::Resolved);
     }
     damage_core(
         dex,
@@ -151,6 +165,7 @@ pub fn resolve_drain_move(
         critical_hits_suppressed,
         rng,
     )
+    .map(DrainMoveOutcome::Resolved)
 }
 
 #[cfg(test)]
