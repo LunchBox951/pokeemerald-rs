@@ -670,16 +670,11 @@ fn a_trace_reentry_refusal_inside_the_prompt_answer_leaves_the_prompt_pending() 
     }
 }
 
-/// A refusal the released residual pass reaches cannot be screened before the
-/// answer commits, because that pass draws from the caller's RNG. The queued
-/// holder skips the released replacement, which holds no ability; poison then
-/// fells that replacement in the residual pass, and the copy of the next
-/// replacement's Immunity is refused. The answer, the send-outs and the
-/// residual events come back with the error, as an ordinary turn reports the
-/// same refusal.
-#[test]
-fn a_trace_refusal_in_the_released_residual_pass_returns_the_committed_events() {
-    use crate::pokemon::MoveLearnDecision;
+/// A prompt-holding battle whose released residual pass reaches a Trace
+/// refusal: the queued player holder skips the released replacement, which holds
+/// no ability, poison fells that replacement in the residual pass, and the copy
+/// of the next replacement's Immunity is refused.
+fn released_residual_refusal_battle() -> (Battle, SequenceRng) {
     let dex = Dex::new();
     let growth = dex.species(SpeciesId::PORYGON2).unwrap().growth_rate;
     let level_20 = assets::experience_for_level(growth, 20).unwrap();
@@ -712,6 +707,20 @@ fn a_trace_refusal_in_the_released_residual_pass_returns_the_committed_events() 
     battle.player.set_status1(Status1::Poisoned);
     let events = turn_with(&mut battle, 0, EnemyAction::Move(0), &mut rng).unwrap();
     assert!(battle.pending_move_learn().is_some(), "{events:?}");
+    (battle, rng)
+}
+
+/// A refusal the released residual pass reaches cannot be screened before the
+/// answer commits, because that pass draws from the caller's RNG. The queued
+/// holder skips the released replacement, which holds no ability; poison then
+/// fells that replacement in the residual pass, and the copy of the next
+/// replacement's Immunity is refused. The answer, the send-outs and the
+/// residual events come back with the error, as an ordinary turn reports the
+/// same refusal.
+#[test]
+fn a_trace_refusal_in_the_released_residual_pass_returns_the_committed_events() {
+    use crate::pokemon::MoveLearnDecision;
+    let (mut battle, mut rng) = released_residual_refusal_battle();
 
     let refused = battle
         .resolve_move_learn(MoveLearnDecision::Decline, &mut rng)
@@ -752,4 +761,66 @@ fn a_trace_refusal_in_the_released_residual_pass_returns_the_committed_events() 
     assert_eq!(battle.enemy().species(), SpeciesId::ZANGOOSE);
     assert_eq!(battle.player().ability(), AbilityId::TRACE);
     assert!(battle.battler_states[0].trace_pending());
+}
+
+/// `isFirstTurn` after the end-of-turn cleanup, `[player, enemy]`: a replacement
+/// sent out behind the residual pass entered at 2 and ticked to 1, and a lead
+/// already past its first turn ticked from 1 to 0.
+fn assert_end_turn_cleanup_ran(battle: &Battle, first_turns: [u8; 2]) {
+    assert!(
+        !battle.end_turn_cleanup_pending,
+        "the cleanup the residual pass owes is still pending"
+    );
+    assert_eq!(battle.battler_states[0].first_turn(), first_turns[0]);
+    assert_eq!(battle.battler_states[1].first_turn(), first_turns[1]);
+}
+
+/// A refusal in the released residual pass ends the turn all the same: the
+/// end-of-turn cleanup runs behind it, so the replacement's first turn is not
+/// extended into the next one.
+#[test]
+fn a_refusal_in_the_released_residual_pass_still_runs_the_end_turn_cleanup() {
+    use crate::pokemon::MoveLearnDecision;
+    let (mut battle, mut rng) = released_residual_refusal_battle();
+
+    let refused = battle
+        .resolve_move_learn(MoveLearnDecision::Decline, &mut rng)
+        .unwrap_err();
+
+    assert_eq!(
+        refused.error(),
+        BattleError::UnportedAbilityInteraction(AbilityId::IMMUNITY)
+    );
+    assert_eq!(battle.pending_move_learn(), None);
+    assert_end_turn_cleanup_ran(&battle, [0, 1]);
+}
+
+/// The ordinary turn's twin: poison fells the player's lead behind the
+/// residual pass, and the queued enemy holder, poisoned meanwhile, may not
+/// copy the Immunity of the replacement that arrives.
+#[test]
+fn a_refusal_in_the_end_of_turn_faint_pass_still_runs_the_end_turn_cleanup() {
+    let dex = Dex::new();
+    let player =
+        poisoned_at_one_hp(mon(&dex, SpeciesId::BULBASAUR, 100, &[SPLASH])).with_ability_slot(1);
+    assert_eq!(player.ability(), AbilityId::NONE);
+    let reserve = mon(&dex, SpeciesId::ZANGOOSE, 100, &[SPLASH]);
+    assert_eq!(reserve.ability(), AbilityId::IMMUNITY);
+    let enemy = mon(&dex, SpeciesId::PORYGON2, 60, &[SPLASH]);
+    let mut rng = SequenceRng::new(vec![0; 64]);
+    let mut battle =
+        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, &mut rng)
+            .expect("the healthy holder admits every copy it can reach");
+    assert!(battle.battler_states[1].trace_pending());
+    // Poisoned on the field after its entry (as a Sludge Bomb would leave it).
+    battle.enemy.set_status1(Status1::Poisoned);
+
+    let refused = turn_with(&mut battle, 0, EnemyAction::Move(0), &mut rng);
+
+    assert_eq!(
+        refused,
+        Err(BattleError::UnportedAbilityInteraction(AbilityId::IMMUNITY))
+    );
+    assert_eq!(battle.player().species(), SpeciesId::ZANGOOSE);
+    assert_end_turn_cleanup_ran(&battle, [1, 0]);
 }

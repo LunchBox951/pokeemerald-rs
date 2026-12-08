@@ -2,6 +2,7 @@
 
 pub mod abandoned_ship_keys;
 pub mod background_event;
+pub mod braille_puzzles;
 pub mod collision;
 pub mod cycling_road;
 pub mod dept_store_floor;
@@ -18,6 +19,7 @@ pub(crate) mod object_event_harness;
 pub mod player;
 pub mod regice_puzzle;
 pub mod rusturf_tunnel;
+pub mod slot_machine_luck;
 pub mod trainer_sight;
 pub mod warp;
 pub mod wild_encounter;

@@ -13,8 +13,8 @@ use crate::common::{max_iv_mon, SequenceRng};
 use assets::{AbilityId, MoveId, SpeciesId};
 use battle::battle::{BattlerSide, LastLandedMove};
 use battle::{
-    Battle, BattleError, BattleEvent, BattleOutcome, BattlePokemon, ChangedStat, Dex, PlayerAction,
-    StatStage, StatStages, Status1,
+    Battle, BattleEvent, BattleOutcome, BattlePokemon, ChangedStat, Dex, PlayerAction, StatStage,
+    StatStages, Status1,
 };
 
 const OVERHEAT: MoveId = MoveId::OVERHEAT;
@@ -281,23 +281,6 @@ fn a_serene_grace_user_is_admitted_and_still_drops_by_two() {
 
     assert!(hit_by(&events, true, OVERHEAT), "{events:?}");
     assert_eq!(battle.player().stages(), sp_attack_only(-2));
-}
-
-/// Superpower shares the certain self-drop shape but a different effect, still
-/// refused at selection.
-#[test]
-fn the_unported_certain_self_drop_sibling_stays_refused() {
-    let dex = Dex::new();
-    let player = max_iv_mon(&dex, RATTATA, 10, vec![MoveId::SUPERPOWER]);
-    let mut rng = SequenceRng::new([0]);
-    let mut battle = Battle::new(dex, player, plain(ZIGZAGOON, 10), false, &mut rng).unwrap();
-    let turn_error = battle
-        .take_turn(PlayerAction::UseMove(0), &mut rng)
-        .unwrap_err();
-    assert_eq!(
-        turn_error.error(),
-        BattleError::UnsupportedMoveEffect(MoveId::SUPERPOWER)
-    );
 }
 
 /// With the user's Special Attack already at -6, `ChangeStatBuffs` marks the

@@ -12,27 +12,25 @@
 //! level to another user and gives up the capabilities that override
 //! ownership and mode bits, so both chmods are refused.
 
+use std::cell::Cell;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
 
 use rustix::thread::{CapabilitySet, CapabilitySets, UnshareFlags};
 
-use super::super::dest::readable_open_refused;
-use super::super::{entry_names, fs, TempDir};
+use super::super::{dest, entry_names, fs, Restorers, TempDir};
 
 /// `nobody`, which root hands the level to.
 const NOBODY: u32 = 65_534;
 
 /// Fails the owner-access restore of `level`, about to be reopened on this
 /// thread with its owner's search gone, and answers the capabilities to
-/// put back and, off root, the guard holding the readable open refused;
-/// `Err` when this environment refuses the unshare.
+/// put back; off root it also sets `refused`, which makes the walk's
+/// readable open refuse. `Err` when this environment refuses the unshare.
 ///
 /// Must run on a thread other than the thread-group leader, which alone
 /// keeps the table `/proc/self/fd` reads.
-fn fail_restore_of(
-    level: &Path,
-) -> rustix::io::Result<(CapabilitySets, Option<readable_open_refused::Guard>)> {
+fn fail_restore_of(level: &Path, refused: &Cell<bool>) -> rustix::io::Result<CapabilitySets> {
     let held = rustix::thread::capabilities(None).unwrap();
     let mut bound_by_modes = held;
     bound_by_modes.effective -=
@@ -40,16 +38,24 @@ fn fail_restore_of(
     if rustix::process::geteuid().is_root() {
         std::os::unix::fs::chown(level, Some(NOBODY), None).unwrap();
         rustix::thread::set_capabilities(None, bound_by_modes).unwrap();
-        Ok((held, None))
+        Ok(held)
     } else {
         rustix::thread::set_capabilities(None, bound_by_modes).unwrap();
-        // SAFETY: only this thread's table is unshared, and no descriptor
-        // crosses threads after it: the caller runs creation and rollback
-        // here and returns nothing that holds one. The leader's copies of
-        // what was open before stay open, unowned, until this child
-        // process exits.
+        // SAFETY: no safe form exists. `std` has no `unshare(2)`; rustix
+        // offers it only as `unshare_unsafe`, because `CLONE_FILES` can leave
+        // one thread unable to use descriptors another created. Its
+        // deprecated safe `unshare` is that same call, unsound by rustix's
+        // own account. A setter that answers `EACCES` in its place (as
+        // `owner_access_restore` passes) would only simulate the failure
+        // this test exists to meet for real: the real `/proc/self/fd` route
+        // run against a table that lacks the descriptor. It is sound because only this thread's table is unshared, and no
+        // descriptor crosses threads after it: the caller runs creation and
+        // rollback here and returns nothing that holds one. The leader's
+        // copies of what was open before stay open, unowned, until this
+        // child process exits.
         unsafe { rustix::thread::unshare_unsafe(UnshareFlags::FILES) }?;
-        Ok((held, Some(readable_open_refused::refuse())))
+        refused.set(true);
+        Ok(held)
     }
 }
 
@@ -69,20 +75,32 @@ fn assert_failed_restore_is_rolled_back(label: &'static str, mask: u32) {
         let previous = rustix::process::umask(rustix::fs::Mode::from_raw_mode(mask));
         let mut reopens = 0;
         let mut induced = None;
-        let result = super::super::create_directories_with_hooks(
+        // Refuses the readable open as the mode bits do once the owner's
+        // read is gone, for a level whose read bit the runner still holds.
+        let refused = Cell::new(false);
+        let result = super::super::create_directories_with_restorers(
             &level,
             super::super::MAX_PINNED_LEVELS,
             &mut || {},
             &mut || {
                 reopens += 1;
                 if reopens == 2 {
-                    induced = Some(fail_restore_of(&level));
+                    induced = Some(fail_restore_of(&level, &refused));
                 }
                 None
             },
             &mut || None,
+            &Restorers {
+                set_mode: &dest::set_held_directory_mode,
+                open_readable: &|parent, name| {
+                    if refused.get() {
+                        return Err(rustix::io::Errno::ACCESS.into());
+                    }
+                    dest::open_readable_created_at(parent, name)
+                },
+            },
         );
-        let (held, _refused) = match induced.unwrap() {
+        let held = match induced.unwrap() {
             Ok(induced) => induced,
             Err(refused) => {
                 rustix::process::umask(previous);

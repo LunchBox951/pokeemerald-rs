@@ -8,8 +8,8 @@ use super::error::GenRomProfileError;
 use super::tests::{synthetic_bag_ids, with_context};
 use super::{
     bag, battle_anims, battle_interface, battle_messages, battlers, door_animation,
-    evolution_scene, field_messages, fonts, interface, inventory, layouts, locate_profile,
-    mom_fresh_save_message, naming_screen, opening_scene, party_menu, poke_ball,
+    evolution_scene, field_messages, fonts, interface, intro_speeches, inventory, layouts,
+    locate_profile, mom_fresh_save_message, naming_screen, opening_scene, party_menu, poke_ball,
     sight_trainer_intro_speeches, sprites, starter_chooser, text_window, tilesets, title,
     trainer_class_names, trainer_defeat_speeches,
 };
@@ -51,6 +51,7 @@ fn complete_inventory() -> Vec<PackEntry> {
         .chain([
             rom_import::BATTLE_MESSAGE_PACK_ID.to_owned(),
             rom_import::FIELD_MESSAGE_PACK_ID.to_owned(),
+            rom_import::INTRO_SPEECH_PACK_ID.to_owned(),
             rom_import::TRAINER_DEFEAT_SPEECH_PACK_ID.to_owned(),
             rom_import::SIGHT_TRAINER_INTRO_SPEECH_PACK_ID.to_owned(),
             rom_import::MOM_FRESH_SAVE_MESSAGE_PACK_ID.to_owned(),
@@ -126,6 +127,8 @@ fn assert_refused(label: &str, entries: Vec<PackEntry>, missing: &str, domain: &
             battle_messages::locate(ctx, &mut report).map(|_| ())
         } else if domain == "field_messages" {
             field_messages::locate(ctx, &mut report).map(|_| ())
+        } else if domain == "intro_speeches" {
+            intro_speeches::locate(ctx, &mut report).map(|_| ())
         } else if domain == "trainer_defeat_speeches" {
             trainer_defeat_speeches::locate(ctx, &mut report).map(|_| ())
         } else if domain == "sight_trainer_intro_speeches" {
@@ -333,6 +336,12 @@ fn a_pack_missing_the_battle_message_table_is_refused() {
 fn a_pack_missing_the_field_message_table_is_refused() {
     let id = rom_import::FIELD_MESSAGE_PACK_ID;
     assert_refused("no-field-message-table", without(id), id, "field_messages");
+}
+
+#[test]
+fn a_pack_missing_the_intro_speech_table_is_refused() {
+    let id = rom_import::INTRO_SPEECH_PACK_ID;
+    assert_refused("no-intro-speech-table", without(id), id, "intro_speeches");
 }
 
 #[test]
