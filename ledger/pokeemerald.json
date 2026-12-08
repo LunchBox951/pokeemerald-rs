@@ -29823,56 +29823,68 @@
     },
     "src/battle_factory.c": {
       "artifacts": {
+        "GetMoveBattleStyle": {
+          "reason": "GetMoveBattleStyle (src/battle_factory.c:692-706) re-expressed as battle::classify_move: scan FactoryStyle::LISTED in order and return the first style whose list holds the move, so MOVE_SNATCH classifies as Preparation despite its later Slow and Steady membership; an unlisted move and MOVE_NONE give FactoryStyle::None. Pure and RNG-free.",
+          "rust_target": "crates/battle/src/factory_style.rs",
+          "spec": "S-6",
+          "status": "ported"
+        },
+        "GetOpponentBattleStyle": {
+          "reason": "GetOpponentBattleStyle (src/battle_factory.c:657-690) re-expressed as battle::classify_opponent_team over a bounded 3-Pokemon by 4-slot move array: every slot is classified by classify_move and counted (repeats count), each listed style qualifies at its own required_move_count, one or two qualifying styles return the last in scan order, more than two return OpponentStyle::NoSingularStyle, none returns OpponentStyle::None. The party read from gFrontierTempParty, gSpecialVar_Result and the rental flow are not modelled; the caller supplies the move slots. Pure and RNG-free.",
+          "rust_target": "crates/battle/src/factory_style.rs",
+          "spec": "S-6",
+          "status": "ported"
+        },
         "sMoveStyles": {
-          "reason": "sMoveStyles (src/battle_factory.c:113-122) re-expressed as FactoryStyle::LISTED, the seven listed styles in scan order (Preparation, Slow and Steady, Endurance, High Risk, Weakening, Unpredictable, Weather), with FACTORY_STYLE_NONE excluded. The lists overlap on MOVE_SNATCH (Preparation and Slow and Steady), so a first-match scan classifies it Preparation; membership is kept in both lists. GetMoveBattleStyle (:692-705) is not ported.",
+          "reason": "sMoveStyles (src/battle_factory.c:113-122) re-expressed as FactoryStyle::LISTED, the seven listed styles in scan order (Preparation, Slow and Steady, Endurance, High Risk, Weakening, Unpredictable, Weather), with FACTORY_STYLE_NONE excluded. The lists overlap on MOVE_SNATCH (Preparation and Slow and Steady), so a first-match scan classifies it Preparation; membership is kept in both lists. The first-match scan is ported as battle::classify_move (see #GetMoveBattleStyle).",
           "rust_target": "crates/assets/src/battle_factory_styles.rs",
           "spec": "S-4",
           "status": "ported"
         },
         "sMoves_DependsOnTheBattlesFlow": {
-          "reason": "sMoves_DependsOnTheBattlesFlow (src/battle_factory.c:106-110) re-expressed as the ordered move list FactoryStyle::Weather.moves() (5 moves, MoveId values, MOVE_NONE terminator dropped and not a member). Data only: GetMoveBattleStyle's scan is not ported.",
+          "reason": "sMoves_DependsOnTheBattlesFlow (src/battle_factory.c:106-110) re-expressed as the ordered move list FactoryStyle::Weather.moves() (5 moves, MoveId values, MOVE_NONE terminator dropped and not a member). The scan over these lists is ported as battle::classify_move (see #GetMoveBattleStyle).",
           "rust_target": "crates/assets/src/battle_factory_styles.rs",
           "spec": "S-4",
           "status": "ported"
         },
         "sMoves_Endurance": {
-          "reason": "sMoves_Endurance (src/battle_factory.c:88-95) re-expressed as the ordered move list FactoryStyle::Endurance.moves() (27 moves, MoveId values, MOVE_NONE terminator dropped and not a member). Data only: GetMoveBattleStyle's scan is not ported.",
+          "reason": "sMoves_Endurance (src/battle_factory.c:88-95) re-expressed as the ordered move list FactoryStyle::Endurance.moves() (27 moves, MoveId values, MOVE_NONE terminator dropped and not a member). The scan over these lists is ported as battle::classify_move (see #GetMoveBattleStyle).",
           "rust_target": "crates/assets/src/battle_factory_styles.rs",
           "spec": "S-4",
           "status": "ported"
         },
         "sMoves_HighRiskHighReturn": {
-          "reason": "sMoves_HighRiskHighReturn (src/battle_factory.c:79-86) re-expressed as the ordered move list FactoryStyle::HighRisk.moves() (26 moves, MoveId values, MOVE_NONE terminator dropped and not a member). Data only: GetMoveBattleStyle's scan is not ported.",
+          "reason": "sMoves_HighRiskHighReturn (src/battle_factory.c:79-86) re-expressed as the ordered move list FactoryStyle::HighRisk.moves() (26 moves, MoveId values, MOVE_NONE terminator dropped and not a member). The scan over these lists is ported as battle::classify_move (see #GetMoveBattleStyle).",
           "rust_target": "crates/assets/src/battle_factory_styles.rs",
           "spec": "S-4",
           "status": "ported"
         },
         "sMoves_ImpossibleToPredict": {
-          "reason": "sMoves_ImpossibleToPredict (src/battle_factory.c:64-69) re-expressed as the ordered move list FactoryStyle::Unpredictable.moves() (14 moves, MoveId values, MOVE_NONE terminator dropped and not a member). Data only: GetMoveBattleStyle's scan is not ported.",
+          "reason": "sMoves_ImpossibleToPredict (src/battle_factory.c:64-69) re-expressed as the ordered move list FactoryStyle::Unpredictable.moves() (14 moves, MoveId values, MOVE_NONE terminator dropped and not a member). The scan over these lists is ported as battle::classify_move (see #GetMoveBattleStyle).",
           "rust_target": "crates/assets/src/battle_factory_styles.rs",
           "spec": "S-4",
           "status": "ported"
         },
         "sMoves_SlowAndSteady": {
-          "reason": "sMoves_SlowAndSteady (src/battle_factory.c:97-104) re-expressed as the ordered move list FactoryStyle::SlowSteady.moves() (32 moves, MoveId values, MOVE_NONE terminator dropped and not a member). Data only: GetMoveBattleStyle's scan is not ported.",
+          "reason": "sMoves_SlowAndSteady (src/battle_factory.c:97-104) re-expressed as the ordered move list FactoryStyle::SlowSteady.moves() (32 moves, MoveId values, MOVE_NONE terminator dropped and not a member). The scan over these lists is ported as battle::classify_move (see #GetMoveBattleStyle).",
           "rust_target": "crates/assets/src/battle_factory_styles.rs",
           "spec": "S-4",
           "status": "ported"
         },
         "sMoves_TotalPreparation": {
-          "reason": "sMoves_TotalPreparation (src/battle_factory.c:55-62) re-expressed as the ordered move list FactoryStyle::Preparation.moves() (27 moves, MoveId values, MOVE_NONE terminator dropped and not a member). Data only: GetMoveBattleStyle's scan is not ported.",
+          "reason": "sMoves_TotalPreparation (src/battle_factory.c:55-62) re-expressed as the ordered move list FactoryStyle::Preparation.moves() (27 moves, MoveId values, MOVE_NONE terminator dropped and not a member). The scan over these lists is ported as battle::classify_move (see #GetMoveBattleStyle).",
           "rust_target": "crates/assets/src/battle_factory_styles.rs",
           "spec": "S-4",
           "status": "ported"
         },
         "sMoves_WeakeningTheFoe": {
-          "reason": "sMoves_WeakeningTheFoe (src/battle_factory.c:71-77) re-expressed as the ordered move list FactoryStyle::Weakening.moves() (19 moves, MoveId values, MOVE_NONE terminator dropped and not a member). Data only: GetMoveBattleStyle's scan is not ported.",
+          "reason": "sMoves_WeakeningTheFoe (src/battle_factory.c:71-77) re-expressed as the ordered move list FactoryStyle::Weakening.moves() (19 moves, MoveId values, MOVE_NONE terminator dropped and not a member). The scan over these lists is ported as battle::classify_move (see #GetMoveBattleStyle).",
           "rust_target": "crates/assets/src/battle_factory_styles.rs",
           "spec": "S-4",
           "status": "ported"
         },
         "sRequiredMoveCounts": {
-          "reason": "sRequiredMoveCounts (src/battle_factory.c:45-53) re-expressed as FactoryStyle::required_move_count: 3 for Preparation, Slow and Steady and Endurance, 2 for High Risk, Weakening, Unpredictable and Weather; FACTORY_STYLE_NONE has no count (None). Data only: no opponent analysis consumes it yet.",
+          "reason": "sRequiredMoveCounts (src/battle_factory.c:45-53) re-expressed as FactoryStyle::required_move_count: 3 for Preparation, Slow and Steady and Endurance, 2 for High Risk, Weakening, Unpredictable and Weather; FACTORY_STYLE_NONE has no count (None). battle::classify_opponent_team consumes it (see #GetOpponentBattleStyle).",
           "rust_target": "crates/assets/src/battle_factory_styles.rs",
           "spec": "S-4",
           "status": "ported"
