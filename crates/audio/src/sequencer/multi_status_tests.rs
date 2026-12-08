@@ -340,3 +340,28 @@ fn a_terminal_step_waits_behind_an_earlier_players_yielded_tick() {
     assert!(group.player_status(SECOND).unwrap().paused);
     assert_eq!(sounding_keys(&group), [] as [u8; 0]);
 }
+
+/// A stopped player's `MPlayMain` returns on the pause bit before
+/// `FadeOutBody` (`m4a_1.s:1154`..`:1157`, `:1163`), so a fade step that
+/// reaches it changes nothing: the status the stop kept stays, including the
+/// track bit of a tick the stop caught mid-way.
+#[test]
+fn a_terminal_step_after_a_stop_keeps_the_stopped_status() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, held(60));
+    group.start(SECOND, yielding(64));
+    frame(&mut group, None);
+    assert!(group.players[&SECOND].suspended_tick.is_some());
+    assert!(group.stop(FIRST));
+    assert!(group.stop(SECOND));
+    let before = (
+        group.player_status(FIRST).unwrap(),
+        group.player_status(SECOND).unwrap(),
+    );
+    assert!(before.0.tracks_live && before.1.reads_track_bit());
+
+    frame(&mut group, Some((FIRST, 0)));
+    frame(&mut group, Some((SECOND, 0)));
+    assert_eq!(group.player_status(FIRST).unwrap(), before.0);
+    assert_eq!(group.player_status(SECOND).unwrap(), before.1);
+}

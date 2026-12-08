@@ -131,7 +131,15 @@ impl Player {
     /// and also clears the track status and the pending `START` flag, which
     /// upstream overwrites with the bare pause bit and zeroed track flags
     /// (`m4a.c:725`..`:740`). A plain stop leaves both as they were.
+    ///
+    /// An already-paused player is left alone: its `MPlayMain` returns on
+    /// the pause bit before `FadeOutBody` runs (`m4a_1.s:1154`..`:1157`,
+    /// `:1163`), so a step reaching a stopped player keeps the status the
+    /// stop left, a suspended tick's track bit included.
     pub(super) fn pause_after_fade(&mut self, mixer: &mut Mixer) {
+        if self.paused {
+            return;
+        }
         self.pause(mixer);
         self.status.live = false;
         self.status.start_pending = false;
