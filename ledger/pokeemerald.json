@@ -30776,10 +30776,10 @@
     "src/braille_puzzles.c": {
       "artifacts": {
         "CheckRelicanthWailord": {
-          "reason": "src/braille_puzzles.c:92-104. Modelled in full as overworld::braille_puzzles::check_relicanth_wailord(&[SpeciesId; PARTY_SIZE]) -> bool over caller-decoded MON_DATA_SPECIES_OR_EGG values (an Egg reads as the Egg id): true only when slot 0 is Wailord and the last slot before the first SPECIES_NONE (CalculatePlayerPartyCount) is Relicanth; empty, reversed, Egg and lone-Pokemon parties fail. Pure; draws no RNG. NOT ported: the script binding (the CheckRelicanthWailord special in crates/engine/src/script/specials.rs stays metadata only) and the caller data/maps/SealedChamber_InnerRoom/scripts.inc:8.",
+          "reason": "src/braille_puzzles.c:92-104. Partly modelled as overworld::braille_puzzles::check_relicanth_wailord(&[SpeciesId; PARTY_SIZE]) -> bool over caller-decoded MON_DATA_SPECIES_OR_EGG values (an Egg reads as the Egg id): true only when slot 0 is Wailord and the last slot before the first SPECIES_NONE (the count CalculatePlayerPartyCount, src/pokemon.c:4481-4492, produces) is Relicanth; empty, reversed, Egg and lone-Pokemon parties fail. Pure; draws no RNG. NOT modelled: the side effect that, whenever slot 0 is Wailord, pass or fail, upstream's CalculatePlayerPartyCount call stores the count in the global gPlayerPartyCount; the predicate keeps the count local, so no party-count state is updated. NOT ported: the script binding (the CheckRelicanthWailord special in crates/engine/src/script/specials.rs stays metadata only) and the caller data/maps/SealedChamber_InnerRoom/scripts.inc:8.",
           "rust_target": "crates/engine/src/overworld/braille_puzzles.rs",
           "spec": "S-5",
-          "status": "rewritten"
+          "status": "stubbed"
         },
         "ShouldDoBrailleDigEffect": {
           "reason": "src/braille_puzzles.c:61-76. Modelled in full as overworld::braille_puzzles::should_do_braille_dig_effect(map, pos, dig_done: bool) -> bool: true only with FLAG_SYS_BRAILLE_DIG clear (dig_done false), on MAP_SEALED_CHAMBER_OUTER_ROOM, at y=3 and x=9, 10 or 11. Pure; draws no RNG. NOT ported: DoBrailleDigEffect, the callers (src/fldeff_dig.c:44,54, src/fldeff_rocksmash.c:125, src/fldeff_flash.c:76), HM and menu dispatch, the entrance metatile changes, camera and sound; no caller invokes it, so the chamber is not playable.",

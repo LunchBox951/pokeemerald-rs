@@ -57,6 +57,9 @@ pub fn should_do_braille_dig_effect(map: MapId, pos: TilePos, dig_done: bool) ->
 /// the Egg id, never its species), with an empty slot as `SPECIES_NONE`. The party ends at the
 /// first empty slot, as `CalculatePlayerPartyCount` counts it. An empty party fails, and a lone
 /// Pokemon cannot be both first and last.
+///
+/// Upstream stores that count in `gPlayerPartyCount` whenever slot 0 is Wailord, pass or fail; this
+/// predicate keeps it local and the caller owns any party-count state.
 #[must_use]
 pub fn check_relicanth_wailord(party: &[SpeciesId; PARTY_SIZE]) -> bool {
     let count = party
