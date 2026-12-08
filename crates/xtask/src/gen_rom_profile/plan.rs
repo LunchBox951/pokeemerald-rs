@@ -446,6 +446,22 @@ pub struct FieldMessagePlan {
     pub messages: Vec<FieldMessageRootPlan>,
 }
 
+/// One intro-speech message's root, owned.
+#[derive(Debug, Clone)]
+pub struct IntroSpeechRootPlan {
+    /// The upstream symbol, as `INTRO_SPEECH_LABELS` spells it.
+    pub symbol: &'static str,
+    /// The GBA bus address of the message's token stream.
+    pub addr: u32,
+}
+
+/// The intro-speech roots, owned.
+#[derive(Debug, Clone)]
+pub struct IntroSpeechPlan {
+    /// Every intro message, in `INTRO_SPEECH_LABELS` order.
+    pub messages: Vec<IntroSpeechRootPlan>,
+}
+
 /// One trainer defeat speech's root, owned.
 #[derive(Debug, Clone)]
 pub struct TrainerDefeatSpeechRootPlan {
@@ -746,6 +762,8 @@ pub struct ProfilePlan {
     pub battle_messages: BattleMessagePlan,
     /// The field-message token table.
     pub field_messages: FieldMessagePlan,
+    /// The intro-speech token table.
+    pub intro_speeches: IntroSpeechPlan,
     /// The trainer defeat-speech table.
     pub trainer_defeat_speeches: TrainerDefeatSpeechPlan,
     /// The sight-trainer intro-speech table.

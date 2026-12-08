@@ -14,7 +14,7 @@ use std::os::fd::OwnedFd;
 
 use super::{dest, is_out_of_descriptors_io, same_directory_identity};
 
-/// Why [`restore_by_name`] did not restore a level.
+/// Why [`restore_by_name_with`] did not restore a level.
 #[derive(Debug)]
 pub(super) enum Refused {
     /// The name no longer provably names the level `mkdirat` made, or it
@@ -46,6 +46,7 @@ fn replaced() -> Refused {
 /// the owner's read, write and search, keeping every other mode bit.
 ///
 /// `pin` is the level's own descriptor when one is held.
+#[cfg(test)]
 pub(super) fn restore_by_name(
     parent: &OwnedFd,
     name: &OsStr,
@@ -61,7 +62,7 @@ pub(super) fn restore_by_name(
     )
 }
 
-/// [`restore_by_name`] with `open_readable` as its test seam, standing in
+/// The by-name restore with `open_readable` as its test seam, standing in
 /// for the readable open so a runner the mode bits do not bind can drive the
 /// refusal.
 pub(super) fn restore_by_name_with(

@@ -7,7 +7,7 @@ use crate::damage::{aggregate_type_effectiveness, apply_damage_roll, BattleRng, 
 use crate::defense_curl::{resolve_defense_curl_move, DefenseCurlOutcome};
 use crate::drain::{resolve_drain, resolve_drain_move};
 use crate::error::BattleError;
-use crate::fixed_damage::resolve_fixed_damage_move;
+use crate::fixed_damage::{resolve_endeavor_move, resolve_fixed_damage_move, EndeavorOutcome};
 use crate::flag_move::{resolve_flag_move, FlagMoveOutcome};
 use crate::hit::{damage_before_roll, HitOutcome};
 use crate::multi_hit::{resolve_multi_hit, spend_multi_hit_effect_chance_draw, MultiHitAdmission};
@@ -172,13 +172,51 @@ impl Battle {
             resolve_fixed_damage_move(&self.dex, move_id, attacker, defender, rng)?
         };
 
+        self.apply_fixed_damage_outcome(attacker_is_player, move_id, outcome, events);
+        Ok(())
+    }
+
+    /// Applies an Endeavor attempt. A failed HP check reports
+    /// [`BattleEvent::ButItFailed`] (`BattleScript_ButItFailed`,
+    /// `data/battle_scripts_1.s:2058`, reached from the jump at `:2483`); anything else shares the fixed-damage
+    /// application.
+    pub(in crate::battle) fn execute_endeavor_move(
+        &mut self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        rng: &mut impl BattleRng,
+        events: &mut Vec<BattleEvent>,
+    ) -> Result<(), BattleError> {
+        let outcome = {
+            let (attacker, defender) = self.battlers(attacker_is_player);
+            resolve_endeavor_move(&self.dex, move_id, attacker, defender, rng)?
+        };
+        match outcome {
+            EndeavorOutcome::FailedHpCheck => events.push(BattleEvent::ButItFailed {
+                by_player: attacker_is_player,
+                move_id,
+            }),
+            EndeavorOutcome::Resolved(outcome) => {
+                self.apply_fixed_damage_outcome(attacker_is_player, move_id, outcome, events);
+            }
+        }
+        Ok(())
+    }
+
+    fn apply_fixed_damage_outcome(
+        &mut self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        outcome: HitOutcome,
+        events: &mut Vec<BattleEvent>,
+    ) {
         let HitOutcome::Hit {
             damage,
             is_critical,
         } = outcome
         else {
             events.push(hit_failure_event(outcome, attacker_is_player, move_id));
-            return Ok(());
+            return;
         };
 
         let hp_lost = self.apply_damage_to_target(attacker_is_player, damage);
@@ -192,7 +230,6 @@ impl Battle {
         // fixed-damage moves (`data/battle_scripts_1.s:825`, `:1201`, `:1726`),
         // so no matchup line follows this hit.
         self.settle_faint(!attacker_is_player, events);
-        Ok(())
     }
 
     /// Reports a super effective or not very effective matchup after a hit
