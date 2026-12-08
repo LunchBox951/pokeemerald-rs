@@ -77,7 +77,6 @@ enum State {
     ShowSendPrompt,
     OpenSendChoice,
     AwaitSendChoice,
-    ShowLosePrompt,
     OpenLoseChoice,
     AwaitLoseChoice,
     /// A result message is printing; the flow ends when it closes.
@@ -141,13 +140,12 @@ impl TakeMailDialog {
                     };
                     self.show_result(result, chrome, target);
                 }
-                Some(false) => self.state = State::ShowLosePrompt,
+                Some(false) => {
+                    self.show_message(MailMessage::MessageWillBeLost, chrome, target);
+                    self.state = State::OpenLoseChoice;
+                }
                 None => {}
             },
-            State::ShowLosePrompt => {
-                self.show_message(MailMessage::MessageWillBeLost, chrome, target);
-                self.state = State::OpenLoseChoice;
-            }
             State::OpenLoseChoice => {
                 self.yes_no = Some(YesNoMenu::new(false));
                 self.state = State::AwaitLoseChoice;
