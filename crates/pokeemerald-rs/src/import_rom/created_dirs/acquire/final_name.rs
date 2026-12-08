@@ -7,7 +7,7 @@ use std::io;
 
 use super::super::{
     dest, is_access_denied, is_out_of_descriptors_io, same_directory_identity,
-    sync_and_shed_outermost_pinned_level, sync_new_entry, CreatedDirectory,
+    sync_and_shed_outermost_pinned_level, sync_new_entry, CreatedDirectory, Restorers,
 };
 #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
 use super::Claimed;
@@ -16,6 +16,10 @@ use super::{made_by, mkdir_level, restore_through_parent, ClaimError};
 /// [`claim_level`](super::claim_level) where there is no no-replace rename:
 /// the directory is made at `name` itself and never claimed.
 #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the walk state, the pin window, the level, its owner and the three seams are all needed to claim one level"
+)]
 pub(in super::super) fn claim_level(
     created: &mut [CreatedDirectory],
     pin_from: &mut usize,
@@ -24,6 +28,7 @@ pub(in super::super) fn claim_level(
     owner: u32,
     after_mkdir: &mut dyn FnMut(),
     sync_reopen: &mut dyn FnMut(&std::os::fd::OwnedFd) -> io::Result<std::os::fd::OwnedFd>,
+    restorers: &Restorers<'_>,
 ) -> Result<Claimed, ClaimError> {
     Err(claim_at_final_name(
         created,
@@ -33,6 +38,7 @@ pub(in super::super) fn claim_level(
         owner,
         after_mkdir,
         sync_reopen,
+        restorers,
     ))
 }
 
@@ -48,8 +54,12 @@ pub(in super::super) fn claim_level(
 /// than followed. The entry and the mode are still this run's `mkdirat`'s, so
 /// two things a claimed level gets from the walk are done here: `parent` is
 /// synced, since no later pass syncs an unrecorded level's entry, and the
-/// owner's access the umask took is restored, since the next level is made in
-/// it.
+/// owner's access the umask took is restored through `restorers`, since the
+/// next level is made in it.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the walk state, the pin window, the level, its owner and the three seams are all needed to make one level"
+)]
 pub(super) fn claim_at_final_name(
     created: &mut [CreatedDirectory],
     pin_from: &mut usize,
@@ -58,6 +68,7 @@ pub(super) fn claim_at_final_name(
     owner: u32,
     after_mkdir: &mut dyn FnMut(),
     sync_reopen: &mut dyn FnMut(&std::os::fd::OwnedFd) -> io::Result<std::os::fd::OwnedFd>,
+    restorers: &Restorers<'_>,
 ) -> ClaimError {
     if let Err(errno) = mkdir_level(created, pin_from, parent, name, sync_reopen) {
         return ClaimError::from_errno(errno);
@@ -65,7 +76,15 @@ pub(super) fn claim_at_final_name(
     after_mkdir();
     // Best effort, like a claimed level's sync.
     sync_new_entry(created, pin_from, parent, sync_reopen);
-    match open_unclaimed_level(created, pin_from, parent, name, owner, sync_reopen) {
+    match open_unclaimed_level(
+        created,
+        pin_from,
+        parent,
+        name,
+        owner,
+        sync_reopen,
+        restorers,
+    ) {
         Ok(level) => ClaimError::Unowned(level),
         Err(source) => ClaimError::Failed(source),
     }
@@ -74,8 +93,9 @@ pub(super) fn claim_at_final_name(
 /// Opens the directory `name` in `parent`, just made there and not claimed,
 /// without following a symlink, and gives its owner the access the umask
 /// took, by the routes a claimed level's restore takes: through the
-/// descriptor, or, where the umask took the bit that descriptor needs or the
-/// held route is refused, through [`restore_through_parent`]. What stands at
+/// descriptor with `restorers.set_mode`, or, where the umask took the bit that
+/// descriptor needs or the held route is refused, through
+/// [`restore_through_parent`] with `restorers.open_readable`. What stands at
 /// `name` may be a same-user replacement, so only a directory `owner` owns is
 /// changed, and it gains only its own owner's bits; one of another account
 /// is walked through as it is.
@@ -86,6 +106,7 @@ fn open_unclaimed_level(
     name: &OsStr,
     owner: u32,
     sync_reopen: &mut dyn FnMut(&std::os::fd::OwnedFd) -> io::Result<std::os::fd::OwnedFd>,
+    restorers: &Restorers<'_>,
 ) -> io::Result<std::os::fd::OwnedFd> {
     let found = rustix::fs::statat(&**parent, name, rustix::fs::AtFlags::SYMLINK_NOFOLLOW)?;
     if rustix::fs::FileType::from_raw_mode(found.st_mode) != rustix::fs::FileType::Directory {
@@ -102,7 +123,16 @@ fn open_unclaimed_level(
                     && sync_and_shed_outermost_pinned_level(created, pin_from, sync_reopen) => {}
             // The umask took the bit the open needs (owner search, on Apple).
             Err(source) if ours && !restored && is_access_denied(&source) => {
-                restore_through_parent(created, pin_from, parent, name, &found, None, sync_reopen)?;
+                restore_through_parent(
+                    created,
+                    pin_from,
+                    parent,
+                    name,
+                    &found,
+                    None,
+                    sync_reopen,
+                    restorers,
+                )?;
                 restored = true;
             }
             result => break result?,
@@ -114,7 +144,7 @@ fn open_unclaimed_level(
         ));
     }
     if ours && !restored {
-        match dest::restore_directory_owner_access(&level) {
+        match dest::restore_directory_owner_access(&level, restorers.set_mode) {
             Err(source) if is_access_denied(&source) => restore_through_parent(
                 created,
                 pin_from,
@@ -123,6 +153,7 @@ fn open_unclaimed_level(
                 &found,
                 Some(&level),
                 sync_reopen,
+                restorers,
             )?,
             result => result?,
         }

@@ -55,7 +55,7 @@ use std::io;
 use super::take_back;
 use super::{
     dest, is_access_denied, is_out_of_descriptors, is_out_of_descriptors_io, owner_access,
-    same_directory_identity, sync_and_shed_outermost_pinned_level, CreatedDirectory,
+    same_directory_identity, sync_and_shed_outermost_pinned_level, CreatedDirectory, Restorers,
 };
 
 #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
@@ -164,10 +164,16 @@ pub(super) struct Claimed {
 /// verification is left untouched, since it may be someone else's. Elsewhere
 /// there is no such rename, so the directory is made at `name` and is
 /// [`ClaimError::Unowned`], as nothing can show that what stands there is it.
+/// Where the umask took the owner's access to the directory, it is restored
+/// through `restorers`, as for the walk's own levels.
 #[cfg(all(
     unix,
     any(target_os = "linux", target_os = "android", target_vendor = "apple")
 ))]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the walk state, the pin window, the level, its owner and the three seams are all needed to claim one level"
+)]
 pub(super) fn claim_level(
     created: &mut [CreatedDirectory],
     pin_from: &mut usize,
@@ -176,6 +182,7 @@ pub(super) fn claim_level(
     owner: u32,
     after_mkdir: &mut dyn FnMut(),
     sync_reopen: &mut dyn FnMut(&std::os::fd::OwnedFd) -> io::Result<std::os::fd::OwnedFd>,
+    restorers: &Restorers<'_>,
 ) -> Result<Claimed, ClaimError> {
     let private = fresh_private_name(created, pin_from, sync_reopen)?;
     // Chosen now, while a descriptor can still be shed for it: cleanup runs
@@ -184,19 +191,27 @@ pub(super) fn claim_level(
     mkdir_level(created, pin_from, parent, &private, sync_reopen)
         .map_err(|errno| ClaimError::Failed(errno.into()))?;
     after_mkdir();
-    let (identity, held) = identity_of(created, pin_from, parent, &private, owner, sync_reopen)
-        .map_err(|source| {
-            // It cannot be removed: nothing shows the name still holds the
-            // directory that was made. Say where it is instead.
-            ClaimError::Failed(io::Error::new(
-                source.kind(),
-                format!(
-                    "{source}; the directory {} made for the level could not be \
+    let (identity, held) = identity_of(
+        created,
+        pin_from,
+        parent,
+        &private,
+        owner,
+        sync_reopen,
+        restorers,
+    )
+    .map_err(|source| {
+        // It cannot be removed: nothing shows the name still holds the
+        // directory that was made. Say where it is instead.
+        ClaimError::Failed(io::Error::new(
+            source.kind(),
+            format!(
+                "{source}; the directory {} made for the level could not be \
                      checked and was left in place",
-                    std::path::Path::new(&private).display()
-                ),
-            ))
-        })?;
+                std::path::Path::new(&private).display()
+            ),
+        ))
+    })?;
     match rename_no_replace(parent, &private, parent, name) {
         Ok(()) => Ok(Claimed { identity, held }),
         Err(errno) => {
@@ -219,6 +234,7 @@ pub(super) fn claim_level(
                     owner,
                     after_mkdir,
                     sync_reopen,
+                    restorers,
                 ));
             }
             Err(ClaimError::from_errno(errno))
@@ -332,16 +348,23 @@ fn identity_of(
     name: &OsStr,
     owner: u32,
     sync_reopen: &mut dyn FnMut(&std::os::fd::OwnedFd) -> io::Result<std::os::fd::OwnedFd>,
+    restorers: &Restorers<'_>,
 ) -> io::Result<(rustix::fs::Stat, std::os::fd::OwnedFd)> {
     let held = loop {
         let attempt = match dest::open_created_directory_at(parent, name) {
             // The umask took the bit the open needs (owner search, on Apple):
             // the owner's access is restored through the parent, as for a
             // claimed level's reopen, and the open tried once more.
-            Err(source) if is_access_denied(&source) => {
-                restore_private_by_name(created, pin_from, parent, name, owner, sync_reopen)
-                    .and_then(|()| dest::open_created_directory_at(parent, name))
-            }
+            Err(source) if is_access_denied(&source) => restore_private_by_name(
+                created,
+                pin_from,
+                parent,
+                name,
+                owner,
+                sync_reopen,
+                restorers,
+            )
+            .and_then(|()| dest::open_created_directory_at(parent, name)),
             other => other,
         };
         match attempt {
@@ -370,20 +393,35 @@ fn restore_private_by_name(
     name: &OsStr,
     owner: u32,
     sync_reopen: &mut dyn FnMut(&std::os::fd::OwnedFd) -> io::Result<std::os::fd::OwnedFd>,
+    restorers: &Restorers<'_>,
 ) -> io::Result<()> {
     let found = vouch_owned_by(
         rustix::fs::statat(&**parent, name, rustix::fs::AtFlags::SYMLINK_NOFOLLOW)?,
         owner,
     )?;
-    restore_through_parent(created, pin_from, parent, name, &found, None, sync_reopen)
+    restore_through_parent(
+        created,
+        pin_from,
+        parent,
+        name,
+        &found,
+        None,
+        sync_reopen,
+        restorers,
+    )
 }
 
-/// [`owner_access::restore_by_name`] on the level `name` in `parent`, which
-/// must still be `identity`, and `pin` when one is held on it: the owner's
-/// access restored through a real descriptor opened from the parent. A full
-/// descriptor table sheds a pin and tries again; a level the route cannot
-/// reach is an [`owner_access::unrestorable`] error.
+/// [`owner_access::restore_by_name_with`] on the level `name` in `parent`,
+/// which must still be `identity`, and `pin` when one is held on it: the
+/// owner's access restored through a real descriptor opened from the parent
+/// by `restorers.open_readable`. A full descriptor table sheds a pin and
+/// tries again; a level the route cannot reach is an
+/// [`owner_access::unrestorable`] error.
 #[cfg(unix)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the walk state, the pin window, the level and the two seams are all needed to restore one level"
+)]
 fn restore_through_parent(
     created: &mut [CreatedDirectory],
     pin_from: &mut usize,
@@ -392,9 +430,16 @@ fn restore_through_parent(
     identity: &rustix::fs::Stat,
     pin: Option<&std::os::fd::OwnedFd>,
     sync_reopen: &mut dyn FnMut(&std::os::fd::OwnedFd) -> io::Result<std::os::fd::OwnedFd>,
+    restorers: &Restorers<'_>,
 ) -> io::Result<()> {
     loop {
-        match owner_access::restore_by_name(parent, name, identity, pin) {
+        match owner_access::restore_by_name_with(
+            parent,
+            name,
+            identity,
+            pin,
+            &mut |parent, name| (restorers.open_readable)(parent, name),
+        ) {
             Ok(()) => return Ok(()),
             Err(owner_access::Refused::OutOfDescriptors(source)) => {
                 if !sync_and_shed_outermost_pinned_level(created, pin_from, sync_reopen) {
@@ -443,8 +488,13 @@ pub(super) enum ReopenedLevel {
 /// name, so the descriptor descended through is opened after `before_reopen`;
 /// only when no descriptor is left to open and no pin to shed does the
 /// claim's descriptor stand in, and then only while `name` still resolves to
-/// it.
+/// it. A reopen the umask refused is retried once the owner's access is
+/// restored through `restorers.open_readable`.
 #[cfg(unix)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the walk state, the pin window, the claim and the three seams are all needed to reopen one level"
+)]
 pub(super) fn reopen_created_level(
     created: &mut [CreatedDirectory],
     pin_from: &mut usize,
@@ -453,6 +503,7 @@ pub(super) fn reopen_created_level(
     claim: Claimed,
     before_reopen: &mut dyn FnMut() -> Option<io::Error>,
     sync_reopen: &mut dyn FnMut(&std::os::fd::OwnedFd) -> io::Result<std::os::fd::OwnedFd>,
+    restorers: &Restorers<'_>,
 ) -> ReopenedLevel {
     let Claimed { identity, held } = claim;
     let mut held = Some(held);
@@ -468,7 +519,13 @@ pub(super) fn reopen_created_level(
         // the pin tried once more; a mode with no owner read is refused.
         let attempt = match attempt {
             Err(source) if is_access_denied(&source) => {
-                match owner_access::restore_by_name(parent, name, identity, None) {
+                match owner_access::restore_by_name_with(
+                    parent,
+                    name,
+                    identity,
+                    None,
+                    &mut |parent, name| (restorers.open_readable)(parent, name),
+                ) {
                     Ok(()) => dest::open_created_directory_at(parent, name),
                     Err(owner_access::Refused::Replaced(replaced)) => {
                         return ReopenedLevel::Unverified(replaced);

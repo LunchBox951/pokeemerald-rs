@@ -4,7 +4,8 @@
 //! In every arm `user` is the side that used the move and `target` the other.
 //! Roles follow the script that prints the string: a stat drop names the
 //! target (`STRINGID_DEFENDERSSTATFELL`), a stat rise the user
-//! (`STRINGID_ATTACKERSSTATROSE`), and an ability that acts at move end
+//! (`STRINGID_ATTACKERSSTATROSE`), a drop the user inflicts on itself
+//! (`STRINGID_ATTACKERSSTATFELL`), and an ability that acts at move end
 //! (`SetMoveEffect`'s synchronize and contact cases) names its holder as the
 //! scripting battler and the afflicted battler as the effect battler.
 
@@ -115,6 +116,12 @@ pub(super) fn requests(
         return Ok(requests);
     }
     if let Some(requests) = refresh_results(narrator, event) {
+        return Ok(requests);
+    }
+    if let Some(requests) = direct_poison_results(narrator, event) {
+        return Ok(requests);
+    }
+    if let Some(requests) = psych_up_results(narrator, event) {
         return Ok(requests);
     }
     if let Some(requests) = status_results(narrator, event) {
@@ -528,6 +535,43 @@ fn refresh_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narra
     )])
 }
 
+/// `BattleScript_EffectPoison`'s two named guard exits
+/// (`BattleScript_AlreadyPoisoned` / `_ImmunityProtected`,
+/// `data/battle_scripts_1.s:707-718`), both naming the target.
+fn direct_poison_results(
+    narrator: &Narrator,
+    event: &BattleEvent,
+) -> Option<Vec<NarrationRequest>> {
+    let base = narrator.context();
+    let request = match *event {
+        BattleEvent::AlreadyPoisoned { by_player, .. } => table(
+            id::PKMNALREADYPOISONED,
+            base.user_vs_target(Side::user(by_player)),
+        ),
+        BattleEvent::ImmunityProtected { by_player, .. } => table(
+            id::PKMNPREVENTSPOISONINGWITH,
+            base.user_vs_target(Side::user(by_player))
+                .with_ability(Side::user(by_player).other(), AbilityId::IMMUNITY),
+        ),
+        _ => return None,
+    };
+    Some(vec![request])
+}
+
+/// `BattleScript_EffectPsychUp`'s one message (`data/battle_scripts_1.s:1790`-
+/// `:1799`): `STRINGID_PKMNCOPIEDSTATCHANGES` names the user as attacker and
+/// the copied target as defender. The script prints no per-stat message and
+/// has no failure string, because `Cmd_copyfoestats` never fails.
+fn psych_up_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
+    let BattleEvent::CopiedStatChanges { by_player, .. } = *event else {
+        return None;
+    };
+    Some(vec![table(
+        id::PKMNCOPIEDSTATCHANGES,
+        narrator.context().user_vs_target(Side::user(by_player)),
+    )])
+}
+
 /// Flame Body's contact burn and its Synchronize reflection
 /// (`gGotBurnedStringIds[B_MSG_STATUSED_BY_ABILITY]`, `src/battle_message.c:1090`-
 /// `:1094`), whose Fire-type protection shares the poison reflection's
@@ -806,6 +850,17 @@ fn stat_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narratio
             base.user_vs_target(Side::user(by_player))
                 .with_buffer(0, stat_buffer(stat))
                 .with_buffer(1, stat_change_buffer(true, magnitude)),
+        ),
+        BattleEvent::UserStatFell {
+            by_player,
+            stat,
+            magnitude,
+            ..
+        } => table(
+            id::ATTACKERSSTATFELL,
+            base.user_vs_target(Side::user(by_player))
+                .with_buffer(0, stat_buffer(stat))
+                .with_buffer(1, stat_change_buffer(false, magnitude)),
         ),
         BattleEvent::StatWontGoLower {
             by_player, stat, ..

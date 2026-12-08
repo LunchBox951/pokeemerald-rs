@@ -446,7 +446,7 @@ impl Battle {
             enemy_reward_settled: false,
             player_obedience: None,
         };
-        battle.settle_battle_start_trace();
+        battle.settle_battle_start_trace()?;
         Ok(battle)
     }
 
@@ -605,7 +605,7 @@ impl Battle {
             enemy_reward_settled: false,
             player_obedience: None,
         };
-        battle.settle_battle_start_trace();
+        battle.settle_battle_start_trace()?;
         Ok(battle)
     }
 
@@ -738,23 +738,41 @@ impl Battle {
     ///
     /// # Errors
     ///
-    /// Returns [`BattleError::NoMoveLearnPending`] when no decision is waiting,
-    /// [`BattleError::InvalidMoveSlot`] for an invalid replacement slot, or
-    /// [`BattleError::HmMoveCantBeForgotten`] for an HM replacement; all three
-    /// preserve the pending decision. Returns [`BattleError::UnknownSpecies`]
-    /// when the released residual pass fells a battler whose reward needs a
-    /// dex lookup.
+    /// Returns [`TurnError`] in two kinds.
+    ///
+    /// Refused before anything commits, with no events: the battle and `rng`
+    /// are left as they were, the decision stays pending, and a retry meets
+    /// the same state. These are [`BattleError::NoMoveLearnPending`] when no
+    /// decision is waiting, [`BattleError::InvalidMoveSlot`] for an invalid
+    /// replacement slot, [`BattleError::HmMoveCantBeForgotten`] for an HM
+    /// replacement, and [`BattleError::UnportedAbilityInteraction`] when the
+    /// released trainer replacement or the Trace copy that follows it would
+    /// reach an interaction the engine does not model.
+    ///
+    /// Stopped inside the released residual pass or the faint handling behind
+    /// it, which draw from `rng`: the decision is committed and the error
+    /// carries every event committed before it, as [`Battle::take_turn`]
+    /// reports the same failure in an ordinary turn. Neither battle state nor
+    /// `rng` is rolled back, and the end-of-turn cleanup still runs behind the
+    /// refusal. These are [`BattleError::UnportedAbilityInteraction`]
+    /// when a Trace copy or replacement there is refused, and
+    /// [`BattleError::UnknownSpecies`] when the pass fells a battler whose
+    /// reward needs a dex lookup.
     pub fn resolve_move_learn(
         &mut self,
         decision: MoveLearnDecision,
         rng: &mut impl BattleRng,
-    ) -> Result<Vec<BattleEvent>, BattleError> {
+    ) -> Result<Vec<BattleEvent>, TurnError> {
         let asked_move = self
             .player
             .pending_move_learn()
             .ok_or(BattleError::NoMoveLearnPending)?
             .move_id();
-        let resolution = self.player.resolve_move_learn(&self.dex, decision)?;
+        // The answer, the released replacement and the Trace drain draw no
+        // RNG, so they run on a copy that replaces the battle only once every
+        // step has been admitted; a refusal leaves the prompt pending.
+        let mut staged = self.clone();
+        let resolution = staged.player.resolve_move_learn(&staged.dex, decision)?;
 
         let mut events = Vec::new();
         match resolution.learned {
@@ -771,24 +789,55 @@ impl Battle {
             events.push(BattleEvent::MoveLearnPrompt {
                 move_id: next.move_id(),
             });
-        } else {
-            self.settle_fainted_enemy(&mut events)?;
-            self.resolve_trace_queue(&mut events);
-            // Upstream's yes/no box sits inside `HandleFaintedMonActions`,
-            // which every path to the residual pass crosses first
-            // (`src/battle_util.c:1912`-`:1923`).
-            if let Some(chosen) = self.pending_residual_selection.take() {
-                // Upstream zeroes `gCurrentMove` as each action closes, before
-                // the residual pass runs, regardless of a move-learn prompt
-                // deferring that pass to this later call
-                // (`pokeemerald/src/battle_util.c:658`-`:671`).
-                self.last_move_used = MOVE_NONE;
-                self.residual_effects(chosen, &mut events, rng)?;
-                self.handle_fainted_mons(&mut events)?;
-            }
-            self.finish_end_turn_cleanup();
+            *self = staged;
+            return Ok(events);
         }
-        Ok(events)
+        staged.settle_fainted_enemy(&mut events)?;
+        staged.resolve_trace_queue(&mut events)?;
+        *self = staged;
+        // The released pass draws from the caller's `rng`, which cannot be
+        // rewound, so a refusal from here on keeps what it committed.
+        match self.run_released_residuals(&mut events, rng) {
+            Ok(()) => Ok(events),
+            Err(error) => Err(TurnError { events, error }),
+        }
+    }
+
+    /// Runs the residual pass a move-learn prompt held back, the faint
+    /// handling behind it, and the end-of-turn cleanup.
+    fn run_released_residuals(
+        &mut self,
+        events: &mut Vec<BattleEvent>,
+        rng: &mut impl BattleRng,
+    ) -> Result<(), BattleError> {
+        // Upstream's yes/no box sits inside `HandleFaintedMonActions`,
+        // which every path to the residual pass crosses first
+        // (`src/battle_util.c:1912`-`:1923`).
+        if let Some(chosen) = self.pending_residual_selection.take() {
+            return self.run_end_of_turn_pass(chosen, events, rng);
+        }
+        self.finish_end_turn_cleanup();
+        Ok(())
+    }
+
+    /// The cleanup runs behind a refusal too: the refusal is an engine limit,
+    /// not a turn the battle can replay, so the cleanup it owes must not wait
+    /// on a later turn that may never complete one.
+    fn run_end_of_turn_pass(
+        &mut self,
+        chosen: ChosenMoves,
+        events: &mut Vec<BattleEvent>,
+        rng: &mut impl BattleRng,
+    ) -> Result<(), BattleError> {
+        // Upstream zeroes `gCurrentMove` as each action closes, before the
+        // residual pass runs, regardless of a move-learn prompt deferring that
+        // pass to a later call (`pokeemerald/src/battle_util.c:658`-`:671`).
+        self.last_move_used = MOVE_NONE;
+        let settled = self
+            .residual_effects(chosen, events, rng)
+            .and_then(|()| self.handle_fainted_mons(events));
+        self.finish_end_turn_cleanup();
+        settled
     }
 
     /// Returns the number of ordinary run attempts made in this battle. A
@@ -853,7 +902,9 @@ impl Battle {
     /// Returns [`TurnError`] for an invalid state or action. Pre-turn failures
     /// consume no RNG and contain no events, and keep any opening
     /// [`BattleEvent::TracedAbility`] for the next valid turn. A pending move-learning decision
-    /// takes precedence over an existing outcome.
+    /// takes precedence over an existing outcome. A refusal inside the
+    /// end-of-turn faint handling still runs the end-of-turn cleanup, and the
+    /// error carries the events committed before it.
     pub fn take_turn(
         &mut self,
         player_action: PlayerAction,
@@ -1187,13 +1238,7 @@ impl Battle {
             self.pending_residual_selection = Some(chosen);
             return Ok(());
         }
-        // Upstream zeroes `gCurrentMove` as each action closes, before the
-        // residual pass runs (`pokeemerald/src/battle_util.c:658`-`:671`).
-        self.last_move_used = MOVE_NONE;
-        self.residual_effects(chosen, events, rng)?;
-        self.handle_fainted_mons(events)?;
-        self.finish_end_turn_cleanup();
-        Ok(())
+        self.run_end_of_turn_pass(chosen, events, rng)
     }
 
     /// `BattleTurnPassed`'s closing `TurnValuesCleanUp(FALSE)`, which runs
@@ -1202,8 +1247,8 @@ impl Battle {
     /// (`pokeemerald/src/battle_main.c:3960`-`:3974`, `:4875`-`:4876`). A
     /// replacement sent out behind the residual pass is therefore already past
     /// its suppressed turn, while one sent out earlier this turn is not.
-    /// Runs even when the faint handling decided the battle, and waits while a
-    /// move-learn prompt holds the replacement back.
+    /// Runs even when the faint handling decided the battle or refused, and
+    /// waits while a move-learn prompt holds the replacement back.
     fn finish_end_turn_cleanup(&mut self) {
         if !self.end_turn_cleanup_pending {
             return;
@@ -1240,8 +1285,8 @@ impl Battle {
         // Speed, so a Speed-stage change or a surviving tie is re-decided
         // rather than inherited from the action phase
         // (`src/battle_util.c:1199`-`:1210`).
-        self.end_turn_cleanup_pending = true;
         let priorities = self.priorities_of(chosen, true)?;
+        self.end_turn_cleanup_pending = true;
         let order = resolve_order(
             priorities.player,
             priorities.enemy,
@@ -1544,7 +1589,7 @@ impl Battle {
     /// entry abilities (`src/battle_util.c:1912`-`:1963`).
     fn handle_fainted_mons(&mut self, events: &mut Vec<BattleEvent>) -> Result<(), BattleError> {
         self.send_out_replacements(events)?;
-        self.resolve_trace_queue(events);
+        self.resolve_trace_queue(events)?;
         Ok(())
     }
 
@@ -2328,7 +2373,7 @@ impl Battle {
             EnemyAction::Switch(slot) => {
                 self.acted_this_turn[1] = true;
                 self.switch_enemy_to(slot, events)?;
-                self.resolve_trace_queue(events);
+                self.resolve_trace_queue(events)?;
                 Ok(())
             }
             EnemyAction::Flee => {

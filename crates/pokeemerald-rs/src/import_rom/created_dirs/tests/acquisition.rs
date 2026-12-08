@@ -21,6 +21,7 @@ pub(super) fn create_as(
         &mut dest::reopen_for_sync,
         owner,
         after_mkdir,
+        &super::REAL_RESTORERS,
     )
 }
 
@@ -472,6 +473,7 @@ fn replace_level_before_its_reopen(
         &mut dest::reopen_for_sync,
         rustix::process::geteuid().as_raw(),
         &mut || {},
+        &super::REAL_RESTORERS,
     );
     (held.expect("the reopen was reached"), result)
 }

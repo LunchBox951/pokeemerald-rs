@@ -185,6 +185,7 @@ fn a_level_made_at_its_final_name_has_its_entry_synced() {
         },
         owner,
         &mut || {},
+        &super::REAL_RESTORERS,
     )
     .map_err(|(_, source)| source)
     .expect("both levels are created");
@@ -321,6 +322,7 @@ fn the_private_directory_is_released_before_a_level_is_made_at_its_final_name() 
         },
         owner,
         &mut || {},
+        &super::REAL_RESTORERS,
     )
     .map_err(|(_, source)| source)
     .expect("the level is created");

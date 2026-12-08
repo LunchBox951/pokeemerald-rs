@@ -66,7 +66,8 @@
 //!   DPCM-compressed `audio/sample/direct-sound/cry/*` samples, decoded to
 //!   PCM), and the Route 103 trainers' defeat speeches
 //!   (`trainer-defeat-speech/table`), the nine sight trainers' intro speeches
-//!   (`sight-trainer-intro-speech/table`) and the trainer class display names
+//!   (`sight-trainer-intro-speech/table`), the eight messages of Professor
+//!   Birch's intro speech (`intro-speech/table`) and the trainer class display names
 //!   (`trainer-class-name/table`, one fixed-width array). A domain that has a ROM struct behind
 //!   its roots corroborates it field by field, so a wrong profile is a
 //!   typed error rather than a plausible-looking asset. [`import`] and
@@ -124,6 +125,7 @@ pub use domains::battle_messages::{
     decode_battle_message_payload, PACK_ID as BATTLE_MESSAGE_PACK_ID,
 };
 pub use domains::field_messages::{decode_field_message_payload, PACK_ID as FIELD_MESSAGE_PACK_ID};
+pub use domains::intro_speeches::{decode_intro_speech_payload, PACK_ID as INTRO_SPEECH_PACK_ID};
 pub use domains::sight_trainer_intro_speeches::{
     decode_sight_trainer_intro_speech_payload, witness_head as sight_trainer_intro_witness_head,
     COMMAND_LEN as SIGHT_TRAINER_INTRO_COMMAND_LEN,
@@ -155,11 +157,12 @@ pub use roots::SightTrainerIntroSpeechRoot;
 pub use roots::{
     AnimProgramRoot, AnimSymbolRoot, AudioRoots, BagRoots, BattleAnimationRoots,
     BattleInterfaceRoots, BattleMessageRoots, BattlerRoot, BattlerRoots, BlobRoot, CryRoots,
-    Encoding, EvolutionSceneRoots, FieldMessageRoot, FontRoot, ImageRoot, InterfaceRoots,
-    KeysplitRoot, MapLayoutRoot, NamingScreenRoots, OpeningSceneRoots, PaletteRoot, PartyMenuRoots,
-    PokeBallRoot, PokeBallRoots, Roots, SampleRoot, SongRoot, SpecialMessageRoot, SpriteRoots,
-    StarterChooserRoots, TextWindowRoots, TileAnimRoot, TilesetRoot, TitleScreenRoots,
-    TrainerDefeatSpeechRoot, VoicegroupRoot,
+    DoorAnimationRoots, DoorAnimationRow, Encoding, EvolutionSceneRoots, FieldMessageRoot,
+    FontRoot, ImageRoot, InterfaceRoots, IntroSpeechRoot, KeysplitRoot, MapLayoutRoot,
+    NamingScreenRoots, OpeningSceneRoots, PaletteRoot, PartyMenuRoots, PokeBallRoot, PokeBallRoots,
+    Roots, SampleRoot, SongRoot, SpecialMessageRoot, SpriteRoots, StarterChooserRoots,
+    TextWindowRoots, TileAnimRoot, TilesetRoot, TitleScreenRoots, TrainerDefeatSpeechRoot,
+    VoicegroupRoot,
 };
 pub use roots::{TrainerBackRoot, TrainerBattlerRoots};
 pub use roots::{TrainerFrontRoot, TrainerFrontRoots};
