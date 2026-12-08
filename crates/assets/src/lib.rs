@@ -24,7 +24,8 @@
 //! Pokénav city-map selector entries (see [`pokenav_city_maps`]), and the
 //! normal-ribbon description lines (see [`ribbon_descriptions`]), the Battle
 //! Factory move-style lists and required counts (see
-//! [`battle_factory_styles`]), the Battle Pike wild Pokémon rosters (see
+//! [`battle_factory_styles`]), the Battle Dome style thresholds (see
+//! [`battle_dome_styles`]), the Battle Pike wild Pokémon rosters (see
 //! [`battle_pike_wild_mons`]), the Battle Pike room hint and Queen-healing
 //! tables (see [`battle_pike_rooms`]), the Battle Pyramid floor-item and Pickup
 //! distributions (see [`battle_pyramid_items`]), the Trainer Hill prize
@@ -72,6 +73,7 @@ pub mod audio;
 pub mod bard_events;
 pub mod battle_anim;
 pub mod battle_arena_prizes;
+pub mod battle_dome_styles;
 pub mod battle_factory_styles;
 pub mod battle_moves;
 pub mod battle_palace;
@@ -151,6 +153,9 @@ pub use audio::{
     Square2Voice, VoiceEntry, VoiceGroup, VoiceGroupId, MAX_TRACKS, VOICE_SLOT_COUNT,
 };
 pub use bard_events::{BardEventsError, BardSlot, BardSoundTemplate, EventsBardTemplates};
+pub use battle_dome_styles::{
+    DomePointCategory, DomeStyle, DOME_POINT_CATEGORY_COUNT, DOME_STORED_STYLE_COUNT,
+};
 pub use battle_factory_styles::{FactoryStyle, FACTORY_LISTED_STYLE_COUNT};
 pub use battle_moves::{
     MoveData, MoveEffect, MoveFlags, MoveId, MoveTable, MoveTarget, MoveType, MOVES_COUNT,

@@ -29817,6 +29817,14 @@
       "status": "pending"
     },
     "src/battle_dome.c": {
+      "artifacts": {
+        "sBattleStyleThresholds": {
+          "reason": "sBattleStyleThresholds (src/battle_dome.c:528-564; include/constants/battle_dome.h:109-160) re-expressed as DomeStyle::STORED, DomeStyle::thresholds and typed DomePointCategory access: all 31 stored rows in upstream ID order with all 16 cells each, including implicit zeros, the Balanced zero row at 27 and zero rows 28-30; ID 31 has no stored row and is refused. First-match order (src/battle_dome.c:4492-4509) shadows rows 10, 18, 24, 25 and 28-30; they are stored as upstream has them. Data only: sBattleStyleMovePoints, party scoring, style selection and info-card text are not modelled.",
+          "rust_target": "crates/assets/src/battle_dome_styles.rs",
+          "spec": "S-4",
+          "status": "ported"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
