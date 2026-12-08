@@ -35,19 +35,19 @@ pub(super) fn test_song(tracks: Vec<Vec<Event>>, tempo: u16) -> Song {
 }
 
 pub(super) fn apply_test_event(seq: &mut Sequencer, track_id: usize, event: &Event) {
-    let Sequencer {
+    let Sequencer { player, mixer } = seq;
+    let Player {
         song,
         tracks,
-        mixer,
         tempo,
         mem_acc,
         ..
-    } = seq;
+    } = player;
     Sequencer::handle_event(
         song,
         &mut tracks[track_id],
         mixer,
-        track_id,
+        TrackKey::from(track_id),
         tempo,
         mem_acc,
         event,

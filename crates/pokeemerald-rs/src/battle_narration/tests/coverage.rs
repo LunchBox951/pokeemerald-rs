@@ -13,6 +13,7 @@ const MOVE: MoveId = MoveId::TACKLE;
 
 fn every_event() -> Vec<BattleEvent> {
     let mut events = move_events();
+    events.extend(stat_change_events());
     events.extend(ability_and_status_events());
     events.extend(party_events());
     events.extend(disobedience_events());
@@ -35,8 +36,6 @@ fn disobedience_events() -> Vec<BattleEvent> {
 
 fn move_events() -> Vec<BattleEvent> {
     let (by_player, move_id) = (BY_PLAYER, MOVE);
-    let stage = StatStage::new(-1).unwrap();
-    let stat = ChangedStat::Attack;
     vec![
         BattleEvent::Missed { by_player, move_id },
         BattleEvent::FailedNoPp { by_player, move_id },
@@ -102,12 +101,27 @@ fn move_events() -> Vec<BattleEvent> {
         BattleEvent::ButItFailed { by_player, move_id },
         BattleEvent::ChargingPower { by_player, move_id },
         BattleEvent::WildFled,
+    ]
+}
+
+fn stat_change_events() -> Vec<BattleEvent> {
+    let (by_player, move_id) = (BY_PLAYER, MOVE);
+    let stage = StatStage::new(-1).unwrap();
+    let stat = ChangedStat::Attack;
+    vec![
         BattleEvent::StatFell {
             by_player,
             move_id,
             stat,
             new_stage: stage,
             magnitude: 1,
+        },
+        BattleEvent::UserStatFell {
+            by_player,
+            move_id,
+            stat,
+            new_stage: stage,
+            magnitude: 2,
         },
         BattleEvent::StatWontGoLower {
             by_player,
@@ -138,7 +152,15 @@ fn move_events() -> Vec<BattleEvent> {
 fn ability_and_status_events() -> Vec<BattleEvent> {
     let (by_player, move_id) = (BY_PLAYER, MOVE);
     vec![
+        BattleEvent::RegainedHealth {
+            by_player,
+            move_id,
+            healed: 4,
+        },
+        BattleEvent::HpAlreadyFull { by_player, move_id },
         BattleEvent::MadeDrowsy { by_player, move_id },
+        BattleEvent::StatusNormal { by_player, move_id },
+        BattleEvent::CopiedStatChanges { by_player, move_id },
         BattleEvent::YawnAbilityProtected {
             by_player,
             move_id,
@@ -148,12 +170,15 @@ fn ability_and_status_events() -> Vec<BattleEvent> {
         BattleEvent::SoundproofProtected { by_player, move_id },
         BattleEvent::Paralyzed { by_player, move_id },
         BattleEvent::AlreadyParalyzed { by_player, move_id },
+        BattleEvent::AlreadyPoisoned { by_player, move_id },
+        BattleEvent::ImmunityProtected { by_player, move_id },
         BattleEvent::LimberProtected { by_player, move_id },
         BattleEvent::SynchronizeLimberProtected { by_player, move_id },
         BattleEvent::ParalyzedBySynchronize { by_player, move_id },
         BattleEvent::Poisoned { by_player, move_id },
         BattleEvent::PoisonedBySynchronize { by_player, move_id },
         BattleEvent::ParalyzedByStatic { by_player, move_id },
+        BattleEvent::TargetParalysisCured { by_player, move_id },
         BattleEvent::RoughSkinDamage {
             by_player,
             move_id,
@@ -265,11 +290,12 @@ fn party_events() -> Vec<BattleEvent> {
 }
 
 /// How many variants `BattleEvent` has.
-const VARIANTS: usize = 97;
+const VARIANTS: usize = 105;
 
 /// A variant's position in `BattleEvent`. The match has no wildcard, so a new
 /// variant stops this file compiling until it is listed here and in the
 /// fixture above.
+#[expect(clippy::too_many_lines, reason = "one arm per BattleEvent variant")]
 const fn variant(event: &BattleEvent) -> usize {
     match event {
         BattleEvent::RunAttempt { .. } => 0,
@@ -369,6 +395,14 @@ const fn variant(event: &BattleEvent) -> usize {
         BattleEvent::BurnedByFlameBody { .. } => 94,
         BattleEvent::BurnedByAttackerSynchronize { .. } => 95,
         BattleEvent::AttackerSynchronizeFireTypeProtected { .. } => 96,
+        BattleEvent::RegainedHealth { .. } => 97,
+        BattleEvent::HpAlreadyFull { .. } => 98,
+        BattleEvent::StatusNormal { .. } => 99,
+        BattleEvent::TargetParalysisCured { .. } => 100,
+        BattleEvent::UserStatFell { .. } => 101,
+        BattleEvent::CopiedStatChanges { .. } => 102,
+        BattleEvent::AlreadyPoisoned { .. } => 103,
+        BattleEvent::ImmunityProtected { .. } => 104,
     }
 }
 
@@ -432,4 +466,69 @@ fn a_free_slot_learn_prints_the_learned_line_a_replacement_ends_with() {
     assert_eq!(learned.len(), 1);
     assert_eq!(learned[0].template, TemplateId::Table(PKMNLEARNEDMOVE));
     assert_eq!(Some(&learned[0]), replaced.last());
+}
+
+/// Both restore-HP outcomes print one table string naming the user, whose
+/// ids are `STRINGID_PKMNREGAINEDHEALTH` and `STRINGID_PKMNHPFULL`.
+#[test]
+fn restore_hp_outcomes_print_the_regained_and_full_hp_strings() {
+    let mut narrator = narrator(BattleKind::Wild);
+    let move_id = MoveId::RECOVER;
+
+    let regained = narrator
+        .requests(
+            &AssetNames,
+            &BattleEvent::RegainedHealth {
+                by_player: true,
+                move_id,
+                healed: 52,
+            },
+        )
+        .unwrap();
+    let full = narrator
+        .requests(
+            &AssetNames,
+            &BattleEvent::HpAlreadyFull {
+                by_player: true,
+                move_id,
+            },
+        )
+        .unwrap();
+
+    assert_eq!(regained.len(), 1);
+    assert_eq!(regained[0].template, TemplateId::Table(75));
+    assert_eq!(full.len(), 1);
+    assert_eq!(full[0].template, TemplateId::Table(76));
+}
+
+/// Refresh's cure prints `STRINGID_PKMNSTATUSNORMAL` naming the user, and its
+/// failure prints the generic `STRINGID_BUTITFAILED`.
+#[test]
+fn refresh_outcomes_print_the_status_normal_and_failure_strings() {
+    let mut narrator = narrator(BattleKind::Wild);
+    let move_id = MoveId::REFRESH;
+
+    let cured = narrator
+        .requests(
+            &AssetNames,
+            &BattleEvent::StatusNormal {
+                by_player: false,
+                move_id,
+            },
+        )
+        .unwrap();
+    let failed = narrator
+        .requests(
+            &AssetNames,
+            &BattleEvent::ButItFailed {
+                by_player: false,
+                move_id,
+            },
+        )
+        .unwrap();
+
+    assert_eq!(cured.len(), 1);
+    assert_eq!(cured[0].template, TemplateId::Table(167));
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].template, TemplateId::Table(229));
 }

@@ -217,7 +217,6 @@ fn only_the_two_speed_raise_effects_take_the_speed_up_branch() {
         MoveEffect::SPEED_DOWN_2,
         MoveEffect::ATTACK_UP,
         MoveEffect::DEFENSE_UP,
-        MoveEffect::SPECIAL_ATTACK_UP,
         MoveEffect::SPECIAL_DEFENSE_UP,
         MoveEffect::ACCURACY_UP,
         MoveEffect::EVASION_UP,

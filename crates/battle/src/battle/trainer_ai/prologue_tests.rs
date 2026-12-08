@@ -40,6 +40,8 @@ const DITTO: SpeciesId = SpeciesId(132);
 const SPINDA: SpeciesId = SpeciesId(308);
 /// Water/Flying, Intimidate only: Electric is quadruple-effective.
 const GYARADOS: SpeciesId = SpeciesId(130);
+/// Bug/Flying, Speed Boost only.
+const NINJASK: SpeciesId = SpeciesId(302);
 
 fn mon(species: SpeciesId, moves: &[MoveId]) -> BattlePokemon {
     BattlePokemon::new(
@@ -97,6 +99,32 @@ fn power_gate_skips_chart_and_ability_checks_for_unranked_moves() {
     assert_eq!(bad_move_score(MoveId::CHARGE, &jolteon), FULL);
     assert_eq!(bad_move_score(MoveId::CHARGE, &shedinja), FULL);
     assert_eq!(bad_move_score(MoveId::DRAGON_RAGE, &shedinja), FULL);
+}
+
+/// `Cmd_get_ability` reads `abilities[0]` for an unrevealed single-ability
+/// species whatever the battler's own ability is
+/// (`src/battle_ai_script_commands.c:1361-1390`).
+#[test]
+fn restored_slot_one_jolteon_still_reads_as_volt_absorb_to_the_ai() {
+    let jolteon = mon(JOLTEON, &[MoveId::POUND]).with_ability_slot(1);
+    assert_eq!(jolteon.ability(), AbilityId(0));
+    assert_eq!(ai_get_ability(&jolteon), Ok(AbilityId::VOLT_ABSORB));
+    assert_eq!(bad_move_score(MoveId::SHOCK_WAVE, &jolteon), MINUS_12);
+}
+
+/// The stat-drop guard reads the same first-slot ability (`CheckIfAbilityBlocksStatChange`
+/// and `AI_CBM_SpeedDown` both go through `Cmd_get_ability`), so a restored slot-1 Ninjask,
+/// whose own ability is `ABILITY_NONE`, is still read as Speed Boost and a Speed drop is
+/// discouraged exactly as it is for the slot-0 holder.
+#[test]
+fn restored_slot_one_ninjask_still_guards_speed_drops_for_the_ai() {
+    let ninjask = mon(NINJASK, &[MoveId::POUND]);
+    let restored = ninjask.clone().with_ability_slot(1);
+    assert_eq!(ninjask.ability(), AbilityId::SPEED_BOOST);
+    assert_eq!(restored.ability(), AbilityId::NONE);
+    let guarded = bad_move_score(MoveId::STRING_SHOT, &ninjask);
+    assert_ne!(guarded, FULL, "fixture sanity: Speed Boost guards the drop");
+    assert_eq!(bad_move_score(MoveId::STRING_SHOT, &restored), guarded);
 }
 
 #[test]
@@ -251,14 +279,14 @@ fn admission_is_flag_aware() {
             "{move_id:?}"
         );
     }
-    assert_eq!(
-        ensure_scoreable(
-            &dex,
-            MoveId::SLASH,
-            only_cbm.union(AiFlags::CHECK_VIABILITY)
-        ),
-        Err(BattleError::UnscoreableMoveEffect(MoveId::SLASH))
-    );
+    // `AI_CV_HighCrit`, `AI_CV_SpeedDownFromChance` and `AI_CV_VitalThrow` are ported too.
+    for move_id in [MoveId::SLASH, MoveId::MUD_SHOT, MoveId::VITAL_THROW] {
+        assert_eq!(
+            ensure_scoreable(&dex, move_id, only_cbm.union(AiFlags::CHECK_VIABILITY)),
+            Ok(()),
+            "{move_id:?}"
+        );
+    }
     // `AI_CV_Absorb` is ported, so a draining move passes `CHECK_VIABILITY`.
     assert_eq!(
         ensure_scoreable(
@@ -320,7 +348,8 @@ fn admission_is_flag_aware() {
 
 #[test]
 fn chooser_refuses_an_unported_branch_before_any_draw() {
-    let enemy = mon(TREECKO, &[MoveId::SLASH, MoveId::POUND]);
+    // Leech Seed's `AI_CV_Toxic` (`data/battle_ai_scripts.s:711`) is not ported.
+    let enemy = mon(TREECKO, &[MoveId::LEECH_SEED, MoveId::POUND]);
     let player = mon(MUDKIP, &[MoveId::POUND]);
     let mut rng = draws();
     let refused = choose_trainer_action(
@@ -333,7 +362,7 @@ fn chooser_refuses_an_unported_branch_before_any_draw() {
     );
     assert_eq!(
         refused,
-        Err(BattleError::UnscoreableMoveEffect(MoveId::SLASH))
+        Err(BattleError::UnscoreableMoveEffect(MoveId::LEECH_SEED))
     );
     assert_eq!(rng.draws(), 0);
 }
@@ -660,8 +689,16 @@ fn status_handler_admission_is_flag_aware_and_exact() {
     );
     assert_eq!(
         ensure_scoreable(&dex, MoveId::CONFUSE_RAY, viability),
-        Err(BattleError::UnscoreableMoveEffect(MoveId::CONFUSE_RAY))
+        Ok(()),
+        "AI_CV_Confuse is ported"
     );
+    for move_id in [MoveId::THUNDER_WAVE, MoveId::STUN_SPORE, MoveId::GLARE] {
+        assert_eq!(
+            ensure_scoreable(&dex, move_id, viability),
+            Ok(()),
+            "AI_CV_Paralyze is ported: {move_id:?}"
+        );
+    }
     for move_id in [
         MoveId::SAFEGUARD,
         MoveId::TOXIC,
