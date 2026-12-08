@@ -236,7 +236,10 @@ fn menu_at_the_send_choice(fake: &mut FakeTarget) -> StartMenu {
         }
         menu.tick(pressed(Buttons::A), fake);
     }
-    assert!(menu.yes_no_cursor().is_some(), "the send YES/NO never opened");
+    assert!(
+        menu.yes_no_cursor().is_some(),
+        "the send YES/NO never opened"
+    );
     assert_eq!(menu.mail_messages_shown(), [MailMessage::SendMailToPc]);
     menu
 }
