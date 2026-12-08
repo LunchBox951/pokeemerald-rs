@@ -1,13 +1,15 @@
 //! Field-script specials, as pure functions of the values they read.
 //!
-//! Nine pure functions and one read model are modelled here: the friendship
+//! Eleven pure functions and one read model are modelled here: the friendship
 //! classifier, the
 //! starter-in-party membership check, the one-shot box-was-full message
 //! decision, the effort-value maxed-out predicate, the contest-condition
 //! threshold, the week count ([`week_count()`]), the Grass-type party check in
 //! `party_types`, the Name Rater's original-trainer check in
 //! `original_trainer`, the Day Care withdrawal fee ([`daycare_fee`]) and, in
-//! `fan_club`, the read side of the Trainer Fan Club word.
+//! `fan_club`, the read side of the Trainer Fan Club word. The two
+//! individual-size functions in `pokemon_size` compute the Sootopolis size
+//! records' hash and size.
 //! Choosing the lead Pokemon or the party
 //! Pokemon, resolving the starter, decoding and counting the party, reading
 //! the clock, dispatching the special and branching on its result belong to
@@ -19,6 +21,7 @@ mod effort;
 mod fan_club;
 mod original_trainer;
 mod party_types;
+mod pokemon_size;
 mod week_count;
 
 pub use contest_condition::is_condition_maxed;
@@ -29,6 +32,7 @@ pub use fan_club::{
 };
 pub use original_trainer::{mon_ot_name_not_player, GAME_LANGUAGE};
 pub use party_types::{party_has_grass_type, PartySlot};
+pub use pokemon_size::{mon_size, mon_size_hash, SizeIvs};
 pub use week_count::{week_count, MAX_WEEK_COUNT};
 
 /// Friendship category returned by upstream's `GetLeadMonFriendshipScore`

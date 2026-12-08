@@ -35984,6 +35984,32 @@
       "status": "pending"
     },
     "src/pokemon_size_record.c": {
+      "artifacts": {
+        "GetMonSize": {
+          "reason": "src/pokemon_size_record.c:73-88. Modelled: mon_size in crates/engine/src/field_specials/pokemon_size.rs, with the 64-bit unsigned scale arithmetic (including the wrapping subtraction when row 15 is picked below its start), the truncating division by ten and the 32-bit result. The species height in decimetres is an input in place of the GetPokedexHeightWeight and SpeciesToNationalPokedexNum lookup (:81); that lookup has no side effect. Not modelled: the size record comparison (CompareMonSize, :102-137), text formatting (FormatMonSizeRecord, :90-100) and the NPC scripts.",
+          "rust_target": "crates/engine/src/field_specials/pokemon_size.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "GetMonSizeHash": {
+          "reason": "src/pokemon_size_record.c:46-59. Modelled: mon_size_hash in crates/engine/src/field_specials/pokemon_size.rs, from the personality's low 16 bits and the low nibble of each of the six IVs, with no random draw. Not modelled: reading the values from a Pokemon through GetMonData.",
+          "rust_target": "crates/engine/src/field_specials/pokemon_size.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "TranslateBigMonSizeTableIndex": {
+          "reason": "src/pokemon_size_record.c:61-71. Modelled: scale_row_index in crates/engine/src/field_specials/pokemon_size.rs, comparing rows 1 to 14 only, so row 15 is returned for every hash from 65410 upward and row 14 is never chosen.",
+          "rust_target": "crates/engine/src/field_specials/pokemon_size.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "sBigMonSizeTable": {
+          "reason": "src/pokemon_size_record.c:21-39. Modelled: all 16 rows of base, step and start as SCALE_TABLE in crates/engine/src/field_specials/pokemon_size.rs, with the seven negative u16 start literals (-17826 to -26) stored as their wrapped values 47710 to 65510. The UnknownStruct field names are not kept.",
+          "rust_target": "crates/engine/src/field_specials/pokemon_size.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
