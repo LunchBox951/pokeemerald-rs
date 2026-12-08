@@ -7,7 +7,9 @@
 use std::path::Path;
 
 use super::scope::{GENERAL_1_PALETTE_ID, TALL_GRASS_IMAGE_ID};
-use super::{build_image_entry, png, push_palette_entry, read_file, ExtractError};
+use super::{
+    build_image_entry, build_palette_entry, jasc_pal, png, read_file, read_text, ExtractError,
+};
 use pack_format::PackWriter;
 
 /// Cells in the sheet: `sPicTable_TallGrass` lists five 2x2-tile frames of
@@ -15,8 +17,13 @@ use pack_format::PackWriter;
 const SHEET_CELL_COUNT: u32 = 5;
 const SHEET_CELL_PX: u32 = 16;
 const SHEET_BIT_DEPTH: u8 = 4;
+/// `gFieldEffectObjectPalette1` fills one whole palette bank.
+const PALETTE_COLORS: usize = 16;
 
 /// Extracts the tall-grass sheet and its palette, queuing both or neither.
+///
+/// The palette must be exactly one bank: the overworld scene copies only the
+/// colours it is given, so a short palette would leave the rest unset.
 ///
 /// The sheet must be the shape the overworld scene's loader accepts
 /// (`pack_cells` in `crates/pokeemerald-rs/src/overworld/grass.rs`), which
@@ -31,11 +38,17 @@ pub(super) fn extract_field_effects(
         .map_err(|e| ExtractError::Png(sheet_path.clone(), e))?;
     validate_tall_grass_sheet(&sheet_path, &image)?;
     let sheet = build_image_entry(&sheet_path, TALL_GRASS_IMAGE_ID.to_owned(), image)?;
-    push_palette_entry(
-        &root.join("palettes/general_1.pal"),
-        GENERAL_1_PALETTE_ID.to_owned(),
-        writer,
-    )?;
+    let palette_path = root.join("palettes/general_1.pal");
+    let colors = jasc_pal::parse(&read_text(&palette_path)?)
+        .map_err(|e| ExtractError::Pal(palette_path.clone(), e))?;
+    if colors.len() != PALETTE_COLORS {
+        return Err(ExtractError::TallGrassPaletteWrongColorCount {
+            path: palette_path,
+            colors: colors.len(),
+        });
+    }
+    let palette = build_palette_entry(&palette_path, &colors, GENERAL_1_PALETTE_ID.to_owned())?;
+    writer.push(palette);
     writer.push(sheet);
     Ok(())
 }
@@ -81,7 +94,20 @@ mod tests {
         sheet_png(4, 80, 16)
     }
 
+    fn jasc_palette(colour_count: usize) -> String {
+        let colours = "0 0 0\r\n".repeat(colour_count);
+        format!("JASC-PAL\r\n0100\r\n{colour_count}\r\n{colours}")
+    }
+
     fn write_checkout(name: &str, sheet: &[u8], palette: bool) -> std::path::PathBuf {
+        write_checkout_with_palette(name, sheet, palette.then(|| jasc_palette(16)))
+    }
+
+    fn write_checkout_with_palette(
+        name: &str,
+        sheet: &[u8],
+        palette: Option<String>,
+    ) -> std::path::PathBuf {
         let upstream = scratch_checkout(name);
         let _ = std::fs::remove_dir_all(&upstream);
         let pics = upstream.join("graphics/field_effects/pics");
@@ -89,12 +115,8 @@ mod tests {
         std::fs::create_dir_all(&pics).expect("dir");
         std::fs::create_dir_all(&palettes).expect("dir");
         std::fs::write(pics.join("tall_grass.png"), sheet).expect("sheet");
-        if palette {
-            std::fs::write(
-                palettes.join("general_1.pal"),
-                "JASC-PAL\r\n0100\r\n1\r\n0 0 0\r\n",
-            )
-            .expect("palette");
+        if let Some(palette) = palette {
+            std::fs::write(palettes.join("general_1.pal"), palette).expect("palette");
         }
         upstream
     }
@@ -125,6 +147,52 @@ mod tests {
             matches!(&sheet, ExtractError::ReadFailed(p, _) if p.ends_with("pics/tall_grass.png")),
             "{sheet:?}"
         );
+    }
+
+    #[test]
+    fn a_grass_palette_that_is_not_a_16_colour_bank_is_refused() {
+        for colour_count in [1, 8, 15, 17, 32, 256] {
+            let upstream = write_checkout_with_palette(
+                &format!("palette-{colour_count}-colours"),
+                &accepted_sheet(),
+                Some(jasc_palette(colour_count)),
+            );
+            let mut writer = PackWriter::new();
+            let result = extract_field_effects(&upstream, &mut writer);
+            std::fs::remove_dir_all(&upstream).expect("cleanup");
+
+            assert!(
+                matches!(
+                    &result,
+                    Err(ExtractError::TallGrassPaletteWrongColorCount { path, colors })
+                        if path.ends_with("palettes/general_1.pal") && *colors == colour_count
+                ),
+                "{colour_count} colours: {result:?}"
+            );
+            assert_eq!(
+                writer.len(),
+                0,
+                "a {colour_count}-colour palette must queue neither entry"
+            );
+        }
+    }
+
+    #[test]
+    fn a_grass_palette_declaring_no_colours_is_refused() {
+        let upstream = write_checkout_with_palette(
+            "palette-zero-colours",
+            &accepted_sheet(),
+            Some(jasc_palette(0)),
+        );
+        let mut writer = PackWriter::new();
+        let result = extract_field_effects(&upstream, &mut writer);
+        std::fs::remove_dir_all(&upstream).expect("cleanup");
+
+        assert!(
+            matches!(&result, Err(ExtractError::Pal(p, _)) if p.ends_with("general_1.pal")),
+            "{result:?}"
+        );
+        assert_eq!(writer.len(), 0, "an empty palette queues nothing");
     }
 
     #[test]
