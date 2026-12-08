@@ -29817,6 +29817,14 @@
       "status": "pending"
     },
     "src/battle_dome.c": {
+      "artifacts": {
+        "sIdToMatchNumber": {
+          "reason": "src/battle_dome.c:1200-1219 sIdToMatchNumber, transcribed as the 16 tournament positions by 4 rounds of zero-based match numbers (round one 0-7, round two 8-11, semifinals 12-13, final 14) behind match_number/match_number_at, which refuse a position of 16 or more or a round of 4 or more, read by the info-card code at src/battle_dome.c:3775 and :3940 as [position][pos - 1]. The row index is a tournament position, not a facility trainer ID and not the sIdToOpponentId order. Pinned cell by cell by unit tests, a mutation check on the table, and an ignored test that re-parses src/battle_dome.c. Data only: opponent selection, elimination, tournament simulation, bracket rendering, trainer generation and the other Dome topology arrays are NOT modelled; src/battle_dome.c stays pending.",
+          "rust_target": "crates/assets/src/battle_dome_matches.rs",
+          "spec": "S-4",
+          "status": "ported"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
