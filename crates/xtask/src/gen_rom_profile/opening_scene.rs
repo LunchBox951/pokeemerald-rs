@@ -37,6 +37,10 @@ const TILEMAP_PREFIX: &str = "opening-scene/raw/";
 const UNCOMPRESSED_IMAGE: &str = "opening-scene/image/birch";
 /// The only palette linked compressed.
 const COMPRESSED_PALETTE: &str = "opening-scene/palette/lotad";
+/// The one palette that is not a full bank.
+const TEXT_PROMPT_PALETTE: &str = "opening-scene/palette/clock_text_prompt";
+const BANK_COLORS: u16 = 16;
+const TEXT_PROMPT_COLORS: u16 = 4;
 
 /// The fixed ids under `prefix`, in id order.
 fn ids_under(prefix: &str) -> Vec<String> {
@@ -86,6 +90,7 @@ pub fn locate(
     report: &mut Vec<ReportLine>,
 ) -> Result<OpeningScenePlan, GenRomProfileError> {
     super::inventory::require_opening_scene(ctx.pack)?;
+    validate_palette_sizes(ctx)?;
     let queries: Vec<ImageQuery> = ids_under(IMAGE_PREFIX)
         .into_iter()
         .map(|id| {
@@ -104,6 +109,26 @@ pub fn locate(
     };
     super::mark_local_roots(&mut report[first..], &local_symbol);
     Ok(plan)
+}
+
+/// Refuse a palette whose colour count is not the one the runtime consumer
+/// requires, before any root is searched for.
+fn validate_palette_sizes(ctx: &Context<'_>) -> Result<(), GenRomProfileError> {
+    for id in ids_under(PALETTE_PREFIX) {
+        let expected = if id == TEXT_PROMPT_PALETTE {
+            TEXT_PROMPT_COLORS
+        } else {
+            BANK_COLORS
+        };
+        let (_, colors) = ctx.pack.get(&id)?.palette_payload(&id)?;
+        if colors != expected {
+            return Err(GenRomProfileError::StructMismatch {
+                id,
+                reason: format!("holds {colors} colours: the scene stores {expected}"),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Locate each palette under the encoding its symbol is linked with.
