@@ -36,10 +36,11 @@
 //! | [`stat_change`] | the `BattleScript_EffectStatUp`/`StatDown` family ([`stat_change::is_stat_change_effect`]) |
 //! | [`drain`] | `BattleScript_EffectAbsorb` ([`drain::is_drain_effect`]) |
 //! | [`fixed_damage`] | `_Sonicboom` / `_DragonRage` / `_LevelDamage` / `_Psywave` / `_SuperFang` ([`fixed_damage::is_fixed_damage_effect`]) |
-//! | [`multi_hit`] | `BattleScript_EffectMultiHit` ([`multi_hit::is_multi_hit_effect`]) |
+//! | [`multi_hit`] | `BattleScript_EffectMultiHit` / `_EffectDoubleHit` ([`multi_hit::is_multi_hit_effect`]) |
 //! | [`flag_move`] | `_Splash` / `_FocusEnergy` / `_Charge` ([`flag_move::is_flag_move_effect`]) |
 //! | [`defense_curl`] | `_EffectDefenseCurl` ([`defense_curl::is_defense_curl_effect`]) |
 //! | [`paralyze`] | `BattleScript_EffectParalyze` ([`paralyze::is_paralyze_effect`]) |
+//! | [`poison_move`] | `BattleScript_EffectPoison` ([`poison_move::is_poison_effect`]) |
 //! | [`confuse`] | `BattleScript_EffectConfuse` ([`confuse::is_confuse_effect`]) |
 //! | [`leech_seed`] | `BattleScript_EffectLeechSeed` ([`leech_seed::is_leech_seed_effect`]) |
 //! | [`rollout`] | `BattleScript_EffectRollout` ([`rollout::is_rollout_effect`]) |
@@ -48,6 +49,7 @@
 //! | `battle::execute::yawn` | `BattleScript_EffectYawn` |
 //! | `battle::execute::restore_hp` | `BattleScript_EffectRestoreHp` |
 //! | `battle::execute::refresh` | `BattleScript_EffectRefresh` |
+//! | `battle::execute::psych_up` | `BattleScript_EffectPsychUp` |
 //! | `battle::execute::smellingsalt` | `BattleScript_EffectSmellingsalt` |
 //!
 //! The screen is guarded at a two-sided boundary. [`battle::Battle::new`]
@@ -130,7 +132,8 @@
 //! Seismic Toss / Night Shade / Super Fang — 2 draws, no crit roll and no
 //! damage roll, and a flat figure no stat can move; Psywave adds one or more
 //! sample draws between them), [`multi_hit`]
-//! (`Cmd_setmultihitcounter`'s **two-stage** 2..5 draw, then a crit and a
+//! (`Cmd_setmultihitcounter`'s **two-stage** 2..5 draw, or none for the
+//! fixed two-hit Double Kick and Bonemerang, then a crit and a
 //! damage roll per hit, then one trailing effect-chance draw for the whole
 //! move), and [`flag_move`] (Splash, Focus Energy, Charge — **zero** draws
 //! on every path, which [`flag_move::resolve_flag_move`]'s signature
@@ -267,17 +270,19 @@
 //! drain is unmodelled) —
 //! and the move effects the twelve
 //! pipelines still do not cover — the secondary-effect trampolines
-//! ([`secondary::SECONDARY_TRAMPOLINES`] lists all 32, of which
+//! ([`secondary::SECONDARY_TRAMPOLINES`] lists them all, of which
 //! [`secondary::EFFECT_POISON_HIT`], [`secondary::EFFECT_CONFUSE_HIT`],
 //! [`secondary::EFFECT_SPEED_DOWN_HIT`], [`secondary::EFFECT_ACCURACY_DOWN_HIT`],
 //! [`secondary::EFFECT_ATTACK_DOWN_HIT`],
 //! [`secondary::EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
 //! [`secondary::EFFECT_DEFENSE_DOWN_HIT`],
-//! [`secondary::EFFECT_DEFENSE_UP_HIT`] and [`secondary::EFFECT_THAW_HIT`],
+//! [`secondary::EFFECT_DEFENSE_UP_HIT`], [`secondary::EFFECT_ALL_STATS_UP_HIT`]
+//! and [`secondary::EFFECT_THAW_HIT`],
 //! the two non-Minimized flinch wrappers
-//! ([`secondary::is_flinch_hit_effect`]) and `EFFECT_RECOIL`
-//! ([`secondary::is_recoil_effect`]) are the twelve resolved; the other 20
-//! are not, including
+//! ([`secondary::is_flinch_hit_effect`]), `EFFECT_POISON_TAIL` (resolved with
+//! [`secondary::EFFECT_POISON_HIT`] by [`secondary::is_poison_hit_effect`])
+//! and `EFFECT_RECOIL` ([`secondary::is_recoil_effect`]) are among those
+//! resolved; the others are not, including
 //! [`paralyze::EFFECT_PARALYZE`]'s on-hit sibling `EFFECT_PARALYZE_HIT`),
 //! Double-Edge's one-third recoil, the jump-kick crash, OHKO, Counter, Bide and the rest of the end-of-turn
 //! residual family, and so on.
@@ -312,6 +317,7 @@ pub mod multi_hit;
 pub mod nature;
 pub mod obedience;
 pub mod paralyze;
+pub mod poison_move;
 pub mod pokemon;
 pub mod rollout;
 pub mod secondary;
@@ -363,6 +369,7 @@ pub use multi_hit::{is_multi_hit_effect, roll_hit_count, MAX_HITS, MIN_HITS};
 pub use nature::{Nature, Stat};
 pub use obedience::{LoafMessage, PlayerObedience};
 pub use paralyze::{is_paralyze_effect, resolve_paralyze_move, ParalyzeOutcome};
+pub use poison_move::{is_poison_effect, resolve_poison_move, PoisonMoveOutcome, EFFECT_POISON};
 pub use pokemon::{
     calculate_pp_with_bonus, compute_stats_with_evs, BattlePokemon, Evs, ExperienceAward, Ivs,
     LearnedMove, MoveLearnDecision, MoveLearnResolution, MoveSlot, PendingMoveLearn, PpBonuses,
@@ -373,11 +380,12 @@ pub use rollout::{
     is_rollout_effect, next_attempt, RolloutAttempt, EFFECT_ROLLOUT, SERIES_ATTEMPTS,
 };
 pub use secondary::{
-    is_accuracy_down_hit_effect, is_attack_down_hit_effect, is_confuse_hit_effect,
-    is_defense_down_hit_effect, is_defense_up_hit_effect, is_flinch_hit_effect,
-    is_poison_hit_effect, is_recoil_effect, is_secondary_effect, is_special_attack_down_hit_effect,
-    is_speed_down_hit_effect, is_thaw_hit_effect, spend_effect_chance_draw, SecondaryApplication,
-    Trampoline, EFFECT_CONFUSE_HIT, EFFECT_POISON_HIT,
+    is_accuracy_down_hit_effect, is_all_stats_up_hit_effect, is_attack_down_hit_effect,
+    is_confuse_hit_effect, is_defense_down_hit_effect, is_defense_up_hit_effect,
+    is_flinch_hit_effect, is_poison_hit_effect, is_recoil_effect, is_secondary_effect,
+    is_special_attack_down_hit_effect, is_speed_down_hit_effect, is_thaw_hit_effect,
+    spend_effect_chance_draw, SecondaryApplication, Trampoline, EFFECT_CONFUSE_HIT,
+    EFFECT_POISON_HIT,
 };
 pub use stat_change::{
     is_stat_change_effect, stat_change_for_effect, ChangedStat, StatChangeDirection,
