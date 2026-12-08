@@ -339,3 +339,33 @@ fn a_global_scene_root_still_needs_its_map_symbol() {
         });
     }
 }
+
+/// Replace `id`'s pack palette with its first `kept` colours, leaving the ROM
+/// as it was.
+fn with_palette_prefix(id: &str, kept: usize) -> (Vec<u8>, Vec<PackEntry>) {
+    let (rom, mut entries) = fixture();
+    let n = PALETTE_IDS.iter().position(|p| *p == id).unwrap();
+    let full = if id.ends_with("text_prompt") { 4 } else { 16 };
+    let (colors, _) = palette_colors(0x0101 * (u16::try_from(n).unwrap() + 1), full);
+    let slot = entries.iter().position(|e| e.id == id).unwrap();
+    entries[slot] = palette_entry(id.to_owned(), &colors[..kept]).expect("palette");
+    (rom, entries)
+}
+
+#[test]
+fn a_palette_with_the_wrong_colour_count_is_refused() {
+    for (id, kept) in [
+        ("opening-scene/palette/bg2", 8),
+        ("opening-scene/palette/lotad", 8),
+        ("opening-scene/palette/clock_text_prompt", 2),
+    ] {
+        let (rom, entries) = with_palette_prefix(id, kept);
+        with_context("scene-short-bank", &rom, entries, |ctx| {
+            let err = locate(ctx, &mut Vec::new()).expect_err("short palette accepted");
+            let GenRomProfileError::StructMismatch { id: named, .. } = &err else {
+                panic!("expected StructMismatch for {id}, got {err:?}");
+            };
+            assert_eq!(named, id);
+        });
+    }
+}
