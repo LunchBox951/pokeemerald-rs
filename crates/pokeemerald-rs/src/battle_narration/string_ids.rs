@@ -78,6 +78,7 @@ pub(super) const STATROSE: u16 = 210;
 pub(super) const STATHARSHLY: u16 = 211;
 pub(super) const STATFELL: u16 = 212;
 pub(super) const ATTACKERSSTATROSE: u16 = 213;
+pub(super) const DEFENDERSSTATROSE: u16 = 214;
 pub(super) const ATTACKERSSTATFELL: u16 = 215;
 pub(super) const DEFENDERSSTATFELL: u16 = 216;
 pub(super) const CRITICALHIT: u16 = 217;

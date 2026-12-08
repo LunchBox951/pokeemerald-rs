@@ -320,6 +320,29 @@ fn a_users_own_stat_fall_names_the_user_not_the_target() {
     );
 }
 
+/// A raise a move gives its target names the target
+/// (`STRINGID_DEFENDERSSTATROSE`), unlike the user's own rise.
+#[test]
+fn a_raise_given_to_the_target_names_the_target_with_its_degree() {
+    let rose = |by_player, magnitude| BattleEvent::TargetStatRose {
+        by_player,
+        move_id: MoveId::SWAGGER,
+        stat: ChangedStat::Attack,
+        new_stage: StatStage::new(2).unwrap(),
+        magnitude,
+    };
+
+    let mut narrator = narrator(BattleKind::Wild);
+    assert_eq!(
+        lines(&narrate(&mut narrator, &[rose(true, 2)])),
+        ["Wild RATTATA's ATTACK\nsharply rose!"]
+    );
+    assert_eq!(
+        lines(&narrate(&mut narrator, &[rose(false, 1)])),
+        ["TORCHIC's ATTACK\nrose!"]
+    );
+}
+
 #[test]
 fn tickles_failure_names_the_target_while_every_other_failure_stays_generic() {
     let failed = |by_player, move_id| BattleEvent::ButItFailed { by_player, move_id };

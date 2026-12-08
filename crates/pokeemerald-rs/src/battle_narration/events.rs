@@ -4,7 +4,8 @@
 //! In every arm `user` is the side that used the move and `target` the other.
 //! Roles follow the script that prints the string: a stat drop names the
 //! target (`STRINGID_DEFENDERSSTATFELL`), a stat rise the user
-//! (`STRINGID_ATTACKERSSTATROSE`), a drop the user inflicts on itself
+//! (`STRINGID_ATTACKERSSTATROSE`) unless the move raises its target
+//! (`STRINGID_DEFENDERSSTATROSE`), a drop the user inflicts on itself
 //! (`STRINGID_ATTACKERSSTATFELL`), and an ability that acts at move end
 //! (`SetMoveEffect`'s synchronize and contact cases) names its holder as the
 //! scripting battler and the afflicted battler as the effect battler.
@@ -847,6 +848,17 @@ fn stat_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narratio
             ..
         } => table(
             id::ATTACKERSSTATROSE,
+            base.user_vs_target(Side::user(by_player))
+                .with_buffer(0, stat_buffer(stat))
+                .with_buffer(1, stat_change_buffer(true, magnitude)),
+        ),
+        BattleEvent::TargetStatRose {
+            by_player,
+            stat,
+            magnitude,
+            ..
+        } => table(
+            id::DEFENDERSSTATROSE,
             base.user_vs_target(Side::user(by_player))
                 .with_buffer(0, stat_buffer(stat))
                 .with_buffer(1, stat_change_buffer(true, magnitude)),

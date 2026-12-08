@@ -52,6 +52,7 @@ mod refresh;
 mod restore_hp;
 mod rollout;
 mod smellingsalt;
+mod swagger_flatter;
 mod tickle;
 mod yawn;
 use pipelines::hit_failure_event;
@@ -99,6 +100,7 @@ type MoveValidator = fn(&Dex, MoveId) -> Result<(), BattleError>;
 pub(super) enum MovePipeline {
     StatChange,
     Tickle,
+    SwaggerFlatter,
     Drain,
     FixedDamage,
     Endeavor,
@@ -148,6 +150,8 @@ impl MovePipeline {
             (Self::StatChange, crate::stat_change::ensure_resolvable)
         } else if tickle::is_tickle_effect(effect) {
             (Self::Tickle, tickle::ensure_resolvable)
+        } else if swagger_flatter::is_swagger_flatter_effect(effect) {
+            (Self::SwaggerFlatter, swagger_flatter::ensure_resolvable)
         } else if is_drain_effect(effect) {
             (Self::Drain, crate::drain::ensure_resolvable)
         } else if is_fixed_damage_effect(effect) {
@@ -206,10 +210,15 @@ impl Battle {
         let pipeline = MovePipeline::for_move(&self.dex, move_id)?;
         let target_hp_before = self.battlers(attacker_is_player).1.current_hp();
         let events_before = events.len();
-        // Tickle's silent stat floors never reach the event stream, so the
+        // Silent stat boundaries never reach the event stream, so the
         // no-effect result they set must be read before the stages move.
-        let silent_floor = pipeline == MovePipeline::Tickle
-            && self.tickle_has_unprotected_floor(attacker_is_player);
+        let silent_floor = match pipeline {
+            MovePipeline::Tickle => self.tickle_has_unprotected_floor(attacker_is_player),
+            MovePipeline::SwaggerFlatter => {
+                self.swagger_flatter_target_stat_is_maxed(attacker_is_player, move_id)?
+            }
+            _ => false,
+        };
         let user_drop_floored = self.user_drop_is_floored(attacker_is_player, move_id)?;
         self.execute_move_pipeline(pipeline, attacker_is_player, move_id, rng, events)?;
         // The drop script runs only after a landed hit; a miss, an immunity or
@@ -514,6 +523,9 @@ impl Battle {
             }
             MovePipeline::Tickle => {
                 self.execute_tickle_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::SwaggerFlatter => {
+                self.execute_swagger_flatter_move(attacker_is_player, move_id, rng, events)
             }
             MovePipeline::Drain => {
                 self.execute_drain_move(attacker_is_player, move_id, rng, events)
@@ -1541,6 +1553,7 @@ mod pipeline_agreement_tests {
             MovePipeline::StatChange,
         ),
         (&[205], MovePipeline::Tickle),
+        (&[118, 166], MovePipeline::SwaggerFlatter),
         (&[3], MovePipeline::Drain),
         (&[40, 41, 87, 88, 130], MovePipeline::FixedDamage),
         (&[189], MovePipeline::Endeavor),
@@ -1601,6 +1614,7 @@ mod pipeline_agreement_tests {
                     || crate::flail::ensure_resolvable(dex, move_id).is_ok()
                     || crate::attract::ensure_resolvable(dex, move_id).is_ok()
                     || move_id == MoveId::TICKLE
+                    || matches!(move_id, MoveId::SWAGGER | MoveId::FLATTER)
                     || move_id == MoveId::YAWN
                     || matches!(
                         move_id,
