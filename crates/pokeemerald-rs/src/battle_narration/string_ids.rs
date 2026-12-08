@@ -89,6 +89,12 @@ pub(super) const PKMNCHARGINGPOWER: u16 = 165;
 pub(super) const PKMNCOPIEDSTATCHANGES: u16 = 156;
 /// `STRINGID_PKMNSTATUSNORMAL`: the user's status returned to normal.
 pub(super) const PKMNSTATUSNORMAL: u16 = 167;
+/// `STRINGID_PKMNSTOCKPILED`: the user's new Stockpile count in `B_BUFF1`
+/// (`include/constants/battle_string_ids.h:115`).
+pub(super) const PKMNSTOCKPILED: u16 = 115;
+/// `STRINGID_PKMNCANTSTOCKPILE`: the user's counter is already full
+/// (`include/constants/battle_string_ids.h:116`).
+pub(super) const PKMNCANTSTOCKPILE: u16 = 116;
 pub(super) const POOF123: u16 = 219;
 pub(super) const ANDELLIPSIS: u16 = 220;
 pub(super) const GOTAWAYSAFELY: u16 = 223;

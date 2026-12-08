@@ -542,6 +542,51 @@ fn psych_up_prints_one_copied_stat_changes_line_naming_user_then_target() {
     }
 }
 
+/// `BattleScript_EffectStockpile` prints the user's new count through
+/// `B_BUFF1` for each of the three counted uses, and a distinct line once the
+/// counter is full (`src/battle_script_commands.c:6852`-`:6863`).
+#[test]
+fn stockpile_prints_each_count_then_the_cap_line_naming_the_user() {
+    let counted = |by_player, count| BattleEvent::Stockpiled {
+        by_player,
+        move_id: MoveId::STOCKPILE,
+        count,
+    };
+    let capped = |by_player| BattleEvent::CantStockpile {
+        by_player,
+        move_id: MoveId::STOCKPILE,
+    };
+
+    for (by_player, name) in [(true, "TORCHIC"), (false, "Wild RATTATA")] {
+        let mut narrator = narrator(BattleKind::Wild);
+        let requests = narrate(
+            &mut narrator,
+            &[
+                counted(by_player, 1),
+                counted(by_player, 2),
+                counted(by_player, 3),
+                capped(by_player),
+            ],
+        );
+
+        assert_eq!(requests.len(), 4, "player={by_player}");
+        assert!(requests[..3]
+            .iter()
+            .all(|request| request.template == TemplateId::Table(115)));
+        assert_eq!(requests[3].template, TemplateId::Table(116));
+        assert_eq!(
+            lines(&requests),
+            [
+                format!("{name} STOCKPILED\n1!"),
+                format!("{name} STOCKPILED\n2!"),
+                format!("{name} STOCKPILED\n3!"),
+                format!("{name} can't\nSTOCKPILE any more!"),
+            ],
+            "player={by_player}"
+        );
+    }
+}
+
 /// `BattleScript_SpeedBoostActivates` names the holder as the scripting
 /// battler (`data/battle_scripts_1.s:3965`-`:3969`).
 #[test]

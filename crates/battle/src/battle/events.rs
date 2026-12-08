@@ -395,6 +395,27 @@ pub enum BattleEvent {
         /// The move that cured the status.
         move_id: MoveId,
     },
+    /// Stockpile raised its user's counter (`STRINGID_PKMNSTOCKPILED`,
+    /// `BattleScript_EffectStockpile`, `data/battle_scripts_1.s:2083`-`:2092`;
+    /// `Cmd_stockpile`, `src/battle_script_commands.c:6850`-`:6866`). It
+    /// changes no HP or stat stage in this generation.
+    Stockpiled {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that counted.
+        move_id: MoveId,
+        /// The user's counter after the use, from one to three.
+        count: u8,
+    },
+    /// Stockpile found its user's counter already at three
+    /// (`STRINGID_PKMNCANTSTOCKPILE`). The counter stays at three and the
+    /// script's missed flag makes the move history unsuccessful.
+    CantStockpile {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that was refused.
+        move_id: MoveId,
+    },
     /// Psych Up copied the target's stat stages onto its user
     /// (`STRINGID_PKMNCOPIEDSTATCHANGES`, `BattleScript_EffectPsychUp`,
     /// `data/battle_scripts_1.s:1790`-`:1799`; `Cmd_copyfoestats`,

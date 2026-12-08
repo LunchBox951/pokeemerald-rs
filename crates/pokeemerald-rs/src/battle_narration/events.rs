@@ -118,6 +118,9 @@ pub(super) fn requests(
     if let Some(requests) = refresh_results(narrator, event) {
         return Ok(requests);
     }
+    if let Some(requests) = stockpile_results(narrator, event) {
+        return Ok(requests);
+    }
     if let Some(requests) = direct_poison_results(narrator, event) {
         return Ok(requests);
     }
@@ -533,6 +536,31 @@ fn refresh_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narra
         id::PKMNSTATUSNORMAL,
         narrator.context().user_vs_target(Side::user(by_player)),
     )])
+}
+
+/// `BattleScript_EffectStockpile`'s `printfromtable gStockpileUsedStringIds`
+/// (`data/battle_scripts_1.s:2083`-`:2092`): the user names itself, and a
+/// counted use fills `B_BUFF1` with the new count as one digit
+/// (`src/battle_script_commands.c:6859`-`:6863`).
+fn stockpile_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
+    let (string, by_player, count) = match *event {
+        BattleEvent::Stockpiled {
+            by_player, count, ..
+        } => (id::PKMNSTOCKPILED, by_player, Some(count)),
+        BattleEvent::CantStockpile { by_player, .. } => (id::PKMNCANTSTOCKPILE, by_player, None),
+        _ => return None,
+    };
+    let mut context = narrator.context().user_vs_target(Side::user(by_player));
+    if let Some(count) = count {
+        context = context.with_buffer(
+            0,
+            BattleBuffer::Program(vec![BufferOp::Number {
+                value: u32::from(count),
+                width: 1,
+            }]),
+        );
+    }
+    Some(vec![table(string, context)])
 }
 
 /// `BattleScript_EffectPoison`'s two named guard exits

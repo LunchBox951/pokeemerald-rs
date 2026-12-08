@@ -49,6 +49,7 @@
 //! | `battle::execute::yawn` | `BattleScript_EffectYawn` |
 //! | `battle::execute::restore_hp` | `BattleScript_EffectRestoreHp` |
 //! | `battle::execute::refresh` | `BattleScript_EffectRefresh` |
+//! | `battle::execute::stockpile` | `BattleScript_EffectStockpile` |
 //! | `battle::execute::psych_up` | `BattleScript_EffectPsychUp` |
 //! | `battle::execute::smellingsalt` | `BattleScript_EffectSmellingsalt` |
 //!

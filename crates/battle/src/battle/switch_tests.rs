@@ -382,6 +382,8 @@ fn a_switch_resets_the_outgoing_battlers_scratch_and_history_only() {
         LastLandedMove::Move(MoveId::TACKLE),
     );
     battle.battler_states[enemy].set_perish_song(Some(PerishSongTurns(0)));
+    battle.battler_states[enemy].try_stockpile();
+    battle.battler_states[player].try_stockpile();
     battle.battler_states[enemy].set_move_lock(Some(MoveLock {
         move_id: MoveId::ROLLOUT,
         attempts_left: 3,
@@ -412,6 +414,11 @@ fn a_switch_resets_the_outgoing_battlers_scratch_and_history_only() {
         LastLandedMove::Unavailable,
         "the other battler keeps its history"
     );
+    assert_eq!(
+        battle.battler_state(BattlerSide::Player).stockpile_count(),
+        1,
+        "the other battler keeps its Stockpile count"
+    );
     let lead = &battle.trainer().unwrap().bench()[0];
     assert_eq!(lead.stages(), crate::pokemon::StatStages::default());
     assert_eq!(lead.volatiles(), crate::volatile::Volatiles::default());
@@ -428,12 +435,19 @@ fn a_forced_replacement_enters_with_clean_history() {
         LastLandedMove::Move(MoveId::TACKLE),
     );
     battle.battler_states[enemy].set_perish_song(Some(PerishSongTurns(2)));
+    battle.battler_states[enemy].try_stockpile();
+    battle.battler_states[BattlerSide::Player.index()].try_stockpile();
     battle.enemy.apply_damage(battle.enemy.stats().max_hp);
     battle.clear_fainted_battler_state(false);
     assert_eq!(
         battle.battler_states[enemy],
         super::BattlerState::default(),
         "fainting clears the history"
+    );
+    assert_eq!(
+        battle.battler_state(BattlerSide::Player).stockpile_count(),
+        1,
+        "the surviving battler keeps its Stockpile count"
     );
 
     battle.battler_states[enemy].record_move_end(
@@ -466,6 +480,8 @@ fn a_player_reserve_enters_with_clean_history() {
     .expect("a valid battle");
     let player_side = BattlerSide::Player.index();
     battle.battler_states[player_side].set_perish_song(Some(PerishSongTurns(1)));
+    battle.battler_states[player_side].try_stockpile();
+    battle.battler_states[BattlerSide::Enemy.index()].try_stockpile();
     battle.player.apply_damage(battle.player.stats().max_hp);
 
     battle.last_move_used = MoveId::TACKLE;
@@ -474,6 +490,11 @@ fn a_player_reserve_enters_with_clean_history() {
     assert_eq!(
         battle.battler_states[player_side],
         super::BattlerState::default()
+    );
+    assert_eq!(
+        battle.battler_state(BattlerSide::Enemy).stockpile_count(),
+        1,
+        "the other battler keeps its Stockpile count"
     );
     assert_eq!(
         battle.last_move_used, MOVE_NONE,
