@@ -30775,9 +30775,33 @@
     },
     "src/braille_puzzles.c": {
       "artifacts": {
+        "CheckRelicanthWailord": {
+          "reason": "src/braille_puzzles.c:92-104. Partly modelled as overworld::braille_puzzles::check_relicanth_wailord(&[SpeciesId; PARTY_SIZE]) -> bool over caller-decoded MON_DATA_SPECIES_OR_EGG values (an Egg reads as the Egg id): true only when slot 0 is Wailord and the last slot before the first SPECIES_NONE (the count CalculatePlayerPartyCount, src/pokemon.c:4481-4492, produces) is Relicanth; empty, reversed, Egg and lone-Pokemon parties fail. Pure; draws no RNG. NOT modelled: the side effect that, whenever slot 0 is Wailord, pass or fail, upstream's CalculatePlayerPartyCount call stores the count in the global gPlayerPartyCount; the predicate keeps the count local, so no party-count state is updated. NOT ported: the script binding (the CheckRelicanthWailord special in crates/engine/src/script/specials.rs stays metadata only) and the caller data/maps/SealedChamber_InnerRoom/scripts.inc:8.",
+          "rust_target": "crates/engine/src/overworld/braille_puzzles.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
+        "ShouldDoBrailleDigEffect": {
+          "reason": "src/braille_puzzles.c:61-76. Modelled in full as overworld::braille_puzzles::should_do_braille_dig_effect(map, pos, dig_done: bool) -> bool: true only with FLAG_SYS_BRAILLE_DIG clear (dig_done false), on MAP_SEALED_CHAMBER_OUTER_ROOM, at y=3 and x=9, 10 or 11. Pure; draws no RNG. NOT ported: DoBrailleDigEffect, the callers (src/fldeff_dig.c:44,54, src/fldeff_rocksmash.c:125, src/fldeff_flash.c:76), HM and menu dispatch, the entrance metatile changes, camera and sound; no caller invokes it, so the chamber is not playable.",
+          "rust_target": "crates/engine/src/overworld/braille_puzzles.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "ShouldDoBrailleRegicePuzzle": {
           "reason": "src/braille_puzzles.c:283-343, path table :17-55. Modelled in full as one state transition, overworld::regice_puzzle::should_do_braille_regice_puzzle(map, pos, &mut EventData) -> Result<bool, EventDataError>: false and unchanged on any map but MAP_ISLAND_CAVE, with FLAG_SYS_BRAILLE_REGICE_COMPLETED set, FLAG_TEMP_REGICE_PUZZLE_STARTED clear, or FLAG_TEMP_REGICE_PUZZLE_FAILED set; a step onto one of the 36 sRegicePathCoords tiles (PATH) sets its bit in VAR_REGICE_STEPS_1/2/3 (bits 0-15, 16-31, 32-35); a step off the path sets FAILED and clears STARTED; true only when the three vars equal 0xFFFF/0xFFFF/0xF exactly and the tile is (8, 21). It draws no RNG. NOT ported: the caller (src/field_control_avatar.c:565-568, which the ShouldDoBrailleRegicePuzzle special also reaches), the braille message and the script that starts the puzzle or opens the entrance, and all presentation; no caller invokes it, so the Island Cave entrance is not playable. The other functions in src/braille_puzzles.c stay pending, so the file stays pending.",
           "rust_target": "crates/engine/src/overworld/regice_puzzle.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "ShouldDoBrailleRegirockEffect": {
+          "reason": "src/braille_puzzles.c:167-191. Modelled in full as overworld::braille_puzzles::should_do_braille_regirock_effect(map, pos, completed: bool, &mut TombKind) -> bool: true only with FLAG_SYS_REGIROCK_PUZZLE_COMPLETED clear, on MAP_DESERT_RUINS, at y=23 and x=5, 6 or 7; a pass sets the caller's TombKind (sIsRegisteelPuzzle) to Regirock and a failure leaves it unchanged. Pure; draws no RNG. NOT ported: DoBrailleRegirockEffect, the field-effect task, HM and menu dispatch, the entrance metatile changes, camera and sound, and the callers; no caller invokes it, so the cave is not playable.",
+          "rust_target": "crates/engine/src/overworld/braille_puzzles.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "ShouldDoBrailleRegisteelEffect": {
+          "reason": "src/braille_puzzles.c:219-230. Modelled in full as overworld::braille_puzzles::should_do_braille_registeel_effect(map, pos, completed: bool, &mut TombKind) -> bool: true only with FLAG_SYS_REGISTEEL_PUZZLE_COMPLETED clear, on MAP_ANCIENT_TOMB, at (8, 25); a pass sets the caller's TombKind (sIsRegisteelPuzzle) to Registeel and a failure leaves it unchanged. Pure; draws no RNG. NOT ported: DoBrailleRegisteelEffect, the field-effect task, HM and menu dispatch, the entrance metatile changes, camera and sound, and the callers; no caller invokes it, so the tomb is not playable.",
+          "rust_target": "crates/engine/src/overworld/braille_puzzles.rs",
           "spec": "S-5",
           "status": "rewritten"
         }
