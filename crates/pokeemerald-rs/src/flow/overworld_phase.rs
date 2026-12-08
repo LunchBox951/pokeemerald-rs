@@ -265,8 +265,8 @@ pub(crate) struct OverworldPhase {
     pub(super) wild: WildEncounterState,
     /// [`Self::wild_table_fightable`]'s memo: the last map screened, keyed on
     /// the map itself so the map change is the invalidation rather than a
-    /// call site having to remember to re-screen. It holds nothing about the
-    /// party.
+    /// call site having to remember to re-screen. It holds the map's table
+    /// verdict and the trapping opponents it can roll, nothing about the party.
     pub(super) wild_table_screen: Option<super::wild_encounter::WildTableScreen>,
     /// The refusal [`Self::wild_lead_admissible`] last reported, so the
     /// diagnostic prints once per refusal rather than once per step.
@@ -1092,15 +1092,16 @@ impl OverworldPhase {
         self.scene.reset_field_effects();
     }
 
-    /// Restart the field's animations and give every object event a new sprite, as
-    /// `CB2_ReturnToField` does after a battle (`src/battle_setup.c:602-616,950-954,
-    /// 1327-1345`; `src/overworld.c:1961-1971`).
+    /// Restart the field's animations, give every object event a new sprite and reset the
+    /// player avatar, as `CB2_ReturnToField` does after a battle (`src/battle_setup.c:602-616,
+    /// 950-954,1327-1345`; `src/overworld.c:1961-1971`).
     ///
     /// A loss's `white_out` warp has already loaded the new map's objects, which this
     /// leaves as loaded.
     pub(super) fn return_to_field_after_battle(&mut self) {
         self.reinit_field_tileset_animations();
         self.object_events.recreate_sprites_on_return_to_field();
+        self.player.recover_on_return_to_field();
     }
 
     /// Play one frame of whichever battle currently owns the overworld
@@ -1291,6 +1292,8 @@ mod trainer_party_tests;
 mod warp_tests;
 #[cfg(test)]
 mod wild_battle_tests;
+#[cfg(test)]
+mod wild_reserve_roster_tests;
 
 #[cfg(test)]
 mod pinned_source_tests {

@@ -2,6 +2,84 @@
 
 use super::*;
 
+/// A closure a test runs inside one racing window of a ring's operation.
+type Hook = Box<dyn FnOnce() + Send>;
+
+/// One window's hook. Safe `Mutex` state in the ring's [`Shared`], not a
+/// `thread_local!`, so it is per ring and tests on parallel threads cannot
+/// reach each other's.
+#[derive(Default)]
+pub(super) struct Slot(Mutex<Option<Hook>>);
+
+impl Slot {
+    /// Runs `hook` once, at the next time the ring reaches this window.
+    pub(super) fn arm(&self, hook: impl FnOnce() + Send + 'static) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(hook));
+    }
+
+    /// Runs the armed hook, if any, and disarms it. The lock is released
+    /// first: the hook re-enters the ring.
+    pub(super) fn fire(&self) {
+        let hook = self.0.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let Some(hook) = hook {
+            hook();
+        }
+    }
+}
+
+/// The racing windows the ring's operations expose to tests.
+#[derive(Default)]
+pub(super) struct Hooks {
+    /// Inside the next first-read discard, just after it claims the
+    /// pending state, as a `stop` racing a descheduled callback would.
+    pub(super) after_discard_claim: Slot,
+    /// Inside a bounded first-read discard, after its queue snapshot and
+    /// before its count is settled, as a push racing the callback would.
+    pub(super) between_bounded_discard_loads: Slot,
+    /// Inside the next first-read discard, after its queue snapshot and
+    /// before it claims the pending state, as a `stop` racing a descheduled
+    /// callback would.
+    pub(super) before_discard_claim: Slot,
+    /// Inside the next [`Producer::push`], between the two steps that
+    /// publish its samples (`occupied`) and count them (`pushed`), as a
+    /// `stop` and a callback read racing the push would.
+    pub(super) between_push_publish_steps: Slot,
+}
+
+#[test]
+fn a_hook_runs_only_inside_the_ring_it_was_armed_on() {
+    let (armed, mut armed_consumer) = ring_buffer(4);
+    let (other, mut other_consumer) = ring_buffer(4);
+    let ran = Arc::new(AtomicBool::new(false));
+    let in_hook = Arc::clone(&ran);
+    armed.shared.hooks.between_push_publish_steps.arm(move || {
+        in_hook.store(true, Ordering::SeqCst);
+    });
+
+    // Another ring on this thread, and one on a parallel thread, reach the
+    // same window without running it.
+    assert_eq!(other.push(&[0.5]), 1);
+    assert_eq!(other_consumer.try_pop(), Some(0.5));
+    std::thread::spawn(|| {
+        let (producer, _consumer) = ring_buffer(4);
+        assert_eq!(producer.push(&[0.5]), 1);
+    })
+    .join()
+    .unwrap();
+    assert!(!ran.load(Ordering::SeqCst), "another ring ran the hook");
+
+    // It stays armed for its own ring, from any thread, and runs once.
+    let pusher = armed.clone();
+    std::thread::spawn(move || assert_eq!(pusher.push(&[0.25]), 1))
+        .join()
+        .unwrap();
+    assert!(ran.load(Ordering::SeqCst), "its own ring did not run it");
+    ran.store(false, Ordering::SeqCst);
+    assert_eq!(armed.push(&[0.25]), 1);
+    assert!(!ran.load(Ordering::SeqCst), "the hook ran twice");
+    assert_eq!(armed_consumer.try_pop(), Some(0.25));
+}
+
 #[test]
 fn a_consumer_is_reclaimed_only_after_the_previous_one_is_dropped() {
     let (producer, consumer) = ring_buffer(4);
@@ -419,31 +497,16 @@ fn a_held_queue_discards_before_a_mark() {
     assert_eq!(consumer.available(), 0);
 }
 
-thread_local! {
-    /// Run inside the next first-read discard, just after it claims the
-    /// pending state, as a `stop` racing a descheduled callback would.
-    static AFTER_DISCARD_CLAIM: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
-        std::cell::RefCell::new(None);
-}
-
-pub(super) fn after_discard_claim() {
-    if let Some(hook) = AFTER_DISCARD_CLAIM.with(|h| h.borrow_mut().take()) {
-        hook();
-    }
-}
-
 #[test]
 fn a_stop_after_the_first_read_claims_its_discard_keeps_what_queues_after_it() {
     let (producer, mut consumer) = ring_buffer(8);
     assert_eq!(producer.push(&[0.25; 2]), 2);
     consumer.discard_queued_at_first_read();
     let racer = producer.clone();
-    AFTER_DISCARD_CLAIM.with(|h| {
-        *h.borrow_mut() = Some(Box::new(move || {
-            // The stop finds nothing pending to narrow, then a prefill lands.
-            racer.keep_pushed_from_at_first_read(racer.pushed());
-            assert_eq!(racer.push(&[0.5; 4]), 4);
-        }));
+    producer.shared.hooks.after_discard_claim.arm(move || {
+        // The stop finds nothing pending to narrow, then a prefill lands.
+        racer.keep_pushed_from_at_first_read(racer.pushed());
+        assert_eq!(racer.push(&[0.5; 4]), 4);
     });
 
     let mut out = [0.0; 2];
@@ -455,19 +518,6 @@ fn a_stop_after_the_first_read_claims_its_discard_keeps_what_queues_after_it() {
     assert_eq!(consumer.available(), 2);
 }
 
-thread_local! {
-    /// Run inside a bounded first-read discard, after its queue snapshot
-    /// and before its count is settled, as a push racing the callback would.
-    static BETWEEN_BOUNDED_DISCARD_LOADS: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
-        std::cell::RefCell::new(None);
-}
-
-pub(super) fn between_bounded_discard_loads() {
-    if let Some(hook) = BETWEEN_BOUNDED_DISCARD_LOADS.with(|h| h.borrow_mut().take()) {
-        hook();
-    }
-}
-
 #[test]
 fn a_bounded_first_read_discard_drops_stale_history_despite_a_racing_push() {
     let (producer, mut consumer) = ring_buffer(8);
@@ -476,11 +526,13 @@ fn a_bounded_first_read_discard_drops_stale_history_despite_a_racing_push() {
     // The stop marks after the stale history and narrows the discard.
     producer.keep_pushed_from_at_first_read(producer.pushed());
     let racer = producer.clone();
-    BETWEEN_BOUNDED_DISCARD_LOADS.with(|h| {
-        *h.borrow_mut() = Some(Box::new(move || {
+    producer
+        .shared
+        .hooks
+        .between_bounded_discard_loads
+        .arm(move || {
             assert_eq!(racer.push(&[0.5; 4]), 4);
-        }));
-    });
+        });
 
     let mut out = [0.0; 4];
     consumer.fill(&mut out);
@@ -539,34 +591,18 @@ fn a_discard_mark_the_consumer_already_passed_keeps_the_whole_queue() {
     );
 }
 
-thread_local! {
-    /// Run inside the next first-read discard, after its queue snapshot and
-    /// before it claims the pending state, as a `stop` racing a descheduled
-    /// callback would.
-    static BEFORE_DISCARD_CLAIM: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
-        std::cell::RefCell::new(None);
-}
-
-pub(super) fn before_discard_claim() {
-    if let Some(hook) = BEFORE_DISCARD_CLAIM.with(|h| h.borrow_mut().take()) {
-        hook();
-    }
-}
-
 #[test]
 fn a_stop_between_the_discard_snapshot_and_claim_drops_all_history_before_its_mark() {
     let (producer, mut consumer) = ring_buffer(8);
     assert_eq!(producer.push(&[0.25; 2]), 2);
     consumer.discard_queued_at_first_read();
     let racer = producer.clone();
-    BEFORE_DISCARD_CLAIM.with(|h| {
-        *h.borrow_mut() = Some(Box::new(move || {
-            // More stale history lands after the snapshot, the stop marks
-            // after it, and the stopped stream's prefill queues behind.
-            assert_eq!(racer.push(&[0.25; 2]), 2);
-            racer.keep_pushed_from_at_first_read(racer.pushed());
-            assert_eq!(racer.push(&[0.5; 2]), 2);
-        }));
+    producer.shared.hooks.before_discard_claim.arm(move || {
+        // More stale history lands after the snapshot, the stop marks
+        // after it, and the stopped stream's prefill queues behind.
+        assert_eq!(racer.push(&[0.25; 2]), 2);
+        racer.keep_pushed_from_at_first_read(racer.pushed());
+        assert_eq!(racer.push(&[0.5; 2]), 2);
     });
 
     let mut out = [0.0; 2];
@@ -579,60 +615,45 @@ fn a_stop_between_the_discard_snapshot_and_claim_drops_all_history_before_its_ma
     assert_eq!(consumer.underruns(), 0, "the discard is not an underrun");
 }
 
-thread_local! {
-    /// Run inside the next [`Producer::push`], between the two steps that
-    /// publish its samples (`occupied`) and count them (`pushed`), as a
-    /// `stop` and a callback read racing the push would.
-    static BETWEEN_PUSH_PUBLISH_STEPS: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
-        std::cell::RefCell::new(None);
-}
-
-pub(super) fn between_push_publish_steps() {
-    if let Some(hook) = BETWEEN_PUSH_PUBLISH_STEPS.with(|h| h.borrow_mut().take()) {
-        hook();
-    }
-}
-
 #[test]
 fn a_stop_inside_a_push_discards_exactly_the_samples_its_mark_covers() {
-    use std::cell::{Cell, RefCell};
-    use std::rc::Rc;
-
     let (producer, consumer) = ring_buffer(8);
-    let consumer = Rc::new(RefCell::new(consumer));
+    let consumer = Arc::new(Mutex::new(consumer));
     // Everything pushed, in push order: stale history, the push the stop
     // races, and the stopped stream's prefill.
     let history = [0.25_f32; 2];
     let racing = [0.5_f32; 2];
     let prefill = [0.75_f32; 2];
     assert_eq!(producer.push(&history), 2);
-    consumer.borrow_mut().discard_queued_at_first_read();
+    consumer.lock().unwrap().discard_queued_at_first_read();
 
-    let played = Rc::new(RefCell::new(Vec::new()));
-    let mark = Rc::new(Cell::new(None));
-    let (racer, reader) = (producer.clone(), Rc::clone(&consumer));
-    let (played_in_hook, mark_in_hook) = (Rc::clone(&played), Rc::clone(&mark));
-    BETWEEN_PUSH_PUBLISH_STEPS.with(|h| {
-        *h.borrow_mut() = Some(Box::new(move || {
+    let played = Arc::new(Mutex::new(Vec::new()));
+    let mark = Arc::new(Mutex::new(None));
+    let (racer, reader) = (producer.clone(), Arc::clone(&consumer));
+    let (played_in_hook, mark_in_hook) = (Arc::clone(&played), Arc::clone(&mark));
+    producer
+        .shared
+        .hooks
+        .between_push_publish_steps
+        .arm(move || {
             // The stop lands inside the push, then the callback reads.
-            mark_in_hook.set(Some(racer.pushed()));
+            *mark_in_hook.lock().unwrap() = Some(racer.pushed());
             racer.keep_pushed_from_at_first_read(racer.pushed());
-            let mut consumer = reader.borrow_mut();
+            let mut consumer = reader.lock().unwrap();
             while let Some(sample) = consumer.try_pop() {
-                played_in_hook.borrow_mut().push(sample);
+                played_in_hook.lock().unwrap().push(sample);
             }
-        }));
-    });
+        });
     assert_eq!(producer.push(&racing), 2);
     assert_eq!(producer.push(&prefill), 2);
-    while let Some(sample) = consumer.borrow_mut().try_pop() {
-        played.borrow_mut().push(sample);
+    while let Some(sample) = consumer.lock().unwrap().try_pop() {
+        played.lock().unwrap().push(sample);
     }
 
-    let mark = usize::try_from(mark.get().expect("the hook ran")).unwrap();
+    let mark = usize::try_from(mark.lock().unwrap().expect("the hook ran")).unwrap();
     let pushed: Vec<f32> = [history, racing, prefill].concat();
     assert_eq!(
-        *played.borrow(),
+        *played.lock().unwrap(),
         pushed[mark..],
         "every sample before the stop mark is dropped, every one after it plays"
     );

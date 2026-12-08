@@ -82,7 +82,8 @@ pub(super) enum TurnPolicy {
     /// The first move slot the engine accepts: the scripted Route 101 fight.
     FirstUsableMove,
     /// An attempt to run, until the party escapes or is defeated: a wild
-    /// encounter.
+    /// encounter. A turn whose Run selection a trap refuses takes the first
+    /// usable move instead ([`take_run_turn`]), so the battle goes on.
     Run,
 }
 
@@ -521,9 +522,12 @@ impl BattleSequence {
     /// player's moveset.
     fn decline_prompt(&mut self, battle: &mut Battle, rng: &mut Rng) -> Vec<BattleEvent> {
         decline_pending_move_learn(battle, rng).unwrap_or_else(|error| {
-            eprintln!("move learn: declining failed ({error:?}) -- ending the encounter");
+            eprintln!(
+                "move learn: declining failed ({:?}) -- ending the encounter",
+                error.error()
+            );
             self.turn_failed = true;
-            Vec::new()
+            error.into_events()
         })
     }
 

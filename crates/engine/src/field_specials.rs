@@ -1,14 +1,38 @@
-//! Field-script specials that read party state.
+//! Field-script specials, as pure functions of the values they read.
 //!
-//! Three pure predicates are modelled here: the friendship classifier, the
-//! starter-in-party membership check and the effort-value maxed-out predicate.
-//! Choosing the lead Pokemon, resolving the starter, decoding and counting the
-//! party, dispatching the special and branching on its result belong to
+//! Eleven pure functions and one read model are modelled here: the friendship
+//! classifier, the
+//! starter-in-party membership check, the one-shot box-was-full message
+//! decision, the effort-value maxed-out predicate, the contest-condition
+//! threshold, the week count ([`week_count()`]), the Grass-type party check in
+//! `party_types`, the Name Rater's original-trainer check in
+//! `original_trainer`, the Day Care withdrawal fee ([`daycare_fee`]), the
+//! capped Frontier Battle Point award and charge in `frontier_battle_points`
+//! and, in `fan_club`, the read side of the Trainer Fan Club word.
+//! Choosing the lead Pokemon or the party
+//! Pokemon, resolving the starter, decoding and counting the party, reading
+//! the clock, dispatching the special and branching on its result belong to
 //! callers.
 
+mod contest_condition;
+mod daycare_cost;
 mod effort;
+mod fan_club;
+mod frontier_battle_points;
+mod original_trainer;
+mod party_types;
+mod week_count;
 
+pub use contest_condition::is_condition_maxed;
+pub use daycare_cost::daycare_fee;
 pub use effort::evs_are_maxed_out;
+pub use fan_club::{
+    did_player_get_first_fans, fan_counter, is_fan_of_player, num_fans_of_player, FanClubMember,
+};
+pub use frontier_battle_points::{give_frontier_battle_points, take_frontier_battle_points};
+pub use original_trainer::{mon_ot_name_not_player, GAME_LANGUAGE};
+pub use party_types::{party_has_grass_type, PartySlot};
+pub use week_count::{week_count, MAX_WEEK_COUNT};
 
 /// Friendship category returned by upstream's `GetLeadMonFriendshipScore`
 /// (`src/field_specials.c:949-966`).
@@ -60,6 +84,41 @@ pub const fn friendship_score(friendship: u8) -> FriendshipScore {
 #[must_use]
 pub fn is_starter_in_party(starter: u16, party_species_or_egg: &[u16]) -> bool {
     party_species_or_egg.contains(&starter)
+}
+
+/// Result of [`should_show_box_was_full_message`]: the decision and the
+/// `FLAG_SHOWN_BOX_WAS_FULL_MESSAGE` value the caller must store afterwards.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BoxWasFullMessage {
+    /// What upstream returns: `true` when the message should be shown now.
+    pub show: bool,
+    /// The flag after the call. Set whenever `show` is `true`, and otherwise
+    /// the flag as it came in.
+    pub flag_set: bool,
+}
+
+/// The one-shot decision inside upstream's `ShouldShowBoxWasFullMessage`
+/// (`src/field_specials.c:3405-3416`).
+///
+/// The message is due only while `FLAG_SHOWN_BOX_WAS_FULL_MESSAGE` is clear
+/// and the current storage box differs from the box in
+/// `VAR_PC_BOX_TO_SEND_MON`; the call then sets the flag, so later calls
+/// return `false`. Any other input changes nothing. The caller reads the flag,
+/// the current box (`StorageGetCurrentBox`) and the variable, and writes back
+/// [`BoxWasFullMessage::flag_set`]. Searching boxes, `IsDestinationBoxFull`,
+/// the special dispatch and showing the message are not modelled.
+#[must_use]
+pub const fn should_show_box_was_full_message(
+    flag_set: bool,
+    current_box: u8,
+    box_to_send_mon: u16,
+) -> BoxWasFullMessage {
+    // The upstream comparison is `u8 != u16`, both promoted, so widen.
+    let show = !flag_set && current_box as u16 != box_to_send_mon;
+    BoxWasFullMessage {
+        show,
+        flag_set: flag_set || show,
+    }
 }
 
 #[cfg(test)]
@@ -195,5 +254,56 @@ mod tests {
                 "friendship {friendship}"
             );
         }
+    }
+
+    #[test]
+    fn message_is_due_only_for_a_clear_flag_and_different_boxes() {
+        for flag_set in [false, true] {
+            for boxes_differ in [false, true] {
+                let current = 4;
+                let target = if boxes_differ { 9 } else { 4 };
+                let due = !flag_set && boxes_differ;
+                assert_eq!(
+                    should_show_box_was_full_message(flag_set, current, target),
+                    BoxWasFullMessage {
+                        show: due,
+                        flag_set: flag_set || due,
+                    },
+                    "flag {flag_set}, boxes differ {boxes_differ}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn pinned_box_pairs_with_a_clear_flag() {
+        // (current box, VAR_PC_BOX_TO_SEND_MON, show)
+        for (current, target, show) in [(0, 0, false), (0, 1, true), (13, 0, true)] {
+            let got = should_show_box_was_full_message(false, current, target);
+            assert_eq!(got.show, show, "boxes ({current}, {target})");
+            assert_eq!(got.flag_set, show, "boxes ({current}, {target})");
+        }
+    }
+
+    #[test]
+    fn a_second_call_after_a_show_stays_quiet_and_keeps_the_flag() {
+        let first = should_show_box_was_full_message(false, 13, 0);
+        assert!(first.show && first.flag_set);
+        let second = should_show_box_was_full_message(first.flag_set, 13, 0);
+        assert_eq!(
+            second,
+            BoxWasFullMessage {
+                show: false,
+                flag_set: true,
+            }
+        );
+    }
+
+    #[test]
+    fn a_target_beyond_the_box_range_still_differs() {
+        // The variable is a u16 and the current box a u8, so 256 never wraps
+        // onto box 0.
+        let got = should_show_box_was_full_message(false, 0, 256);
+        assert!(got.show && got.flag_set);
     }
 }
