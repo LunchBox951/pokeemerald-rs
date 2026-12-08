@@ -280,6 +280,7 @@ pub(super) const SLOTS: &[(u16, &str)] = &[
     (210, "rose!"),
     (211, "harshly "),
     (212, "fell!"),
+    (214, "{B_DEF_NAME_WITH_PREFIX}'s {B_BUFF1}\n{B_BUFF2}"),
     (215, "{B_ATK_NAME_WITH_PREFIX}'s {B_BUFF1}\n{B_BUFF2}"),
     (216, "{B_DEF_NAME_WITH_PREFIX}'s {B_BUFF1}\n{B_BUFF2}"),
     (217, "A critical hit!"),

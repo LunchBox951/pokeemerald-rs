@@ -512,6 +512,19 @@ pub enum BattleEvent {
         /// The requested rise, which may exceed the actual clamped change.
         magnitude: u8,
     },
+    /// A move raised its target's stat stage (Swagger and Flatter).
+    TargetStatRose {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that raised the stat.
+        move_id: MoveId,
+        /// The target's affected stat.
+        stat: ChangedStat,
+        /// The target's resulting stage.
+        new_stage: StatStage,
+        /// The requested rise, which may exceed the actual clamped change.
+        magnitude: u8,
+    },
     /// A move could not raise a user stat already at its maximum stage.
     ///
     /// Ancient Power's and Silver Wind's secondary reports it for each maxed
@@ -909,9 +922,11 @@ pub enum BattleEvent {
         /// The move that targeted the already-confused battler.
         move_id: MoveId,
     },
-    /// A direct confuse move exited through `BattleScript_OwnTempoPrevents`
+    /// A confusing move exited through `BattleScript_OwnTempoPrevents`
     /// (`data/battle_scripts_1.s:4152`-`:4156`): the target's
-    /// [`AbilityId::OWN_TEMPO`] blocked the move before the accuracy draw.
+    /// [`AbilityId::OWN_TEMPO`] blocked the confusion. A direct confuse move
+    /// stops before its accuracy draw; Swagger and Flatter report it after
+    /// their stat raise.
     ///
     /// An on-hit trampoline's own Own-Tempo defender instead lands silently,
     /// the same way an already-confused trampoline target does; see

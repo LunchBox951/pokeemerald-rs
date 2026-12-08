@@ -126,6 +126,8 @@ mod static_contact;
 mod status_ability_matrix;
 #[path = "turn_engine/superpower.rs"]
 mod superpower;
+#[path = "turn_engine/swagger_flatter.rs"]
+mod swagger_flatter;
 #[path = "turn_engine/thaw_hit.rs"]
 mod thaw_hit;
 #[path = "turn_engine/tickle.rs"]
