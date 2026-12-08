@@ -1,6 +1,8 @@
 //! A tiny C tokenizer: identifiers, string-literal bodies, and punctuation.
 //!
-//! Comments, preprocessor lines, and character literals are dropped. String
+//! Comments, preprocessor lines, and character literals are dropped, except
+//! that a conditional directive is refused: the tokenizer does not evaluate
+//! branches, so definitions it scans could belong to an inactive one. String
 //! bodies keep their escapes for the charmap converter. No source text is ever
 //! handed to a compiler or a shell.
 
@@ -33,10 +35,23 @@ pub(in crate::extract) fn tokenize(src: &str) -> Result<Vec<Token>, Fault> {
             }
             _ if ch.is_whitespace() => i += 1,
             '#' if line_start => {
+                if let Some(name) = conditional_directive(&c, i + 1) {
+                    return Err(Fault::new(
+                        line,
+                        format!("conditional directive `#{name}` is not supported"),
+                    ));
+                }
                 // Preprocessor line, with backslash continuations.
                 while i < c.len() && c[i] != '\n' {
                     if c[i] == '\\' && c.get(i + 1) == Some(&'\n') {
                         line += 1;
+                        i += 1;
+                    } else if c[i] == '/' && c.get(i + 1) == Some(&'*') {
+                        i += 2;
+                        while i < c.len() && !(c[i] == '*' && c.get(i + 1) == Some(&'/')) {
+                            line += usize::from(c[i] == '\n');
+                            i += 1;
+                        }
                         i += 1;
                     }
                     i += 1;
@@ -120,6 +135,47 @@ pub(in crate::extract) fn tokenize(src: &str) -> Result<Vec<Token>, Fault> {
     Ok(out)
 }
 
+const CONDITIONAL_DIRECTIVES: [&str; 8] = [
+    "if", "ifdef", "ifndef", "elif", "elifdef", "elifndef", "else", "endif",
+];
+
+/// The conditional directive named after the `#` before index `i`, if any.
+/// Whitespace, block comments, and line splices may precede or interrupt the
+/// name, as they do in C translation phases 2 and 3.
+fn conditional_directive(c: &[char], mut i: usize) -> Option<&'static str> {
+    let skip_trivia = |mut i: usize| loop {
+        match (c.get(i), c.get(i + 1)) {
+            (Some(' ' | '\t'), _) => i += 1,
+            (Some('/'), Some('*')) => {
+                let end =
+                    (i + 2..c.len().saturating_sub(1)).find(|&k| c[k] == '*' && c[k + 1] == '/');
+                match end {
+                    Some(k) => i = k + 2,
+                    None => return c.len(),
+                }
+            }
+            _ => match splice_len(c, i) {
+                0 => return i,
+                n => i += n,
+            },
+        }
+    };
+    i = skip_trivia(i);
+    let mut word = String::new();
+    while let Some(&ch) = c.get(i) {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            word.push(ch);
+            i += 1;
+        } else {
+            match splice_len(c, i) {
+                0 => break,
+                n => i += n,
+            }
+        }
+    }
+    CONDITIONAL_DIRECTIVES.into_iter().find(|d| *d == word)
+}
+
 /// Length of the backslash-newline splice starting at `i` (LF or CRLF), or 0
 /// when none starts there.
 fn splice_len(c: &[char], i: usize) -> usize {
@@ -181,6 +237,58 @@ mod tests {
         assert_eq!(tokens.len(), 1);
         assert_eq!(tokens[0].tok, Tok::Ident("y".to_owned()));
         assert_eq!(tokens[0].line, 3);
+    }
+
+    #[test]
+    fn every_conditional_directive_is_refused_with_its_line() {
+        for name in super::CONDITIONAL_DIRECTIVES {
+            for form in [
+                format!("#{name}"),
+                format!("  #  {name} 1"),
+                format!("#\t{name}"),
+            ] {
+                let fault = tokenize(&format!("x\n{form}\ny\n")).expect_err(&form);
+                assert_eq!(fault.line, 2, "{form}");
+                assert!(
+                    fault.detail.contains(&format!("`#{name}`")),
+                    "{}",
+                    fault.detail
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_conditional_directive_is_refused_through_comments_and_splices() {
+        for src in [
+            "#/**/if 0\nx\n#/**/endif\n",
+            "# /* a */ /* b */ else\n",
+            "#/* spans\nlines */ifdef X\n",
+            "#\\\nif 0\n",
+            "#i\\\nf 0\n",
+            "#\\\r\n endif\n",
+        ] {
+            let fault = tokenize(src).expect_err(src);
+            assert!(fault.detail.contains("conditional directive"), "{src}");
+        }
+    }
+
+    #[test]
+    fn a_directive_name_inside_a_comment_opened_on_a_directive_line_is_not_a_directive() {
+        let fault = tokenize("#define UNUSED /*\n#if 0 */\nx\n#if 0\n").expect_err("real #if");
+        assert_eq!(fault.line, 4);
+        let tokens = tokenize("#define UNUSED /*\n#if 0 */\nx\n").expect("comment text");
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].line, 3);
+    }
+
+    #[test]
+    fn other_directives_and_commented_conditionals_are_still_skipped() {
+        let src =
+            "#include \"a.h\"\n#define IF 1\n#ifdefx\n#pragma once\n// #if 0\n/* #else */\nz\n";
+        let tokens = tokenize(src).expect("tokenizes");
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].tok, Tok::Ident("z".to_owned()));
     }
 
     #[test]

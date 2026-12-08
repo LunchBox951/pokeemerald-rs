@@ -396,3 +396,18 @@ fn intro_speeches_are_extracted_from_the_real_checkout() {
     }
     let _ = std::fs::remove_file(path);
 }
+
+#[test]
+fn conditional_directives_around_the_c_definition_are_refused() {
+    let def = "const u8 gText_ThisIsAPokemon[] = _(\"d\\p\"\n    \"e\");\n";
+    let alternative = "const u8 gText_ThisIsAPokemon[] = _(\"unmapped zzz\");\n";
+    for wrapped in [
+        format!("#if 0\n{def}#endif\n"),
+        format!("#ifndef X\n{def}#else\n{alternative}#endif\n"),
+    ] {
+        let strings = STRINGS.replace(def, &wrapped);
+        assert_ne!(strings, STRINGS);
+        let message = fault(build(CHARMAP, SPEECH, &strings)).1.detail;
+        assert!(message.contains("conditional directive"), "{message}");
+    }
+}
