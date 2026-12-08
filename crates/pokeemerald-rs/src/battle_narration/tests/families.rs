@@ -542,6 +542,29 @@ fn psych_up_prints_one_copied_stat_changes_line_naming_user_then_target() {
     }
 }
 
+/// `BattleScript_EffectBellyDrum` prints `STRINGID_PKMNCUTHPMAXEDATTACK` once
+/// (`data/battle_scripts_1.s:1786`), naming the user as attacker.
+#[test]
+fn belly_drum_prints_one_cut_hp_line_naming_the_user() {
+    let paid = |by_player| BattleEvent::CutHpMaxedAttack {
+        by_player,
+        move_id: MoveId::BELLY_DRUM,
+        hp_lost: 20,
+    };
+
+    for (by_player, expected) in [
+        (true, "TORCHIC cut its own HP\nand maximized ATTACK!"),
+        (false, "Wild RATTATA cut its own HP\nand maximized ATTACK!"),
+    ] {
+        let mut narrator = narrator(BattleKind::Wild);
+        let requests = narrate(&mut narrator, &[paid(by_player)]);
+
+        assert_eq!(requests.len(), 1, "player={by_player}");
+        assert_eq!(requests[0].template, TemplateId::Table(155));
+        assert_eq!(lines(&requests), [expected], "player={by_player}");
+    }
+}
+
 /// `BattleScript_SpeedBoostActivates` names the holder as the scripting
 /// battler (`data/battle_scripts_1.s:3965`-`:3969`).
 #[test]

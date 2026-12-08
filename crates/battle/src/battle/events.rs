@@ -406,6 +406,20 @@ pub enum BattleEvent {
         /// The move that copied the stages.
         move_id: MoveId,
     },
+    /// Belly Drum paid half of its user's maximum HP and set Attack to its
+    /// maximum stage (`STRINGID_PKMNCUTHPMAXEDATTACK`,
+    /// `BattleScript_EffectBellyDrum`, `data/battle_scripts_1.s:1776`-`:1788`;
+    /// `Cmd_maxattackhalvehp`, `src/battle_script_commands.c:8785`-`:8806`).
+    /// A user whose Attack is already maximal or whose HP does not exceed the
+    /// cost fails with [`BattleEvent::ButItFailed`] instead.
+    CutHpMaxedAttack {
+        /// Whether the player used the move; the user is the one that paid.
+        by_player: bool,
+        /// The move that paid the HP.
+        move_id: MoveId,
+        /// The HP the user lost.
+        hp_lost: u32,
+    },
     /// The target's Insomnia or Vital Spirit made Yawn ineffective
     /// (`STRINGID_PKMNSXMADEITINEFFECTIVE`,
     /// `BattleScript_PrintBankAbilityMadeIneffective`,
