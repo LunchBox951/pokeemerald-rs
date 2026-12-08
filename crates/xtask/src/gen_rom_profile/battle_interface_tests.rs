@@ -203,3 +203,44 @@ fn a_compressed_palette_or_tilemap_present_twice_is_ambiguous() {
         });
     }
 }
+
+/// The textbox and window-text palettes with their fixed colour counts
+/// (`graphics_file_rules.mk` joins the two textbox halves into 32 colours;
+/// the window-text palette is one 16-colour bank).
+const COMPRESSED_PALETTES: [(&str, usize, u16, u16); 2] = [
+    (TEXTBOX_PALETTE_ID, TEXTBOX_PALETTE_AT, 0x1000, 32),
+    (WINDOW_TEXT_ID, WINDOW_TEXT_AT, 0x2000, 16),
+];
+
+#[test]
+fn a_compressed_palette_of_the_wrong_colour_count_is_refused() {
+    for (id, at, seed, expected) in COMPRESSED_PALETTES {
+        for wrong in [expected - 1, expected + 1] {
+            // The pack entry is refused by its colour count whether the ROM
+            // stream is left alone or replaced with a matching wrong-sized one.
+            for rom_follows in [false, true] {
+                let (mut rom, mut entries) = fixture();
+                let (_, full) = palette_bytes(seed, expected);
+                let (colors, short) = palette_bytes(seed, wrong);
+                if rom_follows {
+                    let old = lz77_literals(&full);
+                    rom[at..at + old.len()].fill(0);
+                    let new = lz77_literals(&short);
+                    rom[at..at + new.len()].copy_from_slice(&new);
+                }
+                let entry = entries.iter_mut().find(|e| e.id == id).expect("entry");
+                *entry = palette_entry(id.to_owned(), &colors).expect("palette");
+                with_context("battle-interface-colour-count", &rom, entries, |ctx| {
+                    let err = locate(ctx, &mut Vec::new()).unwrap_err();
+                    assert!(
+                        matches!(
+                            &err,
+                            GenRomProfileError::StructMismatch { id: named, .. } if named == id
+                        ),
+                        "{id} with {wrong} colours (rom follows: {rom_follows}): {err}"
+                    );
+                });
+            }
+        }
+    }
+}
