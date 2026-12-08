@@ -145,8 +145,7 @@ const F_FLASH_COLUMN: u16 = 1 << 13 | 1 << 14 | 1 << 15;
 const fn record(
     sprite_id_offset: u8,
     base_multiplier: u8,
-    x: u8,
-    y: u8,
+    (x, y): (u8, u8),
     tilemap_offset: u8,
     flag: u32,
     in_selection_flags: u32,
@@ -167,13 +166,12 @@ const fn record(
 /// `sGridSelections`, indexed by selection ID.
 const GRID_SELECTIONS: [GridSelection; GRID_SELECTION_COUNT] = [
     // SELECTION_NONE
-    record(0xFF, 0, 7, 7, 0, 0, 0, 0),
+    record(0xFF, 0, (7, 7), 0, 0, 0, 0),
     // COL_WYNAUT
     record(
         12,
         COLUMN_BASE_MULTIPLIER,
-        17,
-        7,
+        (17, 7),
         0,
         F_WYNAUT_COL,
         F_WYNAUT_COL | F_ORANGE_WYNAUT | F_GREEN_WYNAUT | F_PURPLE_WYNAUT,
@@ -183,8 +181,7 @@ const GRID_SELECTIONS: [GridSelection; GRID_SELECTION_COUNT] = [
     record(
         13,
         COLUMN_BASE_MULTIPLIER,
-        20,
-        7,
+        (20, 7),
         0,
         F_AZURILL_COL,
         F_AZURILL_COL | F_ORANGE_AZURILL | F_GREEN_AZURILL | F_PURPLE_AZURILL,
@@ -194,8 +191,7 @@ const GRID_SELECTIONS: [GridSelection; GRID_SELECTION_COUNT] = [
     record(
         14,
         COLUMN_BASE_MULTIPLIER,
-        23,
-        7,
+        (23, 7),
         0,
         F_SKITTY_COL,
         F_SKITTY_COL | F_ORANGE_SKITTY | F_GREEN_SKITTY | F_PURPLE_SKITTY,
@@ -205,8 +201,7 @@ const GRID_SELECTIONS: [GridSelection; GRID_SELECTION_COUNT] = [
     record(
         15,
         COLUMN_BASE_MULTIPLIER,
-        26,
-        7,
+        (26, 7),
         0,
         F_MAKUHITA_COL,
         F_MAKUHITA_COL | F_ORANGE_MAKUHITA | F_GREEN_MAKUHITA | F_PURPLE_MAKUHITA,
@@ -216,8 +211,7 @@ const GRID_SELECTIONS: [GridSelection; GRID_SELECTION_COUNT] = [
     record(
         16,
         ROW_BASE_MULTIPLIER,
-        14,
-        10,
+        (14, 10),
         12,
         F_ORANGE_ROW,
         F_ORANGE_ROW | F_ORANGE_WYNAUT | F_ORANGE_AZURILL | F_ORANGE_SKITTY | F_ORANGE_MAKUHITA,
@@ -230,8 +224,7 @@ const GRID_SELECTIONS: [GridSelection; GRID_SELECTION_COUNT] = [
     record(
         0,
         SQUARE_BASE_MULTIPLIER,
-        17,
-        10,
+        (17, 10),
         3,
         F_ORANGE_WYNAUT,
         F_ORANGE_WYNAUT,
@@ -241,8 +234,7 @@ const GRID_SELECTIONS: [GridSelection; GRID_SELECTION_COUNT] = [
     record(
         9,
         SQUARE_BASE_MULTIPLIER,
-        20,
-        10,
+        (20, 10),
         3,
         F_ORANGE_AZURILL,
         F_ORANGE_AZURILL,
@@ -252,8 +244,7 @@ const GRID_SELECTIONS: [GridSelection; GRID_SELECTION_COUNT] = [
     record(
         6,
         SQUARE_BASE_MULTIPLIER,
-        23,
-        10,
+        (23, 10),
         3,
         F_ORANGE_SKITTY,
         F_ORANGE_SKITTY,
@@ -263,8 +254,7 @@ const GRID_SELECTIONS: [GridSelection; GRID_SELECTION_COUNT] = [
     record(
         3,
         SQUARE_BASE_MULTIPLIER,
-        26,
-        10,
+        (26, 10),
         3,
         F_ORANGE_MAKUHITA,
         F_ORANGE_MAKUHITA,
@@ -274,8 +264,7 @@ const GRID_SELECTIONS: [GridSelection; GRID_SELECTION_COUNT] = [
     record(
         17,
         ROW_BASE_MULTIPLIER,
-        14,
-        13,
+        (14, 13),
         15,
         F_GREEN_ROW,
         F_GREEN_ROW | F_GREEN_WYNAUT | F_GREEN_AZURILL | F_GREEN_SKITTY | F_GREEN_MAKUHITA,
@@ -288,8 +277,7 @@ const GRID_SELECTIONS: [GridSelection; GRID_SELECTION_COUNT] = [
     record(
         4,
         SQUARE_BASE_MULTIPLIER,
-        17,
-        13,
+        (17, 13),
         6,
         F_GREEN_WYNAUT,
         F_GREEN_WYNAUT,
@@ -299,8 +287,7 @@ const GRID_SELECTIONS: [GridSelection; GRID_SELECTION_COUNT] = [
     record(
         1,
         SQUARE_BASE_MULTIPLIER,
-        20,
-        13,
+        (20, 13),
         6,
         F_GREEN_AZURILL,
         F_GREEN_AZURILL,
@@ -310,8 +297,7 @@ const GRID_SELECTIONS: [GridSelection; GRID_SELECTION_COUNT] = [
     record(
         10,
         SQUARE_BASE_MULTIPLIER,
-        23,
-        13,
+        (23, 13),
         6,
         F_GREEN_SKITTY,
         F_GREEN_SKITTY,
@@ -321,8 +307,7 @@ const GRID_SELECTIONS: [GridSelection; GRID_SELECTION_COUNT] = [
     record(
         7,
         SQUARE_BASE_MULTIPLIER,
-        26,
-        13,
+        (26, 13),
         6,
         F_GREEN_MAKUHITA,
         F_GREEN_MAKUHITA,
@@ -332,8 +317,7 @@ const GRID_SELECTIONS: [GridSelection; GRID_SELECTION_COUNT] = [
     record(
         18,
         ROW_BASE_MULTIPLIER,
-        14,
-        16,
+        (14, 16),
         18,
         F_PURPLE_ROW,
         F_PURPLE_ROW | F_PURPLE_WYNAUT | F_PURPLE_AZURILL | F_PURPLE_SKITTY | F_PURPLE_MAKUHITA,
@@ -346,8 +330,7 @@ const GRID_SELECTIONS: [GridSelection; GRID_SELECTION_COUNT] = [
     record(
         8,
         SQUARE_BASE_MULTIPLIER,
-        17,
-        16,
+        (17, 16),
         9,
         F_PURPLE_WYNAUT,
         F_PURPLE_WYNAUT,
@@ -357,8 +340,7 @@ const GRID_SELECTIONS: [GridSelection; GRID_SELECTION_COUNT] = [
     record(
         5,
         SQUARE_BASE_MULTIPLIER,
-        20,
-        16,
+        (20, 16),
         9,
         F_PURPLE_AZURILL,
         F_PURPLE_AZURILL,
@@ -368,8 +350,7 @@ const GRID_SELECTIONS: [GridSelection; GRID_SELECTION_COUNT] = [
     record(
         2,
         SQUARE_BASE_MULTIPLIER,
-        23,
-        16,
+        (23, 16),
         9,
         F_PURPLE_SKITTY,
         F_PURPLE_SKITTY,
@@ -379,8 +360,7 @@ const GRID_SELECTIONS: [GridSelection; GRID_SELECTION_COUNT] = [
     record(
         11,
         SQUARE_BASE_MULTIPLIER,
-        26,
-        16,
+        (26, 16),
         9,
         F_PURPLE_MAKUHITA,
         F_PURPLE_MAKUHITA,
@@ -552,11 +532,11 @@ mod tests {
             assert_eq!(rows[row].in_selection_flags, mask, "row {row}");
         }
         // A column covers itself and the same column of each color row.
-        for column in 1_usize..=4 {
+        for (column, record) in rows.iter().enumerate().take(5).skip(1) {
             let mask = [0_usize, 5, 10, 15]
                 .iter()
                 .fold(0_u32, |mask, row| mask | 1 << (row + column));
-            assert_eq!(rows[column].in_selection_flags, mask, "column {column}");
+            assert_eq!(record.in_selection_flags, mask, "column {column}");
         }
         // Every square is in exactly one row and one column.
         for square in (6_usize..=9).chain(11..=14).chain(16..=19) {
@@ -572,8 +552,8 @@ mod tests {
     fn flash_masks_are_pinned() {
         let rows = grid_selections();
         // A column lights the three icon bits and no wheel-slot bit.
-        for column in 1..=4 {
-            assert_eq!(rows[column].flash_flags, 0xE000);
+        for record in &rows[1..=4] {
+            assert_eq!(record.flash_flags, 0xE000);
         }
         // A square lights the icon bit and its own wheel slot.
         for square in (6..=9).chain(11..=14).chain(16..=19) {
