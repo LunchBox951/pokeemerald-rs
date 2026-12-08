@@ -9,7 +9,11 @@ use pack_format::PackEntry;
 use rendering::{Bgr555, Rgb888};
 
 use super::{IntroScene, IntroStatus, TraversalRun, NUM_PAGES};
-use crate::new_game::NewGameOptions;
+use crate::new_game::{NewGameOptions, DEFAULT_PLAYER_NAME};
+use crate::pack_test_support::{
+    intro_speech_entry, intro_speech_entry_from, intro_speech_table_bytes,
+    invented_intro_speech_streams,
+};
 use crate::textbox::{FrameAssets, WindowOp, STANDARD_BOX_SCREEN_ORIGIN, STANDARD_PRINTER_ORIGIN};
 
 const NO_INPUT: PrinterInput = PrinterInput::none();
@@ -130,6 +134,13 @@ fn synthetic_sources(pixels: &[u8]) -> OwnedGlyphSources {
     .unwrap()
 }
 
+/// The invented messages, adapted as the scene adapts a real pack's.
+pub(super) fn invented_pages() -> [Vec<Token>; NUM_PAGES] {
+    let bytes = intro_speech_table_bytes(&invented_intro_speech_streams());
+    let table = assets::pack::IntroSpeechTable::decode(&bytes).unwrap();
+    super::speech::pages(&table, DEFAULT_PLAYER_NAME).unwrap()
+}
+
 fn synthetic_scene(pixels: &[u8], speed: TextSpeed) -> IntroScene {
     IntroScene::new(
         synthetic_sources(pixels),
@@ -138,6 +149,7 @@ fn synthetic_scene(pixels: &[u8], speed: TextSpeed) -> IntroScene {
         crate::textbox::test_blank_down_arrow(),
         speed,
         NewGameOptions::DEFAULT,
+        invented_pages(),
     )
 }
 
@@ -159,7 +171,7 @@ fn a_glyph_reveals_on_the_first_tick_at_instant_speed() {
     assert_eq!(
         scene.revealed_glyph_count(),
         1,
-        "'H' of \"Hi! Sorry...\" reveals frame 0"
+        "the first glyph of page 0 reveals on frame 0"
     );
 }
 
@@ -472,6 +484,7 @@ fn compose_draws_the_dialogue_box_border_even_before_any_glyph_reveals() {
         crate::textbox::test_blank_down_arrow(),
         TextSpeed::Mid,
         NewGameOptions::DEFAULT,
+        invented_pages(),
     );
 
     let fb = scene.compose();
@@ -513,6 +526,7 @@ fn a_keypad_icon_draws_at_the_printers_placement_and_the_next_glyph_follows_it()
         crate::textbox::test_blank_down_arrow(),
         TextSpeed::Instant,
         NewGameOptions::DEFAULT,
+        invented_pages(),
     );
     scene.printer.restart(vec![
         Token::KeypadIcon(ICON_A_ID),
@@ -562,6 +576,7 @@ fn clear_paints_the_erased_span_with_the_windows_background() {
         crate::textbox::test_blank_down_arrow(),
         TextSpeed::Instant,
         NewGameOptions::DEFAULT,
+        invented_pages(),
     );
     // `0x0D`/`0x11` are `EXT_CTRL_CODE_SHIFT_RIGHT`/`EXT_CTRL_CODE_CLEAR`
     // (`pokeemerald/src/text.c:1063-1072`), one argument byte each per
@@ -626,6 +641,7 @@ fn clear_to_paints_only_up_to_its_target_column() {
         crate::textbox::test_blank_down_arrow(),
         TextSpeed::Instant,
         NewGameOptions::DEFAULT,
+        invented_pages(),
     );
     scene.printer.restart(vec![
         Token::Char('A'),
@@ -683,6 +699,7 @@ fn min_letter_spacing_erases_the_post_glyph_gap_after_the_glyph_draws() {
         crate::textbox::test_blank_down_arrow(),
         TextSpeed::Instant,
         NewGameOptions::DEFAULT,
+        invented_pages(),
     );
     scene.printer.restart(vec![
         Token::ExtCtrl {
@@ -749,6 +766,7 @@ fn min_letter_spacing_gap_clear_erases_an_earlier_glyph_inside_the_gap() {
         crate::textbox::test_blank_down_arrow(),
         TextSpeed::Instant,
         NewGameOptions::DEFAULT,
+        invented_pages(),
     );
     scene.printer.restart(vec![
         Token::ExtCtrl {
@@ -933,7 +951,7 @@ fn first_glyph_pixel(scene: &IntroScene) -> Option<Rgb888> {
 fn a_pack_missing_message_box_fails_to_build_a_scene() {
     let temp_pack = TempPackGuard::create(
         temp_pack_path("no-message-box"),
-        vec![font_entry(TRANSPARENT_PALETTE_INDEX)],
+        vec![font_entry(TRANSPARENT_PALETTE_INDEX), intro_speech_entry()],
     );
     let pack = assets::pack::AssetPack::load(temp_pack.path()).unwrap();
 
@@ -941,6 +959,83 @@ fn a_pack_missing_message_box_fails_to_build_a_scene() {
     assert!(
         matches!(err, super::IntroSceneError::Pack(_)),
         "a pack with no message_box entry at all must fail with a Pack error, got {err:?}"
+    );
+}
+
+/// A pack that renders but whose speech entry is `speech`, or absent for
+/// `None`, refused at scene construction.
+fn scene_error_for_speech(name: &str, speech: Option<Vec<u8>>) -> super::IntroSceneError {
+    let mut entries = message_box_entries();
+    entries.push(font_entry(TRANSPARENT_PALETTE_INDEX));
+    entries.extend(speech.map(|bytes| {
+        pack_format::raw_entry(crate::pack_test_support::INTRO_SPEECH_PACK_ID.into(), bytes)
+    }));
+    let temp_pack = TempPackGuard::create(temp_pack_path(name), entries);
+    let pack = assets::pack::AssetPack::load(temp_pack.path()).unwrap();
+    IntroScene::from_pack(&pack).expect_err("a missing or malformed speech must refuse the scene")
+}
+
+#[test]
+fn a_pack_without_the_speech_entry_is_refused_and_builds_no_scene() {
+    let err = scene_error_for_speech("no-speech", None);
+    assert_eq!(
+        err,
+        super::IntroSceneError::Pack(assets::pack::PackError::UnknownAsset(
+            crate::pack_test_support::INTRO_SPEECH_PACK_ID.into()
+        )),
+    );
+}
+
+#[test]
+fn a_malformed_speech_entry_is_refused_and_builds_no_scene() {
+    let good = intro_speech_table_bytes(&invented_intro_speech_streams());
+    let mut bad_magic = good.clone();
+    bad_magic[0] ^= 0xFF;
+    let truncated = good[..good.len() - 3].to_vec();
+    for (name, bytes, expected) in [
+        (
+            "bad-magic-speech",
+            bad_magic,
+            assets::pack::IntroSpeechError::BadMagic,
+        ),
+        (
+            "truncated-speech",
+            truncated,
+            assets::pack::IntroSpeechError::Truncated,
+        ),
+    ] {
+        let err = scene_error_for_speech(name, Some(bytes));
+        assert!(
+            matches!(
+                &err,
+                super::IntroSceneError::Pack(assets::pack::PackError::IntroSpeechDecode {
+                    source, ..
+                }) if *source == expected
+            ),
+            "{name}: {err:?}"
+        );
+    }
+}
+
+#[test]
+fn a_speech_the_text_decoder_rejects_is_refused_and_builds_no_scene() {
+    // `0x60` is no Gen-3 glyph, yet the table schema accepts any non-control
+    // byte before the terminator.
+    let mut streams = invented_intro_speech_streams();
+    streams[0] = vec![0x60, 0xFF];
+    let err = scene_error_for_speech(
+        "undecodable-speech",
+        Some(intro_speech_table_bytes(&streams)),
+    );
+    assert!(
+        matches!(
+            err,
+            super::IntroSceneError::Speech(assets::pack::IntroSpeechError::MalformedString {
+                position: 0,
+                ..
+            })
+        ),
+        "{err:?}"
     );
 }
 
@@ -959,6 +1054,7 @@ fn from_pack_with_options_repairs_an_out_of_range_text_speed() {
     const WINDOW_FRAME: u8 = 7;
 
     let mut entries = message_box_entries();
+    entries.push(intro_speech_entry());
     entries.push(font_entry(TRANSPARENT_PALETTE_INDEX));
     let temp_pack = TempPackGuard::create(temp_pack_path("out-of-range-speed"), entries);
     let pack = assets::pack::AssetPack::load(temp_pack.path()).unwrap();
@@ -1000,9 +1096,18 @@ fn normalized_text_speed_only_repairs_values_above_fast() {
     }
 }
 
+/// The invented streams with page 0 replaced, for a pack regenerated under a
+/// live scene.
+fn regenerated_speech_streams() -> [Vec<u8>; NUM_PAGES] {
+    let mut streams = invented_intro_speech_streams();
+    streams[0] = engine::text::encode_str("Regenerated zero").unwrap();
+    streams
+}
+
 #[test]
 fn a_second_load_after_the_pack_is_regenerated_sees_the_new_bytes() {
     let mut entries = message_box_entries();
+    entries.push(intro_speech_entry());
     entries.push(font_entry(DARK_GREY_GLYPH_PALETTE_INDEX));
     let mut temp_pack = TempPackGuard::create(temp_pack_path("regenerated"), entries);
 
@@ -1014,8 +1119,10 @@ fn a_second_load_after_the_pack_is_regenerated_sees_the_new_bytes() {
         Some(PACKED_FOREGROUND_COLOR),
         "the first load must render the pack that was on disk then"
     );
+    assert_eq!(first.pages, invented_pages());
 
     let mut entries = message_box_entries();
+    entries.push(intro_speech_entry_from(&regenerated_speech_streams()));
     entries.push(font_entry(SHADOW_GLYPH_PALETTE_INDEX));
     temp_pack.regenerate(entries);
 
@@ -1027,12 +1134,15 @@ fn a_second_load_after_the_pack_is_regenerated_sees_the_new_bytes() {
         Some(PACKED_SHADOW_COLOR),
         "a load after the pack changed must render the new bytes, not a cached first-load pack"
     );
+    assert_ne!(second.pages[0], first.pages[0]);
+    assert_eq!(second.pages[1..], first.pages[1..]);
 
     assert_eq!(
         first_glyph_pixel(&first),
         Some(PACKED_FOREGROUND_COLOR),
         "an already-built scene must keep rendering its own owned bytes"
     );
+    assert_eq!(first.pages, invented_pages());
 }
 
 #[test]
@@ -1065,11 +1175,16 @@ fn a_temp_pack_is_gone_after_a_filesystem_backed_test_body_unwinds() {
 }
 
 /// The live tests' bare scratch names; each is also planted against below.
-const LIVE_SCRATCH_NAMES: [&str; 4] = [
+const LIVE_SCRATCH_NAMES: [&str; 9] = [
     "no-message-box",
     "out-of-range-speed",
     "regenerated",
     "unwind-cleanup",
+    "no-speech",
+    "bad-magic-speech",
+    "truncated-speech",
+    "undecodable-speech",
+    "pack-pages",
 ];
 
 /// The probe-only path the planted-entry regression plants against for a live
@@ -1152,9 +1267,8 @@ fn without_a_default_pack_repeated_loads_keep_reporting_missing() {
     assert!(second.is_pack_missing());
 }
 
-fn derive_traversal_runs() -> Vec<TraversalRun> {
+fn derive_traversal_runs(pages: &[Vec<Token>; NUM_PAGES]) -> Vec<TraversalRun> {
     let pixels = transparent_glyph_sheet_pixels();
-    let pages = super::speech::pages();
     let mut printer = Printer::with_sources(
         pages[0].clone(),
         synthetic_sources(&pixels),
@@ -1210,9 +1324,51 @@ fn derive_traversal_runs() -> Vec<TraversalRun> {
     panic!("the speech never terminated: {} runs so far", runs.len());
 }
 
+/// [`super::TRAVERSAL_RUNS`] is the printer timing of the real speech, so only
+/// a pack that holds it can check the table.
 #[test]
-fn traversal_runs_match_the_pinned_table() {
-    assert_eq!(derive_traversal_runs(), super::TRAVERSAL_RUNS);
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn real_pack_speech_derives_the_pinned_traversal_table() {
+    let pack = AssetPack::load_repo().expect("run `cargo xtask extract` first");
+    let pages = super::speech::pages(&pack.intro_speeches().unwrap(), DEFAULT_PLAYER_NAME)
+        .expect("the extracted speech decodes");
+    assert_eq!(derive_traversal_runs(&pages), super::TRAVERSAL_RUNS);
+}
+
+fn run(frames: u32, confirm_after: bool) -> TraversalRun {
+    TraversalRun {
+        frames,
+        confirm_after,
+    }
+}
+
+#[test]
+fn the_traversal_derivation_follows_the_invented_pages_waits() {
+    assert_eq!(
+        derive_traversal_runs(&invented_pages()),
+        [
+            run(69, true),
+            run(52, true),
+            run(4, false),
+            run(82, true),
+            run(4, false),
+            run(60, true),
+            run(9, false),
+            run(36, true),
+            run(4, false),
+            run(49, true),
+            run(4, false),
+            run(49, true),
+            run(4, false),
+            run(49, true),
+            run(4, false),
+            run(41, true),
+            run(16, true),
+            run(4, false),
+            run(45, true),
+            run(4, false),
+        ]
+    );
 }
 
 #[test]
@@ -1368,24 +1524,24 @@ fn scene_has_down_arrow(scene: &IntroScene) -> bool {
         .any(|op| matches!(op, WindowOp::DownArrow(_)))
 }
 
-/// Upstream prints "What's your name?" (ends in `$`, `birch_speech.inc:38-40`)
-/// and then waits for A/B in `Task_NewGameBirchSpeech_WaitPressBeforeNameChoice`
+/// Upstream's name-prompt message ends in `$` (`birch_speech.inc:38-40`) and
+/// then waits for A/B in `Task_NewGameBirchSpeech_WaitPressBeforeNameChoice`
 /// (`main_menu.c:1588-1595`) with no down arrow. The synthetic `{P}` standing in
 /// for that wait must not draw one.
 #[test]
-fn whats_your_name_wait_draws_no_down_arrow() {
+fn the_name_prompt_wait_draws_no_down_arrow() {
     let pixels = dark_grey_glyph_sheet_pixels();
     let mut scene = synthetic_scene(&pixels, TextSpeed::Instant);
     scene.down_arrow = crate::textbox::test_down_arrow(2);
     scene.page_index = 4;
-    scene.printer.restart(super::speech::pages()[4].clone());
+    scene.printer.restart(invented_pages()[4].clone());
     for _ in 0..120 {
         assert_eq!(scene.tick(NO_INPUT), IntroStatus::Continue);
         assert_eq!(scene.page_index, 4);
     }
     assert!(
         !scene_has_down_arrow(&scene),
-        "a down arrow was drawn during the synthetic What's-your-name wait"
+        "a down arrow was drawn during the synthetic name-prompt wait"
     );
 }
 
@@ -1403,7 +1559,7 @@ fn only_pages_with_genuine_prompts_draw_the_down_arrow() {
         let mut scene = synthetic_scene(&pixels, TextSpeed::Instant);
         scene.down_arrow = crate::textbox::test_down_arrow(2);
         scene.page_index = page;
-        scene.printer.restart(super::speech::pages()[page].clone());
+        scene.printer.restart(invented_pages()[page].clone());
         let mut drew = false;
         for _ in 0..TICKS_PAST_FIRST_PROMPT {
             assert_eq!(scene.tick(NO_INPUT), IntroStatus::Continue);
@@ -1550,4 +1706,38 @@ fn an_auto_scroll_release_erases_the_cursor_rectangle_as_manual_mode_does() {
             assert_eq!(auto_fb.pixel(x, y), manual_fb.pixel(x, y), "({x}, {y})");
         }
     }
+}
+
+#[test]
+fn a_scene_loaded_from_a_pack_speaks_the_packs_pages_with_the_default_name() {
+    let mut entries = message_box_entries();
+    entries.push(intro_speech_entry());
+    entries.push(font_entry(TRANSPARENT_PALETTE_INDEX));
+    let temp_pack = TempPackGuard::create(temp_pack_path("pack-pages"), entries);
+    let scene = load_scene_from_pack(temp_pack.path()).unwrap();
+
+    let chars = |text: &str| text.chars().map(Token::Char).collect::<Vec<_>>();
+    let name = || chars(DEFAULT_PLAYER_NAME);
+    assert_eq!(
+        scene.pages[5],
+        [
+            chars("Pilot\u{2019}s "),
+            name(),
+            chars("?"),
+            vec![Token::PromptClear, Token::End]
+        ]
+        .concat()
+    );
+    assert_eq!(
+        scene.pages[6],
+        [
+            chars("Cobalt "),
+            name(),
+            vec![Token::PromptClear],
+            chars("six"),
+            vec![Token::PromptClear, Token::End]
+        ]
+        .concat()
+    );
+    assert_eq!(scene.pages, invented_pages());
 }

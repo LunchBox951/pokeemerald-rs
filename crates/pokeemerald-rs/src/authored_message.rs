@@ -165,7 +165,7 @@ mod tests {
     #[test]
     fn a_marker_missing_its_space_is_an_unknown_marker() {
         assert_eq!(
-            parse_message("This is a POKéMON.{PAUSE96}{P}"),
+            parse_message("A lantern.{PAUSE96}{P}"),
             Err(AuthoredMessageError::UnknownMarker {
                 body: "PAUSE96".to_string()
             })
@@ -175,7 +175,7 @@ mod tests {
     #[test]
     fn an_unrecognized_marker_is_rejected() {
         assert_eq!(
-            parse_message("So it's {PLAYER}?"),
+            parse_message("Lantern {PLAYER}?"),
             Err(AuthoredMessageError::UnknownMarker {
                 body: "PLAYER".to_string()
             })

@@ -7,6 +7,11 @@
 //! menu, and audio. Questions held on screen by those omitted transitions
 //! wait for A or B before the scene continues.
 //!
+//! # Speech
+//!
+//! The pages come from the asset pack's intro-speech table; a pack without a
+//! valid one refuses to build the scene rather than showing other text.
+//!
 //! # Advance
 //!
 //! A and B advance printer waits, and holding either button accelerates text.
@@ -18,14 +23,14 @@
 mod speech;
 
 use assets::fonts::{FontId, GlyphSources, OwnedFontGlyphSheet, OwnedGlyphSources};
-use assets::pack::{AssetPack, PackError};
+use assets::pack::{AssetPack, IntroSpeechError, PackError};
 use assets::KeypadIconSheet;
 use engine::text::render::{Printer, PrinterInput, TextColors, TextSpeed, TickEvent};
 use engine::text::window::MessageBoxLayout;
 use engine::text::Token;
 use rendering::{Framebuffer, Rgb888};
 
-use crate::new_game::{NewGameIdentity, NewGameOptions};
+use crate::new_game::{NewGameIdentity, NewGameOptions, DEFAULT_PLAYER_NAME};
 use crate::textbox::{self, DownArrowSheet, FrameAssets, PromptArrow, WindowOp};
 
 pub use speech::NUM_PAGES;
@@ -116,6 +121,8 @@ pub enum IntroSceneError {
     Pack(PackError),
     /// The font glyph sheet or keypad-icon sheet could not be decoded.
     Font(assets::AssetError),
+    /// A speech message in the pack's intro-speech table could not be decoded.
+    Speech(IntroSpeechError),
 }
 
 impl std::fmt::Display for IntroSceneError {
@@ -123,6 +130,7 @@ impl std::fmt::Display for IntroSceneError {
         match self {
             Self::Pack(err) => write!(f, "intro: {err}"),
             Self::Font(err) => write!(f, "intro: {err}"),
+            Self::Speech(err) => write!(f, "intro: speech {err}"),
         }
     }
 }
@@ -138,6 +146,12 @@ impl From<PackError> for IntroSceneError {
 impl From<assets::AssetError> for IntroSceneError {
     fn from(err: assets::AssetError) -> Self {
         Self::Font(err)
+    }
+}
+
+impl From<IntroSpeechError> for IntroSceneError {
+    fn from(err: IntroSpeechError) -> Self {
+        Self::Speech(err)
     }
 }
 
@@ -209,7 +223,8 @@ pub struct IntroScene {
 }
 
 impl IntroScene {
-    /// Creates an introduction from decoded rendering assets at `speed`,
+    /// Creates an introduction that speaks `pages` from decoded rendering
+    /// assets at `speed`,
     /// carrying `new_game_options` onward to the eventual new-game handoff
     /// (issue #1125) -- see [`NewGameOptions`]'s own doc comment. This
     /// module's own tests, which have no boot-recovered save to carry
@@ -222,8 +237,8 @@ impl IntroScene {
         down_arrow: DownArrowSheet,
         speed: TextSpeed,
         new_game_options: NewGameOptions,
+        pages: [Vec<Token>; NUM_PAGES],
     ) -> Self {
-        let pages = speech::pages();
         // The upstream speech printer enables held-A/B acceleration (src/main_menu.c:1339).
         let printer = Printer::with_sources(
             pages[0].clone(),
@@ -271,8 +286,11 @@ impl IntroScene {
     ///
     /// # Errors
     ///
-    /// Returns [`IntroSceneError::Pack`] if an asset is missing or malformed,
-    /// or [`IntroSceneError::Font`] if the font or keypad-icon sheet cannot be decoded.
+    /// Returns [`IntroSceneError::Pack`] if an asset, including the
+    /// intro-speech table, is missing or malformed, [`IntroSceneError::Speech`]
+    /// if a speech message cannot be decoded, or [`IntroSceneError::Font`] if
+    /// the font or keypad-icon sheet cannot be decoded. No text stands in for a
+    /// missing or malformed speech.
     pub fn from_pack(pack: &AssetPack) -> Result<Self, IntroSceneError> {
         Self::from_pack_with_options(pack, NewGameOptions::DEFAULT)
     }
@@ -309,12 +327,15 @@ impl IntroScene {
         let frame = FrameAssets::from_handle(pack.message_box()?);
         let icons = KeypadIconSheet::new(pack.keypad_icons()?)?;
         let down_arrow = DownArrowSheet::new(&pack.text_printer_down_arrow()?);
+        let pages = speech::pages(&pack.intro_speeches()?, DEFAULT_PLAYER_NAME)?;
         let speed = TextSpeed::from_raw_option(options.text_speed);
         let options = NewGameOptions {
             text_speed: normalized_text_speed(options.text_speed),
             ..options
         };
-        Ok(Self::new(sources, frame, icons, down_arrow, speed, options))
+        Ok(Self::new(
+            sources, frame, icons, down_arrow, speed, options, pages,
+        ))
     }
 
     /// The boot-recovered options this intro will hand to
@@ -364,7 +385,7 @@ impl IntroScene {
         }
         // The speech's genuine `\p` and `\l` prompts wait on the same arrow a
         // field message does (`PromptArrow::follow`); a page whose `{P}` only
-        // stands in for a wait upstream draws none (`speech::pages`' table).
+        // stands in for a wait upstream draws none (`speech::PAGE_DRAWS_DOWN_ARROW`).
         if speech::page_draws_down_arrow(self.page_index) {
             self.prompt_arrow.follow(
                 &self.printer,
@@ -468,8 +489,8 @@ impl IntroScene {
 ///
 /// # Errors
 ///
-/// Returns an error if the pack cannot be loaded or its rendering assets
-/// cannot be decoded.
+/// Returns an error if the pack cannot be loaded, or its rendering assets or
+/// speech cannot be decoded.
 pub fn load_default() -> Result<IntroScene, IntroSceneError> {
     load(
         &crate::pack_source::PackSource::Runtime,
@@ -484,8 +505,8 @@ pub fn load_default() -> Result<IntroScene, IntroSceneError> {
 ///
 /// # Errors
 ///
-/// Returns an error if the pack cannot be loaded or its rendering assets
-/// cannot be decoded.
+/// Returns an error if the pack cannot be loaded, or its rendering assets or
+/// speech cannot be decoded.
 pub(crate) fn load(
     source: &crate::pack_source::PackSource,
     options: NewGameOptions,
@@ -529,6 +550,7 @@ pub(crate) fn synthetic_finished_scene() -> IntroScene {
         textbox::test_blank_down_arrow(),
         TextSpeed::Instant,
         NewGameOptions::DEFAULT,
+        tests::invented_pages(),
     );
     let confirm_a = PrinterInput {
         a_pressed: true,
