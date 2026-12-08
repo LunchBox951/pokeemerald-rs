@@ -121,6 +121,9 @@ pub(super) fn requests(
     if let Some(requests) = direct_poison_results(narrator, event) {
         return Ok(requests);
     }
+    if let Some(requests) = wasnt_affected(narrator, event) {
+        return Ok(requests);
+    }
     if let Some(requests) = psych_up_results(narrator, event) {
         return Ok(requests);
     }
@@ -268,6 +271,18 @@ fn drained(base: NarrationContext, by_player: bool, move_id: MoveId) -> Narratio
     table(template, base.user_vs_target(Side::user(by_player)))
 }
 
+/// `BattleScript_WasntAffected` (`data/battle_scripts_1.s:307-311`) names the
+/// defender, unlike the typing immunity's `ITDOESNTAFFECT` line.
+fn wasnt_affected(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
+    let BattleEvent::WasntAffected { by_player, .. } = *event else {
+        return None;
+    };
+    Some(vec![table(
+        id::PKMNWASNTAFFECTED,
+        narrator.context().user_vs_target(Side::user(by_player)),
+    )])
+}
+
 /// Announcements and failures printed in the user's own name.
 fn announcements(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
     let base = narrator.context();
@@ -307,10 +322,6 @@ fn announcements(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narrati
         ),
         BattleEvent::NoEffect { by_player, .. } => table(
             id::ITDOESNTAFFECT,
-            base.user_vs_target(Side::user(by_player)),
-        ),
-        BattleEvent::WasntAffected { by_player, .. } => table(
-            id::PKMNWASNTAFFECTED,
             base.user_vs_target(Side::user(by_player)),
         ),
         BattleEvent::Recoil { by_player, .. } => table(
