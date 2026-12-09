@@ -25,6 +25,9 @@ READINESS_RECORDER = (
 ).read_text()
 
 
+MERGE_ATTEMPT_SCHEDULE = "17 2,5,8,11,14,17,20,23 * * *"
+
+
 def _extract_bash_function(source: str, name: str) -> str:
     """Pull one top-level ``name() { ... }`` bash function out of workflow text."""
 
@@ -76,9 +79,17 @@ class ChannelLadderTest(unittest.TestCase):
             "open-main",
         )
         self.assertEqual(
-            channel_ladder.operation_for_schedule("17 2 * * *"),
+            channel_ladder.operation_for_schedule(MERGE_ATTEMPT_SCHEDULE),
             "merge-unstable",
         )
+
+    def test_merge_attempts_repeat_every_three_hours_through_the_day(self):
+        hours = MERGE_ATTEMPT_SCHEDULE.split()[1].split(",")
+        self.assertEqual(hours, [str(hour) for hour in range(2, 24, 3)])
+
+    def test_retired_single_merge_attempt_fails_closed(self):
+        with self.assertRaisesRegex(ValueError, "unknown promotion schedule"):
+            channel_ladder.operation_for_schedule("17 2 * * *")
 
     def test_unknown_schedule_fails_closed(self):
         with self.assertRaisesRegex(ValueError, "unknown promotion schedule"):
@@ -167,9 +178,19 @@ class VersionValidationModeTest(unittest.TestCase):
 
 class PromotionWorkflowContractTest(unittest.TestCase):
     def test_schedule_is_timezone_aware_and_runs_every_scheduled_operation(self):
-        self.assertEqual(PROMOTE_WORKFLOW.count("timezone: America/Toronto"), 4)
-        for schedule in channel_ladder.SCHEDULED_OPERATION:
-            self.assertIn(f'cron: "{schedule}"', PROMOTE_WORKFLOW)
+        entries = re.findall(
+            r'^    - cron: "([^"]+)"\n      timezone: (\S+)$',
+            PROMOTE_WORKFLOW,
+            flags=re.MULTILINE,
+        )
+        # Every cron line pairs with a timezone, and the cron list equals the
+        # ladder mapping exactly: no unmapped cron and no unscheduled mapping.
+        self.assertEqual(PROMOTE_WORKFLOW.count("    - cron:"), len(entries))
+        self.assertEqual(
+            sorted(cron for cron, _ in entries),
+            sorted(channel_ladder.SCHEDULED_OPERATION),
+        )
+        self.assertEqual({zone for _, zone in entries}, {"America/Toronto"})
 
     def test_dedicated_app_has_only_required_explicit_permissions(self):
         for permission in (

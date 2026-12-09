@@ -2,7 +2,8 @@
 #
 # PRs always follow the exact ladder `dev -> unstable -> stable -> main`.
 # Opening is mechanical; only unstable may merge automatically, and only at
-# its scheduled merge window. Stable and main have no automated merge path.
+# its scheduled merge attempts (every third hour from 02:17 America/Toronto).
+# Stable and main have no automated merge path.
 name: promote
 
 on:
@@ -13,7 +14,7 @@ on:
       timezone: America/Toronto
     - cron: "17 1 * * *"
       timezone: America/Toronto
-    - cron: "17 2 * * *"
+    - cron: "17 2,5,8,11,14,17,20,23 * * *"
       timezone: America/Toronto
   workflow_dispatch:
     inputs:
@@ -267,7 +268,7 @@ jobs:
 
             # The REST merge endpoint either merges this exact SHA now or
             # rejects it; unlike a queued/native auto-merge request, it cannot
-            # remain armed and merge later outside the 02:17 window.
+            # remain armed and merge later outside a scheduled attempt.
             gh api \
               --method PUT \
               "repos/${REPOSITORY}/pulls/${pr_number}/merge" \

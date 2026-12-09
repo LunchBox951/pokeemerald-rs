@@ -21,7 +21,7 @@ SCHEDULED_OPERATION = {
     "17 0 * * *": "open-unstable",
     "47 0 * * *": "open-stable",
     "17 1 * * *": "open-main",
-    "17 2 * * *": "merge-unstable",
+    "17 2,5,8,11,14,17,20,23 * * *": "merge-unstable",
 }
 
 

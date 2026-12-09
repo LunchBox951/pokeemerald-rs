@@ -17,7 +17,7 @@ The scheduled promotion App opens or reconciles one exact next-rung pull request
 
 ## Nightly readiness
 
-The nightly uses the existing CI and CodeQL gates. At 02:17 America/Toronto each night, the promotion App attempts the current `dev` candidate. Pending or failed gates leave the previous nightly in place; no earlier commit is substituted. GitHub may delay scheduled runs.
+The nightly uses the existing CI and CodeQL gates. Each day the promotion App opens the candidate pull request, then attempts to merge the current `dev` candidate at 02:17, 05:17, 08:17, 11:17, 14:17, 17:17, 20:17, and 23:17 America/Toronto. Any attempt that meets pending or failed gates leaves the pull request open for the next one, and the previous nightly stays in place; no earlier commit is substituted. GitHub may delay or drop scheduled runs (observed delays run from four to twenty hours), so the repeated attempts give a settled `dev` head several chances to merge in a day; they do not guarantee a nightly every day.
 
 Players download the Linux or Windows archive and run its binary to import their own supported Emerald ROM, then launch the game. The ROM, its path, and its contents never enter the repository, Actions, artifacts, logs, or releases. Only the repository owner's GitHub account, including automation running under it, may record local evidence as a `release-readiness` status; the recorder refuses any other identity. The status is not a promotion gate. The official-ROM verification is a clean release-build import of that ROM into a fresh pack, built from a clean checkout of the live `dev` SHA (`git status --porcelain` empty, `git rev-parse HEAD` equal to `<dev-sha>`):
 
