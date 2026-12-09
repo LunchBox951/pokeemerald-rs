@@ -39,6 +39,7 @@
 //! offers with their mail messages (see [`ingame_trades`]), and the Lilycove
 //! Lady quiz, favor, and contest data (see [`lilycove_lady`]), the Frontier
 //! Brain appearance thresholds (see [`frontier_brain_thresholds`]), the
+//! Frontier Maniac streak thresholds (see [`frontier_maniac`]), the
 //! Battle Frontier banned-species list (see [`frontier_banned_species`]), the
 //! Battle Pyramid wild Pokémon rosters (see [`battle_pyramid_wild_mons`]), the Petalburg Gym
 //! sliding-door frame metatiles and delays (see [`petalburg_gym_door_frames`]),
@@ -102,6 +103,7 @@ pub mod frontier_brain_ids;
 pub mod frontier_brain_thresholds;
 pub mod frontier_exchange_corner;
 pub mod frontier_held_items;
+pub mod frontier_maniac;
 pub mod frontier_tutor_moves;
 pub mod hidden_item_flags;
 pub mod hold_effect_types;
@@ -216,6 +218,10 @@ pub use frontier_brain_thresholds::{
 };
 pub use frontier_held_items::{
     frontier_held_item, FrontierHeldItemError, FrontierItemIndex, FRONTIER_HELD_ITEM_COUNT,
+};
+pub use frontier_maniac::{
+    frontier_maniac_thresholds, FrontierManiacThresholds, FrontierManiacThresholdsError,
+    FRONTIER_MANIAC_FACILITY_COUNT,
 };
 pub use hold_effect_types::{boosted_type, HOLD_EFFECT_TYPES, HOLD_EFFECT_TYPE_COUNT};
 pub use ingame_trades::{
