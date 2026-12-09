@@ -290,3 +290,49 @@ fn the_opponents_health_at_a_send_out_undoes_the_effects_after_it() {
     assert_eq!(opponent_health_at(&enemy, &later), 50 + 12 - 3);
     assert_eq!(opponent_health_at(&enemy, &[]), 50);
 }
+
+/// Pain Split reports each battler's own HP change, so the opponent's records
+/// count whichever side used the move, and the player's records count for
+/// nothing. Before `opponent_hp_change` knew the event, every record read as
+/// zero and the reconstructed health stayed at the final 50.
+#[test]
+fn a_pain_split_on_the_opponent_is_undone_in_both_directions() {
+    use super::opponent_health_at;
+    use battle::{BattlePokemon, Dex, Ivs};
+
+    let mut enemy = BattlePokemon::new(
+        &Dex::new(),
+        assets::SpeciesId(277),
+        50,
+        Ivs::default(),
+        0,
+        vec![MoveId::POUND],
+    )
+    .unwrap();
+    enemy.apply_damage(enemy.stats().max_hp - 50);
+    let record =
+        |by_player, battler_is_player, hp_before, hp_after| BattleEvent::PainSplitHpChanged {
+            by_player,
+            move_id: MoveId::PAIN_SPLIT,
+            battler_is_player,
+            hp_before,
+            hp_after,
+        };
+    // (opponent before, opponent after, player before, player after)
+    for (enemy_before, player_before) in [(30, 80), (65, 20)] {
+        for by_player in [true, false] {
+            let enemy_record = record(by_player, false, enemy_before, 50);
+            let player_record = record(by_player, true, player_before, 50);
+            let events = if by_player {
+                [player_record, enemy_record]
+            } else {
+                [enemy_record, player_record]
+            };
+            assert_eq!(
+                opponent_health_at(&enemy, &events),
+                enemy_before,
+                "player={by_player}"
+            );
+        }
+    }
+}
