@@ -29,7 +29,8 @@
 //! tables (see [`battle_pike_rooms`]), the Battle Pyramid floor-item and Pickup
 //! distributions (see [`battle_pyramid_items`]), the Trainer Hill prize
 //! lists (see [`trainer_hill_prizes`]), the slot-machine reel strips and
-//! starting positions (see [`slot_machine_reels`]), the Reel Time number
+//! starting positions (see [`slot_machine_reels`]), the slot-machine match
+//! payouts (see [`slot_machine_payouts`]), the Reel Time number
 //! strip (see [`slot_machine_reel_time`]), the region-map section
 //! grid (see [`region_map_layout`]), the Battle Palace per-nature
 //! move-group, target and flavor tables (see [`battle_palace`]), the Easy Chat
@@ -38,14 +39,16 @@
 //! offers with their mail messages (see [`ingame_trades`]), and the Lilycove
 //! Lady quiz, favor, and contest data (see [`lilycove_lady`]), the Frontier
 //! Brain appearance thresholds (see [`frontier_brain_thresholds`]), the
+//! Frontier Maniac streak thresholds (see [`frontier_maniac`]), the
 //! Battle Frontier banned-species list (see [`frontier_banned_species`]), the
 //! Battle Pyramid wild Pokémon rosters (see [`battle_pyramid_wild_mons`]), the Petalburg Gym
 //! sliding-door frame metatiles and delays (see [`petalburg_gym_door_frames`]),
 //! the type-boosting hold-effect table (see [`hold_effect_types`]), the
 //! Pokémon Lottery prize items (see [`lottery_prizes`]), the roaming
 //! Pokémon location sets (see [`roamer_locations`]),
-//! and the Roulette wheel-slot grid squares and hit flags (see
-//! [`roulette_slots`]); more data follows as the crate fills out.
+//! the Roulette wheel-slot grid squares and hit flags (see
+//! [`roulette_slots`]), and the Battle Dome per-round match numbers by
+//! tournament position (see [`battle_dome_matches`]); more data follows as the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
 //! audio-extraction backends emit into (S-4) live in [`audio`].
@@ -72,6 +75,7 @@ pub mod audio;
 pub mod bard_events;
 pub mod battle_anim;
 pub mod battle_arena_prizes;
+pub mod battle_dome_matches;
 pub mod battle_factory_styles;
 pub mod battle_moves;
 pub mod battle_palace;
@@ -99,6 +103,7 @@ pub mod frontier_brain_ids;
 pub mod frontier_brain_thresholds;
 pub mod frontier_exchange_corner;
 pub mod frontier_held_items;
+pub mod frontier_maniac;
 pub mod frontier_tutor_moves;
 pub mod hidden_item_flags;
 pub mod hold_effect_types;
@@ -126,6 +131,7 @@ pub mod ribbon_descriptions;
 pub mod roamer_locations;
 pub mod roulette_slots;
 pub mod script_refs;
+pub mod slot_machine_payouts;
 pub mod slot_machine_reel_time;
 pub mod slot_machine_reels;
 pub mod species;
@@ -151,6 +157,10 @@ pub use audio::{
     Square2Voice, VoiceEntry, VoiceGroup, VoiceGroupId, MAX_TRACKS, VOICE_SLOT_COUNT,
 };
 pub use bard_events::{BardEventsError, BardSlot, BardSoundTemplate, EventsBardTemplates};
+pub use battle_dome_matches::{
+    match_number, match_number_at, match_numbers, DomeMatchError, DomeRound, TournamentPosition,
+    DOME_ROUND_COUNT, TOURNAMENT_POSITION_COUNT,
+};
 pub use battle_factory_styles::{FactoryStyle, FACTORY_LISTED_STYLE_COUNT};
 pub use battle_moves::{
     MoveData, MoveEffect, MoveFlags, MoveId, MoveTable, MoveTarget, MoveType, MOVES_COUNT,
@@ -209,6 +219,10 @@ pub use frontier_brain_thresholds::{
 pub use frontier_held_items::{
     frontier_held_item, FrontierHeldItemError, FrontierItemIndex, FRONTIER_HELD_ITEM_COUNT,
 };
+pub use frontier_maniac::{
+    frontier_maniac_thresholds, FrontierManiacThresholds, FrontierManiacThresholdsError,
+    FRONTIER_MANIAC_FACILITY_COUNT,
+};
 pub use hold_effect_types::{boosted_type, HOLD_EFFECT_TYPES, HOLD_EFFECT_TYPE_COUNT};
 pub use ingame_trades::{
     InGameTrade, InGameTradeError, InGameTradeId, InGameTradeMail, InGameTradeTable, TradeOtGender,
@@ -251,6 +265,7 @@ pub use roamer_locations::{
     ROAMER_CANDIDATES_PER_SET, ROAMER_LOCATION_SET_COUNT,
 };
 pub use script_refs::{MapScriptTableRef, ScriptRef};
+pub use slot_machine_payouts::{slot_match_payout, SlotMatch, SlotMatchError, SLOT_MATCH_COUNT};
 
 // `items::ItemId` is the full item-table identifier; it is intentionally *not*
 // re-exported at the crate root to avoid clashing with `species::ItemId` (the

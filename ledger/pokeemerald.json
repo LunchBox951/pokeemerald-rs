@@ -6208,7 +6208,7 @@
           "status": "pending"
         },
         "PlayersHouse_1F_Text_IsntItNiceInHere": {
-          "reason": "data/maps/LittlerootTown_BrendansHouse_1F/scripts.inc:286-288, label PlayersHouse_1F_Text_IsntItNiceInHere: the checkout extractor (crates/xtask/src/extract/mom_fresh_save_message.rs) maps the .string directives through the checkout charmap into `mom-fresh-save-message/table`, and AssetPack::mom_fresh_save_message validates the exact label and the full EOS-terminated token stream, keeping the player placeholder as a token. This artifact covers that one message only: the ROM importer, runtime consumption, Mom's other story branches and the rest of the map scripts are not covered and stay in the scripts remainder.",
+          "reason": "data/maps/LittlerootTown_BrendansHouse_1F/scripts.inc:286-288, label PlayersHouse_1F_Text_IsntItNiceInHere: the checkout extractor (crates/xtask/src/extract/mom_fresh_save_message.rs) maps the .string directives through the checkout charmap into `mom-fresh-save-message/table`, and the ROM importer (crates/rom-import/src/domains/mom_fresh_save_message.rs) reads the same record from the generated profile roots: the message and Mom's script PlayersHouse_1F_EventScript_Mom (data/scripts/players_house.inc:299-310), whose command chain it verifies byte for byte (jump destinations aside) and whose msgbox (asm/macros/event.inc:1936-1939) it requires to point at the message, since PlayersHouse_1F_EventScript_EnterHouseMovingIn opens with the same msgbox. AssetPack::mom_fresh_save_message validates the exact label and the full EOS-terminated token stream, keeping the player placeholder as a token. This artifact covers that one message only: runtime consumption, Mom's other story branches and the rest of the map scripts are not covered and stay in the scripts remainder.",
           "rust_target": "crates/assets/src/pack/mom_fresh_save_message.rs",
           "spec": "S-4",
           "status": "ported"
@@ -21871,6 +21871,12 @@
     },
     "include/constants/battle_frontier.h": {
       "artifacts": {
+        "MAX_BATTLE_FRONTIER_POINTS": {
+          "reason": "battle_frontier.h:48: the Battle Point cap 9999 as the private MAX_BATTLE_POINTS constant of engine::field_specials::give_frontier_battle_points, pinned by the cap tests in field_specials::frontier_battle_points::tests. MAX_STREAK (:49) and the other constants of the header are not modelled by this entry. The parent file row stays pending.",
+          "rust_target": "crates/engine/src/field_specials/frontier_battle_points.rs",
+          "spec": "S-5",
+          "status": "ported"
+        },
         "NUM_FRONTIER_FACILITIES": {
           "reason": "include/constants/battle_frontier.h:16 NUM_FRONTIER_FACILITIES (7), modelled as FRONTIER_FACILITY_COUNT, the length of the threshold table and the bound frontier_brain_thresholds refuses a facility id at. The FRONTIER_FACILITY_* ids (:9-15, Tower 0 through Pyramid 6) are the table's row order, read by the ignored test from the header but not modelled as named constants. The rest of the header (lvl modes, battle modes, tent and other facility ids) is NOT modelled.",
           "rust_target": "crates/assets/src/frontier_brain_thresholds.rs",
@@ -22271,6 +22277,14 @@
       "status": "pending"
     },
     "include/constants/species.h": {
+      "artifacts": {
+        "SPECIES_NONE_and_SPECIES_EGG": {
+          "reason": "include/constants/species.h:4,418: SPECIES_NONE (0) and SPECIES_EGG (412) as the private u16 consts of engine::field_specials::lead_mon_index, pinned by field_specials::lead_mon_index::tests::species_constants_match_the_header. The rest of the species table is not modelled here. The parent file row stays pending.",
+          "rust_target": "crates/engine/src/field_specials/lead_mon_index.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        }
+      },
       "category": "code.constants",
       "kind": "file",
       "status": "pending"
@@ -29817,6 +29831,14 @@
       "status": "pending"
     },
     "src/battle_dome.c": {
+      "artifacts": {
+        "sIdToMatchNumber": {
+          "reason": "src/battle_dome.c:1200-1219 sIdToMatchNumber, transcribed as the 16 tournament positions by 4 rounds of zero-based match numbers (round one 0-7, round two 8-11, semifinals 12-13, final 14) behind match_number/match_number_at, which refuse a position of 16 or more or a round of 4 or more, read by the info-card code at src/battle_dome.c:3775 and :3940 as [position][pos - 1]. The row index is a tournament position, not a facility trainer ID and not the sIdToOpponentId order. Pinned cell by cell by unit tests, a mutation check on the table, and an ignored test that re-parses src/battle_dome.c. Data only: opponent selection, elimination, tournament simulation, bracket rendering, trainer generation and the other Dome topology arrays are NOT modelled; src/battle_dome.c stays pending.",
+          "rust_target": "crates/assets/src/battle_dome_matches.rs",
+          "spec": "S-4",
+          "status": "ported"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
@@ -30787,9 +30809,33 @@
     },
     "src/braille_puzzles.c": {
       "artifacts": {
+        "CheckRelicanthWailord": {
+          "reason": "src/braille_puzzles.c:92-104. Partly modelled as overworld::braille_puzzles::check_relicanth_wailord(&[SpeciesId; PARTY_SIZE]) -> bool over caller-decoded MON_DATA_SPECIES_OR_EGG values (an Egg reads as the Egg id): true only when slot 0 is Wailord and the last slot before the first SPECIES_NONE (the count CalculatePlayerPartyCount, src/pokemon.c:4481-4492, produces) is Relicanth; empty, reversed, Egg and lone-Pokemon parties fail. Pure; draws no RNG. NOT modelled: the side effect that, whenever slot 0 is Wailord, pass or fail, upstream's CalculatePlayerPartyCount call stores the count in the global gPlayerPartyCount; the predicate keeps the count local, so no party-count state is updated. NOT ported: the script binding (the CheckRelicanthWailord special in crates/engine/src/script/specials.rs stays metadata only) and the caller data/maps/SealedChamber_InnerRoom/scripts.inc:8.",
+          "rust_target": "crates/engine/src/overworld/braille_puzzles.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
+        "ShouldDoBrailleDigEffect": {
+          "reason": "src/braille_puzzles.c:61-76. Modelled in full as overworld::braille_puzzles::should_do_braille_dig_effect(map, pos, dig_done: bool) -> bool: true only with FLAG_SYS_BRAILLE_DIG clear (dig_done false), on MAP_SEALED_CHAMBER_OUTER_ROOM, at y=3 and x=9, 10 or 11. Pure; draws no RNG. NOT ported: DoBrailleDigEffect, the callers (src/fldeff_dig.c:44,54, src/fldeff_rocksmash.c:125, src/fldeff_flash.c:76), HM and menu dispatch, the entrance metatile changes, camera and sound; no caller invokes it, so the chamber is not playable.",
+          "rust_target": "crates/engine/src/overworld/braille_puzzles.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "ShouldDoBrailleRegicePuzzle": {
           "reason": "src/braille_puzzles.c:283-343, path table :17-55. Modelled in full as one state transition, overworld::regice_puzzle::should_do_braille_regice_puzzle(map, pos, &mut EventData) -> Result<bool, EventDataError>: false and unchanged on any map but MAP_ISLAND_CAVE, with FLAG_SYS_BRAILLE_REGICE_COMPLETED set, FLAG_TEMP_REGICE_PUZZLE_STARTED clear, or FLAG_TEMP_REGICE_PUZZLE_FAILED set; a step onto one of the 36 sRegicePathCoords tiles (PATH) sets its bit in VAR_REGICE_STEPS_1/2/3 (bits 0-15, 16-31, 32-35); a step off the path sets FAILED and clears STARTED; true only when the three vars equal 0xFFFF/0xFFFF/0xF exactly and the tile is (8, 21). It draws no RNG. NOT ported: the caller (src/field_control_avatar.c:565-568, which the ShouldDoBrailleRegicePuzzle special also reaches), the braille message and the script that starts the puzzle or opens the entrance, and all presentation; no caller invokes it, so the Island Cave entrance is not playable. The other functions in src/braille_puzzles.c stay pending, so the file stays pending.",
           "rust_target": "crates/engine/src/overworld/regice_puzzle.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "ShouldDoBrailleRegirockEffect": {
+          "reason": "src/braille_puzzles.c:167-191. Modelled in full as overworld::braille_puzzles::should_do_braille_regirock_effect(map, pos, completed: bool, &mut TombKind) -> bool: true only with FLAG_SYS_REGIROCK_PUZZLE_COMPLETED clear, on MAP_DESERT_RUINS, at y=23 and x=5, 6 or 7; a pass sets the caller's TombKind (sIsRegisteelPuzzle) to Regirock and a failure leaves it unchanged. Pure; draws no RNG. NOT ported: DoBrailleRegirockEffect, the field-effect task, HM and menu dispatch, the entrance metatile changes, camera and sound, and the callers; no caller invokes it, so the cave is not playable.",
+          "rust_target": "crates/engine/src/overworld/braille_puzzles.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "ShouldDoBrailleRegisteelEffect": {
+          "reason": "src/braille_puzzles.c:219-230. Modelled in full as overworld::braille_puzzles::should_do_braille_registeel_effect(map, pos, completed: bool, &mut TombKind) -> bool: true only with FLAG_SYS_REGISTEEL_PUZZLE_COMPLETED clear, on MAP_ANCIENT_TOMB, at (8, 25); a pass sets the caller's TombKind (sIsRegisteelPuzzle) to Registeel and a failure leaves it unchanged. Pure; draws no RNG. NOT ported: DoBrailleRegisteelEffect, the field-effect task, HM and menu dispatch, the entrance metatile changes, camera and sound, and the callers; no caller invokes it, so the tomb is not playable.",
+          "rust_target": "crates/engine/src/overworld/braille_puzzles.rs",
           "spec": "S-5",
           "status": "rewritten"
         }
@@ -33736,8 +33782,14 @@
           "status": "rewritten"
         },
         "GetLeadMonFriendshipScore": {
-          "reason": "field_specials.c:949-966: the classifier half. engine::field_specials::friendship_score maps a friendship byte to FriendshipScore: 0 is FRIENDSHIP_NONE, 1-49, 50-99, 100-149, 150-199 and 200-254 are the middle categories, and 255 (MAX_FRIENDSHIP, pokemon.h:196) is FRIENDSHIP_MAX, with ids 0 to 6 as in include/constants/pokemon.h:184-191. It is a pure function of the byte, with no mutation and no RNG draw. Not modelled: GetLeadMonIndex's choice of lead Pokemon (field_specials.c:1531-1542, the first party slot that is neither an Egg nor empty, else slot 0), reading MON_DATA_FRIENDSHIP from the party, dispatching the special (crate::script::specials lists only its name) and the branching on its result in VerdanturfTown_FriendshipRatersHouse_EventScript_FriendshipRater (data/maps/VerdanturfTown_FriendshipRatersHouse/scripts.inc:4-16) and SlateportCity_PokemonFanClub_EventScript_SootheBellWoman (data/maps/SlateportCity_PokemonFanClub/scripts.inc:189-195). The special has a third caller, PacifidlogTown_House2 (data/maps/PacifidlogTown_House2/scripts.inc:13,15), also not modelled.",
+          "reason": "field_specials.c:949-966: the classifier half. engine::field_specials::friendship_score maps a friendship byte to FriendshipScore: 0 is FRIENDSHIP_NONE, 1-49, 50-99, 100-149, 150-199 and 200-254 are the middle categories, and 255 (MAX_FRIENDSHIP, pokemon.h:196) is FRIENDSHIP_MAX, with ids 0 to 6 as in include/constants/pokemon.h:184-191. It is a pure function of the byte, with no mutation and no RNG draw. The lead slot comes from engine::field_specials::lead_mon_index (GetLeadMonIndex, field_specials.c:1531-1542), which the caller applies. Not modelled: reading MON_DATA_FRIENDSHIP from the party, dispatching the special (crate::script::specials lists only its name) and the branching on its result in VerdanturfTown_FriendshipRatersHouse_EventScript_FriendshipRater (data/maps/VerdanturfTown_FriendshipRatersHouse/scripts.inc:4-16) and SlateportCity_PokemonFanClub_EventScript_SootheBellWoman (data/maps/SlateportCity_PokemonFanClub/scripts.inc:189-195). The special has a third caller, PacifidlogTown_House2 (data/maps/PacifidlogTown_House2/scripts.inc:13,15), also not modelled.",
           "rust_target": "crates/engine/src/field_specials.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
+        "GetLeadMonIndex": {
+          "reason": "field_specials.c:1531-1542. engine::field_specials::lead_mon_index: given the party's MON_DATA_SPECIES_OR_EGG values for the slots the caller already counted, returns the index of the first entry that is neither SPECIES_EGG (412) nor SPECIES_NONE (0), else 0, so an empty party, a party of only Eggs and a party of only empty slots all give 0. It does not read HP, is read-only and draws no RNG. SPECIES_NONE and SPECIES_EGG are recorded under include/constants/species.h. Not modelled, left to callers: CalculatePlayerPartyCount (pokemon.c:4481-4492) and the decoding of gPlayerParty into species-or-Egg values, the specialvar dispatch (crate::script::specials lists GetLeadMonIndex by name only), and every consumer that reads the chosen slot, none of which is changed: GetLeadMonFriendshipScore (field_specials.c:949-966), the contest-condition checks (:1192-1224), the favorite-Pokeblock name (:1271), LeadMonHasEffortRibbon (:1372-1375), GiveLeadMonEffortRibbon (:1384), Special_AreLeadMonEVsMaxedOut (:1392), scrcmd.c:1564 and the TV show builders in tv.c (:1606-1638, :2937-2959, :3026). The parent file row stays pending.",
+          "rust_target": "crates/engine/src/field_specials/lead_mon_index.rs",
           "spec": "S-5",
           "status": "stubbed"
         },
@@ -33762,6 +33814,12 @@
         "GetWeekCount": {
           "reason": "field_specials.c:940-947: the computation half. engine::field_specials::week_count maps a caller-supplied signed 16-bit day count (gLocalTime.days, an s16, include/global.h:200) to a u16 week count: the quotient by 7 truncates toward zero, is stored as a u16, then is capped at 9999 (MAX_WEEK_COUNT), so days -6 through 6 give 0, 32767 gives 4681, and a negative quotient (-7, -32768) wraps and is capped at 9999. It is a pure function of the day count, with no mutation and no RNG draw. Not modelled: the real-time clock and gLocalTime (the day count is supplied by the caller), dispatching the special (crate::script::specials lists only its name), and the launch-count text in MossdeepCity_SpaceCenter_1F_EventScript_RocketLaunchCounter and its Magma variant (data/maps/MossdeepCity_SpaceCenter_1F/scripts.inc:51,71).",
           "rust_target": "crates/engine/src/field_specials/week_count.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
+        "GiveFrontierBattlePoints": {
+          "reason": "field_specials.c:2944-2950. engine::field_specials::give_frontier_battle_points takes the current u16 balance and a u16 amount and returns the new balance: the sum is compared with MAX_BATTLE_FRONTIER_POINTS (9999, include/constants/battle_frontier.h:48) before it is stored, with u16 overflow of the sum counted as past the cap, so (9998,1) and (9999,1) give 9999, (9999,65535) gives 9999 and no 16-bit wrap occurs. A raw balance above the cap is lowered to it even when the amount is 0, so (65535,0) gives 9999. No RNG. Not modelled: reading the amount from VAR_0x8004, the write to the saved frontier.battlePoints field, the special binding (data/specials.inc:474) and the script callers (data/maps/BattleFrontier_ScottsHouse/scripts.inc:184, data/maps/BattleFrontier_Lounge3/scripts.inc:124). The parent file row stays pending.",
+          "rust_target": "crates/engine/src/field_specials/frontier_battle_points.rs",
           "spec": "S-5",
           "status": "stubbed"
         },
@@ -33820,8 +33878,14 @@
           "status": "stubbed"
         },
         "Special_AreLeadMonEVsMaxedOut": {
-          "reason": "field_specials.c:1390-1396: the predicate half. engine::field_specials::evs_are_maxed_out takes the six raw effort-value bytes the caller read from the lead Pokemon, sums them in a u16 as GetMonEVCount does (pokemon.c:6067-6076; six bytes of 255 total 1530, so no wrap), and returns true when the total is at least MAX_TOTAL_EVS (510, include/constants/pokemon.h:204): 509 is false, 510 and 511 are true. It is a pure function of the bytes, with no mutation and no RNG draw. Not modelled: GetLeadMonIndex's choice of lead Pokemon (field_specials.c:1531-1542), reading the six MON_DATA_*_EV fields from the party, dispatching the special (crate::script::specials lists only its name) and the branching on its result in SlateportCity's script (data/maps/SlateportCity/scripts.inc:143). The parent file row stays pending.",
+          "reason": "field_specials.c:1390-1396: the predicate half. engine::field_specials::evs_are_maxed_out takes the six raw effort-value bytes the caller read from the lead Pokemon, sums them in a u16 as GetMonEVCount does (pokemon.c:6067-6076; six bytes of 255 total 1530, so no wrap), and returns true when the total is at least MAX_TOTAL_EVS (510, include/constants/pokemon.h:204): 509 is false, 510 and 511 are true. It is a pure function of the bytes, with no mutation and no RNG draw. The lead slot comes from engine::field_specials::lead_mon_index (GetLeadMonIndex, field_specials.c:1531-1542), which the caller applies. Not modelled: reading the six MON_DATA_*_EV fields from the party, dispatching the special (crate::script::specials lists only its name) and the branching on its result in SlateportCity's script (data/maps/SlateportCity/scripts.inc:143). The parent file row stays pending.",
           "rust_target": "crates/engine/src/field_specials/effort.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
+        "TakeFrontierBattlePoints": {
+          "reason": "field_specials.c:2936-2942. engine::field_specials::take_frontier_battle_points takes the current u16 balance and a u16 amount and returns the new balance, floored at zero: (100,0) gives 100, (100,99) gives 1, (100,101) gives 0, (0,65535) gives 0. A raw balance above the cap is not clamped, so (65535,0) stays 65535. No RNG. Not modelled: reading the amount from VAR_0x8004, the write to the saved frontier.battlePoints field, the special binding (data/specials.inc:475) and the script callers (data/maps/BattleFrontier_ExchangeServiceCorner/scripts.inc:35 and :54, data/maps/BattleFrontier_Lounge3/scripts.inc:70, data/maps/BattleFrontier_Lounge7/scripts.inc:268). The parent file row stays pending.",
+          "rust_target": "crates/engine/src/field_specials/frontier_battle_points.rs",
           "spec": "S-5",
           "status": "stubbed"
         },
@@ -33846,6 +33910,12 @@
         "sBattleFrontier_TutorMoves2": {
           "reason": "src/field_specials.c:3073-3085 sBattleFrontier_TutorMoves2, transcribed as the second Battle Frontier tutor menu's ten rows (Defense Curl through Fire Punch) as MoveId values behind frontier_tutor_move/frontier_tutor_moves, which refuse a row not below 10. Pinned row by row against raw MOVE_* values by unit tests and re-parsed from upstream by an ignored test. Data only: BufferBattleFrontierTutorMoveName, move names, prices, compatibility, teaching and the menu window are NOT modelled.",
           "rust_target": "crates/assets/src/frontier_tutor_moves.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sFrontierManiacStreakThresholds": {
+          "reason": "src/field_specials.c:2126-2138 sFrontierManiacStreakThresholds, the ten (first, second) win-streak threshold pairs of the Frontier Maniac, held as assets::frontier_maniac::frontier_maniac_thresholds indexed by FRONTIER_MANIAC_* (include/constants/battle_frontier.h:72-82, Tower singles 0 through Pyramid 9), separate from the seven FRONTIER_FACILITY_* ids. Values are upstream's as written, including the 255/255 Tower multis and link rows and the Pike 112 that upstream marks as probably a mistake. An index at or past FRONTIER_MANIAC_FACILITY_COUNT (10) is refused, never clamped. The ignored test checks every row against src/field_specials.c. NOT modelled: the win-streak selection and saved-state reading (field_specials.c:2140-2199), the threshold comparison loop (:2200), the message table and its dialogue, and the script wiring.",
+          "rust_target": "crates/assets/src/frontier_maniac.rs",
           "spec": "S-4",
           "status": "ported"
         },
@@ -35743,8 +35813,14 @@
     },
     "src/pokeblock.c": {
       "artifacts": {
+        "PokeblockGetGain": {
+          "reason": "src/pokeblock.c:1407-1419. PokeblockGetGain re-expressed as pokeblock_gain(nature, [u8; 5]) -> Result<i16, AssetError>: sums each flavor strength times the nature's signed entry from gPokeblockFlavorCompatibilityTable (read through assets nature_row, Spicy, Dry, Sweet, Bitter, Sour order), so equal liked and disliked strengths cancel and the result stays within -255..=255. Color and feel are not inputs and no random number is drawn; nature ids >= 25 return AssetError::UnknownNature. NOT modelled: feeding, contest-condition changes, Safari reaction (:1256-1269), favorite-name selection (:1428-1442), inventory and save representation; src/pokeblock.c stays pending.",
+          "rust_target": "crates/engine/src/pokeblock_gain.rs",
+          "spec": "S-5",
+          "status": "ported"
+        },
         "gPokeblockFlavorCompatibilityTable": {
-          "reason": "src/pokeblock.c:136-164. gPokeblockFlavorCompatibilityTable (25 natures by 5 flavors, signed s8: +1 liked, -1 disliked, 0 neutral) transcribed as a [[i8; 5]; 25] matrix in Spicy, Dry, Sweet, Bitter, Sour order (include/constants/berry.h:13-18), read by Gen III numeric nature id through nature_row/compatibility/liked_flavor/disliked_flavor with UnknownNature rejecting ids >= 25 (NUM_NATURES, include/constants/pokemon.h:72). The assets crate does not depend on battle::Nature; callers pass Nature::id(). Pinned by an independent FNV-1a digest over all 125 entries plus hand-written liked/disliked pairs and the five all-zero natures. NOT modelled: PokeblockGetGain (:1407-1419), feeding, contest-condition mutation, Safari behavior, save representation and the Pokeblock case UI; src/pokeblock.c stays pending.",
+          "reason": "src/pokeblock.c:136-164. gPokeblockFlavorCompatibilityTable (25 natures by 5 flavors, signed s8: +1 liked, -1 disliked, 0 neutral) transcribed as a [[i8; 5]; 25] matrix in Spicy, Dry, Sweet, Bitter, Sour order (include/constants/berry.h:13-18), read by Gen III numeric nature id through nature_row/compatibility/liked_flavor/disliked_flavor with UnknownNature rejecting ids >= 25 (NUM_NATURES, include/constants/pokemon.h:72). The assets crate does not depend on battle::Nature; callers pass Nature::id(). Pinned by an independent FNV-1a digest over all 125 entries plus hand-written liked/disliked pairs and the five all-zero natures. The PokeblockGetGain arithmetic (:1407-1419) is the separate src/pokeblock.c#PokeblockGetGain entry in crates/engine/src/pokeblock_gain.rs. NOT modelled here: feeding, contest-condition mutation, Safari behavior, save representation and the Pokeblock case UI; src/pokeblock.c stays pending.",
           "rust_target": "crates/assets/src/pokeblock_flavors.rs",
           "spec": "S-4",
           "status": "ported"
@@ -36667,6 +36743,12 @@
         "sReelTimeSymbols": {
           "reason": "src/slot_machine.c:5298-5300 sReelTimeSymbols, transcribed as the six-position Reel Time number strip (1, 0, 5, 4, 3, 2; REELTIME_SYMBOLS, src/slot_machine.c:38) behind reel_time_strip/reel_time_number_at, which refuse an out-of-range position, and ReelTimeNumber::new, which refuses a value above 5. Pinned position by position by unit tests (with a mutation check) and an ignored test that re-parses src/slot_machine.c. Data only: GetReelTimeSymbol position wrapping, reel-time position selection and spinning, the odds, sprite animation and awards are NOT modelled.",
           "rust_target": "crates/assets/src/slot_machine_reel_time.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sSlotPayouts": {
+          "reason": "src/slot_machine.c:5505-5515 sSlotPayouts, transcribed as the nine payouts (2, 4, 0, 6, 12, 3, 90, 300, 300) in MATCH_* order (src/slot_machine.c:130-140), behind slot_match_payout over the typed SlotMatch, whose constructor refuses MATCH_NONE and any other raw id outside the nine. The replay match pays 0. Pinned by unit tests and an ignored test that re-parses src/slot_machine.c. Data only: match detection, reel stopping, luck selection, coin changes, the payout animation and replay scheduling are NOT modelled. The parent file stays pending.",
+          "rust_target": "crates/assets/src/slot_machine_payouts.rs",
           "spec": "S-4",
           "status": "ported"
         }
