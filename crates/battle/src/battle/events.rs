@@ -48,7 +48,10 @@ pub enum BattleEvent {
     /// (`CANCELER_ASLEEP`, `src/battle_util.c:2015`-`:2057`).
     ///
     /// This precedes the Truant, confusion and paralysis cancellers, which do
-    /// not run for the action.
+    /// not run for the action. A Snore whose user is still asleep is exempt
+    /// (`:2038`): it reports the same message from its script
+    /// (`BattleScript_SnoreIsAsleep`) after those cancellers and the obedience
+    /// gate, immediately before its [`BattleEvent::UsedMove`], and then runs.
     FastAsleep {
         /// Whether the player's battler is asleep.
         by_player: bool,
@@ -163,6 +166,11 @@ pub enum BattleEvent {
     /// [`BattleEvent::UsedMove`] that follows names that move, whose PP is
     /// spent in place of the chosen move's.
     IgnoredOrders,
+    /// A traded Pokémon above its obedience limit, asleep, ignored an order to
+    /// use Snore or Sleep Talk (`src/battle_util.c:3967`-`:3971`;
+    /// `BattleScript_IgnoresWhileAsleep`). The action ends there: no PP is
+    /// spent and no other move runs.
+    IgnoredOrdersWhileAsleep,
     /// A traded Pokémon above its obedience limit ignored the order and fell
     /// asleep for the ordinary two-to-five turn duration
     /// (`src/battle_util.c:4004`-`:4016`; `BattleScript_IgnoresAndFallsAsleep`).

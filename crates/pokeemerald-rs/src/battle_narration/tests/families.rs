@@ -280,6 +280,25 @@ fn a_disobedient_user_prints_its_refusal_in_place_of_its_move() {
     );
 }
 
+/// A sleeping Snore or Sleep Talk refused by the obedience gate prints its own
+/// table string, not the alternate-move one (`BattleScript_IgnoresWhileAsleep`,
+/// `data/battle_scripts_1.s:4221`-`:4225`), naming the player's battler.
+#[test]
+fn a_sleeping_user_s_ignored_order_prints_the_asleep_string_for_the_player() {
+    let mut narrator = narrator(BattleKind::Trainer);
+    let asleep = narrator
+        .requests(&AssetNames, &BattleEvent::IgnoredOrdersWhileAsleep)
+        .unwrap();
+    let ordinary = narrator
+        .requests(&AssetNames, &BattleEvent::IgnoredOrders)
+        .unwrap();
+
+    assert_eq!(asleep.len(), 1);
+    assert_eq!(asleep[0].template, TemplateId::Table(275));
+    assert_eq!(asleep[0].context, ordinary[0].context);
+    assert_eq!(ordinary[0].template, TemplateId::Table(276));
+}
+
 #[test]
 fn a_stat_change_expands_its_nested_stat_and_degree_buffers() {
     let mut narrator = narrator(BattleKind::Wild);
