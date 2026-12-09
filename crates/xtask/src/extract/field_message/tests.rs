@@ -154,3 +154,17 @@ fn conditional_directives_around_definitions_are_refused() {
         assert!(detail.contains("conditional directive"), "{detail}");
     }
 }
+
+#[test]
+fn conditional_directives_after_cr_only_newlines_are_refused() {
+    let def = "const u8 gText_PkmnFainted_FldPsn[] = _(\"{STR_VAR_1} fainted…\\p\\n\");\n";
+    for wrapped in [
+        format!("int unused;\r#if 0\r{}\r#endif\r", def.trim_end()),
+        format!("int unused;\r%:if 0\r{}\r%:endif\r", def.trim_end()),
+    ] {
+        let conditional = STRINGS.replace(def, &wrapped);
+        assert_ne!(conditional, STRINGS);
+        let detail = detail(build(CHARMAP, &conditional));
+        assert!(detail.contains("conditional directive"), "{detail}");
+    }
+}

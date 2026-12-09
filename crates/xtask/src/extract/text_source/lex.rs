@@ -3,7 +3,8 @@
 //! Comments, preprocessor lines, and character literals are dropped, except
 //! that a conditional directive is refused: the tokenizer does not evaluate
 //! branches, so definitions it scans could belong to an inactive one. String
-//! bodies keep their escapes for the charmap converter. No source text is ever
+//! bodies keep their escapes for the charmap converter. Line ends are LF, CRLF,
+//! or a lone CR, as for GCC. No source text is ever
 //! handed to a compiler or a shell.
 
 use super::Fault;
@@ -21,8 +22,26 @@ pub(in crate::extract) struct Token {
     pub(in crate::extract) line: usize,
 }
 
+/// The source as characters with every line end made a bare `\n`: GCC treats
+/// CRLF and a lone CR as line ends, and every rule below keys on the newline
+/// (start of a directive line, splices, comment ends, line numbers). A CRLF
+/// counts as one line.
+fn source_chars(src: &str) -> Vec<char> {
+    let mut out = Vec::with_capacity(src.len());
+    let mut chars = src.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\r' {
+            chars.next_if_eq(&'\n');
+            out.push('\n');
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
 pub(in crate::extract) fn tokenize(src: &str) -> Result<Vec<Token>, Fault> {
-    let c: Vec<char> = src.chars().collect();
+    let c = source_chars(src);
     let mut out = Vec::new();
     let (mut i, mut line, mut line_start) = (0, 1, true);
     while i < c.len() {
@@ -266,7 +285,7 @@ fn conditional_directive(text: &str) -> Option<&'static str> {
     CONDITIONAL_DIRECTIVES.into_iter().find(|d| *d == name)
 }
 
-/// Length of the backslash-newline splice starting at `i` (LF or CRLF), or 0
+/// Length of the backslash-newline splice starting at `i`, or 0
 /// when none starts there. Like GCC, a splice may have horizontal whitespace
 /// between the backslash and the newline (a warning there, not an error).
 fn splice_len(c: &[char], i: usize) -> usize {
@@ -277,10 +296,10 @@ fn splice_len(c: &[char], i: usize) -> usize {
     while matches!(c.get(j), Some(' ' | '\t' | '\x0b' | '\x0c')) {
         j += 1;
     }
-    match (c.get(j), c.get(j + 1)) {
-        (Some('\n'), _) => j + 1 - i,
-        (Some('\r'), Some('\n')) => j + 2 - i,
-        _ => 0,
+    if c.get(j) == Some(&'\n') {
+        j + 1 - i
+    } else {
+        0
     }
 }
 
@@ -694,6 +713,63 @@ mod tests {
         let tokens = tokenize("#define A \\ \n#if 0\nx\n").unwrap();
         assert_eq!(tokens.len(), 1);
         assert_eq!(tokens[0].line, 3);
+    }
+
+    #[test]
+    fn a_conditional_directive_after_a_cr_only_newline_is_refused() {
+        let fault = tokenize("int unused;\r#if 0\rint x;\r#endif\r").expect_err("cr-only");
+        assert!(
+            fault.detail.contains("conditional directive"),
+            "{}",
+            fault.detail
+        );
+        assert_eq!(fault.line, 2);
+    }
+
+    #[test]
+    fn a_lone_cr_is_a_line_end_wherever_the_scanner_looks_for_one() {
+        // A digraph directive, and a directive after a `//` comment ended by CR.
+        for src in [
+            "int unused;\r%:if 0\r",
+            "int unused; // c\r#if 0\r",
+            "int unused;\r  %: ifdef X\r",
+            "int a;\r/* c */ #if 0\r",
+            "int a;\r\x0c#if 0\r",
+            "int a;\r\\\r#if 0\r",
+            "int a;\r\\ \r%:if 0\r",
+            "int a;\r#\\\rif 0\r",
+            "int a;\r#define A \\\r\rint b;\r#endif\r",
+        ] {
+            let fault = tokenize(src).expect_err(src);
+            assert!(fault.detail.contains("conditional directive"), "{src:?}");
+        }
+        // A CR ends a directive line, a splice continues it, and a `//` comment ends.
+        let tokens = tokenize("#define A \\\r#if 0\rx\r").expect("one directive");
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].line, 3);
+        let tokens = tokenize("// c \\\r d\rx\r").unwrap();
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].line, 3);
+        let tokens = tokenize("%:define A 1\r%:include \"a.h\"\rx\r").unwrap();
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].line, 3);
+    }
+
+    #[test]
+    fn crlf_lf_and_cr_each_count_as_one_line_in_a_mixed_file() {
+        let tokens = tokenize("a\r\nb\rc\nd\r\r\ne\n\rf\r").unwrap();
+        let lines: Vec<usize> = tokens.iter().map(|t| t.line).collect();
+        assert_eq!(lines, [1, 2, 3, 4, 6, 8]);
+        let fault = tokenize("a\r\nb\rc\n#if 0\n").expect_err("mixed");
+        assert_eq!(fault.line, 4);
+    }
+
+    #[test]
+    fn a_string_or_character_literal_a_cr_interrupts_is_unterminated() {
+        for src in ["x \"ab\rcd\"\n", "x 'a\r'\n"] {
+            let fault = tokenize(src).expect_err(src);
+            assert!(fault.detail.contains("unterminated"), "{src:?}");
+        }
     }
 
     #[test]
