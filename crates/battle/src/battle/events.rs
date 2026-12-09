@@ -406,6 +406,22 @@ pub enum BattleEvent {
         /// The move that copied the stages.
         move_id: MoveId,
     },
+    /// Spite took PP from the slot of the target's last chosen move
+    /// (`STRINGID_PKMNREDUCEDPP`, `BattleScript_EffectSpite`,
+    /// `data/battle_scripts_1.s:1349`-`:1359`; `Cmd_tryspiteppreduce`,
+    /// `src/battle_script_commands.c:8318`-`:8368`). A miss reports
+    /// [`BattleEvent::Missed`], and a target with no usable history or PP
+    /// [`BattleEvent::ButItFailed`], instead.
+    PpReduced {
+        /// Whether the player used the move; the target is the other side.
+        by_player: bool,
+        /// The move that reduced the PP.
+        move_id: MoveId,
+        /// The target's move that lost PP.
+        reduced_move: MoveId,
+        /// The PP actually removed, after the cap by what the slot held.
+        amount: u8,
+    },
     /// The target's Insomnia or Vital Spirit made Yawn ineffective
     /// (`STRINGID_PKMNSXMADEITINEFFECTIVE`,
     /// `BattleScript_PrintBankAbilityMadeIneffective`,

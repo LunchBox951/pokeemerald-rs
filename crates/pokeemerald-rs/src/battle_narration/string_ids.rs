@@ -87,6 +87,9 @@ pub(super) const PKMNCHARGINGPOWER: u16 = 165;
 /// `STRINGID_PKMNCOPIEDSTATCHANGES`: the user copied the target's stat
 /// changes (`include/constants/battle_string_ids.h:156`).
 pub(super) const PKMNCOPIEDSTATCHANGES: u16 = 156;
+/// `STRINGID_PKMNREDUCEDPP`: the target's move lost PP
+/// (`include/constants/battle_string_ids.h:141`).
+pub(super) const PKMNREDUCEDPP: u16 = 141;
 /// `STRINGID_PKMNSTATUSNORMAL`: the user's status returned to normal.
 pub(super) const PKMNSTATUSNORMAL: u16 = 167;
 pub(super) const POOF123: u16 = 219;

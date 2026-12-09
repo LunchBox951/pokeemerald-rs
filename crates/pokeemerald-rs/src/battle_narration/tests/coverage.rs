@@ -161,6 +161,12 @@ fn ability_and_status_events() -> Vec<BattleEvent> {
         BattleEvent::MadeDrowsy { by_player, move_id },
         BattleEvent::StatusNormal { by_player, move_id },
         BattleEvent::CopiedStatChanges { by_player, move_id },
+        BattleEvent::PpReduced {
+            by_player,
+            move_id,
+            reduced_move: MoveId::SPLASH,
+            amount: 3,
+        },
         BattleEvent::YawnAbilityProtected {
             by_player,
             move_id,
@@ -290,7 +296,7 @@ fn party_events() -> Vec<BattleEvent> {
 }
 
 /// How many variants `BattleEvent` has.
-const VARIANTS: usize = 105;
+const VARIANTS: usize = 106;
 
 /// A variant's position in `BattleEvent`. The match has no wildcard, so a new
 /// variant stops this file compiling until it is listed here and in the
@@ -403,6 +409,7 @@ const fn variant(event: &BattleEvent) -> usize {
         BattleEvent::CopiedStatChanges { .. } => 102,
         BattleEvent::AlreadyPoisoned { .. } => 103,
         BattleEvent::ImmunityProtected { .. } => 104,
+        BattleEvent::PpReduced { .. } => 105,
     }
 }
 

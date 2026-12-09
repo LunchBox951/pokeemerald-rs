@@ -52,6 +52,7 @@ mod refresh;
 mod restore_hp;
 mod rollout;
 mod smellingsalt;
+mod spite;
 mod tickle;
 mod yawn;
 use pipelines::hit_failure_event;
@@ -117,6 +118,7 @@ pub(super) enum MovePipeline {
     Refresh,
     PsychUp,
     Smellingsalt,
+    Spite,
     OrdinaryHit,
 }
 
@@ -187,6 +189,8 @@ impl MovePipeline {
             (Self::PsychUp, psych_up::ensure_resolvable)
         } else if smellingsalt::is_smellingsalt_effect(effect) {
             (Self::Smellingsalt, smellingsalt::ensure_resolvable)
+        } else if spite::is_spite_effect(effect) {
+            (Self::Spite, spite::ensure_resolvable)
         } else {
             (Self::OrdinaryHit, crate::hit::ensure_resolvable)
         }
@@ -239,19 +243,27 @@ impl Battle {
         } else {
             last_landed_from(&events[events_before..], move_id)
         };
-        self.record_move_end(attacker_is_player, move_id, landed)
+        self.record_move_end(attacker_is_player, move_id, true, landed)
     }
 
-    /// `MOVEEND_UPDATE_LAST_MOVES` (`battle_script_commands.c:4389`-`:4433`)
-    /// for a move that reached `Cmd_attackcanceler`'s end: the target
-    /// records the attacker as its last hitter while it survives, and the
-    /// landed move. A self-targeting move is its own target.
-    fn record_move_end(
+    /// `MOVEEND_UPDATE_LAST_MOVES` (`battle_script_commands.c:4389`-`:4433`):
+    /// the attacker records the move it chose when the action was obeyed, and
+    /// nothing when a canceller stopped it (`obeyed` is `HITMARKER_OBEYS`);
+    /// an obeyed move that missed or failed is still its chosen move. A
+    /// fainted attacker keeps no history. The target records the attacker as
+    /// its last hitter while it survives, and the landed move. A
+    /// self-targeting move is its own target.
+    pub(super) fn record_move_end(
         &mut self,
         attacker_is_player: bool,
         move_id: MoveId,
+        obeyed: bool,
         landed: LastLandedMove,
     ) -> Result<(), BattleError> {
+        let attacker_side = BattlerSide::from_is_player(attacker_is_player);
+        let attacker_survived = !self.battlers(attacker_is_player).0.is_fainted();
+        self.battler_states[attacker_side.index()]
+            .record_chosen_move((obeyed && attacker_survived).then_some(move_id));
         let targets_user = self.dex.move_data(move_id)?.target == MoveTarget::USER;
         let target_is_player = attacker_is_player == targets_user;
         let target_survived = !self.battlers(target_is_player).0.is_fainted();
@@ -270,7 +282,12 @@ impl Battle {
         attacker_is_player: bool,
         move_id: MoveId,
     ) -> Result<(), BattleError> {
-        self.record_move_end(attacker_is_player, move_id, LastLandedMove::Unavailable)
+        self.record_move_end(
+            attacker_is_player,
+            move_id,
+            false,
+            LastLandedMove::Unavailable,
+        )
     }
 
     /// `CancelMultiTurnMoves` for one battler (`src/battle_util.c:877`-
@@ -282,10 +299,11 @@ impl Battle {
     }
 
     /// Confusion's self-hit ends the action with the attacker as its own
-    /// target (`battle_util.c:2169`-`:2177`).
+    /// target (`battle_util.c:2169`-`:2177`); the action was never obeyed.
     pub(super) fn record_confusion_self_hit(&mut self, attacker_is_player: bool) {
         let survived = !self.battlers(attacker_is_player).0.is_fainted();
         let side = BattlerSide::from_is_player(attacker_is_player);
+        self.battler_states[side.index()].record_chosen_move(None);
         self.battler_states[side.index()].record_move_end(
             side,
             survived,
@@ -570,6 +588,9 @@ impl Battle {
             }
             MovePipeline::Smellingsalt => {
                 self.execute_smellingsalt_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::Spite => {
+                self.execute_spite_move(attacker_is_player, move_id, rng, events)
             }
             MovePipeline::OrdinaryHit => {
                 self.execute_hit_move(attacker_is_player, move_id, rng, events)
@@ -1559,6 +1580,7 @@ mod pipeline_agreement_tests {
         (&[193], MovePipeline::Refresh),
         (&[143], MovePipeline::PsychUp),
         (&[171], MovePipeline::Smellingsalt),
+        (&[100], MovePipeline::Spite),
         (
             &[
                 0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 69, 70, 71, 73,
@@ -1607,7 +1629,8 @@ mod pipeline_agreement_tests {
                         MoveId::RECOVER | MoveId::SLACK_OFF | MoveId::REFRESH
                     )
                     || move_id == MoveId::PSYCH_UP
-                    || move_id == MoveId::SMELLING_SALT;
+                    || move_id == MoveId::SMELLING_SALT
+                    || move_id == MoveId::SPITE;
                 if accepted {
                     Ok(())
                 } else {

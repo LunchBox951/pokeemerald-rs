@@ -542,6 +542,43 @@ fn psych_up_prints_one_copied_stat_changes_line_naming_user_then_target() {
     }
 }
 
+/// `BattleScript_EffectSpite` prints `STRINGID_PKMNREDUCEDPP` once
+/// (`data/battle_scripts_1.s:1356`): the defender placeholder names the target
+/// that lost PP, buffer one holds the reduced move and buffer two the PP
+/// removed.
+#[test]
+fn spite_names_the_target_the_reduced_move_and_the_pp_removed() {
+    let fixture = Fixture::new(
+        &[(
+            141,
+            "{B_DEF_NAME_WITH_PREFIX} lost {B_BUFF2} from {B_BUFF1}",
+        )],
+        SPECIALS,
+    );
+    let reduced = |by_player, amount| BattleEvent::PpReduced {
+        by_player,
+        move_id: MoveId::SPITE,
+        reduced_move: MoveId::SPLASH,
+        amount,
+    };
+
+    for (by_player, amount, expected) in [
+        (true, 2, "Wild RATTATA lost 2 from SPLASH"),
+        (false, 5, "TORCHIC lost 5 from SPLASH"),
+    ] {
+        let mut narrator = narrator(BattleKind::Wild);
+        let requests = narrate(&mut narrator, &[reduced(by_player, amount)]);
+
+        assert_eq!(requests.len(), 1, "player={by_player}");
+        assert_eq!(requests[0].template, TemplateId::Table(141));
+        assert_eq!(
+            render(&expand(&fixture.table(), &AssetNames, &requests[0]).unwrap()),
+            expected,
+            "player={by_player}"
+        );
+    }
+}
+
 /// `BattleScript_SpeedBoostActivates` names the holder as the scripting
 /// battler (`data/battle_scripts_1.s:3965`-`:3969`).
 #[test]
