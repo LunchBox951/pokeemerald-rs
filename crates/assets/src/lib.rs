@@ -29,7 +29,8 @@
 //! tables (see [`battle_pike_rooms`]), the Battle Pyramid floor-item and Pickup
 //! distributions (see [`battle_pyramid_items`]), the Trainer Hill prize
 //! lists (see [`trainer_hill_prizes`]), the slot-machine reel strips and
-//! starting positions (see [`slot_machine_reels`]), the Reel Time number
+//! starting positions (see [`slot_machine_reels`]), the slot-machine match
+//! payouts (see [`slot_machine_payouts`]), the Reel Time number
 //! strip (see [`slot_machine_reel_time`]), the region-map section
 //! grid (see [`region_map_layout`]), the Battle Palace per-nature
 //! move-group, target and flavor tables (see [`battle_palace`]), the Easy Chat
@@ -128,6 +129,7 @@ pub mod ribbon_descriptions;
 pub mod roamer_locations;
 pub mod roulette_slots;
 pub mod script_refs;
+pub mod slot_machine_payouts;
 pub mod slot_machine_reel_time;
 pub mod slot_machine_reels;
 pub mod species;
@@ -257,6 +259,7 @@ pub use roamer_locations::{
     ROAMER_CANDIDATES_PER_SET, ROAMER_LOCATION_SET_COUNT,
 };
 pub use script_refs::{MapScriptTableRef, ScriptRef};
+pub use slot_machine_payouts::{slot_match_payout, SlotMatch, SlotMatchError, SLOT_MATCH_COUNT};
 
 // `items::ItemId` is the full item-table identifier; it is intentionally *not*
 // re-exported at the crate root to avoid clashing with `species::ItemId` (the
