@@ -224,7 +224,15 @@ fn the_faced_vigoroth_is_visible_with_a_real_script() {
             .expect("the Vigoroth at (4, 5) must be visible once its hide flag is cleared");
     let script = object.script.expect("the Vigoroth has a script").id();
     assert_eq!(script, "PlayersHouse_1F_EventScript_Vigoroth1");
-    assert!(crate::overworld::npc_scripts::script_text(script).is_none());
+    assert_eq!(
+        crate::overworld::npc_scripts::script_text(
+            script,
+            &phase.pack_source,
+            &phase.save2.player_name
+        ),
+        Ok(None),
+        "a script this port does not model is unmodelled, not a pack error"
+    );
 }
 
 /// The `"0x0"` NULL-script sentinel and a real unmodelled script differ:

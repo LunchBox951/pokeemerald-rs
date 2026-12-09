@@ -4,6 +4,7 @@
 use engine::overworld::{select_interaction_target, Direction, InteractionTarget};
 use platform::{ButtonState, Buttons};
 
+use crate::overworld::dialog::NpcDialogError;
 use crate::overworld::npc_scripts;
 
 use super::OverworldPhase;
@@ -84,25 +85,44 @@ impl OverworldPhase {
                 if super::route103_rival_trigger::is_rival_trigger(self.map_id, object.script) {
                     InteractionOutcome::RivalBattle
                 } else {
-                    npc_scripts::script_text(object.script).map_or(
-                        InteractionOutcome::Unmodelled(target),
-                        |tokens| {
-                            InteractionOutcome::Dialog(ScriptDialog {
-                                tokens,
-                                face_player: npc_scripts::script_faces_player(object.script)
-                                    .then_some(FacePlayer {
-                                        local_id: object.local_id,
-                                        carried_from: object.carried_from,
-                                        direction: object.player_facing.opposite(),
-                                    }),
-                            })
-                        },
-                    )
+                    // A recognised script claims the frame whether or not its message
+                    // loads: a pack error rides in the dialog for `step` to surface,
+                    // after the `faceplayer` turn it still owes.
+                    match npc_scripts::script_text(
+                        object.script,
+                        &self.pack_source,
+                        &self.save2.player_name,
+                    ) {
+                        Ok(None) => InteractionOutcome::Unmodelled(target),
+                        Ok(Some(tokens)) => {
+                            InteractionOutcome::Dialog(Self::script_dialog(object, Ok(tokens)))
+                        }
+                        Err(err) => {
+                            InteractionOutcome::Dialog(Self::script_dialog(object, Err(err)))
+                        }
+                    }
                 }
             }
             InteractionTarget::Background(_) | InteractionTarget::Metatile(_) => {
                 InteractionOutcome::Unmodelled(target)
             }
+        }
+    }
+}
+
+impl OverworldPhase {
+    /// The dialog a supported script's `object` opens, with its `faceplayer` turn if any.
+    fn script_dialog(
+        object: engine::overworld::ObjectInteraction,
+        tokens: Result<Vec<engine::text::Token>, NpcDialogError>,
+    ) -> ScriptDialog {
+        ScriptDialog {
+            tokens,
+            face_player: npc_scripts::script_faces_player(object.script).then_some(FacePlayer {
+                local_id: object.local_id,
+                carried_from: object.carried_from,
+                direction: object.player_facing.opposite(),
+            }),
         }
     }
 }
@@ -124,19 +144,24 @@ pub(super) struct FacePlayer {
 /// A supported script's message, with the object mutation that precedes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ScriptDialog {
-    /// The token stream the [`crate::overworld::NpcDialog`] opens with.
-    tokens: Vec<engine::text::Token>,
+    /// The token stream the [`crate::overworld::NpcDialog`] opens with, or why the script's
+    /// message could not be prepared. A failure still owes the `faceplayer` turn.
+    pub(super) tokens: Result<Vec<engine::text::Token>, NpcDialogError>,
     /// `Some` when the script runs `faceplayer` before its message box.
     face_player: Option<FacePlayer>,
 }
 
 impl OverworldPhase {
-    /// Runs a script's `faceplayer`, returning the dialog's tokens.
+    /// Runs a script's `faceplayer`, returning the dialog's tokens, or the error that
+    /// prevented preparing them.
     ///
     /// Called as the interaction claims the frame, ahead of the dialog opening and of anything
     /// reading the object's facing afterwards. Turns the live entry only: the authored template
     /// is never written, and the object keeps its tile.
-    pub(super) fn start_script_dialog(&mut self, dialog: ScriptDialog) -> Vec<engine::text::Token> {
+    pub(super) fn start_script_dialog(
+        &mut self,
+        dialog: ScriptDialog,
+    ) -> Result<Vec<engine::text::Token>, NpcDialogError> {
         if let Some(FacePlayer {
             local_id,
             carried_from,
