@@ -44,9 +44,11 @@
 //!   while it was being built, keeping what follows a `stop` that lands
 //!   before that callback; a `start` or `stop` that lands during that
 //!   build has the re-attaching stream built again for the new intent. A
-//!   queue left while stopped is kept for the next `start`. The first
-//!   attach keeps the queue: that is the producer's startup prefill,
-//!   whether or not it has already called `start`.
+//!   `start` still being published ([`Shared::intent`]) is not acknowledged
+//!   or built on; the transport asks again after [`HEALTH_POLL`]. A queue
+//!   left while stopped is kept for the next `start`. The first attach keeps
+//!   the queue: that is the producer's startup prefill, whether or not it
+//!   has already called `start`.
 //! - Each distinct [`TransportState`] is published once, in order, for the
 //!   application to report. At most [`shared::MAX_PENDING_EVENTS`] unpolled
 //!   transitions are kept; a caller that never polls loses the oldest, and
@@ -66,6 +68,7 @@ use super::stream::{build_stream, OutputDevice, OutputStream, StreamHealth};
 
 mod shared;
 mod worker;
+use shared::Intent;
 pub(in crate::audio) use shared::Shared;
 pub use shared::{TransportFailure, TransportState};
 pub(super) use worker::{CpalHost, Worker};
@@ -86,17 +89,29 @@ pub(super) const COOLDOWN: Duration = Duration::from_secs(5);
 /// How long a stream must stay healthy before a failure counts as new.
 pub(super) const STABLE_AFTER: Duration = Duration::from_secs(5);
 
-/// Discovery of the current OS default output.
+/// Discovery of the current OS default output, as the separate OS-facing
+/// calls it takes. Each can block, and none can be interrupted, so
+/// [`Transport::discover`] reads cancellation between them: a driver detached
+/// while one blocks makes no further call once it returns.
 pub(super) trait OutputHost: Send + 'static {
+    /// What the OS audio host is reached through, rebuilt for every discovery
+    /// so a restarted audio server is picked up instead of a dead connection
+    /// reused.
+    type Backend;
     type Device: OutputDevice;
 
-    /// The current default output as a stable identity plus the device, or
-    /// `None` when there is none. Called only from the transport's driver.
+    /// Connect to the OS audio host. Called only from the transport's driver.
+    fn backend(&mut self) -> Self::Backend;
+
+    /// The backend's current default output, or `None` when there is none.
+    fn default_device(&mut self, backend: &Self::Backend) -> Option<Self::Device>;
+
+    /// The stable identity of `device`.
     ///
     /// # Errors
     ///
-    /// A `cpal` failure to reach the host or the device.
-    fn default_output(&mut self) -> Result<Option<(String, Self::Device)>, cpal::Error>;
+    /// A `cpal` failure to reach the device.
+    fn device_id(&mut self, device: &Self::Device) -> Result<String, cpal::Error>;
 }
 
 struct Live<S> {
@@ -168,13 +183,24 @@ impl<H: OutputHost> Transport<H> {
     }
 
     /// Advance to time `now` (a monotonic offset from any fixed origin) and
-    /// return when the driver should call again.
+    /// return when the driver should call again. A cancelled transport
+    /// starts no OS call.
     pub(super) fn step(&mut self, now: Duration) -> Duration {
+        if self.cancelled() {
+            return now;
+        }
         if self.live.is_some() {
             self.supervise(now);
         }
+        if self.cancelled() {
+            return now;
+        }
         if self.live.is_none() {
-            if self.started_while_detached() || self.shared.running.load(Ordering::Acquire) {
+            // A start still being published is looked at again once done.
+            let Some(intent) = self.shared.intent() else {
+                return now + HEALTH_POLL;
+            };
+            if self.started_while_detached(intent.starts) || intent.running {
                 self.stale_queue = true;
             }
             if now >= self.next_attempt {
@@ -190,20 +216,57 @@ impl<H: OutputHost> Transport<H> {
         }
     }
 
+    /// Whether the owner is gone. Read after each blocking call: the driver
+    /// may have been detached while it blocked, and then it must start no
+    /// further OS call, publish nothing, and let its stream drop.
+    fn cancelled(&self) -> bool {
+        self.shared.shutdown.load(Ordering::Acquire)
+    }
+
+    /// [`Self::cancelled`] as an attach abandoned for [`Transport::connect`].
+    fn check_live(&self) -> Result<(), NotAttached> {
+        if self.cancelled() {
+            Err(NotAttached::Cancelled)
+        } else {
+            Ok(())
+        }
+    }
+
     /// Whether `start` was called since the transport last looked, which
     /// with no stream attached means playback was meant to advance even if a
-    /// `stop` has landed since.
-    fn started_while_detached(&mut self) -> bool {
-        let starts = self.shared.starts.load(Ordering::Acquire);
+    /// `stop` has landed since. `starts` comes from a [`Shared::intent`].
+    fn started_while_detached(&mut self, starts: u64) -> bool {
         let started = starts != self.seen_starts;
         self.seen_starts = starts;
         started
     }
 
+    /// The current default output as a stable identity plus the device, or
+    /// `None` when there is none. A cancelled discovery also returns
+    /// `Ok(None)`, so the caller reads [`Self::cancelled`] before treating
+    /// that as an absent output.
+    fn discover(&mut self) -> Discovered<H> {
+        let backend = self.host.backend();
+        if self.cancelled() {
+            return Ok(None);
+        }
+        let Some(device) = self.host.default_device(&backend) else {
+            return Ok(None);
+        };
+        if self.cancelled() {
+            return Ok(None);
+        }
+        let id = self.host.device_id(&device)?;
+        Ok(Some((id, device)))
+    }
+
     /// Re-discover the default while waiting out a retry delay, and attempt
     /// at once on a fresh burst when its identity changed.
     fn probe(&mut self, now: Duration) {
-        let found = self.host.default_output();
+        let found = self.discover();
+        if self.cancelled() {
+            return;
+        }
         // Scheduled from when the query returned, so a slow one cannot run
         // back to back.
         self.next_discovery = self.finished(now) + DISCOVERY_INTERVAL;
@@ -236,7 +299,10 @@ impl<H: OutputHost> Transport<H> {
             self.failures = 0;
         }
         if now >= self.next_discovery {
-            let found = self.host.default_output();
+            let found = self.discover();
+            if self.cancelled() {
+                return;
+            }
             self.next_discovery = self.finished(now) + DISCOVERY_INTERVAL;
             let Some(live) = self.live.as_ref() else {
                 return;
@@ -278,13 +344,28 @@ impl<H: OutputHost> Transport<H> {
         let Some(live) = self.live.as_mut() else {
             return;
         };
-        let want = self.shared.running.load(Ordering::Acquire);
+        // A start still being published is applied by a later poll.
+        let Some(Intent {
+            starts: want_starts,
+            running: want,
+        }) = self.shared.intent()
+        else {
+            return;
+        };
+        // A playing stream applied every start counted so far, even one a
+        // `stop` has since coalesced with: no missed playback.
+        if live.playing {
+            self.seen_starts = want_starts;
+        }
         if want != live.playing {
             let result = if want {
                 live.stream.play()
             } else {
                 live.stream.pause()
             };
+            if self.shared.shutdown.load(Ordering::Acquire) {
+                return;
+            }
             // A loss raised after the check above, while this stream was
             // still playing, happened while started; latch it before a
             // concurrent `stop` clears `playing` or retires the stream.
@@ -295,11 +376,12 @@ impl<H: OutputHost> Transport<H> {
             if result.is_ok() {
                 live.playing = want;
                 if want {
-                    // This stream applied the start `want` read, so it is no
-                    // missed playback when the stream is later retired. Read
-                    // after `want`, which saw that start's count; a later
-                    // start finds this stream already playing.
-                    self.seen_starts = self.shared.starts.load(Ordering::Acquire);
+                    // This stream applied the start `want` read, and any that
+                    // landed during the call and are published.
+                    self.seen_starts = self
+                        .shared
+                        .intent()
+                        .map_or(want_starts, |intent| intent.starts.max(want_starts));
                 }
             } else if want || lost {
                 // A failed `play` of a started stream means nothing queued
@@ -318,17 +400,11 @@ impl<H: OutputHost> Transport<H> {
                 self.detach();
                 self.next_attempt = self.finished(now);
             }
-        } else if want {
-            // Already playing: a start `want` saw, even one coalesced with a
-            // `stop` since the last poll, was applied by this stream, so it
-            // is no missed playback when the stream is later retired. A loss
-            // of this playing stream still latches the queue as history.
-            self.seen_starts = self.shared.starts.load(Ordering::Acquire);
         }
     }
 
     fn attempt(&mut self, now: Duration) {
-        let found = self.host.default_output();
+        let found = self.discover();
         self.attempt_with(now, found);
     }
 
@@ -336,6 +412,9 @@ impl<H: OutputHost> Transport<H> {
     /// whose identity differs from the last one observed starts a fresh
     /// burst.
     fn attempt_with(&mut self, now: Duration, found: Discovered<H>) {
+        if self.cancelled() {
+            return;
+        }
         self.next_discovery = now + DISCOVERY_INTERVAL;
         if let Ok(found) = &found {
             let id = found.as_ref().map(|(id, _)| id.as_str());
@@ -345,7 +424,10 @@ impl<H: OutputHost> Transport<H> {
             self.observed = Observed::Default(id.map(str::to_owned));
         }
         match self.connect(now, found) {
-            Ok(()) => {}
+            // Attached, or the owner is gone: a cancelled attempt publishes
+            // and schedules nothing, and the driver exits and drops what it
+            // built.
+            Ok(()) | Err(NotAttached::Cancelled) => {}
             // Nothing failed; decide the queue again for the new intent.
             Err(NotAttached::IntentChanged) => self.next_attempt = self.finished(now),
             Err(NotAttached::Failed(reason)) => {
@@ -363,7 +445,9 @@ impl<H: OutputHost> Transport<H> {
             Ok(None) => return Err(TransportFailure::NoOutput.into()),
             Err(err) => return Err(failure_of(&PlatformError::Audio(err)).into()),
         };
-        let config = negotiate(&device).map_err(|err| failure_of(&err))?;
+        let config = negotiate(&device);
+        self.check_live()?;
+        let config = config.map_err(|err| failure_of(&err))?;
         let mut consumer = self
             .producer
             .reclaim_consumer()
@@ -375,15 +459,19 @@ impl<H: OutputHost> Transport<H> {
         // paused stream. The latch is taken, so a stopped retry after a failed
         // build keeps what the producer queues next. A `start` and `stop`
         // that both landed since the last step still count as a start.
-        if self.started_while_detached() {
-            self.stale_queue = true;
-        }
+        //
         // Intent is read with pushes held off, so a `stop` that lands after
         // the read is followed by no push until the discard below is done:
         // what queues after it survives as a stopped queue, and the check
         // after the build sees the changed intent.
         let mut held = consumer.hold_pushes();
-        let playing = self.shared.running.load(Ordering::Acquire);
+        let Some(intent) = self.shared.intent() else {
+            return Err(NotAttached::IntentChanged);
+        };
+        if self.started_while_detached(intent.starts) {
+            self.stale_queue = true;
+        }
+        let playing = intent.running;
         if (std::mem::take(&mut self.stale_queue) || playing) && self.attached_before {
             if playing {
                 held.discard_all();
@@ -429,6 +517,7 @@ impl<H: OutputHost> Transport<H> {
         .map_err(|err| failure_of(&err))?;
         let settle_margin = source.settle_margin_frames();
         let health = Arc::new(StreamHealth::default());
+        self.check_live()?;
         let stream = build_stream(
             device,
             config,
@@ -436,8 +525,12 @@ impl<H: OutputHost> Transport<H> {
             Arc::clone(&self.shared.stream_errors),
             Arc::clone(&health),
             Arc::clone(&self.shared.playback_clock),
-        )
-        .map_err(|err| match err {
+        );
+        // A stream built for a dropped owner is released unplayed and
+        // unpublished, whether or not the build succeeded; dropping it
+        // returns the consumer to the producer.
+        self.check_live()?;
+        let stream = stream.map_err(|err| match err {
             // The device was found and negotiated, so a build that reports it
             // missing is a failed connection, not an absent output.
             PlatformError::Audio(_) => TransportFailure::ConnectFailed,
@@ -449,20 +542,26 @@ impl<H: OutputHost> Transport<H> {
         // that landed while it blocked would replay history or drop a
         // stopped queue, so drop the unplayed stream and decide again.
         // A `start` and `stop` that both landed meanwhile changed it too.
-        if self.attached_before
-            && (self.shared.running.load(Ordering::Acquire) != playing
-                || self.shared.starts.load(Ordering::Acquire) != self.seen_starts)
-        {
-            return Err(NotAttached::IntentChanged);
+        // A start still being published changes it once it finishes.
+        if self.attached_before {
+            match self.shared.intent() {
+                Some(now) if now.running == playing && now.starts == self.seen_starts => {}
+                _ => return Err(NotAttached::IntentChanged),
+            }
         }
 
         // A built stream is paused, so only a started transport plays it.
         if playing {
-            stream.play().map_err(|_| TransportFailure::ConnectFailed)?;
+            let played = stream.play();
+            self.check_live()?;
+            played.map_err(|_| TransportFailure::ConnectFailed)?;
             // A start that landed after the intent read is applied by this
             // stream too; only a first attach can get here with one.
-            self.seen_starts = self.shared.starts.load(Ordering::Acquire);
+            if let Some(intent) = self.shared.intent() {
+                self.seen_starts = intent.starts;
+            }
         }
+        self.check_live()?;
         let done = self.finished(now);
         self.shared
             .device_sample_rate
@@ -499,17 +598,25 @@ impl<H: OutputHost> Transport<H> {
         // Starts so far landed while this stream was attached. One this
         // stream never applied, landing after it died and before this poll,
         // still meant playback to advance: what queued since is history.
-        let starts = self.shared.starts.load(Ordering::Acquire);
-        if starts != self.seen_starts {
-            self.stale_queue = true;
+        match self.shared.intent() {
+            Some(intent) => {
+                if intent.starts != self.seen_starts {
+                    self.stale_queue = true;
+                }
+                self.seen_starts = intent.starts;
+                if intent.running {
+                    self.stale_queue = true;
+                }
+            }
+            // A start still being published is playback meant to advance.
+            None => self.stale_queue = true,
         }
-        self.seen_starts = starts;
         self.live = None;
         // A stream that never read still owes its first-read discard,
         // bounded by any stop that landed; reclaiming the consumer drops
         // that discard, so the re-attach applies it: all of history while
         // started, or history through the stop mark while stopped.
-        if self.shared.running.load(Ordering::Acquire) || self.producer.owes_first_read_discard() {
+        if self.producer.owes_first_read_discard() {
             self.stale_queue = true;
         }
     }
@@ -542,6 +649,9 @@ enum NotAttached {
     /// Playback intent changed while a re-attaching stream was built; the
     /// attempt is repeated at once and counts as no failure.
     IntentChanged,
+    /// The owner dropped the output while this attempt blocked; nothing is
+    /// published, scheduled or counted.
+    Cancelled,
 }
 
 impl From<TransportFailure> for NotAttached {
@@ -564,7 +674,7 @@ impl Observed {
     }
 }
 
-/// What one [`OutputHost::default_output`] call returned.
+/// What one [`Transport::discover`] returned.
 type Discovered<H> = Result<Option<(String, <H as OutputHost>::Device)>, cpal::Error>;
 
 fn failure_of(err: &PlatformError) -> TransportFailure {

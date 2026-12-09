@@ -266,10 +266,14 @@ pub struct TitleScreenPlan {
 pub struct SpritePlan {
     /// `sObjectEventSpritePalettes`.
     pub palette_table: u32,
-    /// Every object-event sprite sheet.
+    /// Every sprite sheet: the object-event sheets and the tall-grass
+    /// field-effect sheet.
     pub sheets: Vec<ImagePlan>,
-    /// The palette banks this root owns.
+    /// The object-event palette banks, each named by `sObjectEventSpritePalettes`.
     pub palettes: Vec<PalettePlan>,
+    /// The field-effect palette banks, which the object-event palette table
+    /// does not name.
+    pub field_effect_palettes: Vec<PalettePlan>,
 }
 
 /// A map layout root, owned.
@@ -442,6 +446,75 @@ pub struct FieldMessagePlan {
     pub messages: Vec<FieldMessageRootPlan>,
 }
 
+/// One intro-speech message's root, owned.
+#[derive(Debug, Clone)]
+pub struct IntroSpeechRootPlan {
+    /// The upstream symbol, as `INTRO_SPEECH_LABELS` spells it.
+    pub symbol: &'static str,
+    /// The GBA bus address of the message's token stream.
+    pub addr: u32,
+}
+
+/// The intro-speech roots, owned.
+#[derive(Debug, Clone)]
+pub struct IntroSpeechPlan {
+    /// Every intro message, in `INTRO_SPEECH_LABELS` order.
+    pub messages: Vec<IntroSpeechRootPlan>,
+}
+
+/// One trainer defeat speech's root, owned.
+#[derive(Debug, Clone)]
+pub struct TrainerDefeatSpeechRootPlan {
+    /// The upstream label, as `TrainerDefeatSpeechContext::symbol` spells it.
+    pub symbol: &'static str,
+    /// The GBA bus address of the speech's token stream.
+    pub addr: u32,
+    /// The GBA bus address of the `trainerbattle` command that names the
+    /// speech, for one whose text alone does not identify it.
+    pub script: Option<u32>,
+}
+
+/// The trainer defeat-speech roots, owned.
+#[derive(Debug, Clone)]
+pub struct TrainerDefeatSpeechPlan {
+    /// Every speech, in `TrainerDefeatSpeechContext::ALL` order.
+    pub speeches: Vec<TrainerDefeatSpeechRootPlan>,
+}
+
+/// One sight-trainer intro speech's root, owned.
+#[derive(Debug, Clone)]
+pub struct SightTrainerIntroSpeechRootPlan {
+    /// The object-event script, as `assets::SIGHT_TRAINER_INTRO_SCRIPTS` spells it.
+    pub symbol: &'static str,
+    /// The GBA bus address of the speech's token stream.
+    pub addr: u32,
+    /// The GBA bus address of the `trainerbattle` command that names the speech.
+    pub script: u32,
+}
+
+/// The sight-trainer intro-speech roots, owned.
+#[derive(Debug, Clone)]
+pub struct SightTrainerIntroSpeechPlan {
+    /// Every speech, in `assets::SIGHT_TRAINER_INTRO_SCRIPTS` order.
+    pub speeches: Vec<SightTrainerIntroSpeechRootPlan>,
+}
+
+/// Mom's fresh-save message root, owned.
+#[derive(Debug, Clone)]
+pub struct MomFreshSaveMessagePlan {
+    /// The GBA bus address of the message's token stream.
+    pub addr: u32,
+    /// The GBA bus address of Mom's script, whose `msgbox` names the message.
+    pub script: u32,
+}
+
+/// The trainer class-name table's root, owned.
+#[derive(Debug, Clone)]
+pub struct TrainerClassNamePlan {
+    /// The GBA bus address of `gTrainerClassNames`, 66 rows of 13 bytes.
+    pub addr: u32,
+}
+
 /// One battle-animation program's root, owned.
 #[derive(Debug, Clone)]
 pub struct AnimProgramPlan {
@@ -566,6 +639,28 @@ pub struct PokeBallPlan {
     pub open_sheet: ImagePlan,
 }
 
+/// One row of the door table, owned.
+#[derive(Debug, Clone)]
+pub struct DoorRowPlan {
+    /// The door metatile the row animates.
+    pub metatile: u16,
+    /// The normalized name of the row's sheet.
+    pub sheet: String,
+    /// The bus address of the row's eight-byte palette-bank array.
+    pub palette_slots: u32,
+}
+
+/// The door animations' roots, owned.
+#[derive(Debug, Clone)]
+pub struct DoorAnimationPlan {
+    /// `sDoorAnimGraphicsTable`.
+    pub table: u32,
+    /// The table's rows, in ROM order.
+    pub rows: Vec<DoorRowPlan>,
+    /// Every door sheet the rows name.
+    pub images: Vec<ImagePlan>,
+}
+
 /// One trainer front picture's roots, owned.
 #[derive(Debug, Clone)]
 pub struct TrainerFrontPicPlan {
@@ -640,6 +735,17 @@ pub struct NamingScreenPlan {
     pub tilemaps: Vec<BlobPlan>,
 }
 
+/// The party menu's sheets, palettes, and maps, owned.
+#[derive(Debug, Clone)]
+pub struct PartyMenuPlan {
+    /// Every `party-menu/image/*` root.
+    pub images: Vec<ImagePlan>,
+    /// Every `party-menu/palette/*` root.
+    pub palettes: Vec<PalettePlan>,
+    /// Every `party-menu/raw/*` map root.
+    pub tilemaps: Vec<BlobPlan>,
+}
+
 /// Everything one generator run derived.
 #[derive(Debug, Clone)]
 pub struct ProfilePlan {
@@ -659,12 +765,22 @@ pub struct ProfilePlan {
     pub text_window: TextWindowPlan,
     /// Interface images and palettes.
     pub interface: InterfacePlan,
-    /// `MUS_TITLE` and everything it plays through.
+    /// The checkpoint songs and everything they play through.
     pub audio: AudioPlan,
     /// The battle-message token table.
     pub battle_messages: BattleMessagePlan,
     /// The field-message token table.
     pub field_messages: FieldMessagePlan,
+    /// The intro-speech token table.
+    pub intro_speeches: IntroSpeechPlan,
+    /// The trainer defeat-speech table.
+    pub trainer_defeat_speeches: TrainerDefeatSpeechPlan,
+    /// The sight-trainer intro-speech table.
+    pub sight_trainer_intro_speeches: SightTrainerIntroSpeechPlan,
+    /// Mom's fresh-save message.
+    pub mom_fresh_save_message: MomFreshSaveMessagePlan,
+    /// The trainer class display-name table.
+    pub trainer_class_names: TrainerClassNamePlan,
     /// The battle-animation program catalog.
     pub battle_anims: BattleAnimationPlan,
     /// The ordinary bag's images, palettes, and tilemap.
@@ -679,10 +795,14 @@ pub struct ProfilePlan {
     pub battle_interface: BattleInterfacePlan,
     /// The naming screen's sheets, palettes, and tilemaps.
     pub naming_screen: NamingScreenPlan,
+    /// The party menu's sheets, palettes, and maps.
+    pub party_menu: PartyMenuPlan,
     /// The static battler art.
     pub battlers: BattlerPlan,
     /// The Poké Ball's sheet, palette, and opened-ball sheet.
     pub poke_ball: PokeBallPlan,
+    /// The door animations' table and sheets.
+    pub door_animation: DoorAnimationPlan,
     /// The Birch-speech trainer front pictures.
     pub trainer_front: TrainerFrontPlan,
     /// The Brendan and May trainer battlers.

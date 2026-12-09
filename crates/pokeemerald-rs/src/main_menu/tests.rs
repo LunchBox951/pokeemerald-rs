@@ -204,11 +204,11 @@ fn header_glyph_colors_map_each_font_index_to_the_upstream_patched_palette() {
 
     let fb = blit_header_glyph_of_index(FOREGROUND_INDEX);
     assert_eq!(fb.pixel(0, 0), Some(fg));
-    assert_eq!(fb.pixel(7, 7), Some(fg));
+    assert_eq!(fb.pixel(5, 5), Some(fg));
 
     let fb = blit_header_glyph_of_index(SHADOW_INDEX);
     assert_eq!(fb.pixel(0, 0), Some(shadow));
-    assert_eq!(fb.pixel(7, 7), Some(shadow));
+    assert_eq!(fb.pixel(5, 5), Some(shadow));
 
     for transparent_index in [BACKGROUND_INDEX, BOX_INDEX] {
         let fb = blit_header_glyph_of_index(transparent_index);
@@ -270,34 +270,7 @@ fn synthetic_main_menu_pack_bytes(font_index: u8) -> Vec<u8> {
     ])
 }
 
-/// Owns a temporary pack path and removes it on drop. Cleanup is installed
-/// only once the path was exclusively claimed, so a failed claim never
-/// removes an entry this guard does not own.
-struct TempPackGuard {
-    path: std::path::PathBuf,
-}
-
-impl TempPackGuard {
-    /// Exclusively claims `path` (never following a planted symlink or
-    /// truncating an occupant) and writes `bytes` through the claimed handle.
-    fn claim(path: std::path::PathBuf, bytes: &[u8]) -> Self {
-        use std::io::Write as _;
-        let mut file = crate::pack_test_support::claim_scratch_exclusive(&path);
-        let guard = Self { path };
-        file.write_all(bytes).unwrap();
-        guard
-    }
-
-    fn path(&self) -> &std::path::Path {
-        &self.path
-    }
-}
-
-impl Drop for TempPackGuard {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
-    }
-}
+use crate::pack_test_support::ScratchClaim as TempPackGuard;
 
 fn load_synthetic_scene() -> MainMenuScene {
     load_synthetic_scene_with_font(TRANSPARENT_FONT_INDEX)
@@ -314,6 +287,16 @@ pub(super) fn load_synthetic_scene_of_with_window_frame(
     load_synthetic_scene_inner(TRANSPARENT_FONT_INDEX, menu_type, window_frame)
 }
 
+pub(super) fn load_synthetic_scene_with_summary(
+    font_index: u8,
+    menu_type: MainMenuType,
+    summary: Option<&super::SaveSummary>,
+) -> MainMenuScene {
+    let temp_pack = claim_synthetic_pack(font_index, super::FRAME_ID);
+    let pack = AssetPack::load(temp_pack.path()).unwrap();
+    MainMenuScene::from_pack_with_summary(&pack, menu_type, super::FRAME_ID, summary).unwrap()
+}
+
 fn load_synthetic_scene_with_font(font_index: u8) -> MainMenuScene {
     load_synthetic_scene_inner(font_index, MainMenuType::NoSavedGame, super::FRAME_ID)
 }
@@ -327,9 +310,9 @@ fn synthetic_pack_path(font_index: u8, window_frame: u8) -> std::path::PathBuf {
 }
 
 fn claim_synthetic_pack(font_index: u8, window_frame: u8) -> TempPackGuard {
-    TempPackGuard::claim(
+    TempPackGuard::claim_with(
         synthetic_pack_path(font_index, window_frame),
-        &synthetic_main_menu_pack_bytes(font_index),
+        synthetic_main_menu_pack_bytes(font_index),
     )
 }
 
@@ -367,7 +350,7 @@ fn a_pack_missing_an_alternate_font_sheet_is_refused() {
         FONT_BIT_DEPTH,
         0,
     )]);
-    let temp_pack = TempPackGuard::claim(path, &bytes);
+    let temp_pack = TempPackGuard::claim_with(path, &bytes);
     let pack = AssetPack::load(temp_pack.path()).unwrap();
     let err = super::load_sources(&pack).unwrap_err();
     assert!(
@@ -385,9 +368,9 @@ fn unwind_pack_path() -> std::path::PathBuf {
 }
 
 fn claim_unwind_pack() -> TempPackGuard {
-    TempPackGuard::claim(
+    TempPackGuard::claim_with(
         unwind_pack_path(),
-        &synthetic_main_menu_pack_bytes(TRANSPARENT_FONT_INDEX),
+        synthetic_main_menu_pack_bytes(TRANSPARENT_FONT_INDEX),
     )
 }
 
@@ -559,6 +542,41 @@ fn compose_from_synthetic_pack_is_deterministic_and_selection_changes_the_frame(
         after_move.pixels(),
         "moving the selection must change the composed highlight"
     );
+}
+
+#[test]
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn checkout_pack_composes_the_continue_summary_in_the_gender_colour() {
+    let pack = AssetPack::load_repo().expect("run `cargo xtask extract` first");
+    let summary = super::SaveSummary::from_save(
+        &engine::save::SaveBlock1::default(),
+        &engine::save::SaveBlock2 {
+            player_name: *b"RUSTY\xFF\xFF\xFF",
+            ..Default::default()
+        },
+    );
+    let with_summary = MainMenuScene::from_pack_with_summary(
+        &pack,
+        MainMenuType::SavedGame,
+        super::FRAME_ID,
+        Some(&summary),
+    )
+    .expect("run `cargo xtask extract` first")
+    .compose();
+    let without = MainMenuScene::from_pack(&pack, MainMenuType::SavedGame)
+        .expect("run `cargo xtask extract` first")
+        .compose();
+
+    let info_pixels = with_summary
+        .pixels()
+        .iter()
+        .filter(|&&p| p == summary.text_color())
+        .count();
+    assert!(
+        info_pixels > 0,
+        "the summary must paint in the male text colour"
+    );
+    assert_ne!(with_summary.pixels(), without.pixels());
 }
 
 #[test]

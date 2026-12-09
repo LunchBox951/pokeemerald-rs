@@ -210,6 +210,10 @@ fn end(ctx: &mut ScriptContext<'_, '_, ScriptHost>, _host: &mut ScriptHost) -> b
 fn script_return(ctx: &mut ScriptContext<'_, '_, ScriptHost>, host: &mut ScriptHost) -> bool {
     match ctx.script_return() {
         Ok(()) => false,
+        Err(ScriptError::StackUnderflow) => {
+            ctx.stop();
+            false
+        }
         Err(e) => trap(ctx, host, CommandTrap::Script(e)),
     }
 }
@@ -926,6 +930,45 @@ mod tests {
             "resumed after the call site"
         );
         assert_eq!(ctx.stack_depth(), 0);
+    }
+
+    #[test]
+    fn top_level_return_on_an_empty_stack_stops_without_a_trap() {
+        let (mut ctx, mut host) = setup();
+        let flag = 7u16;
+        let mut bytes = vec![opcode!(RETURN)];
+        bytes.push(opcode!(SET_FLAG));
+        bytes.extend_from_slice(&flag.to_le_bytes());
+        ctx.setup_bytecode(&bytes);
+
+        assert!(!ctx.run(&mut host));
+        assert_eq!(host.trap, None);
+        assert!(ctx.is_stopped());
+        assert_eq!(ctx.stack_depth(), 0);
+        assert_eq!(
+            host.event_data.flag_get(flag),
+            Ok(false),
+            "nothing after the top-level return ran"
+        );
+    }
+
+    #[test]
+    fn return_after_an_optional_call_ends_the_script_without_a_trap() {
+        let (mut ctx, mut host) = setup();
+        let subroutine_flag = 100u16;
+        let subroutine_offset = 6u32;
+        let mut bytes = vec![opcode!(CALL)];
+        bytes.extend_from_slice(&subroutine_offset.to_le_bytes());
+        bytes.push(opcode!(RETURN));
+        bytes.push(opcode!(SET_FLAG));
+        bytes.extend_from_slice(&subroutine_flag.to_le_bytes());
+        bytes.push(opcode!(RETURN));
+        ctx.setup_bytecode(&bytes);
+
+        assert!(!ctx.run(&mut host));
+        assert_eq!(host.trap, None);
+        assert!(ctx.is_stopped());
+        assert_eq!(host.event_data.flag_get(subroutine_flag), Ok(true));
     }
 
     #[test]

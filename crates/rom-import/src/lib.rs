@@ -30,7 +30,7 @@
 //!   gen-rom-profile` into [`profiles::bpee_rev0`]. It covers every asset
 //!   domain the pack holds: tilesets and their animations, the title
 //!   screen, object-event sprites, map layouts, fonts, text windows,
-//!   interface art, and `MUS_TITLE`'s audio tree.
+//!   interface art, and the audio of every checkpoint song.
 //! - [`Sha1`] is a hand-rolled FIPS 180-4 implementation, because the hash
 //!   is needed and a dependency is not `(minimal-deps)`.
 //! - [`fixture::RomFixture`] builds synthetic ROM-shaped images for tests.
@@ -41,9 +41,10 @@
 //!   the tilesets (`tileset/*`: tile sheets, palette banks, metatile
 //!   tables, animation frames), the map layouts (`layout/*`: metatile grids
 //!   and border blocks), the object-event sprites (`sprite/*` sheets and
-//!   `sprite/palette/*` banks), the Latin glyph sheets (`font/*/glyphs`,
-//!   decoded from `gbagfx`'s `.latfont` layout) and the keypad icon sheet
-//!   (`font/keypad_icons`), and the text windows
+//!   `sprite/palette/*` banks) with the tall-grass field effect
+//!   (`field-effect/image/tall_grass`, `field-effect/palette/general_1`), the
+//!   Latin glyph sheets (`font/*/glyphs`, decoded from `gbagfx`'s `.latfont`
+//!   layout) and the keypad icon sheet (`font/keypad_icons`), and the text windows
 //!   (`text-window/image/*`, `text-window/palette/*`), the starter
 //!   chooser's sheets, palettes and tilemaps (`starter-chooser/*`), and
 //!   Birch's speech scene with the wall clock (`opening-scene/*`), and the
@@ -59,11 +60,17 @@
 //!   data is wired too: `DirectSound` samples and programmable waves
 //!   (`audio/sample/*`) and voicegroups (`audio/voicegroup/*`), read from
 //!   the m4a `WaveData` and `ToneData` structs and emitted through
-//!   `assets`' own schema encoders, and `MUS_TITLE` itself
+//!   `assets`' own schema encoders, and every checkpoint song
 //!   (`audio/song/*`), decoded from the engine's track byte-code into
 //!   `assets::Song` events, plus the species cries (`audio/cry/table` and the
 //!   DPCM-compressed `audio/sample/direct-sound/cry/*` samples, decoded to
-//!   PCM). A domain that has a ROM struct behind
+//!   PCM), and the Route 103 trainers' defeat speeches
+//!   (`trainer-defeat-speech/table`), the nine sight trainers' intro speeches
+//!   (`sight-trainer-intro-speech/table`), the eight messages of Professor
+//!   Birch's intro speech (`intro-speech/table`), the trainer class display
+//!   names (`trainer-class-name/table`, one fixed-width array), and Mom's
+//!   fresh-save message (`mom-fresh-save-message/table`, tied to her script by
+//!   a `msgbox` witness). A domain that has a ROM struct behind
 //!   its roots corroborates it field by field, so a wrong profile is a
 //!   typed error rather than a plausible-looking asset. [`import`] and
 //!   [`import_to_bytes`] run them into a `PackWriter` and hand back a real
@@ -120,7 +127,30 @@ pub use domains::battle_messages::{
     decode_battle_message_payload, PACK_ID as BATTLE_MESSAGE_PACK_ID,
 };
 pub use domains::field_messages::{decode_field_message_payload, PACK_ID as FIELD_MESSAGE_PACK_ID};
+pub use domains::intro_speeches::{decode_intro_speech_payload, PACK_ID as INTRO_SPEECH_PACK_ID};
+pub use domains::mom_fresh_save_message::{
+    decode_mom_fresh_save_message_payload, is_witness as is_mom_fresh_save_message_witness,
+    MESSAGE_POINTER_OFFSET as MOM_FRESH_SAVE_MESSAGE_POINTER_OFFSET,
+    PACK_ID as MOM_FRESH_SAVE_MESSAGE_PACK_ID, SCRIPT_LEN as MOM_FRESH_SAVE_MESSAGE_SCRIPT_LEN,
+};
+pub use domains::sight_trainer_intro_speeches::{
+    decode_sight_trainer_intro_speech_payload, witness_head as sight_trainer_intro_witness_head,
+    COMMAND_LEN as SIGHT_TRAINER_INTRO_COMMAND_LEN,
+    INTRO_POINTER_OFFSET as SIGHT_TRAINER_INTRO_POINTER_OFFSET,
+    PACK_ID as SIGHT_TRAINER_INTRO_SPEECH_PACK_ID,
+};
 pub use domains::song::decode_song_payload;
+pub use domains::sprites::palette_table as sprite_palette_table;
+pub use domains::trainer_class_names::{
+    decode_trainer_class_name_payload, PACK_ID as TRAINER_CLASS_NAME_PACK_ID,
+    TABLE_BYTES as TRAINER_CLASS_NAME_TABLE_BYTES,
+};
+pub use domains::trainer_defeat_speeches::{
+    decode_trainer_defeat_speech_payload, witness_head as trainer_defeat_speech_witness_head,
+    COMMAND_LEN as TRAINER_BATTLE_COMMAND_LEN,
+    DEFEAT_POINTER_OFFSET as TRAINER_BATTLE_DEFEAT_POINTER_OFFSET,
+    PACK_ID as TRAINER_DEFEAT_SPEECH_PACK_ID,
+};
 pub use error::{HeaderFault, ImportError, Lz77Fault, PartialFile, SongFault};
 pub use lz77::{decompress as lz77_decompress, decompress_at as lz77_decompress_at, LZ77_TYPE};
 pub use one_line::{OneLine, OneLinePath, OneLineText};
@@ -133,12 +163,14 @@ pub use rom::{GbaHeader, Rom, ROM_SIZE};
 pub use roots::{
     AnimProgramRoot, AnimSymbolRoot, AudioRoots, BagRoots, BattleAnimationRoots,
     BattleInterfaceRoots, BattleMessageRoots, BattlerRoot, BattlerRoots, BlobRoot, CryRoots,
-    Encoding, EvolutionSceneRoots, FieldMessageRoot, FontRoot, ImageRoot, InterfaceRoots,
-    KeysplitRoot, MapLayoutRoot, NamingScreenRoots, OpeningSceneRoots, PaletteRoot, PokeBallRoot,
-    PokeBallRoots, Roots, SampleRoot, SongRoot, SpecialMessageRoot, SpriteRoots,
-    StarterChooserRoots, TextWindowRoots, TileAnimRoot, TilesetRoot, TitleScreenRoots,
+    DoorAnimationRoots, DoorAnimationRow, Encoding, EvolutionSceneRoots, FieldMessageRoot,
+    FontRoot, ImageRoot, InterfaceRoots, IntroSpeechRoot, KeysplitRoot, MapLayoutRoot,
+    NamingScreenRoots, OpeningSceneRoots, PaletteRoot, PartyMenuRoots, PokeBallRoot, PokeBallRoots,
+    Roots, SampleRoot, SongRoot, SpecialMessageRoot, SpriteRoots, StarterChooserRoots,
+    TextWindowRoots, TileAnimRoot, TilesetRoot, TitleScreenRoots, TrainerDefeatSpeechRoot,
     VoicegroupRoot,
 };
+pub use roots::{MomFreshSaveMessageRoot, SightTrainerIntroSpeechRoot};
 pub use roots::{TrainerBackRoot, TrainerBattlerRoots};
 pub use roots::{TrainerFrontRoot, TrainerFrontRoots};
 pub use sha1::{sha1, Digest, DigestParseError, Sha1};
