@@ -55,16 +55,7 @@ pub(in crate::extract) fn tokenize(src: &str) -> Result<Vec<Token>, Fault> {
             }
             '/' => match comment_opener(&c, i, line) {
                 Some((false, next, next_line)) => {
-                    (i, line) = (next, next_line);
-                    while i < c.len() && c[i] != '\n' {
-                        match splice_len(&c, i) {
-                            0 => i += 1,
-                            n => {
-                                line += 1;
-                                i += n;
-                            }
-                        }
-                    }
+                    (i, line) = skip_line_comment(&c, next, next_line);
                 }
                 Some((true, next, next_line)) => {
                     (i, line) = skip_block_comment(&c, next, next_line)?;
@@ -171,11 +162,11 @@ impl Spliced<'_> {
 /// passed over by the caller. Trigraphs are not recognised: the upstream build
 /// preprocesses with `-Wno-trigraphs` and no strict `-std`, so GCC leaves
 /// `??=` alone and it does not open a directive there either.
-fn directive_introducer<'a>(
-    c: &'a [char],
+fn directive_introducer(
+    c: &[char],
     i: usize,
     line: usize,
-) -> Option<(&'static str, usize, Spliced<'a>)> {
+) -> Option<(&'static str, usize, Spliced<'_>)> {
     let mut cur = Spliced { c, i, line };
     cur.settle();
     let at = cur.line;
@@ -291,6 +282,21 @@ fn splice_len(c: &[char], i: usize) -> usize {
         (Some('\r'), Some('\n')) => j + 2 - i,
         _ => 0,
     }
+}
+
+/// Skip a line comment from `i` to its terminating newline, which a splice
+/// can postpone; returns the index of that newline and the line reached.
+fn skip_line_comment(c: &[char], mut i: usize, mut line: usize) -> (usize, usize) {
+    while i < c.len() && c[i] != '\n' {
+        match splice_len(c, i) {
+            0 => i += 1,
+            n => {
+                line += 1;
+                i += n;
+            }
+        }
+    }
+    (i, line)
 }
 
 /// A comment opener at `i`, read across splices: whether it is a block
