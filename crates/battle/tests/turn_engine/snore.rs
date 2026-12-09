@@ -32,6 +32,9 @@ const GASTLY: u16 = 92;
 const VOLTORB: u16 = 100;
 const ABSOL: u16 = SpeciesId::ABSOL.0;
 const DUNSPARCE: u16 = 206;
+/// `SPECIES_MEW` and `SPECIES_DEOXYS`, the two species whose fateful bit matters.
+const MEW: u16 = 151;
+const DEOXYS: u16 = 410;
 
 /// Construction's turn number, the turn start and the enemy's move selection.
 const SETUP: [u16; 3] = [0, 0, 0];
@@ -641,6 +644,46 @@ fn a_disobedient_sleeping_user_ignores_snore_after_one_draw_and_spends_no_pp() {
             .last_landed_move(),
         LastLandedMove::Unavailable
     );
+}
+
+/// A Mew or Deoxys without the fateful-encounter bit runs the gate with a zero
+/// limit and skips the badge exemptions (`src/battle_util.c:3934`-`:3955`), so
+/// its first test always fails and the asleep ignore follows after that draw.
+#[test]
+fn a_sleeping_bitless_mew_ignores_snore_after_one_gate_draw() {
+    let dex = Dex::new();
+    let all_badges = PlayerObedience::new(PLAYER_ID, PLAYER_NAME, [true; 4]);
+    for species in [MEW, DEOXYS] {
+        let user = asleep(max_iv_mon(&dex, species, 20, vec![SNORE]), 3)
+            .with_original_trainer_id(PLAYER_ID)
+            .with_modern_fateful_encounter(false);
+        let run = run_with(
+            user,
+            splasher(&dex, ZIGZAGOON, 5),
+            Some(all_badges),
+            &script(&[&SETUP, &[0]]),
+        );
+
+        assert_eq!(
+            run.events[0],
+            BattleEvent::IgnoredOrdersWhileAsleep,
+            "species {species}: {:?}",
+            run.events
+        );
+        assert!(
+            !run.events
+                .iter()
+                .any(|event| matches!(event, BattleEvent::Disobeyed { .. })),
+            "species {species}"
+        );
+        assert_eq!(run.draws, 4, "species {species}");
+        assert_eq!(run.battle.player().moves()[0].pp, 15, "species {species}");
+        assert_eq!(
+            run.battle.player().status1(),
+            Status1::Asleep { turns: 2 },
+            "species {species}"
+        );
+    }
 }
 
 #[test]
