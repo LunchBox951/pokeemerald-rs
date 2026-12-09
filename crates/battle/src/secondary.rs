@@ -797,13 +797,10 @@ pub enum SecondaryApplication {
     /// gCurrentTurnActionNumber`, `battle_script_commands.c:2561`-`:2565`).
     /// Setting the flag draws nothing and emits no event.
     Flinch,
-    /// Fake Out's certain flinch (`MOVE_EFFECT_FLINCH | MOVE_EFFECT_CERTAIN`).
-    /// The caller applies it subject to the same post-damage faint check,
-    /// then to the target's own Inner Focus, which reports its prevention
-    /// because the effect is certain, and finally to the target not having
-    /// acted yet (`battle_script_commands.c:2547`-`:2565`). Shield Dust never
-    /// reaches this point: certainty does not make the effect primary
-    /// (`:2253`-`:2255`).
+    /// Fake Out's certain flinch (`MOVE_EFFECT_FLINCH | MOVE_EFFECT_CERTAIN`),
+    /// applied by the caller subject to its faint, Inner Focus and action-order
+    /// checks. Shield Dust never reaches it: certainty does not make the effect
+    /// primary (`battle_script_commands.c:2253`-`:2255`).
     CertainFlinch,
     /// The caller must write [`crate::status1::Status1::Burned`] to the
     /// defender, subject to the same post-damage faint check

@@ -128,9 +128,7 @@ impl BattlerState {
 
     /// Whether `isFirstTurn` is nonzero, the test `Cmd_jumpifnotfirstturn`
     /// applies for Fake Out (`battle_script_commands.c:6786`-`:6794`). Unlike
-    /// [`Self::suppresses_speed_boost`] it admits both a fresh switch-in (2)
-    /// and an initial lead or a battler one cleanup on (1), and refuses only
-    /// a battler whose counter has run out.
+    /// [`Self::suppresses_speed_boost`] it also passes a counter of 1.
     pub(super) const fn is_on_first_turn(self) -> bool {
         self.first_turn != 0
     }

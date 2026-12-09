@@ -1004,11 +1004,8 @@ impl Battle {
     /// it at the cancelled action (`battle_script_commands.c:2261`-`:2264`,
     /// `:2561`-`:2565`).
     ///
-    /// The target's `hp == 0` guard comes first and reports nothing. A
-    /// surviving Inner Focus holder then refuses the flinch before the
-    /// action-order test, and says so only for a `certain` effect
-    /// (`:2547`-`:2559`); a chance flinch skips it silently. Otherwise the
-    /// flag is set only for a target that has not yet acted.
+    /// Upstream tests Inner Focus before the action order, so a holder that
+    /// already acted still reports a certain flinch (`:2547`-`:2565`).
     fn apply_secondary_flinch(
         &mut self,
         attacker_is_player: bool,

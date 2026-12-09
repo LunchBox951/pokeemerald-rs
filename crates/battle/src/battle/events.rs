@@ -584,8 +584,7 @@ pub enum BattleEvent {
     /// [`AbilityId::INNER_FOCUS`] (`BattleScript_FlinchPrevention`,
     /// `data/battle_scripts_1.s:4146`-`:4150`; `STRINGID_PKMNSXPREVENTSFLINCHING`).
     ///
-    /// It follows the move's [`BattleEvent::Hit`] and consumes no RNG. A
-    /// chance-based flinch never reports it: without `primary` or `certain`
+    /// A chance-based flinch never reports it: without `primary` or `certain`
     /// `SetMoveEffect` skips the effect silently
     /// (`src/battle_script_commands.c:2547`-`:2559`).
     InnerFocusProtected {

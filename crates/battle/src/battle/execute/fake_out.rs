@@ -25,12 +25,8 @@ impl Battle {
     /// `BattleScript_EffectFakeOut` (`data/battle_scripts_1.s:2048`-`:2052`),
     /// after the shared canceller, announcement and PP steps.
     ///
-    /// `Cmd_jumpifnotfirstturn` tests whether the attacker's `isFirstTurn`
-    /// counter is nonzero (`battle_script_commands.c:6786`-`:6794`). A late
-    /// attempt jumps to the failure exit, which has already spent its PP, and
-    /// reaches no accuracy, critical, variance or chance draw. A battler that
-    /// may still use it takes the ordinary hit, with the certain flinch
-    /// applied by [`Self::apply_hit_resolution`].
+    /// The late-attempt failure follows PP spending and draws nothing
+    /// (`Cmd_jumpifnotfirstturn`, `battle_script_commands.c:6786`-`:6794`).
     ///
     /// # Errors
     ///
