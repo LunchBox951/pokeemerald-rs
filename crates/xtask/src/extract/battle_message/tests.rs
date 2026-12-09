@@ -425,6 +425,7 @@ fn conditional_directives_around_definitions_are_refused() {
     for wrap in [
         |body: &str| format!("#if 0\n{body}#endif\n"),
         |body: &str| format!("#ifdef X\n{body}#else\n{body}#endif\n"),
+        |body: &str| format!("%:if 0\n{body}%:endif\n"),
     ] {
         let mut f = fixture();
         let start = f.message.find(def).expect("slot 20 is defined");

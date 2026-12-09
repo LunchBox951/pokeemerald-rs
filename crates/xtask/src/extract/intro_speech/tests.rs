@@ -404,6 +404,7 @@ fn conditional_directives_around_the_c_definition_are_refused() {
     for wrapped in [
         format!("#if 0\n{def}#endif\n"),
         format!("#ifndef X\n{def}#else\n{alternative}#endif\n"),
+        format!("%:if 0\n{def}%:endif\n"),
     ] {
         let strings = STRINGS.replace(def, &wrapped);
         assert_ne!(strings, STRINGS);

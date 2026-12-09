@@ -145,6 +145,8 @@ fn conditional_directives_around_definitions_are_refused() {
         format!("#if 0\n{def}#endif\n"),
         format!("#ifdef X\n{alternative}#else\n{def}#endif\n"),
         format!("#if 1\n{def}#elif 0\n{alternative}#endif\n"),
+        format!("%:if 0\n{def}%:endif\n"),
+        format!("  %: ifdef X\n{alternative}%:else\n{def}%:endif\n"),
     ] {
         let conditional = STRINGS.replace(def, &wrapped);
         assert_ne!(conditional, STRINGS);

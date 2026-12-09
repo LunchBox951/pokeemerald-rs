@@ -34,30 +34,50 @@ pub(in crate::extract) fn tokenize(src: &str) -> Result<Vec<Token>, Fault> {
                 i += 1;
             }
             _ if ch.is_whitespace() => i += 1,
-            '#' if line_start => {
-                let (end, end_line, text) = read_directive(&c, i, line)?;
+            _ if line_start && splice_len(&c, i) > 0 => {
+                // A splice before the introducer is removed before C looks for it.
+                let mut cur = Spliced { c: &c, i, line };
+                cur.settle();
+                (i, line) = (cur.i, cur.line);
+            }
+            '#' | '%' if line_start && directive_introducer(&c, i, line).is_some() => {
+                let Some((spelling, at, cur)) = directive_introducer(&c, i, line) else {
+                    continue;
+                };
+                let (end, end_line, text) = read_directive(cur, at)?;
                 if let Some(name) = conditional_directive(&text) {
                     return Err(Fault::new(
-                        line,
-                        format!("conditional directive `#{name}` is not supported"),
+                        at,
+                        format!("conditional directive `{spelling}{name}` is not supported"),
                     ));
                 }
                 (i, line) = (end, end_line);
             }
-            '/' if c.get(i + 1) == Some(&'/') => {
-                while i < c.len() && c[i] != '\n' {
-                    match splice_len(&c, i) {
-                        0 => i += 1,
-                        n => {
-                            line += 1;
-                            i += n;
+            '/' => match comment_opener(&c, i, line) {
+                Some((false, next, next_line)) => {
+                    (i, line) = (next, next_line);
+                    while i < c.len() && c[i] != '\n' {
+                        match splice_len(&c, i) {
+                            0 => i += 1,
+                            n => {
+                                line += 1;
+                                i += n;
+                            }
                         }
                     }
                 }
-            }
-            '/' if c.get(i + 1) == Some(&'*') => {
-                (i, line) = skip_block_comment(&c, i + 2, line)?;
-            }
+                Some((true, next, next_line)) => {
+                    (i, line) = skip_block_comment(&c, next, next_line)?;
+                }
+                None => {
+                    line_start = false;
+                    out.push(Token {
+                        tok: Tok::Punct('/'),
+                        line,
+                    });
+                    i += 1;
+                }
+            },
             '"' => {
                 line_start = false;
                 let start = line;
@@ -144,13 +164,38 @@ impl Spliced<'_> {
     }
 }
 
-/// Reads the preprocessor line whose `#` is at `i` as one logical line:
-/// splices removed, comments replaced by a space, literals kept. Returns the
-/// index of the terminating newline, the line number there, and the text after
-/// the `#`. A literal or comment it cannot close is refused, since the text
-/// after it could hide a conditional directive.
-fn read_directive(c: &[char], i: usize, line: usize) -> Result<(usize, usize, String), Fault> {
-    let mut cur = Spliced { c, i: i + 1, line };
+/// Recognises the `#` that opens a preprocessor line at `i`, or its digraph
+/// spelling `%:`, reading across splices as C does. Returns the spelling, the
+/// line it starts on, and the cursor just past it. Comments are not skipped
+/// here: `%/**/:` is not a digraph, and a comment before the introducer is
+/// passed over by the caller. Trigraphs are not recognised: the upstream build
+/// preprocesses with `-Wno-trigraphs` and no strict `-std`, so GCC leaves
+/// `??=` alone and it does not open a directive there either.
+fn directive_introducer<'a>(
+    c: &'a [char],
+    i: usize,
+    line: usize,
+) -> Option<(&'static str, usize, Spliced<'a>)> {
+    let mut cur = Spliced { c, i, line };
+    cur.settle();
+    let at = cur.line;
+    match cur.bump()? {
+        '#' => Some(("#", at, cur)),
+        '%' if cur.peek() == Some(':') => {
+            cur.bump();
+            Some(("%:", at, cur))
+        }
+        _ => None,
+    }
+}
+
+/// Reads the rest of the preprocessor line after its introducer, as one
+/// logical line: splices removed, comments replaced by a space, literals kept.
+/// Returns the index of the terminating newline, the line number there, and the
+/// text after the introducer. A literal or comment it cannot close is refused,
+/// since the text after it could hide a conditional directive. `line` is the
+/// line the directive starts on.
+fn read_directive(mut cur: Spliced<'_>, line: usize) -> Result<(usize, usize, String), Fault> {
     let mut text = String::new();
     while let Some(ch) = cur.peek().filter(|&ch| ch != '\n') {
         cur.bump();
@@ -162,7 +207,7 @@ fn read_directive(c: &[char], i: usize, line: usize) -> Result<(usize, usize, St
             }
             ('/', Some('*')) => {
                 cur.bump();
-                skip_block_comment(&mut cur, line)?;
+                skip_directive_comment(&mut cur, line)?;
                 text.push(' ');
             }
             ('"' | '\'', _) => {
@@ -176,7 +221,7 @@ fn read_directive(c: &[char], i: usize, line: usize) -> Result<(usize, usize, St
     Ok((cur.i, cur.line, text))
 }
 
-fn skip_block_comment(cur: &mut Spliced<'_>, start: usize) -> Result<(), Fault> {
+fn skip_directive_comment(cur: &mut Spliced<'_>, start: usize) -> Result<(), Fault> {
     loop {
         match cur.bump() {
             None => return Err(Fault::new(start, "unterminated block comment")),
@@ -231,12 +276,35 @@ fn conditional_directive(text: &str) -> Option<&'static str> {
 }
 
 /// Length of the backslash-newline splice starting at `i` (LF or CRLF), or 0
-/// when none starts there.
+/// when none starts there. Like GCC, a splice may have horizontal whitespace
+/// between the backslash and the newline (a warning there, not an error).
 fn splice_len(c: &[char], i: usize) -> usize {
-    match (c.get(i), c.get(i + 1), c.get(i + 2)) {
-        (Some('\\'), Some('\n'), _) => 2,
-        (Some('\\'), Some('\r'), Some('\n')) => 3,
+    if c.get(i) != Some(&'\\') {
+        return 0;
+    }
+    let mut j = i + 1;
+    while matches!(c.get(j), Some(' ' | '\t' | '\x0b' | '\x0c')) {
+        j += 1;
+    }
+    match (c.get(j), c.get(j + 1)) {
+        (Some('\n'), _) => j + 1 - i,
+        (Some('\r'), Some('\n')) => j + 2 - i,
         _ => 0,
+    }
+}
+
+/// A comment opener at `i`, read across splices: whether it is a block
+/// comment, and the index and line just past `/*` or `//`. A splice may split
+/// the two characters, so `/\<newline>*` opens a block comment.
+fn comment_opener(c: &[char], i: usize, line: usize) -> Option<(bool, usize, usize)> {
+    let mut cur = Spliced { c, i, line };
+    if cur.bump()? != '/' {
+        return None;
+    }
+    match cur.bump()? {
+        '/' => Some((false, cur.i, cur.line)),
+        '*' => Some((true, cur.i, cur.line)),
+        _ => None,
     }
 }
 
@@ -431,6 +499,195 @@ mod tests {
         let tokens = tokenize(src).expect("tokenizes");
         assert_eq!(tokens.len(), 1);
         assert_eq!(tokens[0].tok, Tok::Ident("z".to_owned()));
+    }
+
+    #[test]
+    fn a_digraph_conditional_directive_is_refused() {
+        let fault = tokenize("%:if 0\nconst u8 hidden[] = _(\"x\");\n%:endif\n").expect_err("%:if");
+        assert_eq!(fault.line, 1);
+        assert!(fault.detail.contains("`%:if`"), "{}", fault.detail);
+    }
+
+    #[test]
+    fn every_conditional_directive_is_refused_in_its_digraph_spelling() {
+        for name in super::CONDITIONAL_DIRECTIVES {
+            for form in [
+                format!("%:{name}"),
+                format!("  %:  {name} 1"),
+                format!("%:\t{name}"),
+                format!("\x0c%:\x0b{name}"),
+                format!("/* a */ %:{name}"),
+                format!("%:/**/{name}"),
+                format!("%:{name}\r"),
+            ] {
+                let fault = tokenize(&format!("x\n{form}\ny\n")).expect_err(&form);
+                assert_eq!(fault.line, 2, "{form:?}");
+                assert!(
+                    fault.detail.contains(&format!("`%:{name}`")),
+                    "{}",
+                    fault.detail
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_digraph_conditional_directive_is_refused_through_comments_and_splices() {
+        for src in [
+            "%:/**/if 0\nx\n%:/**/endif\n",
+            "%: /* a */ /* b */ else\n",
+            "%:/* spans\nlines */ifdef X\n",
+            "%:\\\nif 0\n",
+            "%:i\\\nf 0\n",
+            "%:\\\r\n endif\n",
+            "%\\\n:if 0\n",
+            "%\\\r\n:if 0\n",
+            "\\\n%:if 0\n",
+            "\\\r\n  \\\n%\\\n:if 0\n",
+            "%: /\\\n**/if 0\n",
+            "%:/\\\r\n/ c\n%:if 0\n",
+            "#define A \\\r\n\n%:if 0\n",
+            "%:define MARK \"/*\"\n%:if 0\n",
+            "%:define MARK 1 // /*\n%:if 0\n",
+        ] {
+            let fault = tokenize(src).expect_err(src);
+            assert!(fault.detail.contains("conditional directive"), "{src:?}");
+        }
+    }
+
+    #[test]
+    fn a_digraph_conditional_directive_is_refused_after_a_comment_before_the_introducer() {
+        for src in [
+            "/* a */ %:if 0\n",
+            "/* a\nb */ %:if 0\n",
+            "// c\n%:if 0\n",
+            "/* a */ /* b */ \x0c %:if 0\n",
+        ] {
+            let fault = tokenize(src).expect_err(src);
+            assert!(fault.detail.contains("`%:if`"), "{src:?}");
+        }
+    }
+
+    #[test]
+    fn a_digraph_directive_reports_the_line_it_starts_on() {
+        let fault = tokenize("x\n\\\n%\\\n:if 0\n").expect_err("spliced %:if");
+        assert_eq!(fault.line, 3);
+        let fault = tokenize("a\n/* a\nb */ %:if 0\n").expect_err("%:if after a comment");
+        assert_eq!(fault.line, 3);
+    }
+
+    #[test]
+    fn a_digraph_directive_not_at_the_start_of_a_line_is_not_a_directive() {
+        for src in [
+            "x %:if 0\n",
+            "x /* a */ %:if 0\n",
+            "%/**/:if 0\n",
+            "% :if 0\n",
+        ] {
+            let tokens = tokenize(src).expect(src);
+            assert!(!tokens.is_empty(), "{src:?}");
+        }
+    }
+
+    #[test]
+    fn other_digraph_directives_are_skipped_like_their_hash_spelling() {
+        let src = "%:include \"a.h\"\n%:define IF 1\n%:ifdefx\n%:pragma once\n%:\n%:define W \\\n%:if 0\nz\n";
+        let tokens = tokenize(src).expect("tokenizes");
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].tok, Tok::Ident("z".to_owned()));
+        assert_eq!(tokens[0].line, 8);
+    }
+
+    #[test]
+    fn a_crlf_continued_digraph_define_hides_its_continuation_from_the_conditional_check() {
+        let tokens = tokenize("%:define UNUSED \\\r\n%:if 0\r\nx\r\n").expect("one directive");
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].tok, Tok::Ident("x".to_owned()));
+        assert_eq!(tokens[0].line, 3);
+    }
+
+    #[test]
+    fn a_digraph_directive_line_the_scanner_cannot_close_is_refused() {
+        for src in [
+            "%:define A \"open\nx\n",
+            "%:define A 'o\nx\n",
+            "%:define A /* open\nx\n",
+        ] {
+            let fault = tokenize(src).expect_err(src);
+            assert!(fault.detail.contains("unterminated"), "{src:?}");
+        }
+    }
+
+    #[test]
+    fn a_digraph_directive_does_not_hide_a_following_definition() {
+        let src = "%:define A 1\nconst u8 gText_PkmnFainted_FldPsn[] = _(\"a\");\n";
+        let tokens = tokenize(src).expect("tokenizes");
+        let defs = parse_definitions(&tokens).expect("parses");
+        assert_eq!(defs["gText_PkmnFainted_FldPsn"].0, "a");
+    }
+
+    // The upstream Makefile preprocesses with `-Wno-trigraphs` and no strict
+    // `-std`, so GCC leaves trigraphs unreplaced: `??=` is three punctuation
+    // characters, never the `#` of a directive. The scanner matches that.
+    #[test]
+    fn a_trigraph_is_not_a_directive_introducer() {
+        let tokens = tokenize("??=if 0\nx\n??=endif\n").expect("no directive is seen");
+        assert!(tokens
+            .iter()
+            .any(|t| t.tok == Tok::Ident("x".to_owned()) && t.line == 2));
+    }
+
+    #[test]
+    fn a_long_splice_chain_before_an_introducer_lexes_in_linear_time() {
+        for introducer in ["#", "%:"] {
+            let src = format!("{}{introducer}if 0\n", "\\\n".repeat(LONG_CHAIN));
+            let fault = tokenize(&src).expect_err(introducer);
+            assert_eq!(fault.line, LONG_CHAIN + 1);
+        }
+    }
+
+    #[test]
+    fn a_comment_opener_split_by_a_splice_hides_a_following_directive_from_the_scan() {
+        // C removes the splice first, so `/\<newline>**/` is a comment and the
+        // `#if` after it still opens a directive line.
+        for src in [
+            "/\\\n**/ #if 0\nconst u8 hidden[] = _(\"a\");\n/\\\n**/ #endif\n",
+            "/\\\r\n**/ %:if 0\n",
+            "/*\\\n*/ #if 0\n",
+            "/\\\n/ c\n#if 0\n",
+        ] {
+            let fault = tokenize(src).expect_err(src);
+            assert!(fault.detail.contains("conditional directive"), "{src:?}");
+        }
+        let tokens = tokenize("/\\\n/ a \\\n b\nx\n").unwrap();
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].line, 4);
+        let tokens = tokenize("a /\\\n b\n").unwrap();
+        assert!(tokens.iter().any(|t| t.tok == Tok::Punct('/')));
+    }
+
+    #[test]
+    fn a_backslash_followed_by_blanks_before_the_newline_still_splices() {
+        for src in [
+            "#i\\ \nf 0\n",
+            "#end\\\t\r\nif\n",
+            "#\\\x0c \nif 0\n",
+            "%\\ \n:if 0\n",
+            "%:i\\  \nf 0\n",
+            "\\ \n#if 0\n",
+            "\\\t\n%:if 0\n",
+            "/\\ \n**/ #if 0\n",
+            "#/\\ \n* c */if 0\n",
+        ] {
+            let fault = tokenize(src).expect_err(src);
+            assert!(fault.detail.contains("conditional directive"), "{src:?}");
+        }
+        let tokens = tokenize("// a \\ \n b\nx\n").unwrap();
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].line, 3);
+        let tokens = tokenize("#define A \\ \n#if 0\nx\n").unwrap();
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].line, 3);
     }
 
     #[test]
