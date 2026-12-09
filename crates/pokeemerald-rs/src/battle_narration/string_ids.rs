@@ -89,6 +89,9 @@ pub(super) const PKMNCHARGINGPOWER: u16 = 165;
 pub(super) const PKMNCOPIEDSTATCHANGES: u16 = 156;
 /// `STRINGID_PKMNSTATUSNORMAL`: the user's status returned to normal.
 pub(super) const PKMNSTATUSNORMAL: u16 = 167;
+/// `STRINGID_SHAREDPAIN`: Pain Split's closing line, with no placeholder
+/// (`include/constants/battle_string_ids.h:252`).
+pub(super) const SHAREDPAIN: u16 = 252;
 pub(super) const POOF123: u16 = 219;
 pub(super) const ANDELLIPSIS: u16 = 220;
 pub(super) const GOTAWAYSAFELY: u16 = 223;

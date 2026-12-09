@@ -45,6 +45,7 @@ mod color_change;
 mod cute_charm;
 mod effect_spore;
 mod flail;
+mod pain_split;
 mod pipelines;
 mod poison_move;
 mod psych_up;
@@ -116,6 +117,7 @@ pub(super) enum MovePipeline {
     RestoreHp,
     Refresh,
     PsychUp,
+    PainSplit,
     Smellingsalt,
     OrdinaryHit,
 }
@@ -185,6 +187,8 @@ impl MovePipeline {
             (Self::Refresh, refresh::ensure_resolvable)
         } else if psych_up::is_psych_up_effect(effect) {
             (Self::PsychUp, psych_up::ensure_resolvable)
+        } else if pain_split::is_pain_split_effect(effect) {
+            (Self::PainSplit, pain_split::ensure_resolvable)
         } else if smellingsalt::is_smellingsalt_effect(effect) {
             (Self::Smellingsalt, smellingsalt::ensure_resolvable)
         } else {
@@ -231,7 +235,11 @@ impl Battle {
         // (`data/battle_scripts_1.s:637`), inside their own loop.
         let target_was_damaged =
             self.battlers(attacker_is_player).1.current_hp() < target_hp_before;
-        if pipeline != MovePipeline::MultiHit && target_was_damaged && !move_marked_missed {
+        // Pain Split's loss is excluded from the damage trackers that
+        // `TARGET_TURN_DAMAGED` reads (`battle_script_commands.c:1938`).
+        let hp_loss_is_move_damage =
+            !matches!(pipeline, MovePipeline::MultiHit | MovePipeline::PainSplit);
+        if hp_loss_is_move_damage && target_was_damaged && !move_marked_missed {
             self.apply_contact_abilities(attacker_is_player, move_id, rng, events)?;
         }
         let landed = if silent_floor || move_marked_missed {
@@ -566,6 +574,10 @@ impl Battle {
             }
             MovePipeline::PsychUp => {
                 self.execute_psych_up_move(attacker_is_player, move_id, events);
+                Ok(())
+            }
+            MovePipeline::PainSplit => {
+                self.execute_pain_split_move(attacker_is_player, move_id, events);
                 Ok(())
             }
             MovePipeline::Smellingsalt => {
@@ -1558,6 +1570,7 @@ mod pipeline_agreement_tests {
         (&[32], MovePipeline::RestoreHp),
         (&[193], MovePipeline::Refresh),
         (&[143], MovePipeline::PsychUp),
+        (&[91], MovePipeline::PainSplit),
         (&[171], MovePipeline::Smellingsalt),
         (
             &[
@@ -1607,6 +1620,7 @@ mod pipeline_agreement_tests {
                         MoveId::RECOVER | MoveId::SLACK_OFF | MoveId::REFRESH
                     )
                     || move_id == MoveId::PSYCH_UP
+                    || move_id == MoveId::PAIN_SPLIT
                     || move_id == MoveId::SMELLING_SALT;
                 if accepted {
                     Ok(())

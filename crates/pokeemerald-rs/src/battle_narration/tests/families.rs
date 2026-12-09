@@ -542,6 +542,40 @@ fn psych_up_prints_one_copied_stat_changes_line_naming_user_then_target() {
     }
 }
 
+/// `BattleScript_EffectPainSplit` prints `STRINGID_SHAREDPAIN` once, after the
+/// target's HP update (`data/battle_scripts_1.s:1252`-`:1253`): the user's
+/// record is silent, whichever side used the move, and a record that changed
+/// nothing prints the same line.
+#[test]
+fn pain_split_prints_one_shared_pain_line_after_the_target_record() {
+    let record =
+        |by_player, battler_is_player, hp_before, hp_after| BattleEvent::PainSplitHpChanged {
+            by_player,
+            move_id: MoveId::PAIN_SPLIT,
+            battler_is_player,
+            hp_before,
+            hp_after,
+        };
+
+    for by_player in [true, false] {
+        for (user_after, target_after) in [(50, 50), (20, 20)] {
+            let mut narrator = narrator(BattleKind::Wild);
+            let user = narrate(
+                &mut narrator,
+                &[record(by_player, by_player, 10, user_after)],
+            );
+            let target = narrate(
+                &mut narrator,
+                &[record(by_player, !by_player, 90, target_after)],
+            );
+
+            assert!(user.is_empty(), "player={by_player}");
+            assert_eq!(target.len(), 1, "player={by_player}");
+            assert_eq!(target[0].template, TemplateId::Table(252));
+        }
+    }
+}
+
 /// `BattleScript_SpeedBoostActivates` names the holder as the scripting
 /// battler (`data/battle_scripts_1.s:3965`-`:3969`).
 #[test]

@@ -68,6 +68,8 @@ mod obedience;
 mod oran_berry;
 #[path = "turn_engine/overheat.rs"]
 mod overheat;
+#[path = "turn_engine/pain_split.rs"]
+mod pain_split;
 #[path = "turn_engine/paralysis.rs"]
 mod paralysis;
 #[path = "turn_engine/participant_admission.rs"]
