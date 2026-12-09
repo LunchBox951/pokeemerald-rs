@@ -1928,7 +1928,7 @@ impl Battle {
                 // the self-hit lands (`data/battle_scripts_1.s:3802`).
                 self.cancel_multi_turn_moves(player_is_attacker);
                 self.apply_self_hit(player_is_attacker, false, move_id, rng, events)?;
-                self.record_confusion_self_hit(player_is_attacker);
+                self.record_self_hit(player_is_attacker, move_id, false);
                 return Ok(());
             }
         }
@@ -1997,7 +1997,7 @@ impl Battle {
                 by_player: player_is_attacker,
                 move_id,
             });
-            self.record_cancelled_move(player_is_attacker, move_id)?;
+            self.record_blocked_move(player_is_attacker, move_id, obeys)?;
             return Ok(());
         }
         match self.spend_pp_or_abort(player_is_attacker, move_id, slot, obeys, rng, events)? {
@@ -2243,7 +2243,7 @@ impl Battle {
                         by_player: player_is_attacker,
                         move_id,
                     });
-                    self.record_cancelled_move(player_is_attacker, move_id)?;
+                    self.record_blocked_move(player_is_attacker, move_id, obeys)?;
                     return Ok(Admission::Ended);
                 }
             }
@@ -2325,7 +2325,7 @@ impl Battle {
             }
             crate::obedience::Obedience::HurtsItself => {
                 self.apply_self_hit(true, true, move_id, rng, events)?;
-                self.record_confusion_self_hit(true);
+                self.record_self_hit(true, move_id, true);
                 Ok(Admission::Ended)
             }
         }

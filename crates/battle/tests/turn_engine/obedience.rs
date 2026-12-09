@@ -873,3 +873,132 @@ fn a_disobedient_rollout_keeps_the_selected_slots_priority_while_locked() {
         "one gate draw"
     );
 }
+
+/// `SPECIES_VOLTORB`, which carries Soundproof.
+const VOLTORB: u16 = 100;
+
+/// Everything the chosen-move history tests read back after one turn.
+struct HistoryRun {
+    events: Vec<BattleEvent>,
+    player_alive: bool,
+    player_chosen: Option<MoveId>,
+    player_pps: Vec<u8>,
+    draws: usize,
+}
+
+/// A level 20 traded Gastly with `moves`, choosing slot 0 against a level 5
+/// `enemy` holding `enemy_moves`; `script` is fed after the constructor's
+/// draw and the turn's two selection draws.
+fn history_run(
+    moves: Vec<MoveId>,
+    enemy: u16,
+    enemy_moves: Vec<MoveId>,
+    script: &[u16],
+) -> HistoryRun {
+    let dex = Dex::new();
+    let player = max_iv_mon(&dex, GASTLY, 20, moves).with_original_trainer_id(OTHER_ID);
+    let enemy = max_iv_mon(&dex, enemy, 5, enemy_moves);
+    let mut values = vec![0, 0, 0];
+    values.extend_from_slice(script);
+    let mut rng = SequenceRng::new(values);
+    let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+        .unwrap()
+        .with_player_obedience(no_badges());
+    let events = battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+    rng.assert_exhausted();
+    HistoryRun {
+        events,
+        player_alive: !battle.player().is_fainted(),
+        player_chosen: battle.battler_state(BattlerSide::Player).last_chosen_move(),
+        player_pps: battle.player().moves().iter().map(|slot| slot.pp).collect(),
+        draws: rng.draws(),
+    }
+}
+
+/// `IsMonDisobedient` returns `DISOBEDIENCE_OTHER` for the self-hit
+/// (`battle_util.c:4021`-`:4027`), so `Cmd_attackcanceler` has set
+/// `HITMARKER_OBEYS` (`battle_script_commands.c:951`-`:953`) and
+/// `MOVEEND_UPDATE_LAST_MOVES` records the chosen move (`:4405`-`:4407`) of a
+/// battler that survived.
+#[test]
+fn a_surviving_disobedient_self_hit_keeps_its_chosen_move() {
+    let run = history_run(
+        vec![TACKLE],
+        ZIGZAGOON,
+        vec![TACKLE],
+        &[255, 255, 15, 0, 0, 0, 0, 0],
+    );
+
+    assert!(run.events.iter().any(|event| matches!(
+        event,
+        BattleEvent::DisobedientSelfHit {
+            by_player: true,
+            ..
+        }
+    )));
+    assert!(run.player_alive);
+    assert_eq!(run.player_chosen, Some(TACKLE));
+}
+
+/// The alternate move re-enters `Cmd_attackcanceler` with `HITMARKER_OBEYS`
+/// already set, so a Soundproof block of it still ends in a move end that
+/// records the alternate as the chosen move.
+#[test]
+fn a_soundproof_block_of_a_disobedient_alternate_move_records_it() {
+    let run = history_run(
+        vec![TACKLE, MoveId::GROWL],
+        VOLTORB,
+        vec![MoveId::SPLASH],
+        &[255, 0, 0, 1],
+    );
+
+    assert!(run.events.contains(&BattleEvent::SoundproofProtected {
+        by_player: true,
+        move_id: MoveId::GROWL,
+    }));
+    assert_eq!(run.player_chosen, Some(MoveId::GROWL));
+}
+
+/// The record Soundproof's block leaves is the one Spite then reads.
+#[test]
+fn spite_after_a_soundproof_blocked_alternate_move_reduces_that_move() {
+    let run = history_run(
+        vec![TACKLE, MoveId::GROWL],
+        VOLTORB,
+        vec![MoveId::SPITE],
+        &[255, 0, 0, 1, 0, 0],
+    );
+
+    assert!(run.events.contains(&BattleEvent::SoundproofProtected {
+        by_player: true,
+        move_id: MoveId::GROWL,
+    }));
+    assert!(
+        run.events.contains(&BattleEvent::PpReduced {
+            by_player: false,
+            move_id: MoveId::SPITE,
+            reduced_move: MoveId::GROWL,
+            amount: 2,
+        }),
+        "{:?}",
+        run.events
+    );
+    // Growl has 40 PP: one spent on the blocked use, two taken by Spite.
+    assert_eq!(run.player_pps[1], 40 - 1 - 2);
+    assert_eq!(run.draws, 3 + 4 + 2);
+}
+
+/// A normal (non-alternate) Soundproof block precedes the flag, so it clears
+/// the chosen move.
+#[test]
+fn a_soundproof_block_of_the_selected_move_clears_the_chosen_move() {
+    let run = history_run(vec![MoveId::GROWL], VOLTORB, vec![MoveId::SPLASH], &[]);
+
+    assert!(run.events.contains(&BattleEvent::SoundproofProtected {
+        by_player: true,
+        move_id: MoveId::GROWL,
+    }));
+    assert_eq!(run.player_chosen, None);
+}

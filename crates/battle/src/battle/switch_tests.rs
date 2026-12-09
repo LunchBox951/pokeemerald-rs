@@ -1029,7 +1029,25 @@ fn a_confusion_self_hit_replaces_the_chosen_move_with_none() {
     let mut battle = history_battle(&[MoveId::TACKLE]);
     battle.battler_states[BattlerSide::Player.index()].record_chosen_move(Some(MoveId::GROWL));
 
-    battle.record_confusion_self_hit(true);
+    battle.record_self_hit(true, MoveId::TACKLE, false);
+
+    assert_eq!(chosen_move(&battle, BattlerSide::Player), None);
+}
+
+#[test]
+fn a_disobedient_self_hit_records_the_chosen_move_of_a_survivor_only() {
+    let mut battle = history_battle(&[MoveId::TACKLE]);
+    battle.battler_states[BattlerSide::Player.index()].record_chosen_move(Some(MoveId::GROWL));
+
+    battle.record_self_hit(true, MoveId::TACKLE, true);
+
+    assert_eq!(
+        chosen_move(&battle, BattlerSide::Player),
+        Some(MoveId::TACKLE)
+    );
+
+    battle.player.apply_damage(battle.player.stats().max_hp);
+    battle.record_self_hit(true, MoveId::TACKLE, true);
 
     assert_eq!(chosen_move(&battle, BattlerSide::Player), None);
 }

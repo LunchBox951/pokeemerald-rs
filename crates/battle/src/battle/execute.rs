@@ -276,16 +276,31 @@ impl Battle {
     }
 
     /// The move-end write for an action a canceller stopped before
-    /// `HITMARKER_OBEYS` was set: its target records `MOVE_UNAVAILABLE`.
+    /// `HITMARKER_OBEYS` was set: its target records `MOVE_UNAVAILABLE`, and
+    /// the attacker's chosen move is cleared.
     pub(super) fn record_cancelled_move(
         &mut self,
         attacker_is_player: bool,
         move_id: MoveId,
     ) -> Result<(), BattleError> {
+        self.record_blocked_move(attacker_is_player, move_id, false)
+    }
+
+    /// The move-end write for an action `Cmd_attackcanceler` ended after its
+    /// Soundproof block or no-PP abort. `obeys` is `HITMARKER_OBEYS`, already
+    /// set when a disobedient battler's alternate move re-entered the
+    /// canceller, so the alternate stays the attacker's chosen move; otherwise
+    /// the block precedes the flag and the chosen move is cleared.
+    pub(super) fn record_blocked_move(
+        &mut self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        obeys: bool,
+    ) -> Result<(), BattleError> {
         self.record_move_end(
             attacker_is_player,
             move_id,
-            false,
+            obeys,
             LastLandedMove::Unavailable,
         )
     }
@@ -298,12 +313,22 @@ impl Battle {
             .cancel_multi_turn_moves();
     }
 
-    /// Confusion's self-hit ends the action with the attacker as its own
-    /// target (`battle_util.c:2169`-`:2177`); the action was never obeyed.
-    pub(super) fn record_confusion_self_hit(&mut self, attacker_is_player: bool) {
+    /// A self-hit ends the action with the attacker as its own target
+    /// (`battle_util.c:2169`-`:2177`, `:4021`-`:4027`). Confusion's runs in
+    /// `CANCELER_CONFUSED`, before `HITMARKER_OBEYS`, so the chosen move is
+    /// cleared; a disobedient battler's hurts itself after the obedience gate
+    /// returned `DISOBEDIENCE_OTHER`, which sets the flag, so a surviving
+    /// battler keeps the move it chose. `obeyed` is that flag.
+    pub(super) fn record_self_hit(
+        &mut self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        obeyed: bool,
+    ) {
         let survived = !self.battlers(attacker_is_player).0.is_fainted();
         let side = BattlerSide::from_is_player(attacker_is_player);
-        self.battler_states[side.index()].record_chosen_move(None);
+        self.battler_states[side.index()]
+            .record_chosen_move((obeyed && survived).then_some(move_id));
         self.battler_states[side.index()].record_move_end(
             side,
             survived,
