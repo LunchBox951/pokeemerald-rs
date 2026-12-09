@@ -225,7 +225,7 @@ mod tests {
         let holder = mon(&dex, SpeciesId::KECLEON, 90, 100);
         assert_eq!(holder.ability(), AbilityId::COLOR_CHANGE);
         let mut battle = battle(user, holder);
-        // Construction resets temporary types, so the borrowed type is set now.
+        // Set after construction, which resets temporary types.
         battle.enemy.set_temporary_type(Type::Water);
         let mut events = Vec::new();
 

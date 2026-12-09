@@ -4,7 +4,7 @@
 //!
 //! The accuracy operand makes the script draw nothing, and it has no critical,
 //! variance or effect-chance roll, so every script below holds only the turn's
-//! own three setup draws. [`SequenceRng`] panics on an extra draw and
+//! own setup draws and, for a paralysed user, the shared canceller's. [`SequenceRng`] panics on an extra draw and
 //! `assert_exhausted` fails on a missing one.
 
 use crate::common::{max_iv_mon, script, SequenceRng};

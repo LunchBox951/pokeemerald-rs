@@ -293,8 +293,7 @@ fn the_opponents_health_at_a_send_out_undoes_the_effects_after_it() {
 
 /// Pain Split reports each battler's own HP change, so the opponent's records
 /// count whichever side used the move, and the player's records count for
-/// nothing. Before `opponent_hp_change` knew the event, every record read as
-/// zero and the reconstructed health stayed at the final 50.
+/// nothing; the reconstructed health is the opponent's HP before the exchange.
 #[test]
 fn a_pain_split_on_the_opponent_is_undone_in_both_directions() {
     use super::opponent_health_at;
@@ -318,7 +317,7 @@ fn a_pain_split_on_the_opponent_is_undone_in_both_directions() {
             hp_before,
             hp_after,
         };
-    // (opponent before, opponent after, player before, player after)
+    // (opponent's HP before the exchange, player's HP before it); both end at 50.
     for (enemy_before, player_before) in [(30, 80), (65, 20)] {
         for by_player in [true, false] {
             let enemy_record = record(by_player, false, enemy_before, 50);
