@@ -89,7 +89,7 @@ fn trampoline_effects_are_sorted_and_free_of_duplicates() {
         ids, sorted,
         "SECONDARY_TRAMPOLINES must be sorted and unique"
     );
-    assert_eq!(SECONDARY_TRAMPOLINES.len(), 32);
+    assert_eq!(SECONDARY_TRAMPOLINES.len(), 33);
 }
 
 #[test]
@@ -200,6 +200,9 @@ fn every_trampoline_row_matches_its_upstream_script() {
             ExpectedRow::chance_on_target(72, "MOVE_EFFECT_SP_DEF_MINUS_1"), // battle_scripts_1.s:1056-1058
             ExpectedRow::chance_on_target(73, "MOVE_EFFECT_ACC_MINUS_1"), // battle_scripts_1.s:1060-1062
             ExpectedRow::chance_on_target(76, "MOVE_EFFECT_CONFUSION"), // battle_scripts_1.s:1071-1073
+            // Snore's asleep branch prepares the flinch before joining the
+            // shared hit tail (battle_scripts_1.s:1270-1272).
+            ExpectedRow::chance_on_target(92, "MOVE_EFFECT_FLINCH"),
             ExpectedRow::chance_on_target(105, "MOVE_EFFECT_STEAL_ITEM"), // battle_scripts_1.s:1440-1442
             // Thaw Hit prepares Burn, not a Thaw-named effect.
             ExpectedRow::chance_on_target(125, "MOVE_EFFECT_BURN"), // battle_scripts_1.s:1679-1681

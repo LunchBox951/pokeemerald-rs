@@ -51,6 +51,7 @@
 //! | `battle::execute::refresh` | `BattleScript_EffectRefresh` |
 //! | `battle::execute::psych_up` | `BattleScript_EffectPsychUp` |
 //! | `battle::execute::smellingsalt` | `BattleScript_EffectSmellingsalt` |
+//! | `battle::execute::snore` | `BattleScript_EffectSnore` |
 //!
 //! The screen is guarded at a two-sided boundary. [`battle::Battle::new`]
 //! rejects a battle whose **opposing** mon knows anything else (its

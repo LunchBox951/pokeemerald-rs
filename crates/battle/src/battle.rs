@@ -2254,6 +2254,12 @@ impl Battle {
                 }
             }
         }
+        if self.snore_reports_sleep(player_is_attacker, move_id) {
+            events.push(BattleEvent::FastAsleep {
+                by_player: player_is_attacker,
+                move_id,
+            });
+        }
         Self::announce_move(player_is_attacker, move_id, events);
         if let Some(slot) = slot.filter(|_| !locked) {
             self.spend_move_pp(player_is_attacker, slot, pp_cost)?;
@@ -2286,7 +2292,9 @@ impl Battle {
     /// (`data/battle_scripts_1.s:4232`-`:4250`, `battle_script_commands.c:4405`-
     /// `:4417`), so the attacker becomes its target's last hitter even though
     /// no move ran. The nap's sleep guards already held at the gate, so
-    /// `SetMoveEffect` cannot fail there (`:2287`-`:2298`).
+    /// `SetMoveEffect` cannot fail there (`:2287`-`:2298`). A sleeping
+    /// Snore ignored after the first draw ends the same way
+    /// (`BattleScript_IgnoresWhileAsleep`, `data/battle_scripts_1.s:4221`).
     fn run_obedience_gate(
         &mut self,
         player_is_attacker: bool,
@@ -2298,8 +2306,13 @@ impl Battle {
         let Some(obedience) = self.player_obedience.filter(|_| player_is_attacker) else {
             return Ok(Admission::Proceed);
         };
-        match crate::obedience::check(&obedience, &self.player, slot, rng) {
+        match crate::obedience::check(&obedience, &self.player, move_id, slot, rng) {
             crate::obedience::Obedience::Obeys => Ok(Admission::Proceed),
+            crate::obedience::Obedience::IgnoresWhileAsleep => {
+                events.push(BattleEvent::IgnoredOrdersWhileAsleep);
+                self.record_cancelled_move(true, move_id)?;
+                Ok(Admission::Ended)
+            }
             crate::obedience::Obedience::Loafs(message) => {
                 events.push(BattleEvent::Disobeyed { message });
                 self.record_cancelled_move(true, move_id)?;

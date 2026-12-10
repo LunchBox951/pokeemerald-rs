@@ -98,6 +98,7 @@ pub(super) const BUTNOTHINGHAPPENED: u16 = 228;
 pub(super) const BUTITFAILED: u16 = 229;
 pub(super) const ITHURTCONFUSION: u16 = 230;
 pub(super) const BUTNOPPLEFT: u16 = 256;
+pub(super) const PKMNIGNORESASLEEP: u16 = 275;
 pub(super) const PKMNIGNOREDORDERS: u16 = 276;
 pub(super) const PKMNBEGANTONAP: u16 = 277;
 pub(super) const PKMNLOAFING: u16 = 278;

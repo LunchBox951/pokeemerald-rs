@@ -199,7 +199,9 @@ fn sleep_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narrati
 /// `data/battle_scripts_1.s:4232`-`:4242`; `src/battle_message.c:1176`-
 /// `:1182`); the alternate move prints `STRINGID_PKMNIGNOREDORDERS` before
 /// the move's own announcement (`BattleScript_IgnoresAndUsesRandomMove`,
-/// `:4227`-`:4230`); the nap prints `STRINGID_PKMNBEGANTONAP` and then
+/// `:4227`-`:4230`); a sleeping Snore or Sleep Talk prints
+/// `STRINGID_PKMNIGNORESASLEEP` alone (`BattleScript_IgnoresWhileAsleep`,
+/// `:4221`-`:4225`); the nap prints `STRINGID_PKMNBEGANTONAP` and then
 /// `SetMoveEffect`'s `gFellAsleepStringIds` entry for the user as
 /// `gEffectBattler` (`BattleScript_IgnoresAndFallsAsleep`, `:4244`-`:4250`;
 /// `BattleScript_MoveEffectSleep`, `:3869`-`:3872`); the self-hit prints
@@ -210,6 +212,10 @@ fn disobedience_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<
     match event {
         BattleEvent::IgnoredOrders => Some(vec![table(
             id::PKMNIGNOREDORDERS,
+            narrator.context().user_vs_target(Side::user(true)),
+        )]),
+        BattleEvent::IgnoredOrdersWhileAsleep => Some(vec![table(
+            id::PKMNIGNORESASLEEP,
             narrator.context().user_vs_target(Side::user(true)),
         )]),
         BattleEvent::DisobedientNap => {
