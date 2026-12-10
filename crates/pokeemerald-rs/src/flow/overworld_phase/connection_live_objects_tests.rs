@@ -357,7 +357,8 @@ fn an_interaction_with_a_carried_npc_turns_it_and_not_the_entered_maps_namesake(
     let Some(super::interaction::InteractionOutcome::Dialog(script)) = outcome else {
         panic!("the A press on the carried NPC opens its dialog, got {outcome:?}");
     };
-    phase.start_script_dialog(script);
+    // Only the `faceplayer` turn is under test, not whether the message loads.
+    let _ = phase.start_script_dialog(script);
 
     let carried = entry_of(&phase, &templates[0]);
     assert_eq!(carried.state().position(), (13, 20));
