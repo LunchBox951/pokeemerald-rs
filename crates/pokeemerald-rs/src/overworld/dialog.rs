@@ -54,6 +54,10 @@ pub(crate) enum NpcDialogError {
     Pack(PackError),
     /// The font glyph sheet or keypad-icon sheet could not be decoded.
     Font(assets::AssetError),
+    /// A packed message's token stream could not be decoded to printable tokens.
+    Text(engine::text::TextError),
+    /// A packed message's placeholders could not be expanded.
+    Format(engine::text::format::FormatError),
 }
 
 impl std::fmt::Display for NpcDialogError {
@@ -61,6 +65,8 @@ impl std::fmt::Display for NpcDialogError {
         match self {
             Self::Pack(err) => write!(f, "npc dialog: {err}"),
             Self::Font(err) => write!(f, "npc dialog: {err}"),
+            Self::Text(err) => write!(f, "npc dialog message: {err}"),
+            Self::Format(err) => write!(f, "npc dialog message: {err}"),
         }
     }
 }
@@ -70,6 +76,18 @@ impl std::error::Error for NpcDialogError {}
 impl From<PackError> for NpcDialogError {
     fn from(err: PackError) -> Self {
         Self::Pack(err)
+    }
+}
+
+impl From<engine::text::TextError> for NpcDialogError {
+    fn from(err: engine::text::TextError) -> Self {
+        Self::Text(err)
+    }
+}
+
+impl From<engine::text::format::FormatError> for NpcDialogError {
+    fn from(err: engine::text::format::FormatError) -> Self {
+        Self::Format(err)
     }
 }
 
