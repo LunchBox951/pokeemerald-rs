@@ -122,6 +122,8 @@ mod special_attack_down_hit;
 mod speed_boost;
 #[path = "turn_engine/speed_down_hit.rs"]
 mod speed_down_hit;
+#[path = "turn_engine/spite.rs"]
+mod spite;
 #[path = "turn_engine/stat_changes.rs"]
 mod stat_changes;
 #[path = "turn_engine/static_contact.rs"]

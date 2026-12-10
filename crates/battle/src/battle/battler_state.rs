@@ -1,7 +1,7 @@
 //! Per-battler move history, Perish Song, Truant, Trace and multi-turn lock state.
 //!
 //! Upstream keeps these in arrays indexed by battler (`gLastLandedMoves`,
-//! `gLastHitBy`, `gStatuses3[].perishSongTimer`, `gLockedMoves`,
+//! `gLastHitBy`, `gLastMoves`, `gStatuses3[].perishSongTimer`, `gLockedMoves`,
 //! `gDisableStructs[].rolloutTimer`, `gDisableStructs[].truantCounter`,
 //! `gStatuses3[].STATUS3_TRACE`) that `SwitchInClearSetData` and
 //! `FaintClearSetData` reset, so they belong to the battler's occupancy of the
@@ -77,6 +77,7 @@ pub(super) struct MoveLock {
 pub struct BattlerState {
     last_landed_move: LastLandedMove,
     last_hitter: Option<BattlerSide>,
+    last_chosen_move: Option<MoveId>,
     perish_song: Option<PerishSongTurns>,
     move_lock: Option<MoveLock>,
     truant_loafing: bool,
@@ -94,6 +95,7 @@ impl Default for BattlerState {
         Self {
             last_landed_move: LastLandedMove::None,
             last_hitter: None,
+            last_chosen_move: None,
             perish_song: None,
             move_lock: None,
             truant_loafing: false,
@@ -112,6 +114,7 @@ impl BattlerState {
         Self {
             last_landed_move: LastLandedMove::None,
             last_hitter: None,
+            last_chosen_move: None,
             perish_song: None,
             move_lock: None,
             truant_loafing: false,
@@ -156,6 +159,16 @@ impl BattlerState {
     #[must_use]
     pub const fn last_hitter(&self) -> Option<BattlerSide> {
         self.last_hitter
+    }
+
+    /// Returns the move this battler last chose and obeyed (`gLastMoves`), or
+    /// `None` when it has not acted since entering the field or its last
+    /// action was stopped before it was obeyed (`MOVE_UNAVAILABLE`). An
+    /// obeyed move that missed or failed still counts; the target-side
+    /// [`Self::last_landed_move`] is a separate record.
+    #[must_use]
+    pub const fn last_chosen_move(&self) -> Option<MoveId> {
+        self.last_chosen_move
     }
 
     /// Returns the Perish Song countdown, or `None` when the battler has none.
@@ -261,6 +274,13 @@ impl BattlerState {
             self.last_hitter = Some(hitter);
         }
         self.last_landed_move = landed;
+    }
+
+    /// `Cmd_moveend`'s `MOVEEND_UPDATE_LAST_MOVES` write to the acting
+    /// battler's own `gLastMoves`: the chosen move when the action was
+    /// obeyed, `None` when a canceller stopped it first.
+    pub(super) fn record_chosen_move(&mut self, chosen: Option<MoveId>) {
+        self.last_chosen_move = chosen;
     }
 
     /// `HandleAction_ActionFinished` clears the finished action's attacker

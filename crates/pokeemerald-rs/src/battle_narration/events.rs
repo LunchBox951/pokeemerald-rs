@@ -127,6 +127,9 @@ pub(super) fn requests(
     if let Some(requests) = psych_up_results(narrator, event) {
         return Ok(requests);
     }
+    if let Some(requests) = spite_results(narrator, event) {
+        return Ok(requests);
+    }
     if let Some(requests) = status_results(narrator, event) {
         return Ok(requests);
     }
@@ -596,6 +599,38 @@ fn flinch_prevention_results(
             .context()
             .user_vs_target(Side::user(by_player))
             .with_ability(Side::user(by_player).other(), AbilityId::INNER_FOCUS),
+    )])
+}
+
+/// `BattleScript_EffectSpite`'s success message (`data/battle_scripts_1.s:1349`-
+/// `:1359`): `STRINGID_PKMNREDUCEDPP` names the target, the one that lost PP,
+/// as defender, with the reduced move in buffer one and the PP actually
+/// removed in buffer two as a one-digit number (`Cmd_tryspiteppreduce`,
+/// `src/battle_script_commands.c:8346`-`:8350`). A miss and a failure take
+/// the shared `Missed` and `ButItFailed` lines.
+fn spite_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
+    let BattleEvent::PpReduced {
+        by_player,
+        reduced_move,
+        amount,
+        ..
+    } = *event
+    else {
+        return None;
+    };
+    Some(vec![table(
+        id::PKMNREDUCEDPP,
+        narrator
+            .context()
+            .user_vs_target(Side::user(by_player))
+            .with_buffer(0, BattleBuffer::Program(vec![BufferOp::Move(reduced_move)]))
+            .with_buffer(
+                1,
+                BattleBuffer::Program(vec![BufferOp::Number {
+                    value: u32::from(amount),
+                    width: 1,
+                }]),
+            ),
     )])
 }
 
