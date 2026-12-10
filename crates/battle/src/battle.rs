@@ -1853,10 +1853,47 @@ impl Battle {
         rng: &mut impl BattleRng,
         events: &mut Vec<BattleEvent>,
     ) -> Result<(), BattleError> {
+        let move_id = self.queued_move_after_lock_end(player_is_attacker, move_id, slot)?;
         let result = self.run_action(player_is_attacker, move_id, slot, rng, events);
         self.battler_states[BattlerSide::from_is_player(player_is_attacker).index()]
             .clear_last_landed_move();
         result
+    }
+
+    /// The move a queued action runs. `HandleAction_UseMove` reads the lock
+    /// when the action starts, not when it was queued
+    /// (`pokeemerald/src/battle_util.c:97`-`:138`): once a lock ended earlier
+    /// in the turn (Spite emptying the locked move), the action takes the
+    /// move in the slot last selected. A disobedient draw never rewrote that
+    /// slot (`:3989`-`:3993`), so it can hold a move other than the lock's.
+    /// That move was screened on the turn it was selected; it is screened
+    /// again against the current participants, as the disobedient
+    /// alternate is.
+    fn queued_move_after_lock_end(
+        &self,
+        player_is_attacker: bool,
+        move_id: MoveId,
+        slot: Option<usize>,
+    ) -> Result<MoveId, BattleError> {
+        let side = BattlerSide::from_is_player(player_is_attacker);
+        let Some(slot) = slot else {
+            return Ok(move_id);
+        };
+        if self.battler_state(side).locked_move().is_some() {
+            return Ok(move_id);
+        }
+        let (attacker, defender) = if player_is_attacker {
+            (&self.player, &self.enemy)
+        } else {
+            (&self.enemy, &self.player)
+        };
+        let selected = attacker.moves()[slot].move_id;
+        if selected == move_id {
+            return Ok(move_id);
+        }
+        ensure_executable(&self.dex, selected)?;
+        secondary::ensure_admissible(&self.dex, selected, attacker, defender)?;
+        Ok(selected)
     }
 
     /// Runs one battler's turn-order slot: the sleep decrement, the frozen

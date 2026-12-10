@@ -1002,3 +1002,81 @@ fn a_soundproof_block_of_the_selected_move_clears_the_chosen_move() {
     }));
     assert_eq!(run.player_chosen, None);
 }
+
+/// A traded level-20 Gastly selects Splash (slot 0), disobeys into Rollout
+/// (slot 1, saved at 4 PP) and locks; next turn the faster Zigzagoon's Spite
+/// takes Rollout's last 3 PP and ends the lock before the Gastly's queued
+/// action runs. `HandleAction_UseMove` reads the selected slot from
+/// `chosenMovePositions` (`battle_util.c:97`), which the disobedient draw
+/// never rewrote (`:3989`-`:3993`); with `STATUS2_MULTIPLETURNS` gone it skips
+/// `gLockedMoves` (`:107`-`:110`) and takes the move in that slot
+/// (`:130`-`:138`). So the Gastly uses Splash, through the obedience gate,
+/// spending Splash's PP, and Rollout neither runs nor spends.
+#[test]
+fn a_lock_ended_mid_turn_runs_the_selected_slots_move_not_the_locked_one() {
+    let dex = Dex::new();
+    let player = max_iv_mon(&dex, GASTLY, 20, vec![MoveId::SPLASH, MoveId::ROLLOUT])
+        .with_original_trainer_id(OTHER_ID)
+        .with_saved_pp(1, 4)
+        .unwrap();
+    let enemy = max_iv_mon(&dex, ZIGZAGOON, 30, vec![MoveId::SPLASH, MoveId::SPITE]);
+    assert!(enemy.speed_for_turn_order() > player.speed_for_turn_order());
+    let mut values = vec![0];
+    // Turn one: seed, the enemy picks Splash. The gate: A=255 disobeys, B=0
+    // picks the alternate branch, slot draws 0 (Splash, rejected) then 1,
+    // target draws 0 then 1. Rollout: hits, no critical, variance, chance.
+    values.extend([0, 0, 255, 0, 0, 1, 0, 1, 89, 1, 0, 0]);
+    // Turn two: seed, the enemy picks Spite; Spite hits and draws 1, so 3.
+    values.extend([0, 1, 99, 1]);
+    // The Gastly's gate obeys on A=0.
+    values.push(0);
+    let mut rng = SequenceRng::new(values);
+    let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+        .unwrap()
+        .with_player_obedience(no_badges());
+
+    let first = battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+    assert!(first.contains(&BattleEvent::IgnoredOrders), "{first:?}");
+    assert_eq!(
+        battle.battler_state(BattlerSide::Player).locked_move(),
+        Some(MoveId::ROLLOUT)
+    );
+    let pps: Vec<u8> = battle.player().moves().iter().map(|s| s.pp).collect();
+    assert_eq!(pps, vec![40, 3]);
+
+    let second = battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+    assert_eq!(
+        second,
+        [
+            BattleEvent::UsedMove {
+                by_player: false,
+                move_id: MoveId::SPITE,
+            },
+            BattleEvent::PpReduced {
+                by_player: false,
+                move_id: MoveId::SPITE,
+                reduced_move: MoveId::ROLLOUT,
+                amount: 3,
+            },
+            BattleEvent::UsedMove {
+                by_player: true,
+                move_id: MoveId::SPLASH,
+            },
+            BattleEvent::NothingHappened {
+                by_player: true,
+                move_id: MoveId::SPLASH,
+            },
+        ]
+    );
+    let pps: Vec<u8> = battle.player().moves().iter().map(|s| s.pp).collect();
+    assert_eq!(pps, vec![39, 0], "Splash spends; Rollout stays empty");
+    assert_eq!(
+        battle.battler_state(BattlerSide::Player).last_chosen_move(),
+        Some(MoveId::SPLASH)
+    );
+    rng.assert_exhausted();
+}
