@@ -11797,9 +11797,9 @@
     "data/scripts/players_house.inc": {
       "artifacts": {
         "PlayersHouse_1F_EventScript_Mom": {
-          "reason": "Only the fresh-save default branch is transcribed (npc_scripts::script_text's mom_text, the real PlayersHouse_1F_Text_IsntItNiceInHere line reached when every earlier goto_if_set/goto_if_eq guard -- FLAG_HAS_MATCH_CALL, FLAG_RESCUED_BIRCH, VAR_TEMP_1, VAR_LITTLEROOT_INTRO_STATE, VAR_LITTLEROOT_HOUSES_STATE_MAY/_BRENDAN -- reads false/0, which is exactly a brand-new save's state). Byte-identical to upstream's raw string now (issue #410): mom_text used to append a synthetic trailing {P}/PromptClear to fake the wait-then-close this script's msgbox MSGBOX_DEFAULT call needs, which cleared the box and paid a post-clear reveal delay upstream's waitbuttonpress never does (data/scripts/std_msgbox.inc:18-22, Std_MsgboxDefault). That wait is now crate::overworld::dialog::NpcDialog::with_waitbuttonpress, applied automatically by NpcDialog::from_pack_at_speed/open_at_speed -- the constructor this script's dialog opens through -- so the authored text carries none of it. Not modelled: PlayersHouse_1F_EventScript_DontPushYourselfTooHard, _TryRegisterMom/_CheckGiveAmuletCoin/_TryGiveAmuletCoin (the match-call registration and Amulet Coin gift), _MomHealsParty, _SeeYouHoney, and _DidYouMeetProfBirch -- every branch reachable only after story-progression flags/vars this port doesn't yet set change from their fresh-save defaults. Also modelled: the script's faceplayer (players_house.inc:301): when the A press selects Mom and the interaction claims the frame, the selected live object event turns to the opposite of the player's facing (ScrCmd_faceplayer -> ObjectEventFaceOppositeDirection(selected, GetPlayerFacingDirection()), scrcmd.c:1153-1158, event_object_movement.c:4975-4978, GetOppositeDirection :4991-4999) -- npc_scripts::script_faces_player, applied by OverworldPhase::start_script_dialog on the frame the interaction claims, before the NpcDialog opens and takes ownership of input; the turn is instantaneous on the live ObjectEventState (engine::overworld::ObjectEventState::face), not upstream's held-movement action, and the template, tile and interactability are untouched. Not modelled: the lock command's wait for the player/selected object to finish their current movement (ScrCmd_lock, scrcmd.c:1218-1238), faceplayer for any other script, and diagonal player facings (engine Direction is cardinal only).",
+          "reason": "Only the fresh-save default branch is modelled (npc_scripts::script_text's Mom arm, the PlayersHouse_1F_Text_IsntItNiceInHere message reached when every earlier goto_if_set/goto_if_eq guard -- FLAG_HAS_MATCH_CALL, FLAG_RESCUED_BIRCH, VAR_TEMP_1, VAR_LITTLEROOT_INTRO_STATE, VAR_LITTLEROOT_HOUSES_STATE_MAY/_BRENDAN -- reads false/0, which is exactly a brand-new save's state). The message text is not in source: each time the dialog starts, script_text reads the asset pack's typed record (AssetPack::mom_fresh_save_message), decodes its charmap token stream, and expands the player placeholder to the saved SaveBlock2 player name via engine::text::format::expand_placeholders, so the packed line break and EOS end are kept and no prompt-clear is added. A missing or malformed record is a NpcDialogError::Pack that OverworldPhase::step logs, leaving no box open; the interaction still claims the frame and still turns Mom, and it is never an unmodelled script and has no built-in fallback. The wait-then-close this script's msgbox MSGBOX_DEFAULT call needs is crate::overworld::dialog::NpcDialog::with_waitbuttonpress, applied by NpcDialog::from_pack_at_speed/open_at_speed (data/scripts/std_msgbox.inc:18-22, Std_MsgboxDefault). Not modelled: PlayersHouse_1F_EventScript_DontPushYourselfTooHard, _TryRegisterMom/_CheckGiveAmuletCoin/_TryGiveAmuletCoin (the match-call registration and Amulet Coin gift), _MomHealsParty, _SeeYouHoney, and _DidYouMeetProfBirch -- every branch reachable only after story-progression flags/vars this port doesn't yet set change from their fresh-save defaults. Also modelled: the script's faceplayer (players_house.inc:301): when the A press selects Mom and the interaction claims the frame, the selected live object event turns to the opposite of the player's facing (ScrCmd_faceplayer -> ObjectEventFaceOppositeDirection(selected, GetPlayerFacingDirection()), scrcmd.c:1153-1158, event_object_movement.c:4975-4978, GetOppositeDirection :4991-4999) -- npc_scripts::script_faces_player, applied by OverworldPhase::start_script_dialog on the frame the interaction claims, before the NpcDialog opens and takes ownership of input; the turn is instantaneous on the live ObjectEventState (engine::overworld::ObjectEventState::face), not upstream's held-movement action, and the template, tile and interactability are untouched. Not modelled: the lock command's wait for the player/selected object to finish their current movement (ScrCmd_lock, scrcmd.c:1218-1238), faceplayer for any other script, and diagonal player facings (engine Direction is cardinal only).",
           "rust_target": "crates/pokeemerald-rs/src/overworld/npc_scripts.rs",
-          "spec": "I-3",
+          "spec": "S-5",
           "status": "stubbed"
         },
         "PlayersHouse_2F_EventScript_WallClock": {
@@ -29845,56 +29845,68 @@
     },
     "src/battle_factory.c": {
       "artifacts": {
+        "GetMoveBattleStyle": {
+          "reason": "GetMoveBattleStyle (src/battle_factory.c:692-706) re-expressed as battle::classify_move: scan FactoryStyle::LISTED in order and return the first style whose list holds the move, so MOVE_SNATCH classifies as Preparation despite its later Slow and Steady membership; an unlisted move and MOVE_NONE give FactoryStyle::None. Pure and RNG-free. Behavior is reimplemented as Rust code, not extracted data.",
+          "rust_target": "crates/battle/src/factory_style.rs",
+          "spec": "S-6",
+          "status": "rewritten"
+        },
+        "GetOpponentBattleStyle": {
+          "reason": "GetOpponentBattleStyle (src/battle_factory.c:657-690) is partly modelled: battle::classify_opponent_team re-expresses the classification over a bounded 3-Pokemon by 4-slot move array. Every slot is classified by classify_move and counted (repeats count), each listed style qualifies at its own required_move_count, one or two qualifying styles return the last in scan order, more than two return OpponentStyle::NoSingularStyle, none returns OpponentStyle::None. Not modelled: the party read from gFrontierTempParty and the Frontier mon lookup it drives, the gFacilityTrainerMons assignment (:663), and the gSpecialVar_Result write; the caller supplies the move slots and receives the result as a value. Pure and RNG-free.",
+          "rust_target": "crates/battle/src/factory_style.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
         "sMoveStyles": {
-          "reason": "sMoveStyles (src/battle_factory.c:113-122) re-expressed as FactoryStyle::LISTED, the seven listed styles in scan order (Preparation, Slow and Steady, Endurance, High Risk, Weakening, Unpredictable, Weather), with FACTORY_STYLE_NONE excluded. The lists overlap on MOVE_SNATCH (Preparation and Slow and Steady), so a first-match scan classifies it Preparation; membership is kept in both lists. GetMoveBattleStyle (:692-705) is not ported.",
+          "reason": "sMoveStyles (src/battle_factory.c:113-122) re-expressed as FactoryStyle::LISTED, the seven listed styles in scan order (Preparation, Slow and Steady, Endurance, High Risk, Weakening, Unpredictable, Weather), with FACTORY_STYLE_NONE excluded. The lists overlap on MOVE_SNATCH (Preparation and Slow and Steady), so a first-match scan classifies it Preparation; membership is kept in both lists. The first-match scan is ported as battle::classify_move (see #GetMoveBattleStyle).",
           "rust_target": "crates/assets/src/battle_factory_styles.rs",
           "spec": "S-4",
           "status": "ported"
         },
         "sMoves_DependsOnTheBattlesFlow": {
-          "reason": "sMoves_DependsOnTheBattlesFlow (src/battle_factory.c:106-110) re-expressed as the ordered move list FactoryStyle::Weather.moves() (5 moves, MoveId values, MOVE_NONE terminator dropped and not a member). Data only: GetMoveBattleStyle's scan is not ported.",
+          "reason": "sMoves_DependsOnTheBattlesFlow (src/battle_factory.c:106-110) re-expressed as the ordered move list FactoryStyle::Weather.moves() (5 moves, MoveId values, MOVE_NONE terminator dropped and not a member). The scan over these lists is ported as battle::classify_move (see #GetMoveBattleStyle).",
           "rust_target": "crates/assets/src/battle_factory_styles.rs",
           "spec": "S-4",
           "status": "ported"
         },
         "sMoves_Endurance": {
-          "reason": "sMoves_Endurance (src/battle_factory.c:88-95) re-expressed as the ordered move list FactoryStyle::Endurance.moves() (27 moves, MoveId values, MOVE_NONE terminator dropped and not a member). Data only: GetMoveBattleStyle's scan is not ported.",
+          "reason": "sMoves_Endurance (src/battle_factory.c:88-95) re-expressed as the ordered move list FactoryStyle::Endurance.moves() (27 moves, MoveId values, MOVE_NONE terminator dropped and not a member). The scan over these lists is ported as battle::classify_move (see #GetMoveBattleStyle).",
           "rust_target": "crates/assets/src/battle_factory_styles.rs",
           "spec": "S-4",
           "status": "ported"
         },
         "sMoves_HighRiskHighReturn": {
-          "reason": "sMoves_HighRiskHighReturn (src/battle_factory.c:79-86) re-expressed as the ordered move list FactoryStyle::HighRisk.moves() (26 moves, MoveId values, MOVE_NONE terminator dropped and not a member). Data only: GetMoveBattleStyle's scan is not ported.",
+          "reason": "sMoves_HighRiskHighReturn (src/battle_factory.c:79-86) re-expressed as the ordered move list FactoryStyle::HighRisk.moves() (26 moves, MoveId values, MOVE_NONE terminator dropped and not a member). The scan over these lists is ported as battle::classify_move (see #GetMoveBattleStyle).",
           "rust_target": "crates/assets/src/battle_factory_styles.rs",
           "spec": "S-4",
           "status": "ported"
         },
         "sMoves_ImpossibleToPredict": {
-          "reason": "sMoves_ImpossibleToPredict (src/battle_factory.c:64-69) re-expressed as the ordered move list FactoryStyle::Unpredictable.moves() (14 moves, MoveId values, MOVE_NONE terminator dropped and not a member). Data only: GetMoveBattleStyle's scan is not ported.",
+          "reason": "sMoves_ImpossibleToPredict (src/battle_factory.c:64-69) re-expressed as the ordered move list FactoryStyle::Unpredictable.moves() (14 moves, MoveId values, MOVE_NONE terminator dropped and not a member). The scan over these lists is ported as battle::classify_move (see #GetMoveBattleStyle).",
           "rust_target": "crates/assets/src/battle_factory_styles.rs",
           "spec": "S-4",
           "status": "ported"
         },
         "sMoves_SlowAndSteady": {
-          "reason": "sMoves_SlowAndSteady (src/battle_factory.c:97-104) re-expressed as the ordered move list FactoryStyle::SlowSteady.moves() (32 moves, MoveId values, MOVE_NONE terminator dropped and not a member). Data only: GetMoveBattleStyle's scan is not ported.",
+          "reason": "sMoves_SlowAndSteady (src/battle_factory.c:97-104) re-expressed as the ordered move list FactoryStyle::SlowSteady.moves() (32 moves, MoveId values, MOVE_NONE terminator dropped and not a member). The scan over these lists is ported as battle::classify_move (see #GetMoveBattleStyle).",
           "rust_target": "crates/assets/src/battle_factory_styles.rs",
           "spec": "S-4",
           "status": "ported"
         },
         "sMoves_TotalPreparation": {
-          "reason": "sMoves_TotalPreparation (src/battle_factory.c:55-62) re-expressed as the ordered move list FactoryStyle::Preparation.moves() (27 moves, MoveId values, MOVE_NONE terminator dropped and not a member). Data only: GetMoveBattleStyle's scan is not ported.",
+          "reason": "sMoves_TotalPreparation (src/battle_factory.c:55-62) re-expressed as the ordered move list FactoryStyle::Preparation.moves() (27 moves, MoveId values, MOVE_NONE terminator dropped and not a member). The scan over these lists is ported as battle::classify_move (see #GetMoveBattleStyle).",
           "rust_target": "crates/assets/src/battle_factory_styles.rs",
           "spec": "S-4",
           "status": "ported"
         },
         "sMoves_WeakeningTheFoe": {
-          "reason": "sMoves_WeakeningTheFoe (src/battle_factory.c:71-77) re-expressed as the ordered move list FactoryStyle::Weakening.moves() (19 moves, MoveId values, MOVE_NONE terminator dropped and not a member). Data only: GetMoveBattleStyle's scan is not ported.",
+          "reason": "sMoves_WeakeningTheFoe (src/battle_factory.c:71-77) re-expressed as the ordered move list FactoryStyle::Weakening.moves() (19 moves, MoveId values, MOVE_NONE terminator dropped and not a member). The scan over these lists is ported as battle::classify_move (see #GetMoveBattleStyle).",
           "rust_target": "crates/assets/src/battle_factory_styles.rs",
           "spec": "S-4",
           "status": "ported"
         },
         "sRequiredMoveCounts": {
-          "reason": "sRequiredMoveCounts (src/battle_factory.c:45-53) re-expressed as FactoryStyle::required_move_count: 3 for Preparation, Slow and Steady and Endurance, 2 for High Risk, Weakening, Unpredictable and Weather; FACTORY_STYLE_NONE has no count (None). Data only: no opponent analysis consumes it yet.",
+          "reason": "sRequiredMoveCounts (src/battle_factory.c:45-53) re-expressed as FactoryStyle::required_move_count: 3 for Preparation, Slow and Steady and Endurance, 2 for High Risk, Weakening, Unpredictable and Weather; FACTORY_STYLE_NONE has no count (None). battle::classify_opponent_team consumes it (see #GetOpponentBattleStyle).",
           "rust_target": "crates/assets/src/battle_factory_styles.rs",
           "spec": "S-4",
           "status": "ported"
@@ -33278,7 +33290,7 @@
           "status": "folded"
         },
         "TryStartInteractionScript": {
-          "reason": "OverworldPhase::step's A-press handling routes the target engine::overworld::select_interaction_target selects (object, then background event, then script-backed metatile; GetInteractionScript's order). An object script crate::overworld::npc_scripts::script_text recognizes opens a NpcDialog from that module's own small hardcoded msgbox-style table, and the Route 103 rival object starts its battle. Every other selected target (an unrecognized object script, a sign, hidden item or secret-base entrance, a script-backed metatile) consumes the frame as InteractionOutcome::Unmodelled, matching TryStartInteractionScript returning TRUE for any non-NULL script (field_control_avatar.c:172), but starts no script. A secret-base entrance is selected only when the list of saved secret bases passed to the selector lacks its base, as TrySetCurSecretBase requires (field_control_avatar.c:354-361); the save block holds no secret bases, so this application passes an empty list and every north-facing entrance is selected. Reading the saved bases from the save is not modelled. Only a press that selects nothing lets the frame's direction input reach PlayerState unconsumed. Not modelled: GetInteractedWaterScript, GetInteractedLinkPlayerScript, RamScript, and the interaction sound effect (PlaySE(SE_SELECT)). The lookup runs from the frame-start (pre-movement) player position and facing, before PlayerStep could turn or step the player, matching ProcessPlayerFieldInput reading playerDirection/position before ever calling PlayerStep (field_control_avatar.c:143-145, overworld.c:1444-1455). It sits below the completed step's own events, as upstream does: a landing whose walk animation drained is processed at the start of the next step call (upstream's T_TILE_CENTER CB1, field_player_avatar.c:901-915 over main.c:188-195 / overworld.c:1438-1469), and a coord event, a door-shaped warp or a wild encounter claiming that landing (TryStartStepBasedScript :155-161, CheckStandardWildEncounter :162) returns from ProcessPlayerFieldInput before this check at :172 is ever reached, so the A press is not consumed on that frame.",
+          "reason": "OverworldPhase::step's A-press handling routes the target engine::overworld::select_interaction_target selects (object, then background event, then script-backed metatile; GetInteractionScript's order). An object script crate::overworld::npc_scripts::script_text recognizes (today only Mom's fresh-save branch) opens a NpcDialog from the message that module reads from the asset pack with the saved player name substituted, or logs its pack error and opens no box while still consuming the frame; the Route 103 rival object starts its battle. Every other selected target (an unrecognized object script, a sign, hidden item or secret-base entrance, a script-backed metatile) consumes the frame as InteractionOutcome::Unmodelled, matching TryStartInteractionScript returning TRUE for any non-NULL script (field_control_avatar.c:172), but starts no script. A secret-base entrance is selected only when the list of saved secret bases passed to the selector lacks its base, as TrySetCurSecretBase requires (field_control_avatar.c:354-361); the save block holds no secret bases, so this application passes an empty list and every north-facing entrance is selected. Reading the saved bases from the save is not modelled. Only a press that selects nothing lets the frame's direction input reach PlayerState unconsumed. Not modelled: GetInteractedWaterScript, GetInteractedLinkPlayerScript, RamScript, and the interaction sound effect (PlaySE(SE_SELECT)). The lookup runs from the frame-start (pre-movement) player position and facing, before PlayerStep could turn or step the player, matching ProcessPlayerFieldInput reading playerDirection/position before ever calling PlayerStep (field_control_avatar.c:143-145, overworld.c:1444-1455). It sits below the completed step's own events, as upstream does: a landing whose walk animation drained is processed at the start of the next step call (upstream's T_TILE_CENTER CB1, field_player_avatar.c:901-915 over main.c:188-195 / overworld.c:1438-1469), and a coord event, a door-shaped warp or a wild encounter claiming that landing (TryStartStepBasedScript :155-161, CheckStandardWildEncounter :162) returns from ProcessPlayerFieldInput before this check at :172 is ever reached, so the A press is not consumed on that frame.",
           "rust_target": "crates/pokeemerald-rs/src/flow/overworld_phase/interaction.rs",
           "spec": "I-3",
           "status": "stubbed"
