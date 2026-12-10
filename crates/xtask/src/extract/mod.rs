@@ -318,6 +318,40 @@ fn push_palette_entry(
     push_palette_entry_with_limit(path, id, None, writer)
 }
 
+/// Colours in one 4bpp palette bank, the size the overworld composes sprite
+/// and tileset palettes into.
+const PALETTE_BANK_COLORS: usize = 16;
+
+/// Pushes a palette that fills one whole bank, refusing any other colour count
+/// rather than leaving the runtime to zero-fill or drop colours.
+fn push_palette_bank_entry(
+    path: &Path,
+    id: String,
+    writer: &mut PackWriter,
+) -> Result<(), ExtractError> {
+    let text = read_text(path)?;
+    let colors = jasc_pal::parse(&text).map_err(|e| ExtractError::Pal(path.to_path_buf(), e))?;
+    if colors.len() != PALETTE_BANK_COLORS {
+        return Err(ExtractError::PaletteBankWrongColorCount {
+            path: path.to_path_buf(),
+            expected: PALETTE_BANK_COLORS,
+            actual: colors.len(),
+        });
+    }
+    writer.push(build_palette_entry(path, &colors, id)?);
+    Ok(())
+}
+
+/// A valid JASC palette declaring `count` colours.
+#[cfg(test)]
+fn jasc_palette_text(count: usize) -> String {
+    let mut text = format!("JASC-PAL\r\n0100\r\n{count}\r\n");
+    for _ in 0..count {
+        text.push_str("0 0 0\r\n");
+    }
+    text
+}
+
 fn push_palette_entry_with_limit(
     path: &Path,
     id: String,
