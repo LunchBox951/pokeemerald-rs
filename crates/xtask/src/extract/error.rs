@@ -71,6 +71,16 @@ pub enum ExtractError {
         /// Available colour count.
         actual: usize,
     },
+    /// A palette that fills one fixed-size bank does not hold exactly that many
+    /// colours.
+    PaletteBankWrongColorCount {
+        /// Palette source path.
+        path: PathBuf,
+        /// Colour count the bank requires.
+        expected: usize,
+        /// Colour count the source declares.
+        actual: usize,
+    },
     /// A decoded source violates a [`pack_format`] entry-shape constraint.
     EntryShape(
         /// Source path.
@@ -515,6 +525,15 @@ impl fmt::Display for ExtractError {
                 f,
                 "palette `{}` has {actual} colours, fewer than the {cut} upstream's build rule \
                  keeps",
+                path.display()
+            ),
+            Self::PaletteBankWrongColorCount {
+                path,
+                expected,
+                actual,
+            } => write!(
+                f,
+                "palette `{}` has {actual} colours: a palette bank needs exactly {expected}",
                 path.display()
             ),
             Self::PaletteColorCountUnrepresentable(path, colour_count) => write!(
