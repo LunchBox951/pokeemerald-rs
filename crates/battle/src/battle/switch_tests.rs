@@ -910,6 +910,33 @@ fn switching_a_boosted_holder_back_in_restores_the_first_turn_suppression() {
 }
 
 #[test]
+fn the_first_turn_test_is_the_nonzero_counter_not_the_speed_boost_test() {
+    let mut battle = ninjask_bench_battle();
+    let enemy = BattlerSide::Enemy.index();
+    let player = BattlerSide::Player.index();
+    // An initial lead starts at 1: Speed Boost already acts, Fake Out still may.
+    for side in [player, enemy] {
+        assert_eq!(battle.battler_states[side].first_turn(), 1);
+        assert!(!battle.battler_states[side].suppresses_speed_boost());
+        assert!(battle.battler_states[side].is_on_first_turn());
+    }
+    // A replacement starts at 2: both tests hold.
+    let mut events = Vec::new();
+    battle.switch_enemy_to(1, &mut events).unwrap();
+    assert_eq!(battle.battler_states[enemy].first_turn(), 2);
+    assert!(battle.battler_states[enemy].suppresses_speed_boost());
+    assert!(battle.battler_states[enemy].is_on_first_turn());
+    // Each cleanup ticks it down; only the last tick closes the window.
+    battle.battler_states[enemy].tick_first_turn();
+    assert!(battle.battler_states[enemy].is_on_first_turn());
+    battle.battler_states[enemy].tick_first_turn();
+    assert!(!battle.battler_states[enemy].is_on_first_turn());
+    battle.battler_states[enemy].tick_first_turn();
+    assert!(!battle.battler_states[enemy].is_on_first_turn());
+    assert!(battle.battler_states[player].is_on_first_turn());
+}
+
+#[test]
 fn a_fainted_holder_neither_boosts_nor_announces() {
     for is_player in [true, false] {
         let dex = Dex::new();

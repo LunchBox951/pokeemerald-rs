@@ -42,6 +42,8 @@ mod effect_spore_contact;
 mod endeavor;
 #[path = "turn_engine/escape.rs"]
 mod escape;
+#[path = "turn_engine/fake_out.rs"]
+mod fake_out;
 #[path = "turn_engine/false_swipe.rs"]
 mod false_swipe;
 #[path = "turn_engine/first_battle.rs"]
@@ -112,6 +114,8 @@ mod shed_skin;
 mod sleep;
 #[path = "turn_engine/smellingsalt.rs"]
 mod smellingsalt;
+#[path = "turn_engine/snore.rs"]
+mod snore;
 #[path = "turn_engine/special_attack_down_hit.rs"]
 mod special_attack_down_hit;
 #[path = "turn_engine/speed_boost.rs"]

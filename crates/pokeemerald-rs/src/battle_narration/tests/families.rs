@@ -280,6 +280,25 @@ fn a_disobedient_user_prints_its_refusal_in_place_of_its_move() {
     );
 }
 
+/// A sleeping Snore or Sleep Talk refused by the obedience gate prints its own
+/// table string, not the alternate-move one (`BattleScript_IgnoresWhileAsleep`,
+/// `data/battle_scripts_1.s:4221`-`:4225`), naming the player's battler.
+#[test]
+fn a_sleeping_user_s_ignored_order_prints_the_asleep_string_for_the_player() {
+    let mut narrator = narrator(BattleKind::Trainer);
+    let asleep = narrator
+        .requests(&AssetNames, &BattleEvent::IgnoredOrdersWhileAsleep)
+        .unwrap();
+    let ordinary = narrator
+        .requests(&AssetNames, &BattleEvent::IgnoredOrders)
+        .unwrap();
+
+    assert_eq!(asleep.len(), 1);
+    assert_eq!(asleep[0].template, TemplateId::Table(275));
+    assert_eq!(asleep[0].context, ordinary[0].context);
+    assert_eq!(ordinary[0].template, TemplateId::Table(276));
+}
+
 #[test]
 fn a_stat_change_expands_its_nested_stat_and_degree_buffers() {
     let mut narrator = narrator(BattleKind::Wild);
@@ -439,6 +458,41 @@ fn a_direct_poison_guard_names_the_target_and_its_immunity() {
         assert_eq!(
             holder.as_ref().and_then(|battler| battler.ability),
             Some(AbilityId::IMMUNITY),
+            "player={by_player}"
+        );
+    }
+}
+
+/// Fake Out's certain flinch refused by Inner Focus reports
+/// `STRINGID_PKMNSXPREVENTSFLINCHING` (347, `BattleScript_FlinchPrevention`,
+/// `data/battle_scripts_1.s:4146`-`:4150`), naming the target and its ability.
+#[test]
+fn inner_focus_naming_its_holder_when_it_refuses_a_flinch() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        let target = Side::user(by_player).other();
+        let requests = narrate(
+            &mut narrator,
+            &[BattleEvent::InnerFocusProtected {
+                by_player,
+                move_id: MoveId::FAKE_OUT,
+            }],
+        );
+        assert_eq!(requests.len(), 1, "player={by_player}");
+        assert_eq!(requests[0].template, TemplateId::Table(347));
+        assert_eq!(requests[0].context.defender, Some(target));
+        assert_eq!(
+            requests[0].context.effect,
+            Some(target),
+            "the message reads the effect battler's name and ability"
+        );
+        let holder = match target {
+            Side::Player => &requests[0].context.player,
+            Side::Opponent => &requests[0].context.opponent,
+        };
+        assert_eq!(
+            holder.as_ref().and_then(|battler| battler.ability),
+            Some(AbilityId::INNER_FOCUS),
             "player={by_player}"
         );
     }

@@ -121,6 +121,9 @@ pub(super) fn requests(
     if let Some(requests) = direct_poison_results(narrator, event) {
         return Ok(requests);
     }
+    if let Some(requests) = flinch_prevention_results(narrator, event) {
+        return Ok(requests);
+    }
     if let Some(requests) = psych_up_results(narrator, event) {
         return Ok(requests);
     }
@@ -199,7 +202,9 @@ fn sleep_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narrati
 /// `data/battle_scripts_1.s:4232`-`:4242`; `src/battle_message.c:1176`-
 /// `:1182`); the alternate move prints `STRINGID_PKMNIGNOREDORDERS` before
 /// the move's own announcement (`BattleScript_IgnoresAndUsesRandomMove`,
-/// `:4227`-`:4230`); the nap prints `STRINGID_PKMNBEGANTONAP` and then
+/// `:4227`-`:4230`); a sleeping Snore or Sleep Talk prints
+/// `STRINGID_PKMNIGNORESASLEEP` alone (`BattleScript_IgnoresWhileAsleep`,
+/// `:4221`-`:4225`); the nap prints `STRINGID_PKMNBEGANTONAP` and then
 /// `SetMoveEffect`'s `gFellAsleepStringIds` entry for the user as
 /// `gEffectBattler` (`BattleScript_IgnoresAndFallsAsleep`, `:4244`-`:4250`;
 /// `BattleScript_MoveEffectSleep`, `:3869`-`:3872`); the self-hit prints
@@ -210,6 +215,10 @@ fn disobedience_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<
     match event {
         BattleEvent::IgnoredOrders => Some(vec![table(
             id::PKMNIGNOREDORDERS,
+            narrator.context().user_vs_target(Side::user(true)),
+        )]),
+        BattleEvent::IgnoredOrdersWhileAsleep => Some(vec![table(
+            id::PKMNIGNORESASLEEP,
             narrator.context().user_vs_target(Side::user(true)),
         )]),
         BattleEvent::DisobedientNap => {
@@ -572,6 +581,24 @@ fn psych_up_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narr
     Some(vec![table(
         id::PKMNCOPIEDSTATCHANGES,
         narrator.context().user_vs_target(Side::user(by_player)),
+    )])
+}
+
+/// `BattleScript_FlinchPrevention` (`data/battle_scripts_1.s:4146`-`:4150`),
+/// naming the target and its Inner Focus.
+fn flinch_prevention_results(
+    narrator: &Narrator,
+    event: &BattleEvent,
+) -> Option<Vec<NarrationRequest>> {
+    let BattleEvent::InnerFocusProtected { by_player, .. } = *event else {
+        return None;
+    };
+    Some(vec![table(
+        id::PKMNSXPREVENTSFLINCHING,
+        narrator
+            .context()
+            .user_vs_target(Side::user(by_player))
+            .with_ability(Side::user(by_player).other(), AbilityId::INNER_FOCUS),
     )])
 }
 
