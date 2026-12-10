@@ -42,6 +42,8 @@ mod effect_spore_contact;
 mod endeavor;
 #[path = "turn_engine/escape.rs"]
 mod escape;
+#[path = "turn_engine/fake_out.rs"]
+mod fake_out;
 #[path = "turn_engine/false_swipe.rs"]
 mod false_swipe;
 #[path = "turn_engine/first_battle.rs"]

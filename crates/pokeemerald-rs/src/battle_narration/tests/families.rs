@@ -463,6 +463,41 @@ fn a_direct_poison_guard_names_the_target_and_its_immunity() {
     }
 }
 
+/// Fake Out's certain flinch refused by Inner Focus reports
+/// `STRINGID_PKMNSXPREVENTSFLINCHING` (347, `BattleScript_FlinchPrevention`,
+/// `data/battle_scripts_1.s:4146`-`:4150`), naming the target and its ability.
+#[test]
+fn inner_focus_naming_its_holder_when_it_refuses_a_flinch() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        let target = Side::user(by_player).other();
+        let requests = narrate(
+            &mut narrator,
+            &[BattleEvent::InnerFocusProtected {
+                by_player,
+                move_id: MoveId::FAKE_OUT,
+            }],
+        );
+        assert_eq!(requests.len(), 1, "player={by_player}");
+        assert_eq!(requests[0].template, TemplateId::Table(347));
+        assert_eq!(requests[0].context.defender, Some(target));
+        assert_eq!(
+            requests[0].context.effect,
+            Some(target),
+            "the message reads the effect battler's name and ability"
+        );
+        let holder = match target {
+            Side::Player => &requests[0].context.player,
+            Side::Opponent => &requests[0].context.opponent,
+        };
+        assert_eq!(
+            holder.as_ref().and_then(|battler| battler.ability),
+            Some(AbilityId::INNER_FOCUS),
+            "player={by_player}"
+        );
+    }
+}
+
 /// `ABILITY_EFFECT_SPORE` statuses the attacker through `SetMoveEffect`'s
 /// by-ability strings (`src/battle_util.c:2782`-`:2804`,
 /// `src/battle_script_commands.c:2491`-`:2499`), with the holder as the

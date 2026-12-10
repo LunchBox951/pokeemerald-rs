@@ -588,6 +588,19 @@ pub enum BattleEvent {
         /// The move the ability blocked.
         move_id: MoveId,
     },
+    /// A certain flinch (Fake Out) was refused by the surviving target's
+    /// [`AbilityId::INNER_FOCUS`] (`BattleScript_FlinchPrevention`,
+    /// `data/battle_scripts_1.s:4146`-`:4150`; `STRINGID_PKMNSXPREVENTSFLINCHING`).
+    ///
+    /// A chance-based flinch never reports it: without `primary` or `certain`
+    /// `SetMoveEffect` skips the effect silently
+    /// (`src/battle_script_commands.c:2547`-`:2559`).
+    InnerFocusProtected {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move whose flinch the ability refused.
+        move_id: MoveId,
+    },
     /// A [`BattleEvent::Paralyzed`] target's Synchronize reflected the status
     /// back onto the original attacker at move end
     /// (`MOVEEND_SYNCHRONIZE_TARGET`, `src/battle_util.c:2971`-`:2984`).

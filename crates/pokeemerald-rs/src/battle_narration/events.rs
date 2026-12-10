@@ -121,6 +121,9 @@ pub(super) fn requests(
     if let Some(requests) = direct_poison_results(narrator, event) {
         return Ok(requests);
     }
+    if let Some(requests) = flinch_prevention_results(narrator, event) {
+        return Ok(requests);
+    }
     if let Some(requests) = psych_up_results(narrator, event) {
         return Ok(requests);
     }
@@ -575,6 +578,24 @@ fn psych_up_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narr
     Some(vec![table(
         id::PKMNCOPIEDSTATCHANGES,
         narrator.context().user_vs_target(Side::user(by_player)),
+    )])
+}
+
+/// `BattleScript_FlinchPrevention` (`data/battle_scripts_1.s:4146`-`:4150`),
+/// naming the target and its Inner Focus.
+fn flinch_prevention_results(
+    narrator: &Narrator,
+    event: &BattleEvent,
+) -> Option<Vec<NarrationRequest>> {
+    let BattleEvent::InnerFocusProtected { by_player, .. } = *event else {
+        return None;
+    };
+    Some(vec![table(
+        id::PKMNSXPREVENTSFLINCHING,
+        narrator
+            .context()
+            .user_vs_target(Side::user(by_player))
+            .with_ability(Side::user(by_player).other(), AbilityId::INNER_FOCUS),
     )])
 }
 
