@@ -118,6 +118,7 @@ pub(super) const ABOOSTED: u16 = 330;
 pub(super) const PKMNMAKESGROUNDMISS: u16 = 332;
 pub(super) const PKMNFLEDUSING: u16 = 339;
 pub(super) const PKMNSXMADEITINEFFECTIVE: u16 = 346;
+pub(super) const PKMNSXPREVENTSFLINCHING: u16 = 347;
 pub(super) const PKMNSXPREVENTSYSZ: u16 = 355;
 pub(super) const PKMNSXHADNOEFFECTONY: u16 = 362;
 /// `STRINGID_TRAINER1LOSETEXT`, the first table slot.

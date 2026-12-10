@@ -1,6 +1,6 @@
 use super::{
-    ensure_admissible, is_confuse_hit_effect, is_flinch_hit_effect, is_poison_hit_effect,
-    is_recoil_effect, is_secondary_effect, is_speed_down_hit_effect,
+    ensure_admissible, is_confuse_hit_effect, is_fake_out_effect, is_flinch_hit_effect,
+    is_poison_hit_effect, is_recoil_effect, is_secondary_effect, is_speed_down_hit_effect,
     resolve_synchronize_poison_reflection, spend_effect_chance_draw, trampoline_for_effect,
     SecondaryApplication, SynchronizePoisonReflectionOutcome, EFFECT_CONFUSE_HIT,
     EFFECT_POISON_HIT, SECONDARY_TRAMPOLINES,
@@ -519,19 +519,70 @@ fn a_certain_effect_draws_only_when_the_hit_has_no_effect() {
     let dex = Dex::new();
     let defender = mon(&dex, ZIGZAGOON);
 
+    // A successful Fake Out hit applies its certain flinch without a draw.
     let mut rng = SequenceRng::new([]);
     assert_eq!(
         spend_effect_chance_draw(&dex, FAKE_OUT, true, &defender, &mut rng),
-        Err(BattleError::UnportedSecondaryEffect(FAKE_OUT))
+        Ok(SecondaryApplication::CertainFlinch)
     );
     assert_eq!(rng.draws(), 0);
 
+    // An ineffective hit falls through to the discarded chance draw.
     let mut rng = SequenceRng::new([9999]);
     assert_eq!(
         spend_effect_chance_draw(&dex, FAKE_OUT, false, &defender, &mut rng),
         Ok(SecondaryApplication::None)
     );
     assert_eq!(rng.draws(), 1);
+    rng.assert_exhausted();
+
+    // A certain effect this module has not ported still fails closed,
+    // before any draw.
+    let mut rng = SequenceRng::new([]);
+    assert_eq!(
+        spend_effect_chance_draw(&dex, MoveId::DOUBLE_EDGE, true, &defender, &mut rng),
+        Err(BattleError::UnportedSecondaryEffect(MoveId::DOUBLE_EDGE))
+    );
+    assert_eq!(rng.draws(), 0);
+}
+
+#[test]
+fn fake_out_flinches_through_every_defender_but_shield_dust_without_a_draw() {
+    let dex = Dex::new();
+    // Inner Focus is refused later, where the engine reports it.
+    for (species, expected) in [
+        (ZIGZAGOON, SecondaryApplication::CertainFlinch),
+        (ZUBAT, SecondaryApplication::CertainFlinch),
+        (WURMPLE, SecondaryApplication::None),
+    ] {
+        let defender = mon(&dex, species);
+        let mut rng = SequenceRng::new([]);
+        assert_eq!(
+            spend_effect_chance_draw(&dex, FAKE_OUT, true, &defender, &mut rng),
+            Ok(expected),
+            "species {species}"
+        );
+        assert_eq!(rng.draws(), 0, "species {species}");
+    }
+}
+
+#[test]
+fn fake_out_is_not_a_chance_flinch_wrapper_and_serene_grace_does_not_refuse_it() {
+    let dex = Dex::new();
+    assert!(is_fake_out_effect(dex.move_data(FAKE_OUT).unwrap().effect));
+    assert!(!is_flinch_hit_effect(
+        dex.move_data(FAKE_OUT).unwrap().effect
+    ));
+    let attacker = mon(&dex, DUNSPARCE);
+    assert_eq!(attacker.ability(), AbilityId::SERENE_GRACE);
+    for species in [ZIGZAGOON, ZUBAT, WURMPLE] {
+        let defender = mon(&dex, species);
+        assert_eq!(
+            ensure_admissible(&dex, FAKE_OUT, &attacker, &defender),
+            Ok(()),
+            "species {species}"
+        );
+    }
 }
 
 #[test]
@@ -1097,6 +1148,7 @@ fn only_the_two_non_minimized_flinch_wrappers_are_the_modelled_flinch_trampoline
             "{move_id:?}"
         );
     }
+    // Fake Out's certain flinch has its own path ([`is_fake_out_effect`]).
     for move_id in [FAKE_OUT, MoveId::TWISTER, TACKLE] {
         assert!(
             !is_flinch_hit_effect(dex.move_data(move_id).unwrap().effect),

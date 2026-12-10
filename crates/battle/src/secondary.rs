@@ -360,14 +360,23 @@ pub fn is_speed_down_hit_effect(effect: MoveEffect) -> bool {
 /// entries [`spend_effect_chance_draw`] resolves as `MOVE_EFFECT_FLINCH`.
 ///
 /// Dispatch is by effect ID, never by the trampoline's symbolic
-/// `"MOVE_EFFECT_FLINCH"` string: [`MoveEffect::FAKE_OUT`] (certain, gated on
-/// the first turn) and [`MoveEffect::TWISTER`] (airborne rule) share it and
-/// stay unported. [`MoveEffect::FLINCH_MINIMIZE_HIT`] is modelled only for
+/// `"MOVE_EFFECT_FLINCH"` string: [`MoveEffect::FAKE_OUT`] (certain, see
+/// [`is_fake_out_effect`]) and [`MoveEffect::TWISTER`] (airborne rule, still
+/// unported) share it. [`MoveEffect::FLINCH_MINIMIZE_HIT`] is modelled only for
 /// its non-Minimized path, since no Minimized volatile exists
 /// (`BattleScript_EffectStomp`, `data/battle_scripts_1.s:1898`-`:1901`).
 #[must_use]
 pub fn is_flinch_hit_effect(effect: MoveEffect) -> bool {
     effect == MoveEffect::FLINCH_HIT || effect == MoveEffect::FLINCH_MINIMIZE_HIT
+}
+
+/// Returns whether `effect` is [`MoveEffect::FAKE_OUT`], the certain flinch
+/// [`spend_effect_chance_draw`] resolves without a draw. It is dispatched by
+/// effect ID like [`is_flinch_hit_effect`] and kept out of that chance set:
+/// its Inner Focus refusal is reported, not silent.
+#[must_use]
+pub fn is_fake_out_effect(effect: MoveEffect) -> bool {
+    effect == MoveEffect::FAKE_OUT
 }
 
 /// `MOVE_EFFECT_FLINCH`'s silent ability guards on a secondary landing: Shield
@@ -788,6 +797,11 @@ pub enum SecondaryApplication {
     /// gCurrentTurnActionNumber`, `battle_script_commands.c:2561`-`:2565`).
     /// Setting the flag draws nothing and emits no event.
     Flinch,
+    /// Fake Out's certain flinch (`MOVE_EFFECT_FLINCH | MOVE_EFFECT_CERTAIN`),
+    /// applied by the caller subject to its faint, Inner Focus and action-order
+    /// checks. Shield Dust never reaches it: certainty does not make the effect
+    /// primary (`battle_script_commands.c:2253`-`:2255`).
+    CertainFlinch,
     /// The caller must write [`crate::status1::Status1::Burned`] to the
     /// defender, subject to the same post-damage faint check
     /// (`battle_script_commands.c:2261`-`:2264`).
@@ -883,6 +897,7 @@ impl SecondaryApplication {
 /// [`EFFECT_DEFENSE_DOWN_HIT`], [`EFFECT_DEFENSE_UP_HIT`],
 /// [`EFFECT_ALL_STATS_UP_HIT`], [`EFFECT_THAW_HIT`],
 /// [`MoveEffect::FLINCH_HIT`], [`MoveEffect::FLINCH_MINIMIZE_HIT`],
+/// [`MoveEffect::FAKE_OUT`] (on a successful hit),
 /// `EFFECT_RECOIL`, [`MoveEffect::OVERHEAT`] or [`MoveEffect::SUPERPOWER`], or
 /// Struggle's certain recoil effect, would apply,
 /// or [`BattleError::UnsupportedMoveType`] for an [`EFFECT_POISON_HIT`] or
@@ -910,6 +925,13 @@ pub fn spend_effect_chance_draw(
         }
         if is_superpower_effect(mv.effect) {
             return Ok(SecondaryApplication::UserStatChanges(SUPERPOWER_DROPS));
+        }
+        if is_fake_out_effect(mv.effect) {
+            return Ok(if defender.ability() == AbilityId::SHIELD_DUST {
+                SecondaryApplication::None
+            } else {
+                SecondaryApplication::CertainFlinch
+            });
         }
         return Err(BattleError::UnportedSecondaryEffect(move_id));
     }

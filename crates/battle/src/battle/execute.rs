@@ -44,6 +44,7 @@ mod burn;
 mod color_change;
 mod cute_charm;
 mod effect_spore;
+mod fake_out;
 mod flail;
 mod pipelines;
 mod poison_move;
@@ -111,6 +112,7 @@ pub(super) enum MovePipeline {
     LeechSeed,
     Rollout,
     Flail,
+    FakeOut,
     Attract,
     Yawn,
     RestoreHp,
@@ -175,6 +177,8 @@ impl MovePipeline {
             (Self::Rollout, crate::rollout::ensure_resolvable)
         } else if is_flail_effect(effect) {
             (Self::Flail, crate::flail::ensure_resolvable)
+        } else if crate::secondary::is_fake_out_effect(effect) {
+            (Self::FakeOut, fake_out::ensure_resolvable)
         } else if is_attract_effect(effect) {
             (Self::Attract, crate::attract::ensure_resolvable)
         } else if yawn::is_yawn_effect(effect) {
@@ -549,6 +553,9 @@ impl Battle {
             MovePipeline::Flail => {
                 self.execute_flail_move(attacker_is_player, move_id, rng, events)
             }
+            MovePipeline::FakeOut => {
+                self.execute_fake_out_move(attacker_is_player, move_id, rng, events)
+            }
             MovePipeline::Attract => {
                 self.execute_attract_move(attacker_is_player, move_id, rng, events)
             }
@@ -812,7 +819,12 @@ impl Battle {
             SecondaryApplication::Burn => {
                 self.apply_secondary_burn(attacker_is_player, move_id, events);
             }
-            SecondaryApplication::Flinch => self.apply_secondary_flinch(attacker_is_player),
+            SecondaryApplication::Flinch => {
+                self.apply_secondary_flinch(attacker_is_player, move_id, false, events);
+            }
+            SecondaryApplication::CertainFlinch => {
+                self.apply_secondary_flinch(attacker_is_player, move_id, true, events);
+            }
         }
         poisoned_synchronize_holder
     }
@@ -991,14 +1003,35 @@ impl Battle {
     /// `MOVE_EFFECT_FLINCH` sets the flag silently; [`BattleEvent::Flinched`] reports
     /// it at the cancelled action (`battle_script_commands.c:2261`-`:2264`,
     /// `:2561`-`:2565`).
-    fn apply_secondary_flinch(&mut self, attacker_is_player: bool) {
+    ///
+    /// Upstream tests Inner Focus before the action order, so a holder that
+    /// already acted still reports a certain flinch (`:2547`-`:2565`).
+    fn apply_secondary_flinch(
+        &mut self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        certain: bool,
+        events: &mut Vec<BattleEvent>,
+    ) {
         let target_acted = self.acted_this_turn[usize::from(attacker_is_player)];
         let defender = if attacker_is_player {
             &mut self.enemy
         } else {
             &mut self.player
         };
-        if defender.is_fainted() || target_acted {
+        if defender.is_fainted() {
+            return;
+        }
+        if defender.ability() == AbilityId::INNER_FOCUS {
+            if certain {
+                events.push(BattleEvent::InnerFocusProtected {
+                    by_player: attacker_is_player,
+                    move_id,
+                });
+            }
+            return;
+        }
+        if target_acted {
             return;
         }
         defender.volatiles_mut().set_flinched();
@@ -1553,6 +1586,7 @@ mod pipeline_agreement_tests {
         (&[84], MovePipeline::LeechSeed),
         (&[117], MovePipeline::Rollout),
         (&[99], MovePipeline::Flail),
+        (&[158], MovePipeline::FakeOut),
         (&[120], MovePipeline::Attract),
         (&[187], MovePipeline::Yawn),
         (&[32], MovePipeline::RestoreHp),
@@ -1599,6 +1633,7 @@ mod pipeline_agreement_tests {
                     || crate::leech_seed::ensure_resolvable(dex, move_id).is_ok()
                     || crate::rollout::ensure_resolvable(dex, move_id).is_ok()
                     || crate::flail::ensure_resolvable(dex, move_id).is_ok()
+                    || move_id == MoveId::FAKE_OUT
                     || crate::attract::ensure_resolvable(dex, move_id).is_ok()
                     || move_id == MoveId::TICKLE
                     || move_id == MoveId::YAWN
@@ -1783,12 +1818,12 @@ mod flinch_adapter_tests {
     fn a_landed_flinch_flags_a_target_whose_slot_is_still_ahead() {
         let mut battle = battle();
         battle.acted_this_turn = [true, false];
-        battle.apply_secondary_flinch(true);
+        battle.apply_secondary_flinch(true, MoveId::HEADBUTT, false, &mut Vec::new());
         assert!(battle.enemy.volatiles().flinched);
         assert!(!battle.player.volatiles().flinched);
 
         battle.acted_this_turn = [false, true];
-        battle.apply_secondary_flinch(false);
+        battle.apply_secondary_flinch(false, MoveId::HEADBUTT, false, &mut Vec::new());
         assert!(battle.player.volatiles().flinched);
     }
 
@@ -1796,8 +1831,8 @@ mod flinch_adapter_tests {
     fn a_target_that_already_acted_is_never_flagged() {
         let mut battle = battle();
         battle.acted_this_turn = [true, true];
-        battle.apply_secondary_flinch(true);
-        battle.apply_secondary_flinch(false);
+        battle.apply_secondary_flinch(true, MoveId::HEADBUTT, false, &mut Vec::new());
+        battle.apply_secondary_flinch(false, MoveId::HEADBUTT, false, &mut Vec::new());
         assert!(!battle.enemy.volatiles().flinched);
         assert!(!battle.player.volatiles().flinched);
     }
@@ -1809,7 +1844,7 @@ mod flinch_adapter_tests {
         let max_hp = battle.enemy.stats().max_hp;
         battle.enemy.apply_damage(max_hp);
         assert!(battle.enemy.is_fainted());
-        battle.apply_secondary_flinch(true);
+        battle.apply_secondary_flinch(true, MoveId::HEADBUTT, false, &mut Vec::new());
         assert!(!battle.enemy.volatiles().flinched);
     }
 
@@ -1829,5 +1864,81 @@ mod flinch_adapter_tests {
         assert!(events.is_empty());
         assert!(battle.enemy.volatiles().flinched);
         rng.assert_exhausted();
+    }
+
+    fn inner_focus_battle() -> Battle {
+        let mon = |species: u16| {
+            BattlePokemon::new(
+                &Dex::new(),
+                SpeciesId(species),
+                5,
+                MAX_IVS,
+                0,
+                vec![MoveId::TACKLE],
+            )
+            .unwrap()
+        };
+        let mut rng = SequenceRng::new([0, 0]);
+        let battle = Battle::new(Dex::new(), mon(19), mon(41), false, &mut rng).unwrap();
+        assert_eq!(battle.enemy.ability(), AbilityId::INNER_FOCUS);
+        battle
+    }
+
+    #[test]
+    fn a_certain_flinch_flags_a_pending_target_silently() {
+        let mut battle = battle();
+        battle.acted_this_turn = [true, false];
+        let mut events = Vec::new();
+        battle.apply_secondary_flinch(true, MoveId::FAKE_OUT, true, &mut events);
+        assert!(battle.enemy.volatiles().flinched);
+        assert!(events.is_empty());
+    }
+
+    #[test]
+    fn inner_focus_reports_a_certain_flinch_and_stays_unflagged() {
+        let mut battle = inner_focus_battle();
+        battle.acted_this_turn = [true, false];
+        let mut events = Vec::new();
+        battle.apply_secondary_flinch(true, MoveId::FAKE_OUT, true, &mut events);
+        assert!(!battle.enemy.volatiles().flinched);
+        assert_eq!(
+            events,
+            [BattleEvent::InnerFocusProtected {
+                by_player: true,
+                move_id: MoveId::FAKE_OUT,
+            }]
+        );
+    }
+
+    #[test]
+    fn inner_focus_prevention_precedes_the_already_acted_test() {
+        let mut battle = inner_focus_battle();
+        battle.acted_this_turn = [true, true];
+        let mut events = Vec::new();
+        battle.apply_secondary_flinch(true, MoveId::FAKE_OUT, true, &mut events);
+        assert_eq!(events.len(), 1);
+        assert!(!battle.enemy.volatiles().flinched);
+    }
+
+    #[test]
+    fn inner_focus_skips_a_chance_flinch_silently() {
+        let mut battle = inner_focus_battle();
+        battle.acted_this_turn = [true, false];
+        let mut events = Vec::new();
+        battle.apply_secondary_flinch(true, MoveId::HEADBUTT, false, &mut events);
+        assert!(events.is_empty());
+        assert!(!battle.enemy.volatiles().flinched);
+    }
+
+    #[test]
+    fn a_fainted_inner_focus_target_reports_nothing() {
+        let mut battle = inner_focus_battle();
+        battle.acted_this_turn = [true, false];
+        let max_hp = battle.enemy.stats().max_hp;
+        battle.enemy.apply_damage(max_hp);
+        let mut events = Vec::new();
+        battle.apply_secondary_flinch(true, MoveId::FAKE_OUT, true, &mut events);
+        assert!(events.is_empty());
+        assert!(!battle.enemy.volatiles().flinched);
     }
 }
