@@ -228,29 +228,27 @@
 //! mid-battle switching AI (`I-5`) — the *first* screen some Route 103
 //! sight-trainer parties hit, at `battle::trainer_ai::ensure_scoreable` —
 //! battle
-//! UI/animations, overworld transition, every ability but Overgrow, Liquid
-//! Ooze, Battle Armor, Shell Armor, Huge Power, Pure Power, Guts, Marvel
-//! Scale, Compound Eyes, Hustle, and Shed Skin (all eleven above), Rock Head (the
-//! recoil gate of Take Down and Submission in `Battle::execute_hit_move`), Speed Boost
-//! (its end-turn stage in `Battle::residual_effects`), Color Change (the
-//! on-damage seam, `battle::execute::color_change`), Run
-//! Away, Shadow Tag,
-//! Arena Trap, and Magnet Pull ([`escape::ensure_admissible`], the
-//! wild-battle Run selection gate), Limber ([`paralyze::ParalyzeOutcome::LimberProtected`]),
-//! Levitate's Ground-move damage immunity ([`hit::damage_before_roll`] —
-//! grounding effects like Gravity and Smack Down are not modelled, so
-//! Levitate is otherwise unconditional; see `ensure_admissible` for its
-//! Arena Trap immunity), Wonder Guard's block of any powered hit other than
-//! Struggle that is not strictly super effective
-//! ([`hit::damage_before_roll`], propagated
-//! through drain, multi-hit, and fixed damage — Foresight and the
-//! two-turn-move distinction upstream's `AttacksThisTurn` check makes are not
-//! modelled, so the block is unconditional wherever it applies), and the four
-//! stat-drop guards — Clear Body, White Smoke, Keen Eye,
-//! Hyper Cutter ([`stat_change`]'s module docs; Shield Dust is the one
-//! guard left unmodelled there; [`secondary`] models it for poison, confusion
-//! and the secondary Speed drop) —
-//! the effect of any held item but Oran Berry's end-turn heal (a mon carries
+//! UI/animations, overworld transition, any ability interaction that no
+//! module wires in. This overview deliberately does not enumerate the
+//! modelled abilities, because a list kept here drifts as each move family
+//! lands. The authoritative, per-ability behaviour and its limits
+//! live with the code that applies it: the damage, critical-hit and drain
+//! modifiers in [`ability`]; accuracy in [`accuracy`]; the status and
+//! volatile gates in [`paralyze`], [`confuse`], [`attract`], [`poison_move`],
+//! [`status1`] and [`leech_seed`]; stat-drop guards in [`stat_change`];
+//! secondary-effect screens in [`secondary`]; Run eligibility in [`escape`];
+//! the type-immunity and Wonder Guard blocks in [`hit::damage_before_roll`];
+//! and, inside [`battle`], `battle::admission` (which refuses a participant
+//! whose ability would need an unmodelled cure or interaction, surfacing
+//! [`error::BattleError::UnportedAbilityInteraction`]), `battle::execute`
+//! (contact and on-damage abilities, Rock Head's recoil gate, the end-turn
+//! stage in `Battle::residual_effects`), `battle::trace` and
+//! `battle::trainer_ai`. Two partial models are recorded only here:
+//! Levitate's Ground-move immunity has no grounding effects (Gravity, Smack
+//! Down), so it is otherwise unconditional, and Wonder Guard's block does
+//! not model Foresight or the two-turn-move distinction upstream's
+//! `AttacksThisTurn` check makes, so it is unconditional wherever it
+//! applies. Also out of scope: the effect of any held item but Oran Berry's end-turn heal (a mon carries
 //! one, and [`ensure_held_item_playable`] refuses every other item that has
 //! an effect, except the Cleanse Tag, which has none in battle), every primary status but [`status1::Status1::Paralysed`],
 //! [`status1::Status1::Poisoned`], [`status1::Status1::BadPoisoned`],
