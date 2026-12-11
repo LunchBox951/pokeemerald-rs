@@ -463,6 +463,59 @@ fn a_direct_poison_guard_names_the_target_and_its_immunity() {
     }
 }
 
+/// A direct sleep move names its target in all three outcomes
+/// (`BattleScript_EffectSleep`, `data/battle_scripts_1.s:284`-`:317`), from
+/// either side: `STRINGID_PKMNFELLASLEEP` (35, the target as the effect
+/// battler), `STRINGID_PKMNALREADYASLEEP` (37) and
+/// `STRINGID_PKMNSTAYEDAWAKEUSING` (119, with the target's ability).
+#[test]
+fn a_direct_sleep_move_names_its_target_in_each_outcome() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        let target = Side::user(by_player).other();
+        let move_id = MoveId::HYPNOSIS;
+
+        let slept = narrate(
+            &mut narrator,
+            &[BattleEvent::SleepInflicted { by_player, move_id }],
+        );
+        assert_eq!(slept.len(), 1, "player={by_player}");
+        assert_eq!(slept[0].template, TemplateId::Table(35));
+        assert_eq!(slept[0].context.attacker, Some(Side::user(by_player)));
+        assert_eq!(slept[0].context.defender, Some(target));
+        assert_eq!(slept[0].context.effect, Some(target));
+
+        let already = narrate(
+            &mut narrator,
+            &[BattleEvent::AlreadyAsleep { by_player, move_id }],
+        );
+        assert_eq!(already.len(), 1, "player={by_player}");
+        assert_eq!(already[0].template, TemplateId::Table(37));
+        assert_eq!(already[0].context.defender, Some(target));
+
+        let awake = narrate(
+            &mut narrator,
+            &[BattleEvent::SleepAbilityProtected {
+                by_player,
+                move_id,
+                ability: AbilityId::VITAL_SPIRIT,
+            }],
+        );
+        assert_eq!(awake.len(), 1, "player={by_player}");
+        assert_eq!(awake[0].template, TemplateId::Table(119));
+        assert_eq!(awake[0].context.defender, Some(target));
+        let holder = match target {
+            Side::Player => &awake[0].context.player,
+            Side::Opponent => &awake[0].context.opponent,
+        };
+        assert_eq!(
+            holder.as_ref().and_then(|battler| battler.ability),
+            Some(AbilityId::VITAL_SPIRIT),
+            "player={by_player}"
+        );
+    }
+}
+
 /// Fake Out's certain flinch refused by Inner Focus reports
 /// `STRINGID_PKMNSXPREVENTSFLINCHING` (347, `BattleScript_FlinchPrevention`,
 /// `data/battle_scripts_1.s:4146`-`:4150`), naming the target and its ability.

@@ -34,6 +34,8 @@ mod cute_charm_contact;
 mod defense_down_hit;
 #[path = "turn_engine/defense_up_hit.rs"]
 mod defense_up_hit;
+#[path = "turn_engine/direct_sleep.rs"]
+mod direct_sleep;
 #[path = "turn_engine/double_hit.rs"]
 mod double_hit;
 #[path = "turn_engine/effect_spore_contact/mod.rs"]
