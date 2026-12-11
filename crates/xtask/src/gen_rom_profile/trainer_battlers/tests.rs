@@ -459,3 +459,61 @@ fn the_inventory_is_each_trainers_front_back_then_palette() {
         ]
     );
 }
+
+/// A 256-tile sheet whose tiles do not repeat, so a shorter prefix of it
+/// matches the ROM once and only the pack entry's shape can refuse it.
+fn distinctive_sheet() -> Vec<u8> {
+    let mut state: u32 = 0x1234_5678;
+    (0..256 * 32)
+        .map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 24) as u8
+        })
+        .collect()
+}
+
+/// A ROM holding `sheet` as May's back art, and the pack with her back entry
+/// replaced by `entry`, with the table witnesses otherwise valid.
+fn with_may_back(sheet: &[u8], entry: PackEntry) -> (Vec<u8>, Vec<PackEntry>) {
+    let rom = base_fixture().write(back_at(1) as usize, sheet).finish();
+    let may = TRAINER_BATTLERS[1].back_id;
+    let mut pack = entries();
+    pack.retain(|existing| existing.id != may);
+    pack.push(entry);
+    (rom, pack)
+}
+
+#[test]
+fn a_back_entry_holding_one_frame_is_not_a_four_frame_sheet() {
+    // The 64-tile prefix of May's ROM sheet matches at the address her table
+    // row names, and the row still carries the four-frame size.
+    let sheet = distinctive_sheet();
+    let may = TRAINER_BATTLERS[1].back_id;
+    let entry =
+        image_entry_from_tiles(may.to_owned(), &sheet[..64 * 32], 4, 64, 64, None).expect("image");
+    let (rom, pack) = with_may_back(&sheet, entry);
+    assert_struct_mismatch(located("trainer-battlers-one-frame-back", &rom, pack), may);
+}
+
+#[test]
+fn a_full_back_sheet_reshaped_is_not_the_runtime_shape() {
+    // The same 256 tiles as a 128x128 image: the byte count agrees with the
+    // table row, the shape does not agree with the runtime loader.
+    let sheet = distinctive_sheet();
+    let may = TRAINER_BATTLERS[1].back_id;
+    let entry = image_entry_from_tiles(may.to_owned(), &sheet, 4, 128, 128, None).expect("image");
+    let (rom, pack) = with_may_back(&sheet, entry);
+    assert_struct_mismatch(located("trainer-battlers-reshaped-back", &rom, pack), may);
+}
+
+#[test]
+fn a_planned_back_sheet_must_agree_with_the_table_row_size() {
+    let (mut plan, _) = located("trainer-battlers-size", &rom(), entries()).expect("located");
+    super::require_planned_sheet_size(&plan.backs[0].back).expect("agrees");
+    plan.backs[0].back.tile_count = 64;
+    let err = super::require_planned_sheet_size(&plan.backs[0].back).unwrap_err();
+    assert!(
+        matches!(&err, GenRomProfileError::StructMismatch { id, .. } if id == TRAINER_BATTLERS[0].back_id),
+        "{err}"
+    );
+}
