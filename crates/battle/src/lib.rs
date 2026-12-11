@@ -51,6 +51,7 @@
 //! | `battle::execute::refresh` | `BattleScript_EffectRefresh` |
 //! | `battle::execute::psych_up` | `BattleScript_EffectPsychUp` |
 //! | `battle::execute::pain_split` | `BattleScript_EffectPainSplit` |
+//! | `battle::execute::revenge` | `BattleScript_EffectRevenge` |
 //! | `battle::execute::smellingsalt` | `BattleScript_EffectSmellingsalt` |
 //! | `battle::execute::snore` | `BattleScript_EffectSnore` |
 //! | `battle::execute::spite` | `BattleScript_EffectSpite` |

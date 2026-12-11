@@ -80,7 +80,8 @@ impl Battle {
             return Ok(());
         };
 
-        let target_hp_lost = self.apply_damage_to_target(attacker_is_player, damage);
+        let target_hp_lost =
+            self.apply_move_damage_to_target(attacker_is_player, move_id, damage)?;
         events.push(BattleEvent::Hit {
             by_player: attacker_is_player,
             move_id,
@@ -172,8 +173,7 @@ impl Battle {
             resolve_fixed_damage_move(&self.dex, move_id, attacker, defender, rng)?
         };
 
-        self.apply_fixed_damage_outcome(attacker_is_player, move_id, outcome, events);
-        Ok(())
+        self.apply_fixed_damage_outcome(attacker_is_player, move_id, outcome, events)
     }
 
     /// Applies an Endeavor attempt. A failed HP check reports
@@ -197,7 +197,7 @@ impl Battle {
                 move_id,
             }),
             EndeavorOutcome::Resolved(outcome) => {
-                self.apply_fixed_damage_outcome(attacker_is_player, move_id, outcome, events);
+                self.apply_fixed_damage_outcome(attacker_is_player, move_id, outcome, events)?;
             }
         }
         Ok(())
@@ -209,17 +209,17 @@ impl Battle {
         move_id: MoveId,
         outcome: HitOutcome,
         events: &mut Vec<BattleEvent>,
-    ) {
+    ) -> Result<(), BattleError> {
         let HitOutcome::Hit {
             damage,
             is_critical,
         } = outcome
         else {
             events.push(hit_failure_event(outcome, attacker_is_player, move_id));
-            return;
+            return Ok(());
         };
 
-        let hp_lost = self.apply_damage_to_target(attacker_is_player, damage);
+        let hp_lost = self.apply_move_damage_to_target(attacker_is_player, move_id, damage)?;
         events.push(BattleEvent::Hit {
             by_player: attacker_is_player,
             move_id,
@@ -230,6 +230,7 @@ impl Battle {
         // fixed-damage moves (`data/battle_scripts_1.s:825`, `:1201`, `:1726`),
         // so no matchup line follows this hit.
         self.settle_faint(!attacker_is_player, events);
+        Ok(())
     }
 
     /// Reports a super effective or not very effective matchup after a hit
@@ -377,7 +378,7 @@ impl Battle {
                 });
             }
             let damage = apply_damage_roll(raw_damage.damage, rng);
-            let hp_lost = self.apply_damage_to_target(attacker_is_player, damage);
+            let hp_lost = self.apply_move_damage_to_target(attacker_is_player, move_id, damage)?;
             events.push(BattleEvent::Hit {
                 by_player: attacker_is_player,
                 move_id,
