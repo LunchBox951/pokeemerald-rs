@@ -43,13 +43,9 @@ impl WildBattle {
 }
 
 impl OverworldPhase {
-    /// Whether the current map's land table only rolls species the battle
-    /// engine can fight, and none whose trap holds the lead or a reserve that
-    /// could replace it ([`wild_encounter::WildTableScreen`]). `false` disables the encounter
-    /// roll before any RNG draw. The map's table is screened once per
-    /// [`OverworldPhase::map_id`]; the trap is judged against the party on every
-    /// call, so a party change takes effect without a map change.
-    pub(in crate::flow) fn wild_table_fightable(&mut self) -> bool {
+    /// The current map's table screen ([`wild_encounter::WildTableScreen`]), screened once
+    /// per [`OverworldPhase::map_id`].
+    fn wild_table_screen_for_map(&mut self) -> &wild_encounter::WildTableScreen {
         if !self
             .wild_table_screen
             .as_ref()
@@ -57,108 +53,38 @@ impl OverworldPhase {
         {
             self.wild_table_screen = Some(wild_encounter::WildTableScreen::of(self.map_id));
         }
-        let screen = self
-            .wild_table_screen
+        self.wild_table_screen
             .as_ref()
-            .expect("the screen was just filled for this map");
-        if !screen.fightable() {
-            return false;
-        }
-        let holder = self.trapper_holding_party(screen);
-        let map = self.map_id;
-        let screen = self
-            .wild_table_screen
-            .as_mut()
-            .expect("the screen was just filled for this map");
-        if let Some(species) = holder {
-            if screen.reported_holder != holder {
-                eprintln!(
-                    "wild encounters: disabled on {} while the lead can't escape {species:?}'s trap",
-                    map.name()
-                );
-            }
-        }
-        screen.reported_holder = holder;
-        holder.is_none()
+            .expect("the screen was just filled for this map")
     }
 
-    /// The species of a trapper `screen` finds holding the lead, or a reserve the battle
-    /// would send out in its place. A Run Away lead escapes on its first selection, before
-    /// any reply, so it never hands over to a reserve. Any other member may faint on a
-    /// failed escape, and the next reserve in party order, which the battle sends out,
-    /// could not then run if the trap holds it. That reserve ends the scan only when it is
-    /// certain to reach its own Run ([`Self::run_away_reserve_reaches_its_run`]).
-    fn trapper_holding_party(
-        &self,
-        screen: &wild_encounter::WildTableScreen,
-    ) -> Option<assets::SpeciesId> {
-        let lead = self.lead_battler()?;
-        if let Some(species) = screen.trapper_holding(lead) {
-            return Some(species);
-        }
-        if !screen.can_trap() || lead.ability() == assets::AbilityId::RUN_AWAY {
-            return None;
-        }
-        let (reserves, _) = self.saved_reserve_owners(&Dex::new());
-        // Set once the reserve ahead fainted to its end-turn status, which hands over to
-        // this one only after the end-turn effects.
-        let mut enters_after_end_turn = false;
-        for reserve in reserves.iter().map(LoadedLead::battler) {
-            if let Some(species) = screen.trapper_holding(reserve) {
-                return Some(species);
-            }
-            if reserve.ability() == assets::AbilityId::RUN_AWAY {
-                if enters_after_end_turn || Self::run_away_reserve_reaches_its_run(reserve) {
-                    break;
-                }
-                enters_after_end_turn = true;
-            } else {
-                enters_after_end_turn = false;
-            }
-        }
-        None
-    }
-
-    /// Whether a Run Away `reserve` survives the end-turn effects of the turn that sends it
-    /// out, and so selects its Run. `Battle::pass_turn` replaces a fainted member before the
-    /// end-turn effects as well as after them (`HandleAction_TryFinish`,
-    /// `pokeemerald/src/battle_util.c:638-645`; `BattleTurnPassed`,
-    /// `pokeemerald/src/battle_main.c:3957-3968`), so a replacement for a lead the opponent's
-    /// reply to a failed escape knocked out still feels that turn's end. Upstream reaches the battler's held
-    /// item before its status damage (`ENDTURN_ITEMS1`,
-    /// `pokeemerald/src/battle_util.c:1498-1502`, `:3331-3346`; `ENDTURN_POISON`,
-    /// `ENDTURN_BAD_POISON` and `ENDTURN_BURN`, `pokeemerald/src/battle_util.c:1525-1559`).
-    fn run_away_reserve_reaches_its_run(reserve: &battle::BattlePokemon) -> bool {
-        let max_hp = reserve.stats().max_hp;
-        let mut hp = reserve.current_hp();
-        if reserve.held_item() == assets::items::ItemId::ORAN_BERRY && hp <= max_hp / 2 {
-            let restored = assets::items::ItemTable::new()
-                .get(reserve.held_item())
-                .map_or(0, |item| u32::from(item.hold_effect_param));
-            hp += restored.min(max_hp - hp);
-        }
-        let status = reserve.status1();
-        let damage = if status.is_burned() {
-            battle::status1::burn_residual_damage(max_hp)
-        } else if status.is_poisoned() {
-            battle::status1::poison_residual_damage(max_hp)
-        } else if let battle::Status1::BadPoisoned { counter } = status {
-            let counter = counter
-                .saturating_add(1)
-                .min(battle::status1::TOXIC_COUNTER_MAX);
-            battle::status1::bad_poison_residual_damage(max_hp, counter)
-        } else {
-            0
-        };
-        hp > damage
+    /// Whether the current map's land table only rolls species the battle engine can fight.
+    /// `false` disables the encounter roll before any RNG draw. The party is not consulted:
+    /// a trap that refuses the driver's Run is answered in the battle
+    /// ([`wild_encounter::take_run_turn`]).
+    pub(in crate::flow) fn wild_table_fightable(&mut self) -> bool {
+        self.wild_table_screen_for_map().fightable()
     }
 
     /// Gates the encounter roll, since `Battle::new` refuses a fainted or inadmissible lead, or one
-    /// holding an item with an unimplemented battle effect, only after `CreateWildMon`'s draws; a missing lead passes to `begin_wild_battle`.
+    /// holding an item with an unimplemented battle effect, only after `CreateWildMon`'s draws;
+    /// a lead a trapping opponent this map's table can roll (or a Trace holder that copies the
+    /// lead's trap) would hold, with a move with PP
+    /// the engine cannot execute against it, is refused too, since the trap's refused Run would
+    /// leave it no lasting action ([`wild_encounter::ensure_wild_action_available`]). A missing
+    /// lead passes to `begin_wild_battle`.
     pub(in crate::flow) fn wild_lead_admissible(&mut self) -> bool {
-        let refusal = self
-            .lead_battler()
-            .and_then(|lead| ensure_lead_can_battle(lead).err());
+        self.wild_table_screen_for_map();
+        let screen = self.wild_table_screen.as_ref();
+        let refusal = self.lead_battler().and_then(|lead| {
+            ensure_lead_can_battle(lead)
+                .and_then(|()| {
+                    let trappers =
+                        screen.map_or_else(Vec::new, |screen| screen.trappers_against(lead));
+                    wild_encounter::ensure_wild_action_available(lead, &trappers)
+                })
+                .err()
+        });
         if let Some(error) = refusal {
             if self.wild_lead_refusal != Some(error) {
                 eprintln!(
@@ -334,8 +260,23 @@ impl OverworldPhase {
     /// its own owner, and whether a member that counts toward upstream's party HP total was
     /// left out, which is logged. The roster and the left-out members are
     /// [`Self::saved_reserve_owners`]'s.
-    pub(super) fn wild_reserve_owners(&self, dex: &Dex) -> (Vec<LoadedLead>, bool) {
-        let (owners, unplayable) = self.saved_reserve_owners(dex);
+    pub(super) fn wild_reserve_owners(
+        &self,
+        dex: &Dex,
+        rolled_trapper: &[battle::BattlePokemon],
+    ) -> (Vec<LoadedLead>, bool) {
+        let (owners, mut unplayable) = self.saved_reserve_owners(dex);
+        // A reserve the rolled opponent's trap may hold needs lasting moves to fall back on
+        // ([`wild_encounter::ensure_wild_action_available`]); one without is left out.
+        let (owners, without_action): (Vec<_>, Vec<_>) = owners.into_iter().partition(|owner| {
+            wild_encounter::ensure_wild_action_available(owner.battler(), rolled_trapper).is_ok()
+        });
+        unplayable.extend(without_action.iter().map(|owner| {
+            format!(
+                "slot {} has no move the engine can execute to fall back on",
+                owner.slot()
+            )
+        }));
         for reason in &unplayable {
             eprintln!("battle reserve: {reason} -- left out");
         }
@@ -473,7 +414,15 @@ impl OverworldPhase {
                 crate::party::slot_zero_cute_charm_wild_gender(&dex, saved_party),
             )
         };
-        let (mut reserves, unplayable_member_remains) = self.wild_reserve_owners(&dex);
+        let rolled_trapper = wild_encounter::rolled_trapper(
+            &lead,
+            &encounter,
+            synchronize_nature,
+            cute_charm_gender,
+            &self.rng,
+        );
+        let (mut reserves, unplayable_member_remains) =
+            self.wild_reserve_owners(&dex, &rolled_trapper);
         // Each reserve is classified against the save owner like the lead (`IsTradedMon`,
         // `pokeemerald/src/pokemon.c:6602-6626`), so its `Cmd_getexp` award is boosted too.
         let player_reserves = reserves

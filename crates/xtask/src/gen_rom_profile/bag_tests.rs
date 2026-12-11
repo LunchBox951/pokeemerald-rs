@@ -434,3 +434,40 @@ fn the_menu_info_sheet_and_palettes_are_located_uncompressed() {
             .all(|line| line.symbol == SymbolExpectation::Unnamed));
     });
 }
+
+#[test]
+fn every_raw_bag_palette_must_be_a_sixteen_colour_bank() {
+    // The bag runtime (`crates/assets/src/pack/bag.rs` `bag_palette`) refuses
+    // any other size, so the generator must not emit a root it would reject,
+    // even when the ROM holds the pack's bytes at one unique address.
+    let raw_palettes = [
+        "bag/palette/rotating_ball",
+        "bag/palette/scroll_indicator",
+        "bag/palette/menu_info1",
+        "bag/palette/menu_info2",
+        "bag/palette/menu_info3",
+    ];
+    // The ROM keeps the whole run, so every prefix below matches exactly once.
+    let run: Vec<u16> = (0..32u16).map(|n| n * 0x0421 + 0x2222).collect();
+    let run_bytes: Vec<u8> = run.iter().flat_map(|c| c.to_le_bytes()).collect();
+    let rom = RomFixture::new()
+        .emerald_header()
+        .write(0x12_0000, &run_bytes)
+        .finish();
+    for id in raw_palettes {
+        for colour_count in [8usize, 15, 17, 32] {
+            let entries = vec![palette_entry(id.into(), &run[..colour_count]).expect("palette")];
+            let expected = ids(&[id]);
+
+            with_context("bag-wrong-size-palette", &rom, entries, |ctx| {
+                let mut report = Vec::new();
+                let err = locate_expected(ctx, &expected, &mut report).unwrap_err();
+                assert!(
+                    matches!(&err, GenRomProfileError::EntryShape { id: bad, .. } if bad == id),
+                    "{id} with {colour_count} colours: {err}"
+                );
+                assert!(report.is_empty(), "{id} with {colour_count} colours");
+            });
+        }
+    }
+}
