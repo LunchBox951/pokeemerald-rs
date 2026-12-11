@@ -471,6 +471,38 @@ pub enum BattleEvent {
         /// Whether the player's battler fell asleep.
         by_player: bool,
     },
+    /// A direct sleep move put its target to sleep (`BattleScript_EffectSleep`,
+    /// `data/battle_scripts_1.s:284`-`:298`; `STRINGID_PKMNFELLASLEEP`).
+    SleepInflicted {
+        /// Whether the player used the move; the target is the other side.
+        by_player: bool,
+        /// The sleep move.
+        move_id: MoveId,
+    },
+    /// A direct sleep move's target was already asleep, so no accuracy or
+    /// duration draw occurred (`BattleScript_AlreadyAsleep`,
+    /// `data/battle_scripts_1.s:300`-`:306`; `STRINGID_PKMNALREADYASLEEP`).
+    AlreadyAsleep {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that targeted the sleeping battler.
+        move_id: MoveId,
+    },
+    /// The target's Insomnia or Vital Spirit stayed it awake against a direct
+    /// sleep move (`Cmd_jumpifcantmakeasleep`,
+    /// `src/battle_script_commands.c:6837`-`:6841`;
+    /// `BattleScript_CantMakeAsleep`, `STRINGID_PKMNSTAYEDAWAKEUSING`). It is
+    /// checked after an existing sleep and before any other primary status,
+    /// and draws nothing.
+    SleepAbilityProtected {
+        /// Whether the player used the move; the ability belongs to the other
+        /// side.
+        by_player: bool,
+        /// The move that was made ineffective.
+        move_id: MoveId,
+        /// The target's ability that kept it awake.
+        ability: AbilityId,
+    },
     /// A move started or refreshed its user's Charge effect.
     ChargingPower {
         /// Whether the player used the move.

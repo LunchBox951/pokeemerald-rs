@@ -251,8 +251,10 @@ fn refused_sight_trainers_real_parties_fail_to_construct_for_exactly_these_reaso
     // refusal its real extracted party currently produces. The move ids
     // are the first move in that trainer's own level-up-derived moveset
     // that some screen refuses. Miguel's Skitty no longer stops at its
-    // selected Cute Charm, which the battle crate now models; it stops at Sing
-    // instead, ahead of the later screens.
+    // selected Cute Charm, which the battle crate now models, nor at Sing's
+    // execution admission, which the direct sleep pipeline now passes; it
+    // stops at Sing's trainer-AI scoring screen instead, because the CHECK_BAD_MOVE
+    // scorer has no row for the sleep effect.
     let expected = [
         (
             "Amy & Liv",
@@ -262,7 +264,7 @@ fn refused_sight_trainers_real_parties_fail_to_construct_for_exactly_these_reaso
         (
             "Miguel",
             TrainerId(293),
-            Battle(BattleError::NonDamagingMove(assets::MoveId::SING)),
+            Battle(BattleError::UnscoreableMoveEffect(assets::MoveId::SING)),
         ),
     ];
 

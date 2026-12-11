@@ -53,6 +53,7 @@ mod psych_up;
 mod refresh;
 mod restore_hp;
 mod rollout;
+mod sleep;
 mod smellingsalt;
 mod snore;
 mod spite;
@@ -125,6 +126,7 @@ pub(super) enum MovePipeline {
     Smellingsalt,
     Snore,
     Spite,
+    Sleep,
     OrdinaryHit,
 }
 
@@ -203,6 +205,8 @@ impl MovePipeline {
             (Self::Snore, snore::ensure_resolvable)
         } else if spite::is_spite_effect(effect) {
             (Self::Spite, spite::ensure_resolvable)
+        } else if sleep::is_sleep_effect(effect) {
+            (Self::Sleep, sleep::ensure_resolvable)
         } else {
             (Self::OrdinaryHit, crate::hit::ensure_resolvable)
         }
@@ -642,6 +646,9 @@ impl Battle {
             }
             MovePipeline::Spite => {
                 self.execute_spite_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::Sleep => {
+                self.execute_sleep_move(attacker_is_player, move_id, rng, events)
             }
             MovePipeline::OrdinaryHit => {
                 self.execute_hit_move(attacker_is_player, move_id, rng, events)
@@ -1661,6 +1668,7 @@ mod pipeline_agreement_tests {
         (&[171], MovePipeline::Smellingsalt),
         (&[92], MovePipeline::Snore),
         (&[100], MovePipeline::Spite),
+        (&[1], MovePipeline::Sleep),
         (
             &[
                 0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 69, 70, 71, 73,
@@ -1713,7 +1721,16 @@ mod pipeline_agreement_tests {
                     || move_id == MoveId::PAIN_SPLIT
                     || move_id == MoveId::SMELLING_SALT
                     || move_id == MoveId::SNORE
-                    || move_id == MoveId::SPITE;
+                    || move_id == MoveId::SPITE
+                    || matches!(
+                        move_id,
+                        MoveId::HYPNOSIS
+                            | MoveId::SING
+                            | MoveId::SLEEP_POWDER
+                            | MoveId::LOVELY_KISS
+                            | MoveId::SPORE
+                            | MoveId::GRASS_WHISTLE
+                    );
                 if accepted {
                     Ok(())
                 } else {

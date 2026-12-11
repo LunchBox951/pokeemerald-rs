@@ -10,8 +10,8 @@ use battle::{BattleError, BattleRng};
 const ISABELLE: TrainerId = TrainerId(736);
 /// The simulated-damage draw per move slot, then the highest-score pick.
 const AI_SCORING_DRAWS: [u16; 5] = [0; 5];
-/// Sing: a move this crate cannot execute.
-const UNSUPPORTED: MoveId = MoveId::SING;
+/// Rest: a move this crate cannot execute.
+const UNSUPPORTED: MoveId = MoveId::REST;
 
 /// Returns zero for every draw and counts them.
 struct ZeroRng(usize);
