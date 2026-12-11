@@ -37,6 +37,11 @@ use crate::extract::scope::TRAINER_BATTLERS;
 const BACK_TABLE_ROWS: u32 = 8;
 /// A back picture row's `size`: four frames of `TRAINER_PIC_SIZE` (0x800).
 const BACK_PICTURE_SIZE: u16 = 0x2000;
+/// The back sheet's pack shape, as `AssetPack::trainer_battler` requires it:
+/// four 64x64 frames stacked, 4bpp.
+const BACK_WIDTH: u32 = 64;
+const BACK_HEIGHT: u32 = 256;
+const BACK_BIT_DEPTH: u8 = 4;
 
 /// Locate both trainers' battler images, palettes and the two back tables.
 ///
@@ -47,8 +52,8 @@ const BACK_PICTURE_SIZE: u16 = 0x2000;
 ///
 /// [`GenRomProfileError::MissingPackEntry`] for an absent pack entry;
 /// [`GenRomProfileError::StructMismatch`] if a battler front or palette
-/// differs from its portrait, or a back table cannot be pinned to exactly one
-/// base; [`GenRomProfileError::NotFound`] for a back sheet the ROM does not
+/// differs from its portrait, a back table cannot be pinned to exactly one
+/// base, or a back entry is not the 64x256 4bpp four-frame sheet; [`GenRomProfileError::NotFound`] for a back sheet the ROM does not
 /// hold.
 pub fn locate(
     ctx: &Context<'_>,
@@ -74,6 +79,10 @@ pub fn locate(
         )?);
         repeat_report_line(report, &portrait.front.id, trainer.front_id)?;
         repeat_report_line(report, &portrait.palette.id, trainer.palette_id)?;
+    }
+
+    for trainer in &TRAINER_BATTLERS {
+        require_back_sheet_shape(ctx, trainer.back_id)?;
     }
 
     let queries: Vec<ImageQuery> = TRAINER_BATTLERS
@@ -130,7 +139,9 @@ pub fn locate(
             row_pointer(ctx, back_table, back_pic).ok_or_else(|| GenRomProfileError::NotFound {
                 id: trainer.back_id.to_owned(),
             })?;
-        sheets.push(copies.plan_at(ctx, addr, report)?);
+        let sheet = copies.plan_at(ctx, addr, report)?;
+        require_planned_sheet_size(&sheet)?;
+        sheets.push(sheet);
     }
     name_back_symbols(&mut report[first_line..]);
 
@@ -154,6 +165,43 @@ pub fn locate(
         back_palette_table,
         backs,
     })
+}
+
+/// Refuse unless the pack's back entry `id` is the whole four-frame sheet the
+/// runtime loader takes: a 4bpp image of `BACK_WIDTH` x `BACK_HEIGHT`.
+///
+/// A one-frame entry would prefix-match the ROM sheet at the very address the
+/// table row names, and the profile built from it would be refused at runtime.
+fn require_back_sheet_shape(ctx: &Context<'_>, id: &str) -> Result<(), GenRomProfileError> {
+    let shape = ctx.pack.get(id)?.image_shape(id)?;
+    if shape != (BACK_WIDTH, BACK_HEIGHT, BACK_BIT_DEPTH) {
+        return Err(GenRomProfileError::StructMismatch {
+            id: id.to_owned(),
+            reason: format!(
+                "is {}x{} at {} bpp, but the back table's four-frame sheet is \
+                 {BACK_WIDTH}x{BACK_HEIGHT} at {BACK_BIT_DEPTH} bpp",
+                shape.0, shape.1, shape.2
+            ),
+        });
+    }
+    Ok(())
+}
+
+/// Refuse a planned back sheet whose stored bytes are not the `size` its table
+/// row carries ([`BACK_PICTURE_SIZE`]).
+fn require_planned_sheet_size(sheet: &ImagePlan) -> Result<(), GenRomProfileError> {
+    let bytes_per_tile = if sheet.rom_bit_depth == 4 { 32 } else { 64 };
+    let planned = sheet.tile_count * bytes_per_tile;
+    if planned != u32::from(BACK_PICTURE_SIZE) {
+        return Err(GenRomProfileError::StructMismatch {
+            id: sheet.id.clone(),
+            reason: format!(
+                "plans {planned:#x} bytes, but its table row carries the size \
+                 {BACK_PICTURE_SIZE:#x}"
+            ),
+        });
+    }
+    Ok(())
 }
 
 /// A portrait's plans under the battler ids, once the pack's battler entries
