@@ -471,3 +471,51 @@ fn every_raw_bag_palette_must_be_a_sixteen_colour_bank() {
         }
     }
 }
+
+#[test]
+fn every_lz77_bag_palette_must_have_the_size_the_runtime_takes() {
+    // The bag runtime (`crates/assets/src/pack/bag.rs` `bag_palette`) refuses
+    // any other size. A compressed stream is matched by its whole
+    // decompressed bytes, so a wrong-size entry locates when the ROM holds a
+    // stream of exactly that size; the generator must refuse it first.
+    let sized = [
+        ("bag/palette/menu/male", 32u16),
+        ("bag/palette/menu/female", 32),
+        ("bag/palette/bag", 16),
+        ("bag/palette/swap_line", 16),
+        ("bag/item-icon/palette/potion", 16),
+    ];
+    let run: Vec<u16> = (0..80u16)
+        .map(|n| n.wrapping_mul(0x0421).wrapping_add(0x3333))
+        .collect();
+    for (id, colors) in sized {
+        let wrong_sizes = [
+            usize::from(colors) / 2,
+            usize::from(colors) - 1,
+            usize::from(colors) + 1,
+            usize::from(colors) * 2,
+        ];
+        for colour_count in wrong_sizes {
+            let bytes: Vec<u8> = run[..colour_count]
+                .iter()
+                .flat_map(|c| c.to_le_bytes())
+                .collect();
+            let rom = RomFixture::new()
+                .emerald_header()
+                .write(0x12_0000, &lz77_literals(&bytes))
+                .finish();
+            let entries = vec![palette_entry(id.into(), &run[..colour_count]).expect("palette")];
+            let expected = ids(&[id]);
+
+            with_context("bag-wrong-size-lz77-palette", &rom, entries, |ctx| {
+                let mut report = Vec::new();
+                let err = locate_expected(ctx, &expected, &mut report).unwrap_err();
+                assert!(
+                    matches!(&err, GenRomProfileError::EntryShape { id: bad, .. } if bad == id),
+                    "{id} with {colour_count} colours: {err}"
+                );
+                assert!(report.is_empty(), "{id} with {colour_count} colours");
+            });
+        }
+    }
+}
