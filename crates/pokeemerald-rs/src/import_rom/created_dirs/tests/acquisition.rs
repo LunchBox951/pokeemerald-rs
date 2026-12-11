@@ -336,6 +336,53 @@ fn a_replacement_put_at_the_private_name_once_it_was_checked_is_not_removed() {
 
 #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
+fn a_replacement_put_at_the_private_name_once_it_was_checked_is_not_removed_without_noreplace() {
+    // Where the filesystem has no no-replace rename, cleanup still moves the
+    // entry aside before it is checked, so the gap after the check is at
+    // the aside name: a replacement put at the private name then is left
+    // standing. A check of the private name followed by an unlink of it
+    // would delete the replacement, and never reaches `before_unlink`.
+    let dir = TempDir::new("discard-replaced-after-check-no-noreplace");
+    let (parent, name, held) = private_directory_in(&dir.path);
+    let _refusing = super::acquire::tests_seam::refuse_noreplace(rustix::io::Errno::INVAL);
+    let moved = dir.join("moved");
+    let replacement = dir.path.join(&name);
+    let mut swapped = 0;
+
+    let aside = std::ffi::OsString::from(".import-fedcba9876543210");
+    let outcome = super::acquire::discard_private_with(
+        &parent,
+        &name,
+        &aside,
+        &held,
+        &mut || {},
+        &mut || {
+            swapped += 1;
+            if replacement.exists() {
+                fs::rename(&replacement, &moved).unwrap();
+            }
+            fs::create_dir(&replacement).unwrap();
+        },
+    );
+
+    assert!(
+        super::acquire::tests_seam::refusals() >= 1,
+        "the no-replace rename was not refused"
+    );
+    assert_eq!(swapped, 1, "the replacement was put in place once");
+    assert!(
+        replacement.is_dir(),
+        "the replacement put at the private name after the check was removed"
+    );
+    assert!(
+        matches!(outcome, super::acquire::Discard::Removed),
+        "the verified directory was not removed"
+    );
+    assert_eq!(entry_names(&dir.path), [".import-0123456789abcdef"]);
+}
+
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+#[test]
 fn a_private_directory_that_became_nonempty_is_left_where_the_caller_reports_it() {
     // The directory is the verified one, moved aside, and then cannot be
     // unlinked because an entry appeared in it. It stands at the aside name,

@@ -21,8 +21,9 @@
 //! walked through like a level that already existed, never recorded, and
 //! never removed on rollback. So it is where the kernel or filesystem
 //! answers the no-replace rename with `EINVAL`, `ENOTSUP` or `ENOSYS` (an NFS
-//! mount, say): the private directory is removed after checking its
-//! identity, and the level is made at its final name and left unclaimed, so
+//! mount, say): the private directory is moved aside under a second
+//! unguessable name by a plain rename and removed only if found there to be
+//! the one checked, and the level is made at its final name and left unclaimed, so
 //! a failed import there leaves the levels it made standing.
 //!
 //! # Accepted residuals

@@ -30,11 +30,13 @@ pub(in super::super) enum Discard {
 
 /// Removes the directory this run made as `private` in `parent`, which
 /// `held` is open on, without ever unlinking a name that was only checked a
-/// moment ago: the entry is first renamed (no-replace) to a fresh
-/// unguessable name, and only what is found there to be `held` is removed.
-/// Anything else was put at `private` by someone else after it was vouched
-/// for; it is renamed back if `private` is still free, else left where it
-/// is. `aside` is that fresh name, chosen by the caller so no descriptor is
+/// moment ago: the entry is first renamed to a fresh unguessable name
+/// (no-replace, or plainly where the filesystem has no such rename, since
+/// nothing stands at a name never made), and only what is found there to be
+/// `held` is removed. Anything else was put at `private` by someone else
+/// after it was vouched for; it is renamed back (no-replace) if `private` is
+/// still free and such a rename exists, else left where it is. `aside` is
+/// that fresh name, chosen by the caller so no descriptor is
 /// needed here. A directory that is not removed is reported with the name it
 /// actually stands at (`private` or `aside`, whichever the last rename left
 /// it under) and, where this run's own directory could not be removed, the
@@ -64,23 +66,19 @@ pub(in super::super) fn discard_private_with(
     before_unlink: &mut dyn FnMut(),
 ) -> Discard {
     before_move();
-    match rename_no_replace(parent, private, parent, aside) {
-        Ok(()) => {}
+    let moved = match rename_no_replace(parent, private, parent, aside) {
+        // No rename that refuses to replace here. `aside` was never made
+        // and nobody else knows it, so a plain rename has nothing there to
+        // replace; the entry is still moved before it is checked, so the
+        // private name, which a lister of the parent has seen, is never
+        // unlinked after only a check.
         Err(errno) if no_replace_unsupported(errno) => {
-            // No rename that refuses to replace here, so the name is checked
-            // and then unlinked, which a same-user writer can come between;
-            // all it can cost is an empty directory of its own.
-            if let Some(not_ours) = unless_held_at(parent, private, held) {
-                return not_ours;
-            }
-            return match rustix::fs::unlinkat(&**parent, private, rustix::fs::AtFlags::REMOVEDIR) {
-                Ok(()) => Discard::Removed,
-                Err(errno) => Discard::Kept {
-                    at: private.to_owned(),
-                    error: errno.into(),
-                },
-            };
+            rustix::fs::renameat(&**parent, private, &**parent, aside)
         }
+        moved => moved,
+    };
+    match moved {
+        Ok(()) => {}
         Err(rustix::io::Errno::NOENT) => {
             return Discard::Gone {
                 at: private.to_owned(),
