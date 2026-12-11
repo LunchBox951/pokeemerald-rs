@@ -856,14 +856,21 @@ mod tests {
     }
 
     #[test]
-    fn a_slash_split_from_a_non_opener_by_a_splice_stays_punctuation() {
-        for src in ["a /\\\n b\n", "a /\\\r\n= b\n"] {
+    fn a_spliced_slash_that_is_no_opener_stays_punctuation_beside_a_spliced_opener() {
+        for src in [
+            "a /\\\n b /\\\n* hidden */ c\n",
+            "a /\\\r\n= b /\\\r\n/ hidden \\\r\n more\nc\n",
+        ] {
             let tokens = tokenize(src).expect("tokenizes");
+            let idents: Vec<&str> = tokens
+                .iter()
+                .filter_map(|t| match &t.tok {
+                    Tok::Ident(name) => Some(name.as_str()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(idents, ["a", "b", "c"], "{src:?}");
             assert!(tokens.iter().any(|t| t.tok == Tok::Punct('/')), "{src:?}");
-            assert!(
-                tokens.iter().any(|t| t.tok == Tok::Ident("b".to_owned())),
-                "{src:?}"
-            );
         }
     }
 
