@@ -33,6 +33,12 @@ const RAW_PREFIX: &str = "bag/raw/";
 /// Colours in each uncompressed bag palette; the bag runtime refuses any
 /// other size (`crates/assets/src/pack/bag.rs`, `BANK_PALETTE_COLORS`).
 const RAW_PALETTE_COLORS: u16 = 16;
+/// Colours in each LZ77 bag palette the runtime takes as one 16-colour bank.
+const BANK_PALETTE_COLORS: u16 = 16;
+/// Colours in the two LZ77 screen palettes: two banks each
+/// (`MENU_PALETTE_COLORS` in `crates/assets/src/pack/bag.rs`).
+const SCREEN_PALETTE_COLORS: u16 = 32;
+const SCREEN_PALETTES: [&str; 2] = ["bag/palette/menu/male", "bag/palette/menu/female"];
 
 /// Roots linked uncompressed; every other bag root is an LZ77 stream.
 /// `item_menu_icons.c:36-37`, `item_menu.c:374`, `graphics.c:1269`,
@@ -148,6 +154,16 @@ fn locate_palettes(
             .collect();
         if encoding == Encoding::Raw {
             require_color_count(ctx, &group, RAW_PALETTE_COLORS)?;
+        } else {
+            // A compressed bank is matched by its whole decompressed bytes, so
+            // a wrong-size entry still locates when the ROM holds a stream of
+            // exactly that size. Refuse it before the search.
+            let (screen, banks): (Vec<String>, Vec<String>) = group
+                .iter()
+                .cloned()
+                .partition(|id| SCREEN_PALETTES.contains(&id.as_str()));
+            require_color_count(ctx, &screen, SCREEN_PALETTE_COLORS)?;
+            require_color_count(ctx, &banks, BANK_PALETTE_COLORS)?;
         }
         plans.extend(locate_unique_as(
             ctx,
