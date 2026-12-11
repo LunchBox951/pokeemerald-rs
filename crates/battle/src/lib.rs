@@ -235,14 +235,14 @@
 //! live with the code that applies it: the damage, critical-hit and drain
 //! modifiers in [`ability`]; accuracy in [`accuracy`]; the status and
 //! volatile gates in [`paralyze`], [`confuse`], [`attract`], [`poison_move`],
-//! [`status1`] and [`leech_seed`]; stat-drop guards in [`stat_change`];
+//! and [`status1`]; stat-drop guards in [`stat_change`];
 //! secondary-effect screens in [`secondary`]; Run eligibility in [`escape`];
-//! the type-immunity and Wonder Guard blocks in [`hit::damage_before_roll`];
+//! the Levitate and Wonder Guard blocks in [`hit::damage_before_roll`];
 //! and, inside [`battle`], `battle::admission` (which refuses a participant
 //! whose ability would need an unmodelled cure or interaction, surfacing
 //! [`error::BattleError::UnportedAbilityInteraction`]), `battle::execute`
-//! (contact and on-damage abilities, Rock Head's recoil gate, the end-turn
-//! stage in `Battle::residual_effects`), `battle::trace` and
+//! (contact and on-damage abilities, Rock Head's recoil gate), the end-turn
+//! stage in `Battle::residual_effects`, `battle::trace` and
 //! `battle::trainer_ai`. Two partial models are recorded only here:
 //! Levitate's Ground-move immunity has no grounding effects (Gravity, Smack
 //! Down), so it is otherwise unconditional, and Wonder Guard's block does
