@@ -35,6 +35,11 @@ use super::Context;
 const IMAGE_PREFIX: &str = "starter-chooser/image/";
 const PALETTE_PREFIX: &str = "starter-chooser/palette/";
 const TILEMAP_PREFIX: &str = "starter-chooser/raw/";
+const TILES_PALETTE_ID: &str = "starter-chooser/palette/tiles";
+
+/// The background palette is two banks; each sprite palette is one.
+const TILES_PALETTE_COLORS: u16 = 32;
+const BANK_PALETTE_COLORS: u16 = 16;
 
 /// A `CompressedSpriteSheet` is `{data: u32, size: u16, tag: u16}`.
 const SHEET_SIZE_FIELD: u32 = 4;
@@ -110,6 +115,17 @@ fn ids_under(prefix: &str) -> Vec<String> {
     ids
 }
 
+/// The colour count the chooser consumer requires of palette `id`: 32 for the
+/// background tiles, 16 for each sprite palette
+/// (`crates/assets/src/pack/starter_chooser.rs`).
+fn palette_colors(id: &str) -> u16 {
+    if id == TILES_PALETTE_ID {
+        TILES_PALETTE_COLORS
+    } else {
+        BANK_PALETTE_COLORS
+    }
+}
+
 /// The upstream name of a chooser root declared `static` (so a linker map
 /// cannot list it), or `None` for a global root.
 ///
@@ -142,6 +158,7 @@ pub fn locate(
     report: &mut Vec<ReportLine>,
 ) -> Result<StarterChooserPlan, GenRomProfileError> {
     super::inventory::require_starter_chooser(ctx.pack)?;
+    validate_palette_counts(ctx)?;
     let first = report.len();
     let plan = StarterChooserPlan {
         images: locate_sheets(ctx, report)?,
@@ -150,6 +167,26 @@ pub fn locate(
     };
     super::mark_local_roots(&mut report[first..], &local_symbol);
     Ok(plan)
+}
+
+/// Refuse a palette entry whose colour count is not the one the typed
+/// chooser consumer requires, before any report line is written.
+///
+/// A raw palette is searched by its payload bytes, so a shortened prefix that
+/// occurs exactly once would otherwise become a root whose `color_count` the
+/// consumer rejects.
+fn validate_palette_counts(ctx: &Context<'_>) -> Result<(), GenRomProfileError> {
+    for id in ids_under(PALETTE_PREFIX) {
+        let expected = palette_colors(&id);
+        let (_, colors) = ctx.pack.get(&id)?.palette_payload(&id)?;
+        if colors != expected {
+            return Err(GenRomProfileError::EntryShape {
+                id,
+                reason: format!("holds {colors} colours: the chooser consumer requires {expected}"),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Locate each palette as the raw `.gbapal` run it is.

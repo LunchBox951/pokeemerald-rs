@@ -515,3 +515,57 @@ fn the_sheet_record_layout_is_the_one_upstream_writes() {
     assert_eq!(SHEET_SIZE, 0x0800);
     assert_eq!((SHEET_SIZE_FIELD, SHEET_TAG_FIELD), (4, 6));
 }
+
+/// Swap `id`'s palette for the first `keep` colours of the full one, leaving
+/// the ROM as it is: the prefix still occurs there exactly once.
+fn refuses_a_shortened_palette(id: &str, seed: u16, full: u16, keep: usize, label: &str) {
+    let (rom, mut entries) = fixture();
+    let (colors, _) = palette_bytes(seed, full);
+    for entry in &mut entries {
+        if entry.id == id {
+            *entry = palette_entry(id.to_owned(), &colors[..keep]).expect("palette");
+        }
+    }
+    with_context(label, &rom, entries, |ctx| {
+        let mut report = Vec::new();
+        let err = locate(ctx, &mut report).unwrap_err();
+        assert!(
+            matches!(&err, GenRomProfileError::EntryShape { id: bad, .. } if bad == id),
+            "{err}"
+        );
+        assert!(report.is_empty());
+    });
+}
+
+#[test]
+fn a_shortened_tiles_palette_is_refused() {
+    refuses_a_shortened_palette(
+        "starter-chooser/palette/tiles",
+        0x1111,
+        32,
+        31,
+        "chooser-short-tiles-palette",
+    );
+}
+
+#[test]
+fn a_shortened_pokeball_selection_palette_is_refused() {
+    refuses_a_shortened_palette(
+        "starter-chooser/palette/pokeball_selection",
+        0x2222,
+        16,
+        8,
+        "chooser-short-pokeball-palette",
+    );
+}
+
+#[test]
+fn a_shortened_starter_circle_palette_is_refused() {
+    refuses_a_shortened_palette(
+        "starter-chooser/palette/starter_circle",
+        0x3333,
+        16,
+        15,
+        "chooser-short-circle-palette",
+    );
+}
