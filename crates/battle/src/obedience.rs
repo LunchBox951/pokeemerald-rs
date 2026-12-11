@@ -12,13 +12,12 @@
 //! `IsBattlerModernFatefulEncounter`, `battle_util.c:3913`-`:3921`) skips the
 //! ownership and badge exemptions and runs every draw with a limit of zero
 //! (`:3934`-`:3955`), so it always ends in the nap, self-hit or loaf of the
-//! third draw. Unreachable because the engine has no Rage or Uproar state: Rage
-//! clearing and the Uproar part of the nap check. Not modelled: the
-//! already-asleep Snore/Sleep Talk ignore (`:3968`-`:3972`), moot while
-//! neither move has an effect pipeline (`EFFECT_SNORE`, `EFFECT_SLEEP_TALK`
-//! are unported), so an action selecting one fails as unported anyway.
+//! third draw, and the already-asleep Snore/Sleep Talk ignore that ends the
+//! gate after the first draw (`:3968`-`:3972`). Unreachable because the engine
+//! has no Rage or Uproar state: Rage clearing and the Uproar part of the nap
+//! check.
 
-use assets::{AbilityId, MoveTarget, SpeciesId};
+use assets::{AbilityId, MoveId, MoveTarget, SpeciesId};
 
 use crate::badge_boosts::BadgeBoosts;
 use crate::damage::BattleRng;
@@ -153,6 +152,9 @@ pub(crate) enum Obedience {
     /// the caller, whose `SetMoveEffect` draw follows this gate's draws.
     Naps,
     HurtsItself,
+    /// `BattleScript_IgnoresWhileAsleep`: a sleeping battler's Snore or Sleep
+    /// Talk is refused after the first draw alone, with no alternate move.
+    IgnoresWhileAsleep,
 }
 
 /// `gBitTable[slot]` over `MAX_MON_MOVES` slots; `ALL_MOVES_MASK` is every
@@ -207,6 +209,7 @@ fn is_fateful_encounter(mon: &BattlePokemon) -> bool {
 pub(crate) fn check(
     player: &PlayerObedience,
     mon: &BattlePokemon,
+    current_move: MoveId,
     chosen_slot: Option<usize>,
     rng: &mut impl BattleRng,
 ) -> Obedience {
@@ -233,6 +236,9 @@ pub(crate) fn check(
     let first = u32::from(rng.next_u16() & 255);
     if ((level + limit) * first) >> 8 < limit {
         return Obedience::Obeys;
+    }
+    if mon.status1().is_asleep() && matches!(current_move, MoveId::SNORE | MoveId::SLEEP_TALK) {
+        return Obedience::IgnoresWhileAsleep;
     }
     let second = u32::from(rng.next_u16() & 255);
     if ((level + limit) * second) >> 8 < limit {
