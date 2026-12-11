@@ -369,9 +369,25 @@ fn announcements(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narrati
                 }]),
             ),
         ),
+        BattleEvent::MagnitudeSelected { level, .. } => magnitude_request(base, level),
         _ => return None,
     };
     Some(vec![request])
+}
+
+/// `STRINGID_MAGNITUDESTRENGTH` reads the level from buffer one
+/// (`Cmd_magnitudedamagecalculation`'s two-digit byte buffer).
+fn magnitude_request(base: NarrationContext, level: u8) -> NarrationRequest {
+    table(
+        id::MAGNITUDESTRENGTH,
+        base.with_buffer(
+            0,
+            BattleBuffer::Program(vec![BufferOp::Number {
+                value: u32::from(level),
+                width: 2,
+            }]),
+        ),
+    )
 }
 
 /// `BattleScript_ColorChangeActivates`' `STRINGID_PKMNCHANGEDTYPEWITH`: the

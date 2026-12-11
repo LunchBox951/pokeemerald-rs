@@ -343,6 +343,19 @@ pub enum BattleEvent {
         /// Hits that landed before the loop completed or the target fainted.
         hits: u8,
     },
+    /// Magnitude's level was drawn.
+    ///
+    /// It follows the move's [`BattleEvent::UsedMove`] and precedes the
+    /// accuracy result, so a miss or an immunity is still announced after
+    /// it. The power is fixed by the level.
+    MagnitudeSelected {
+        /// Whether the player used Magnitude.
+        by_player: bool,
+        /// Magnitude.
+        move_id: MoveId,
+        /// The magnitude level, 4 through 10.
+        level: u8,
+    },
     /// A move completed with the "nothing happened" result.
     NothingHappened {
         /// Whether the player used the move.
