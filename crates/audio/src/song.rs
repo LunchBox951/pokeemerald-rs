@@ -181,6 +181,15 @@ impl Song {
         }
     }
 
+    /// Keeps at most the first `limit` tracks, as a music player that holds
+    /// `limit` tracks starts only that many of a song's (`MPlayStart`'s
+    /// `i < mplayInfo->trackCount`, `m4a.c:643`).
+    #[must_use]
+    pub fn with_track_limit(mut self, limit: usize) -> Self {
+        self.tracks.truncate(limit);
+        self
+    }
+
     /// Sets the song priority added to each track's note priority.
     #[must_use]
     pub fn with_priority(mut self, priority: u8) -> Self {
@@ -259,6 +268,16 @@ mod tests {
 
         assert_eq!(song().with_reverb(MAX_REVERB_LEVEL).reverb(), 127);
         assert_eq!(song().with_reverb(MAX_REVERB_LEVEL + 1).reverb(), 127);
+    }
+
+    #[test]
+    fn a_track_limit_keeps_only_the_leading_tracks() {
+        let song = || Song::new(Vec::new(), vec![Vec::new(); 4], 150);
+
+        assert_eq!(song().with_track_limit(3).track_count(), 3);
+        assert_eq!(song().with_track_limit(4).track_count(), 4);
+        assert_eq!(song().with_track_limit(9).track_count(), 4);
+        assert_eq!(song().with_track_limit(0).track_count(), 0);
     }
 
     #[test]

@@ -98,6 +98,7 @@
 //! - `field-message/table`
 //! - `trainer-defeat-speech/table`
 //! - `sight-trainer-intro-speech/table`
+//! - `intro-speech/table`
 //! - `mom-fresh-save-message/table`
 //! - `start-menu-message/table`
 //! - `trainer-class-name/table`
@@ -131,6 +132,7 @@ mod fonts;
 pub mod inflate;
 
 mod interface;
+mod intro_speech;
 pub mod jasc_pal;
 mod layouts;
 mod layouts_json;
@@ -256,6 +258,7 @@ fn extract_from(upstream: &Path, output_path: &Path) -> Result<ExtractReport, Ex
     field_message::extract_field_message(&upstream, &mut writer)?;
     trainer_defeat_speech::extract_trainer_defeat_speech(&upstream, &mut writer)?;
     sight_trainer_intro_speech::extract_sight_trainer_intro_speech(&upstream, &mut writer)?;
+    intro_speech::extract_intro_speech(&upstream, &mut writer)?;
     mom_fresh_save_message::extract_mom_fresh_save_message(&upstream, &mut writer)?;
     start_menu_message::extract_start_menu_message(&upstream, &mut writer)?;
     trainer_class_names::extract_trainer_class_names(&upstream, &mut writer)?;
@@ -316,6 +319,40 @@ fn push_palette_entry(
     writer: &mut PackWriter,
 ) -> Result<(), ExtractError> {
     push_palette_entry_with_limit(path, id, None, writer)
+}
+
+/// Colours in one 4bpp palette bank, the size the overworld composes sprite
+/// and tileset palettes into.
+const PALETTE_BANK_COLORS: usize = 16;
+
+/// Pushes a palette that fills one whole bank, refusing any other colour count
+/// rather than leaving the runtime to zero-fill or drop colours.
+fn push_palette_bank_entry(
+    path: &Path,
+    id: String,
+    writer: &mut PackWriter,
+) -> Result<(), ExtractError> {
+    let text = read_text(path)?;
+    let colors = jasc_pal::parse(&text).map_err(|e| ExtractError::Pal(path.to_path_buf(), e))?;
+    if colors.len() != PALETTE_BANK_COLORS {
+        return Err(ExtractError::PaletteBankWrongColorCount {
+            path: path.to_path_buf(),
+            expected: PALETTE_BANK_COLORS,
+            actual: colors.len(),
+        });
+    }
+    writer.push(build_palette_entry(path, &colors, id)?);
+    Ok(())
+}
+
+/// A valid JASC palette declaring `count` colours.
+#[cfg(test)]
+fn jasc_palette_text(count: usize) -> String {
+    let mut text = format!("JASC-PAL\r\n0100\r\n{count}\r\n");
+    for _ in 0..count {
+        text.push_str("0 0 0\r\n");
+    }
+    text
 }
 
 fn push_palette_entry_with_limit(

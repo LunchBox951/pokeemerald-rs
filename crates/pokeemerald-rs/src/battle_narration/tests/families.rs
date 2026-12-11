@@ -280,6 +280,25 @@ fn a_disobedient_user_prints_its_refusal_in_place_of_its_move() {
     );
 }
 
+/// A sleeping Snore or Sleep Talk refused by the obedience gate prints its own
+/// table string, not the alternate-move one (`BattleScript_IgnoresWhileAsleep`,
+/// `data/battle_scripts_1.s:4221`-`:4225`), naming the player's battler.
+#[test]
+fn a_sleeping_user_s_ignored_order_prints_the_asleep_string_for_the_player() {
+    let mut narrator = narrator(BattleKind::Trainer);
+    let asleep = narrator
+        .requests(&AssetNames, &BattleEvent::IgnoredOrdersWhileAsleep)
+        .unwrap();
+    let ordinary = narrator
+        .requests(&AssetNames, &BattleEvent::IgnoredOrders)
+        .unwrap();
+
+    assert_eq!(asleep.len(), 1);
+    assert_eq!(asleep[0].template, TemplateId::Table(275));
+    assert_eq!(asleep[0].context, ordinary[0].context);
+    assert_eq!(ordinary[0].template, TemplateId::Table(276));
+}
+
 #[test]
 fn a_stat_change_expands_its_nested_stat_and_degree_buffers() {
     let mut narrator = narrator(BattleKind::Wild);
@@ -403,6 +422,82 @@ fn a_status_passed_on_by_an_ability_names_its_holder_and_its_victim() {
     );
 }
 
+/// A direct poison move names its target in both guard exits
+/// (`BattleScript_AlreadyPoisoned` / `_ImmunityProtected`,
+/// `data/battle_scripts_1.s:707-718`), from either side: the message ids are
+/// `STRINGID_PKMNALREADYPOISONED` (43) and
+/// `STRINGID_PKMNPREVENTSPOISONINGWITH` (201).
+#[test]
+fn a_direct_poison_guard_names_the_target_and_its_immunity() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        let target = Side::user(by_player).other();
+        let move_id = MoveId::POISON_POWDER;
+
+        let already = narrate(
+            &mut narrator,
+            &[BattleEvent::AlreadyPoisoned { by_player, move_id }],
+        );
+        assert_eq!(already.len(), 1, "player={by_player}");
+        assert_eq!(already[0].template, TemplateId::Table(43));
+        assert_eq!(already[0].context.attacker, Some(Side::user(by_player)));
+        assert_eq!(already[0].context.defender, Some(target));
+        assert_eq!(already[0].context.effect, Some(target));
+
+        let immune = narrate(
+            &mut narrator,
+            &[BattleEvent::ImmunityProtected { by_player, move_id }],
+        );
+        assert_eq!(immune.len(), 1, "player={by_player}");
+        assert_eq!(immune[0].template, TemplateId::Table(201));
+        assert_eq!(immune[0].context.defender, Some(target));
+        let holder = match target {
+            Side::Player => &immune[0].context.player,
+            Side::Opponent => &immune[0].context.opponent,
+        };
+        assert_eq!(
+            holder.as_ref().and_then(|battler| battler.ability),
+            Some(AbilityId::IMMUNITY),
+            "player={by_player}"
+        );
+    }
+}
+
+/// Fake Out's certain flinch refused by Inner Focus reports
+/// `STRINGID_PKMNSXPREVENTSFLINCHING` (347, `BattleScript_FlinchPrevention`,
+/// `data/battle_scripts_1.s:4146`-`:4150`), naming the target and its ability.
+#[test]
+fn inner_focus_naming_its_holder_when_it_refuses_a_flinch() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        let target = Side::user(by_player).other();
+        let requests = narrate(
+            &mut narrator,
+            &[BattleEvent::InnerFocusProtected {
+                by_player,
+                move_id: MoveId::FAKE_OUT,
+            }],
+        );
+        assert_eq!(requests.len(), 1, "player={by_player}");
+        assert_eq!(requests[0].template, TemplateId::Table(347));
+        assert_eq!(requests[0].context.defender, Some(target));
+        assert_eq!(
+            requests[0].context.effect,
+            Some(target),
+            "the message reads the effect battler's name and ability"
+        );
+        let holder = match target {
+            Side::Player => &requests[0].context.player,
+            Side::Opponent => &requests[0].context.opponent,
+        };
+        assert_eq!(
+            holder.as_ref().and_then(|battler| battler.ability),
+            Some(AbilityId::INNER_FOCUS),
+            "player={by_player}"
+        );
+    }
+}
+
 /// `ABILITY_EFFECT_SPORE` statuses the attacker through `SetMoveEffect`'s
 /// by-ability strings (`src/battle_util.c:2782`-`:2804`,
 /// `src/battle_script_commands.c:2491`-`:2499`), with the holder as the
@@ -476,6 +571,100 @@ fn yawn_names_the_user_the_target_and_the_battler_that_fell_asleep() {
             "Wild RATTATA\nfell asleep!",
         ]
     );
+}
+
+/// `BattleScript_EffectPsychUp` prints `STRINGID_PKMNCOPIEDSTATCHANGES` once
+/// (`data/battle_scripts_1.s:1797`), naming the user as attacker and the copied
+/// target as defender, and never a per-stat line.
+#[test]
+fn psych_up_prints_one_copied_stat_changes_line_naming_user_then_target() {
+    let copied = |by_player| BattleEvent::CopiedStatChanges {
+        by_player,
+        move_id: MoveId::PSYCH_UP,
+    };
+
+    for (by_player, expected) in [
+        (true, "TORCHIC copied\nWild RATTATA's stat changes!"),
+        (false, "Wild RATTATA copied\nTORCHIC's stat changes!"),
+    ] {
+        let mut narrator = narrator(BattleKind::Wild);
+        let requests = narrate(&mut narrator, &[copied(by_player)]);
+
+        assert_eq!(requests.len(), 1, "player={by_player}");
+        assert_eq!(requests[0].template, TemplateId::Table(156));
+        assert_eq!(lines(&requests), [expected], "player={by_player}");
+    }
+}
+
+/// `BattleScript_EffectSpite` prints `STRINGID_PKMNREDUCEDPP` once
+/// (`data/battle_scripts_1.s:1356`): the defender placeholder names the target
+/// that lost PP, buffer one holds the reduced move and buffer two the PP
+/// removed.
+#[test]
+fn spite_names_the_target_the_reduced_move_and_the_pp_removed() {
+    let fixture = Fixture::new(
+        &[(
+            141,
+            "{B_DEF_NAME_WITH_PREFIX} lost {B_BUFF2} from {B_BUFF1}",
+        )],
+        SPECIALS,
+    );
+    let reduced = |by_player, amount| BattleEvent::PpReduced {
+        by_player,
+        move_id: MoveId::SPITE,
+        reduced_move: MoveId::SPLASH,
+        amount,
+    };
+
+    for (by_player, amount, expected) in [
+        (true, 2, "Wild RATTATA lost 2 from SPLASH"),
+        (false, 5, "TORCHIC lost 5 from SPLASH"),
+    ] {
+        let mut narrator = narrator(BattleKind::Wild);
+        let requests = narrate(&mut narrator, &[reduced(by_player, amount)]);
+
+        assert_eq!(requests.len(), 1, "player={by_player}");
+        assert_eq!(requests[0].template, TemplateId::Table(141));
+        assert_eq!(
+            render(&expand(&fixture.table(), &AssetNames, &requests[0]).unwrap()),
+            expected,
+            "player={by_player}"
+        );
+    }
+}
+
+/// `BattleScript_EffectPainSplit` prints `STRINGID_SHAREDPAIN` once, after the
+/// target's HP update (`data/battle_scripts_1.s:1252`-`:1253`): the user's
+/// record is silent, whichever side used the move, and a record that changed
+/// nothing prints the same line.
+#[test]
+fn pain_split_prints_one_shared_pain_line_after_the_target_record() {
+    let record =
+        |by_player, battler_is_player, hp_before, hp_after| BattleEvent::PainSplitHpChanged {
+            by_player,
+            move_id: MoveId::PAIN_SPLIT,
+            battler_is_player,
+            hp_before,
+            hp_after,
+        };
+
+    for by_player in [true, false] {
+        for (user_after, target_after) in [(50, 50), (20, 20)] {
+            let mut narrator = narrator(BattleKind::Wild);
+            let user = narrate(
+                &mut narrator,
+                &[record(by_player, by_player, 10, user_after)],
+            );
+            let target = narrate(
+                &mut narrator,
+                &[record(by_player, !by_player, 90, target_after)],
+            );
+
+            assert!(user.is_empty(), "player={by_player}");
+            assert_eq!(target.len(), 1, "player={by_player}");
+            assert_eq!(target[0].template, TemplateId::Table(252));
+        }
+    }
 }
 
 /// `BattleScript_SpeedBoostActivates` names the holder as the scripting
