@@ -291,9 +291,9 @@ pub use pack::{
     TrainerBattlerHandle, TrainerPicHandle, WallClockHandle, DOOR_PALETTE_SLOTS,
 };
 pub use pack::{
-    IntroSpeechTable, MomFreshSaveMessage, SightTrainerIntroSpeechTable, INTRO_SPEECH_COUNT,
-    INTRO_SPEECH_LABELS, MOM_FRESH_SAVE_MESSAGE_LABEL, SIGHT_TRAINER_INTRO_COUNT,
-    SIGHT_TRAINER_INTRO_SCRIPTS,
+    IntroSpeechTable, MomFreshSaveMessage, SightTrainerIntroSpeechTable, StartMenuMessage,
+    StartMenuMessageTable, INTRO_SPEECH_COUNT, INTRO_SPEECH_LABELS, MOM_FRESH_SAVE_MESSAGE_LABEL,
+    SIGHT_TRAINER_INTRO_COUNT, SIGHT_TRAINER_INTRO_SCRIPTS, START_MENU_MESSAGE_COUNT,
 };
 pub use petalburg_gym_door_frames::{
     door_frame, door_frames, DoorFrame, DoorFrameError, DOOR_FRAME_COUNT,
