@@ -69,6 +69,10 @@ pub struct Player {
     /// player's tick yields first; a later step replaces it.
     pub(super) turn_fade: Option<u8>,
     /// What `MPlayStart`'s admission test reads of the song.
+    /// No tick has begun since `MPlayStart` zeroed the status (`m4a.c:629`),
+    /// trackless song or not. Until one does, nothing has stored the pause
+    /// bit a tick without live tracks leaves (`m4a_1.s:1341`).
+    pub(super) first_tick_pending: bool,
     pub(super) status: StatusLatch,
 }
 
@@ -90,6 +94,7 @@ impl Player {
             suspended_tick: None,
             pending_fade: None,
             turn_fade: None,
+            first_tick_pending: true,
             status: StatusLatch {
                 // `MPlayStart` writes `MPT_FLG_START` only on tracks the
                 // song has (`m4a.c:643-656`), so a trackless song guards
@@ -147,6 +152,7 @@ impl Player {
         self.pause(mixer);
         self.status.live = false;
         self.status.start_pending = false;
+        self.first_tick_pending = false;
     }
 
     pub(super) fn stage_fade_volume(&mut self, vol_x: u8) {
@@ -249,6 +255,7 @@ impl Player {
         self.suspended_tick = None;
         if first == 0 && first_ticks_gates {
             self.status.start_pending = false;
+            self.first_tick_pending = false;
             self.status.entry_live = self.tracks.iter().any(|track| !track.ended);
         }
         for track_id in first..self.tracks.len() {

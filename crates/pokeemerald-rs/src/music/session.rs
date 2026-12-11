@@ -357,10 +357,12 @@ impl MusicSession {
 
     /// `MUSICPLAYER_STATUS_PAUSE`: stopped or faded out, never given a song,
     /// or finished with every track (the status a tick without live tracks
-    /// stores). A song still waiting for its first tick has status zero.
+    /// stores). A song still waiting for its first tick has status zero,
+    /// tracks or none.
     fn pause_bit(&self, slot: SessionSlot) -> bool {
-        self.status(slot)
-            .is_none_or(|status| status.paused || !status.has_track_status())
+        self.status(slot).is_none_or(|status| {
+            status.paused || !(status.first_tick_pending || status.has_track_status())
+        })
     }
 
     fn track_running(&self, slot: SessionSlot) -> bool {

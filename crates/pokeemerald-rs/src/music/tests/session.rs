@@ -643,3 +643,23 @@ fn an_empty_cue_admits_a_lower_priority_request() {
     let low = cue(SessionSlot::Se1, held(30, 72, 400).with_priority(49));
     assert_eq!(live.start_cue(&mut context, low), StartOutcome::Started);
 }
+
+/// `MPlayStart` zeroes SE1's status (`m4a.c:629`) even for a trackless song,
+/// so its pause bit is clear; SE2, stopped, keeps its track bit. Upstream
+/// `IsSEPlaying` (`sound.c:606`-`:613`) therefore returns TRUE.
+#[test]
+fn a_trackless_cue_awaiting_its_first_tick_is_not_paused() {
+    let (mut live, mut context) = session(held(20, 60, 400));
+    let _ = live.start_cue(&mut context, cue(SessionSlot::Se2, held(9, 67, 400)));
+    advance(&mut live, 2);
+    assert!(live.stop_slot(SessionSlot::Se2));
+    let empty = Song::new(vec![pcm(6)], Vec::new(), 150);
+    assert_eq!(
+        live.start_cue(&mut context, cue(SessionSlot::Se1, empty)),
+        StartOutcome::Started
+    );
+    assert!(
+        live.is_se_playing(),
+        "upstream IsSEPlaying returns TRUE here"
+    );
+}

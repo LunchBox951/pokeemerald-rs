@@ -66,6 +66,10 @@ pub struct PlayerStatus {
     /// upstream protects with the first track's `START` flag
     /// (`m4a.c:646`).
     pub start_pending: bool,
+    /// No tick has begun since the song was started, so the status
+    /// `MPlayStart` zeroed (`m4a.c:629`) still stands: no pause bit, even
+    /// for a song with no track to flag.
+    pub first_tick_pending: bool,
     /// The committed track-status mask is nonzero. It lags the tracks by one
     /// tick: the tick whose `Fine` ends the last track still leaves it set,
     /// and the next whole tick clears it.
@@ -201,6 +205,7 @@ impl MultiSequencer {
         self.players.get(&owner).map(|player| PlayerStatus {
             priority: player.song.priority(),
             start_pending: player.status.start_pending,
+            first_tick_pending: player.first_tick_pending,
             tracks_live: player.status.live,
             tick_suspended: player.suspended_tick.is_some(),
             paused: player.paused,
