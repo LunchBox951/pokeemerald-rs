@@ -110,17 +110,25 @@ fn a_critical_hit_that_would_faint_leaves_the_target_at_one_hp() {
     assert_eq!(draws, 7);
 }
 
+/// Hand-derived, L10 Atk 19 vs L5 Def 10, power 40, best roll:
+/// `(6 * 40 * 19 / 10) / 50 + 2 = 11`, STAB `11 * 15 / 10 = 16`.
+const ORDINARY_FALSE_SWIPE_DAMAGE: u32 = 16;
+
 #[test]
 fn a_non_lethal_hit_deals_its_ordinary_damage() {
     let dex = Dex::new();
     let enemy = max_iv_mon(&dex, ZIGZAGOON, 5, vec![SPLASH]);
     let max_hp = enemy.stats().max_hp;
+    assert_eq!(max_hp, 20);
 
     let (battle, events, draws) = take_false_swipe(enemy, dex, script(&LANDS, &[]));
 
-    let (damage, _) = player_hit(&events);
-    assert!(damage > 0 && damage < max_hp - 1, "{events:?}");
-    assert_eq!(battle.enemy().current_hp(), max_hp - damage);
+    assert_eq!(
+        player_hit(&events),
+        (ORDINARY_FALSE_SWIPE_DAMAGE, false),
+        "{events:?}"
+    );
+    assert_eq!(battle.enemy().current_hp(), 20 - 16);
     assert_eq!(draws, 7);
 }
 
