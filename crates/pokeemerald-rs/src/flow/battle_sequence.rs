@@ -238,6 +238,11 @@ fn opponent_hp_change(event: &BattleEvent) -> i64 {
             damage,
             ..
         }
+        | BattleEvent::UserHpSetToZero {
+            by_player: false,
+            hp_before: damage,
+            ..
+        }
         | BattleEvent::LiquidOoze {
             by_player: false,
             damage,

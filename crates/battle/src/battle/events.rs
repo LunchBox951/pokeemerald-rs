@@ -305,6 +305,19 @@ pub enum BattleEvent {
         /// HP removed from the user, capped at its HP before the recoil.
         damage: u32,
     },
+    /// The user of Memento lost all its HP before the move's stat drops
+    /// (`Cmd_setatkhptozero`, `src/battle_script_commands.c:6577`-`:6587`;
+    /// `data/battle_scripts_1.s:2210`-`:2233`). It is not damage dealt to the
+    /// target, recoil or the faint itself: the user's [`BattleEvent::Fainted`]
+    /// follows the stat events. The event is silent upstream.
+    UserHpSetToZero {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that spent the user's HP.
+        move_id: MoveId,
+        /// The user's HP before it became zero.
+        hp_before: u32,
+    },
     /// A battler's HP reached zero, after the event that caused it.
     Fainted {
         /// Whether the player's battler fainted.

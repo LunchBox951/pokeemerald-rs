@@ -343,7 +343,9 @@ fn announcements(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narrati
         BattleEvent::Hit {
             is_critical: true, ..
         } => table(id::CRITICALHIT, base),
-        BattleEvent::Hit { .. } => return Some(Vec::new()),
+        // A landed hit and `Cmd_setatkhptozero` print nothing; Memento's
+        // faint line follows later.
+        BattleEvent::Hit { .. } | BattleEvent::UserHpSetToZero { .. } => return Some(Vec::new()),
         BattleEvent::TypeEffectiveness { effectiveness, .. } => match effectiveness {
             Effectiveness::SuperEffective => table(id::SUPEREFFECTIVE, base),
             Effectiveness::NotVeryEffective => table(id::NOTVERYEFFECTIVE, base),

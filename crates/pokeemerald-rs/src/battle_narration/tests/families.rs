@@ -849,6 +849,35 @@ fn cute_charm_names_its_holder_and_the_attacker_it_infatuated() {
     );
 }
 
+/// `Cmd_setatkhptozero` prints nothing; Memento's user is named only by the
+/// faint line that follows the stat events, whichever side used the move.
+#[test]
+fn memento_hp_zero_is_silent_and_the_faint_is_not() {
+    for by_player in [true, false] {
+        let mut narrator = narrator(BattleKind::Wild);
+        let hp_zero = BattleEvent::UserHpSetToZero {
+            by_player,
+            move_id: MoveId::MEMENTO,
+            hp_before: 37,
+        };
+
+        assert!(narrate(&mut narrator, &[hp_zero]).is_empty());
+        let fainted = narrate(&mut narrator, &[BattleEvent::Fainted { by_player }]);
+        assert_eq!(fainted.len(), 1, "player={by_player}");
+        // Memento's both-floors failure is `BattleScript_ButItFailed`, not
+        // Tickle's stats-won't-lower line.
+        let refused = narrate(
+            &mut narrator,
+            &[BattleEvent::ButItFailed {
+                by_player,
+                move_id: MoveId::MEMENTO,
+            }],
+        );
+        assert_eq!(refused.len(), 1, "player={by_player}");
+        assert_eq!(refused[0].template, TemplateId::Table(229));
+    }
+}
+
 #[test]
 fn a_replacement_is_named_after_the_faint_that_precedes_it() {
     let mut narrator = narrator(BattleKind::Trainer);
