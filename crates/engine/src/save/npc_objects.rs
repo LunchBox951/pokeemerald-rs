@@ -5,7 +5,7 @@
 //! ([`super::block::SavedObjectEvent`]) and slots 1 to 15 hold the map's active objects.
 //! [`SavedNpcObjects`] models the live state of the active ones the overworld scheduler can
 //! change -- identity (the object's origin map and local id), movement type, facing, both
-//! elevations, the three coordinate pairs and `directionSequenceIndex` -- at their upstream
+//! elevations, the three coordinate pairs, `range` and `directionSequenceIndex` -- at their upstream
 //! offsets (`include/global.fieldmap.h:195-254`), each in the `objectEvents` slot of its
 //! `gObjectEvents` index, as upstream copies them by index. Every other byte of a
 //! record (sprite ids, flag bitfields, metatile behaviours, `movementDirection`, ...) is a
@@ -24,6 +24,19 @@
 //!   (`include/global.fieldmap.h:253`) of slots 1 to 4 (checked by
 //!   `SaveBlock1::require_generation`), so a build that does not
 //!   know the snapshot, and rewrote the file leaving these bytes in place, withdraws it.
+//!
+//! A record's `range` (`rangeX` in the low nibble of the byte at `0x19`, `rangeY` in the high
+//! one, `include/global.fieldmap.h:239-243`) is the range the object was admitted with. A save
+//! written before the range was recorded left that byte as the base held it, which a bare zero
+//! cannot tell from a recorded `(0, 0)`, so a record that carries its range also carries a tag
+//! in bits 4 to 6 of its own third bitfield byte -- more of the `padding:4` bits. The tag is
+//! derived from the save counter the write is stamped with ([`range_tag`]), never zero. A record
+//! whose tag is absent or does not match the snapshot's stamp decodes with `range: None`, and a
+//! restore then works the range out from the template it holds, as it did before the range was
+//! saved. A build that predates the range preserves both the tag and the byte while it rewrites
+//! the records and advances the stamp, so a range it left behind no longer matches the stamp and
+//! is not trusted -- except when that build saved a multiple of seven times in between, the
+//! residual of a three-bit tag.
 //!
 //! The snapshot's own map -- the one whose coordinates every record is in -- is kept in the
 //! same unused `padding2` byte of slots 5 (`mapGroup`) and 6 (`mapNum`), so a loader can tell
@@ -52,14 +65,24 @@ const MOVEMENT_TYPE_OFFSET: usize = 0x06;
 const LOCAL_ID_OFFSET: usize = 0x08;
 const MAP_NUM_OFFSET: usize = 0x09;
 const MAP_GROUP_OFFSET: usize = 0x0A;
+const RANGE_TAG_SHIFT: u32 = 4;
+const RANGE_TAG_MASK: u8 = 0x70;
+const RANGE_TAG_MODULUS: u32 = 7;
 const INITIAL_COORDS_OFFSET: usize = 0x0C;
 const PREVIOUS_COORDS_OFFSET: usize = 0x14;
+const RANGE_OFFSET: usize = 0x19;
 const DIRECTION_SEQUENCE_INDEX_OFFSET: usize = 0x21;
 const PADDING2_OFFSET: usize = 0x23;
 const STAMP_LEN: usize = std::mem::size_of::<u32>();
 // `padding2` of slots 5 and 6 (record indices 4 and 5) hold the snapshot's map.
 const MAP_GROUP_RECORD: usize = STAMP_LEN;
 const MAP_NUM_RECORD: usize = STAMP_LEN + 1;
+
+/// The tag (`1..=7`, in bits 4 to 6) a record carrying its range holds under the stamp
+/// `counter`.
+const fn range_tag(counter: u32) -> u8 {
+    ((counter % RANGE_TAG_MODULUS) as u8 + 1) << RANGE_TAG_SHIFT
+}
 
 const fn record(index: usize) -> usize {
     OBJECT_EVENTS_OFFSET + (FIRST_NPC_SLOT + index) * OBJECT_EVENT_LEN
@@ -105,6 +128,9 @@ pub struct SavedNpcObject {
     pub previous: Coords16,
     /// `directionSequenceIndex`.
     pub direction_sequence_index: u8,
+    /// `range.rangeX` and `range.rangeY`, each a 4-bit field upstream; `None` for a record
+    /// written before the range was recorded.
+    pub range: Option<(u8, u8)>,
 }
 
 /// Every non-player object active when the game was saved on one map.
@@ -117,17 +143,21 @@ pub struct SavedNpcObjects {
 
 impl SavedNpcObjects {
     /// A snapshot of `objects` on map (`map_group`, `map_num`), or `None` when two objects
-    /// name one object slot or one names a slot outside `1..=15`: `objectEvents` holds one
-    /// object per slot, and dropping one would lose it silently.
+    /// name one object slot, one names a slot outside `1..=15`, or one's range does not fit the
+    /// two 4-bit fields upstream stores it in: `objectEvents` holds one object per slot, and
+    /// dropping one would lose it silently.
     #[must_use]
     pub fn new(map_group: u8, map_num: u8, mut objects: Vec<SavedNpcObject>) -> Option<Self> {
         objects.sort_unstable_by_key(|object| object.object_slot);
-        let slots_valid = objects
-            .iter()
-            .all(|object| NPC_SLOTS.contains(&object.object_slot))
-            && objects
-                .windows(2)
-                .all(|pair| pair[0].object_slot != pair[1].object_slot);
+        let fits_nibble = |range: u8| range <= DIRECTION_NIBBLE_MASK;
+        let slots_valid = objects.iter().all(|object| {
+            NPC_SLOTS.contains(&object.object_slot)
+                && object
+                    .range
+                    .is_none_or(|(x, y)| fits_nibble(x) && fits_nibble(y))
+        }) && objects
+            .windows(2)
+            .all(|pair| pair[0].object_slot != pair[1].object_slot);
         slots_valid.then_some(Self {
             map_group,
             map_num,
@@ -186,6 +216,12 @@ impl SavedNpcObjects {
             );
             write_coords(base, at + PREVIOUS_COORDS_OFFSET, object.previous);
             base[at + DIRECTION_SEQUENCE_INDEX_OFFSET] = object.direction_sequence_index;
+            // The tag is the stamp's to set ([`Self::stamp`]); until then no range is recorded.
+            base[at + MARKER_OFFSET] &= !RANGE_TAG_MASK;
+            if let Some((range_x, range_y)) = object.range {
+                base[at + RANGE_OFFSET] = (range_x & DIRECTION_NIBBLE_MASK)
+                    | ((range_y & DIRECTION_NIBBLE_MASK) << MOVEMENT_DIRECTION_SHIFT);
+            }
             // Only the facing nibble is modeled; `movementDirection` stays as loaded.
             let directions = &mut base[at + OBJECT_EVENT_DIRECTIONS_OFFSET];
             *directions = (*directions & !DIRECTION_NIBBLE_MASK)
@@ -193,11 +229,19 @@ impl SavedNpcObjects {
         }
     }
 
-    /// Stamps `counter` into `bytes` when `snapshot` is recorded there.
+    /// Stamps `counter` into `bytes` when `snapshot` is recorded there, and tags the records
+    /// that carry a range with it.
     pub(super) fn stamp(snapshot: Option<&Self>, bytes: &mut [u8], counter: u32) {
-        if snapshot.is_some() {
+        if let Some(snapshot) = snapshot {
             for (index, byte) in counter.to_le_bytes().into_iter().enumerate() {
                 bytes[record(index) + PADDING2_OFFSET] = byte;
+            }
+            for object in snapshot
+                .objects
+                .iter()
+                .filter(|object| object.range.is_some())
+            {
+                bytes[slot_record(object.object_slot) + MARKER_OFFSET] |= range_tag(counter);
             }
         }
     }
@@ -212,6 +256,7 @@ impl SavedNpcObjects {
         if !is_marked(bytes) {
             return None;
         }
+        let stamped_tag = range_tag(read_stamp(bytes));
         let map_group = bytes[record(MAP_GROUP_RECORD) + PADDING2_OFFSET];
         let map_num = bytes[record(MAP_NUM_RECORD) + PADDING2_OFFSET];
         let objects = NPC_SLOTS
@@ -236,6 +281,13 @@ impl SavedNpcObjects {
                 current: read_coords(bytes, at + OBJECT_EVENT_CURRENT_COORDS_OFFSET),
                 previous: read_coords(bytes, at + PREVIOUS_COORDS_OFFSET),
                 direction_sequence_index: bytes[at + DIRECTION_SEQUENCE_INDEX_OFFSET],
+                range: (bytes[at + MARKER_OFFSET] & RANGE_TAG_MASK == stamped_tag).then(|| {
+                    let range = bytes[at + RANGE_OFFSET];
+                    (
+                        range & DIRECTION_NIBBLE_MASK,
+                        range >> MOVEMENT_DIRECTION_SHIFT,
+                    )
+                }),
             })
             .collect();
         Some(Self {

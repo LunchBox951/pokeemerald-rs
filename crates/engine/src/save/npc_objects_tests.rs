@@ -4,6 +4,7 @@ use crate::save::block::SaveBlock1;
 const ROUTE_101: (u8, u8) = (0, 16);
 const WEST: u8 = 3;
 const LOOK_AROUND: u8 = 1;
+const SAVE_COUNTER: u32 = 9;
 
 fn youngster() -> SavedNpcObject {
     let tile = Coords16 { x: 16, y: 8 };
@@ -20,6 +21,7 @@ fn youngster() -> SavedNpcObject {
         current: tile,
         previous: tile,
         direction_sequence_index: 0,
+        range: Some((2, 3)),
     }
 }
 
@@ -37,6 +39,7 @@ fn snapshot(objects: Vec<SavedNpcObject>) -> SavedNpcObjects {
 fn patched(snapshot: &SavedNpcObjects) -> Vec<u8> {
     let mut bytes = vec![0u8; SaveBlock1::PAYLOAD_LEN];
     SavedNpcObjects::patch(Some(snapshot), &mut bytes);
+    SavedNpcObjects::stamp(Some(snapshot), &mut bytes, SAVE_COUNTER);
     bytes
 }
 
@@ -84,6 +87,98 @@ fn a_snapshot_round_trips_through_the_bytes() {
 }
 
 #[test]
+fn a_records_range_sits_in_its_nibbles_and_is_tagged_with_the_stamp() {
+    // `rangeX:4` is the low nibble and `rangeY:4` the high one of the byte at 0x19
+    // (`include/global.fieldmap.h:239-243`); the record says it carries one with a tag in the
+    // padding bits that follows the save counter.
+    let bytes = patched(&snapshot(vec![youngster()]));
+    let at = record(0);
+    assert_eq!(bytes[at + 0x19], 0x32);
+    assert_eq!(
+        bytes[at + 0x03] & 0x70,
+        0x30,
+        "(9 % 7) + 1 = 3, in bits 4 to 6"
+    );
+    assert_eq!(
+        SavedNpcObjects::from_bytes(&bytes).unwrap().objects()[0].range,
+        Some((2, 3))
+    );
+}
+
+#[test]
+fn a_zero_range_is_a_recorded_range_only_when_the_record_says_so() {
+    // A save from before the range was recorded left byte 0x19 as the base held it -- zero
+    // here -- and no tag: it decodes with no range, not with a recorded (0, 0).
+    let legacy = SavedNpcObject {
+        range: None,
+        ..youngster()
+    };
+    let legacy_bytes = patched(&snapshot(vec![legacy]));
+    assert_eq!(legacy_bytes[record(0) + 0x03] & 0x70, 0);
+    let decoded = SavedNpcObjects::from_bytes(&legacy_bytes).unwrap();
+    assert_eq!(decoded.objects()[0].range, None);
+
+    let zero = SavedNpcObject {
+        range: Some((0, 0)),
+        ..youngster()
+    };
+    let zero_bytes = patched(&snapshot(vec![zero]));
+    let decoded = SavedNpcObjects::from_bytes(&zero_bytes).unwrap();
+    assert_eq!(decoded.objects()[0].range, Some((0, 0)));
+}
+
+#[test]
+fn an_unrecorded_range_leaves_the_base_bytes_and_clears_a_stale_tag() {
+    let mut bytes = vec![0xFFu8; SaveBlock1::PAYLOAD_LEN];
+    let legacy = SavedNpcObject {
+        range: None,
+        ..youngster()
+    };
+    let saved = snapshot(vec![legacy]);
+    SavedNpcObjects::patch(Some(&saved), &mut bytes);
+    SavedNpcObjects::stamp(Some(&saved), &mut bytes, SAVE_COUNTER);
+    assert_eq!(bytes[record(0) + 0x19], 0xFF, "range byte untouched");
+    assert_eq!(bytes[record(0) + 0x03], 0x8F, "range tag cleared");
+    assert_eq!(
+        SavedNpcObjects::from_bytes(&bytes).unwrap().objects()[0].range,
+        None
+    );
+}
+
+#[test]
+fn a_range_an_older_writer_left_behind_is_not_trusted_after_it_restamps() {
+    // A build that predates the range preserves its tag and byte while it rewrites the records
+    // -- possibly of another object in the slot -- and stamps its own, later counter.
+    let mut bytes = patched(&snapshot(vec![youngster()]));
+    let other = SavedNpcObject {
+        local_id: 7,
+        range: None,
+        ..youngster()
+    };
+    let rewritten = snapshot(vec![other]);
+    SavedNpcObjects::stamp(Some(&rewritten), &mut bytes, SAVE_COUNTER + 1);
+    let decoded = SavedNpcObjects::from_bytes(&bytes).unwrap();
+    assert_eq!(
+        decoded.objects()[0].local_id,
+        1,
+        "records are as the old writer left them"
+    );
+    assert_eq!(decoded.objects()[0].range, None);
+}
+
+#[test]
+fn a_range_wider_than_its_nibble_refuses_the_snapshot() {
+    let wide = SavedNpcObject {
+        range: Some((16, 0)),
+        ..youngster()
+    };
+    assert_eq!(
+        SavedNpcObjects::new(ROUTE_101.0, ROUTE_101.1, vec![wide]),
+        None
+    );
+}
+
+#[test]
 fn an_empty_snapshot_is_recognized_and_keeps_its_map() {
     let saved = snapshot(Vec::new());
     let bytes = patched(&saved);
@@ -107,13 +202,16 @@ fn bytes_without_the_marker_are_not_a_snapshot() {
 #[test]
 fn patching_leaves_unmodeled_bits_and_neighbours_alone() {
     let mut bytes = vec![0xFFu8; SaveBlock1::PAYLOAD_LEN];
-    SavedNpcObjects::patch(Some(&snapshot(vec![youngster()])), &mut bytes);
+    let saved = snapshot(vec![youngster()]);
+    SavedNpcObjects::patch(Some(&saved), &mut bytes);
+    let unstamped = bytes.clone();
+    SavedNpcObjects::stamp(Some(&saved), &mut bytes, SAVE_COUNTER);
     let at = record(0);
     assert_eq!(bytes[at + 0x18], 0xF3, "movementDirection nibble kept");
     assert_eq!(
         bytes[at + 0x03],
-        0xFF,
-        "marker bit already set, padding kept"
+        0xBF,
+        "marker bit and the low padding bit kept, the range tag (bits 4 to 6) rewritten to 3"
     );
     assert_eq!(
         bytes[at + 0x02],
@@ -134,7 +232,7 @@ fn patching_leaves_unmodeled_bits_and_neighbours_alone() {
     assert_eq!(bytes[0xA30..record(0)], [0xFF; 0x24], "the player slot");
     assert_eq!(bytes[0xC70], 0xFF, "objectEventTemplates");
     assert_eq!(
-        bytes[record(0) + 0x23],
+        unstamped[record(0) + 0x23],
         0xFF,
         "the stamp is the save store's"
     );
@@ -260,6 +358,8 @@ fn the_block_round_trips_the_snapshot_and_a_legacy_block_has_none() {
         .npc_objects
         .is_none());
     block.npc_objects = Some(snapshot(vec![youngster()]));
-    let decoded = SaveBlock1::from_bytes(&block.to_bytes(0), 0).unwrap();
+    let mut bytes = block.to_bytes(0);
+    block.stamp_generation(&mut bytes, 5);
+    let decoded = SaveBlock1::from_bytes(&bytes, 0).unwrap();
     assert_eq!(decoded.npc_objects, block.npc_objects);
 }
