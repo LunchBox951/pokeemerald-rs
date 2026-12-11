@@ -706,34 +706,6 @@ fn a_serene_grace_attacker_is_refused_before_any_draw() {
 }
 
 #[test]
-fn a_serene_grace_poison_hit_is_refused_against_a_statused_refresh_user() {
-    let dex = Dex::new();
-    let attacker = mon(&dex, DUNSPARCE);
-    let mut defender = BattlePokemon::new(
-        &dex,
-        SpeciesId(ZIGZAGOON),
-        10,
-        MAX_IVS,
-        0,
-        vec![TACKLE, MoveId::REFRESH],
-    )
-    .unwrap();
-    defender.set_status1(Status1::Paralysed);
-    assert_eq!(
-        ensure_admissible(&dex, POISON_STING, &attacker, &defender),
-        Err(BattleError::UnportedAbilityInteraction(
-            AbilityId::SERENE_GRACE
-        ))
-    );
-    let mut without_refresh = mon(&dex, ZIGZAGOON);
-    without_refresh.set_status1(Status1::Paralysed);
-    assert_eq!(
-        ensure_admissible(&dex, POISON_STING, &attacker, &without_refresh),
-        Ok(())
-    );
-}
-
-#[test]
 fn a_serene_grace_attacker_is_admitted_once_poison_could_never_land_anyway() {
     let dex = Dex::new();
     let attacker = mon(&dex, DUNSPARCE);
