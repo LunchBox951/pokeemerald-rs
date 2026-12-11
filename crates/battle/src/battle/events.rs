@@ -48,7 +48,10 @@ pub enum BattleEvent {
     /// (`CANCELER_ASLEEP`, `src/battle_util.c:2015`-`:2057`).
     ///
     /// This precedes the Truant, confusion and paralysis cancellers, which do
-    /// not run for the action.
+    /// not run for the action. A Snore whose user is still asleep is exempt
+    /// (`:2038`): it reports the same message from its script
+    /// (`BattleScript_SnoreIsAsleep`) after those cancellers and the obedience
+    /// gate, immediately before its [`BattleEvent::UsedMove`], and then runs.
     FastAsleep {
         /// Whether the player's battler is asleep.
         by_player: bool,
@@ -163,6 +166,11 @@ pub enum BattleEvent {
     /// [`BattleEvent::UsedMove`] that follows names that move, whose PP is
     /// spent in place of the chosen move's.
     IgnoredOrders,
+    /// A traded Pokémon above its obedience limit, asleep, ignored an order to
+    /// use Snore or Sleep Talk (`src/battle_util.c:3967`-`:3971`;
+    /// `BattleScript_IgnoresWhileAsleep`). The action ends there: no PP is
+    /// spent and no other move runs.
+    IgnoredOrdersWhileAsleep,
     /// A traded Pokémon above its obedience limit ignored the order and fell
     /// asleep for the ordinary two-to-five turn duration
     /// (`src/battle_util.c:4004`-`:4016`; `BattleScript_IgnoresAndFallsAsleep`).
@@ -406,6 +414,22 @@ pub enum BattleEvent {
         /// The move that copied the stages.
         move_id: MoveId,
     },
+    /// Spite took PP from the slot of the target's last chosen move
+    /// (`STRINGID_PKMNREDUCEDPP`, `BattleScript_EffectSpite`,
+    /// `data/battle_scripts_1.s:1349`-`:1359`; `Cmd_tryspiteppreduce`,
+    /// `src/battle_script_commands.c:8318`-`:8368`). A miss reports
+    /// [`BattleEvent::Missed`], and a target with no usable history or PP
+    /// [`BattleEvent::ButItFailed`], instead.
+    PpReduced {
+        /// Whether the player used the move; the target is the other side.
+        by_player: bool,
+        /// The move that reduced the PP.
+        move_id: MoveId,
+        /// The target's move that lost PP.
+        reduced_move: MoveId,
+        /// The PP actually removed, after the cap by what the slot held.
+        amount: u8,
+    },
     /// The target's Insomnia or Vital Spirit made Yawn ineffective
     /// (`STRINGID_PKMNSXMADEITINEFFECTIVE`,
     /// `BattleScript_PrintBankAbilityMadeIneffective`,
@@ -578,6 +602,19 @@ pub enum BattleEvent {
         /// Whether the player used the move.
         by_player: bool,
         /// The move the ability blocked.
+        move_id: MoveId,
+    },
+    /// A certain flinch (Fake Out) was refused by the surviving target's
+    /// [`AbilityId::INNER_FOCUS`] (`BattleScript_FlinchPrevention`,
+    /// `data/battle_scripts_1.s:4146`-`:4150`; `STRINGID_PKMNSXPREVENTSFLINCHING`).
+    ///
+    /// A chance-based flinch never reports it: without `primary` or `certain`
+    /// `SetMoveEffect` skips the effect silently
+    /// (`src/battle_script_commands.c:2547`-`:2559`).
+    InnerFocusProtected {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move whose flinch the ability refused.
         move_id: MoveId,
     },
     /// A [`BattleEvent::Paralyzed`] target's Synchronize reflected the status

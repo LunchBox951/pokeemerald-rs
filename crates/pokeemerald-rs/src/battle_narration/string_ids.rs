@@ -87,6 +87,9 @@ pub(super) const PKMNCHARGINGPOWER: u16 = 165;
 /// `STRINGID_PKMNCOPIEDSTATCHANGES`: the user copied the target's stat
 /// changes (`include/constants/battle_string_ids.h:156`).
 pub(super) const PKMNCOPIEDSTATCHANGES: u16 = 156;
+/// `STRINGID_PKMNREDUCEDPP`: the target's move lost PP
+/// (`include/constants/battle_string_ids.h:141`).
+pub(super) const PKMNREDUCEDPP: u16 = 141;
 /// `STRINGID_PKMNSTATUSNORMAL`: the user's status returned to normal.
 pub(super) const PKMNSTATUSNORMAL: u16 = 167;
 pub(super) const POOF123: u16 = 219;
@@ -98,6 +101,7 @@ pub(super) const BUTNOTHINGHAPPENED: u16 = 228;
 pub(super) const BUTITFAILED: u16 = 229;
 pub(super) const ITHURTCONFUSION: u16 = 230;
 pub(super) const BUTNOPPLEFT: u16 = 256;
+pub(super) const PKMNIGNORESASLEEP: u16 = 275;
 pub(super) const PKMNIGNOREDORDERS: u16 = 276;
 pub(super) const PKMNBEGANTONAP: u16 = 277;
 pub(super) const PKMNLOAFING: u16 = 278;
@@ -118,6 +122,7 @@ pub(super) const ABOOSTED: u16 = 330;
 pub(super) const PKMNMAKESGROUNDMISS: u16 = 332;
 pub(super) const PKMNFLEDUSING: u16 = 339;
 pub(super) const PKMNSXMADEITINEFFECTIVE: u16 = 346;
+pub(super) const PKMNSXPREVENTSFLINCHING: u16 = 347;
 pub(super) const PKMNSXPREVENTSYSZ: u16 = 355;
 pub(super) const PKMNSXHADNOEFFECTONY: u16 = 362;
 /// `STRINGID_TRAINER1LOSETEXT`, the first table slot.

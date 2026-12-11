@@ -1824,7 +1824,10 @@ fn the_flinch_wrappers_are_admitted_though_not_ordinary() {
 }
 
 #[test]
-fn fake_out_and_twister_stay_rejected_despite_sharing_the_flinch_byte() {
+fn the_ordinary_resolver_rejects_fake_out_and_twister_despite_sharing_the_flinch_byte() {
+    // Fake Out executes through its own stateful pipeline, which gates it on
+    // the attacker's first turn; the raw ordinary resolver cannot, so it
+    // still refuses it. Twister stays refused everywhere.
     let dex = Dex::new();
     for move_id in [MoveId::FAKE_OUT, MoveId::TWISTER] {
         assert!(dex.move_data(move_id).unwrap().power > 0, "{move_id:?}");

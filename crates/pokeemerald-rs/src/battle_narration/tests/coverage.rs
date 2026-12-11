@@ -26,6 +26,7 @@ fn disobedience_events() -> Vec<BattleEvent> {
             message: LoafMessage::TurnedAway,
         },
         BattleEvent::IgnoredOrders,
+        BattleEvent::IgnoredOrdersWhileAsleep,
         BattleEvent::DisobedientNap,
         BattleEvent::DisobedientSelfHit {
             by_player: BY_PLAYER,
@@ -161,6 +162,12 @@ fn ability_and_status_events() -> Vec<BattleEvent> {
         BattleEvent::MadeDrowsy { by_player, move_id },
         BattleEvent::StatusNormal { by_player, move_id },
         BattleEvent::CopiedStatChanges { by_player, move_id },
+        BattleEvent::PpReduced {
+            by_player,
+            move_id,
+            reduced_move: MoveId::SPLASH,
+            amount: 3,
+        },
         BattleEvent::YawnAbilityProtected {
             by_player,
             move_id,
@@ -172,6 +179,7 @@ fn ability_and_status_events() -> Vec<BattleEvent> {
         BattleEvent::AlreadyParalyzed { by_player, move_id },
         BattleEvent::AlreadyPoisoned { by_player, move_id },
         BattleEvent::ImmunityProtected { by_player, move_id },
+        BattleEvent::InnerFocusProtected { by_player, move_id },
         BattleEvent::LimberProtected { by_player, move_id },
         BattleEvent::SynchronizeLimberProtected { by_player, move_id },
         BattleEvent::ParalyzedBySynchronize { by_player, move_id },
@@ -290,7 +298,7 @@ fn party_events() -> Vec<BattleEvent> {
 }
 
 /// How many variants `BattleEvent` has.
-const VARIANTS: usize = 105;
+const VARIANTS: usize = 108;
 
 /// A variant's position in `BattleEvent`. The match has no wildcard, so a new
 /// variant stops this file compiling until it is listed here and in the
@@ -403,6 +411,9 @@ const fn variant(event: &BattleEvent) -> usize {
         BattleEvent::CopiedStatChanges { .. } => 102,
         BattleEvent::AlreadyPoisoned { .. } => 103,
         BattleEvent::ImmunityProtected { .. } => 104,
+        BattleEvent::InnerFocusProtected { .. } => 105,
+        BattleEvent::IgnoredOrdersWhileAsleep => 106,
+        BattleEvent::PpReduced { .. } => 107,
     }
 }
 
