@@ -287,14 +287,23 @@ fn a_symlink_put_at_a_level_made_at_its_final_name_is_not_followed() {
 }
 
 /// The entries of this process's open descriptors whose target lies under
-/// `dir` and names a private `.import-` directory.
+/// `dir` and names a private `.import-` directory. `/proc/self/fd` reports
+/// resolved paths, so `dir` must be resolved too: a `TMPDIR` reached through
+/// a symlink would otherwise hide a descriptor the import kept.
 #[cfg(target_os = "linux")]
 fn private_descriptors_under(dir: &std::path::Path) -> Vec<String> {
     fs::read_dir("/proc/self/fd")
         .unwrap()
         .filter_map(|entry| fs::read_link(entry.ok()?.path()).ok())
+        .filter(|target| {
+            target.strip_prefix(dir).is_ok_and(|inside| {
+                inside
+                    .to_string_lossy()
+                    .split('/')
+                    .any(|component| component.starts_with(".import-"))
+            })
+        })
         .map(|target| target.to_string_lossy().into_owned())
-        .filter(|target| target.starts_with(&*dir.to_string_lossy()) && target.contains(".import-"))
         .collect()
 }
 
@@ -308,6 +317,7 @@ fn the_private_directory_is_released_before_a_level_is_made_at_its_final_name() 
     let dir = TempDir::new("fallback-held-released");
     let _refusing = super::acquire::tests_seam::refuse_noreplace(rustix::io::Errno::INVAL);
     let target = dir.join("a");
+    let resolved = fs::canonicalize(&dir.path).expect("the fixture directory resolves");
     let owner = rustix::process::geteuid().as_raw();
     let mut held_at_sync = Vec::new();
     super::create_directories_pinned_after_mkdir(
@@ -317,7 +327,7 @@ fn the_private_directory_is_released_before_a_level_is_made_at_its_final_name() 
         &mut || None,
         &mut || None,
         &mut |parent| {
-            held_at_sync.extend(private_descriptors_under(&dir.path));
+            held_at_sync.extend(private_descriptors_under(&resolved));
             dest::reopen_for_sync(parent)
         },
         owner,

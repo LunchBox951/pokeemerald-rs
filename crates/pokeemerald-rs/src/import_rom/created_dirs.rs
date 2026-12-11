@@ -1,8 +1,11 @@
 //! The directory levels an import creates on the way to its destination,
 //! from creation through durability or rollback.
 //!
-//! Only a level whose `mkdir` succeeded is recorded, and only a recorded
-//! level is ever synced or taken back. On Unix a level is taken back only
+//! Only a level whose `mkdir` succeeded is recorded. On Unix every level
+//! `mkdir` made has its parent synced once, best effort, right after it is
+//! made, whether it is then recorded or, made at its final name, walked
+//! through unrecorded; only a recorded level is eligible for the later sync
+//! passes and for being taken back. On Unix a level is taken back only
 //! through its pinned parent, and only while the name there still resolves
 //! to the identity captured at creation; any level the check cannot vouch
 //! for, including one past [`pin_budget`] or whose pin was shed to free a
