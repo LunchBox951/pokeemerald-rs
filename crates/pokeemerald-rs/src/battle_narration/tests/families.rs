@@ -339,6 +339,37 @@ fn a_users_own_stat_fall_names_the_user_not_the_target() {
     );
 }
 
+/// SUPERPOWER drops Attack then Defense (`BattleScript_AtkDefDown`).
+#[test]
+fn two_consecutive_user_stat_falls_narrate_two_lines_naming_the_user() {
+    let fell = |by_player, stat| BattleEvent::UserStatFell {
+        by_player,
+        move_id: MoveId::SUPERPOWER,
+        stat,
+        new_stage: StatStage::new(-1).unwrap(),
+        magnitude: 1,
+    };
+
+    for (by_player, user) in [(true, "TORCHIC"), (false, "Wild RATTATA")] {
+        let mut narrator = narrator(BattleKind::Wild);
+
+        assert_eq!(
+            lines(&narrate(
+                &mut narrator,
+                &[
+                    fell(by_player, ChangedStat::Attack),
+                    fell(by_player, ChangedStat::Defense),
+                ]
+            )),
+            [
+                format!("{user}'s ATTACK\nfell!"),
+                format!("{user}'s DEFENSE\nfell!"),
+            ],
+            "player={by_player}"
+        );
+    }
+}
+
 #[test]
 fn tickles_failure_names_the_target_while_every_other_failure_stays_generic() {
     let failed = |by_player, move_id| BattleEvent::ButItFailed { by_player, move_id };
