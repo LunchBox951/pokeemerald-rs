@@ -418,3 +418,21 @@ fn battle_message_table_is_extracted_from_the_real_checkout() {
     assert_eq!(&used[used.len() - 3..], [0xFD, 0x01, 0xFF]);
     let _ = std::fs::remove_file(path);
 }
+
+#[test]
+fn conditional_directives_around_definitions_are_refused() {
+    let def = "static const u8 sText_Slot20[] = _(\"";
+    for wrap in [
+        |body: &str| format!("#if 0\n{body}#endif\n"),
+        |body: &str| format!("#ifdef X\n{body}#else\n{body}#endif\n"),
+        |body: &str| format!("%:if 0\n{body}%:endif\n"),
+    ] {
+        let mut f = fixture();
+        let start = f.message.find(def).expect("slot 20 is defined");
+        let end = start + f.message[start..].find('\n').unwrap() + 1;
+        let line = f.message[start..end].to_owned();
+        f.message.replace_range(start..end, &wrap(&line));
+        let message = detail(run(&f));
+        assert!(message.contains("conditional directive"), "{message}");
+    }
+}

@@ -1853,10 +1853,47 @@ impl Battle {
         rng: &mut impl BattleRng,
         events: &mut Vec<BattleEvent>,
     ) -> Result<(), BattleError> {
+        let move_id = self.queued_move_after_lock_end(player_is_attacker, move_id, slot)?;
         let result = self.run_action(player_is_attacker, move_id, slot, rng, events);
         self.battler_states[BattlerSide::from_is_player(player_is_attacker).index()]
             .clear_last_landed_move();
         result
+    }
+
+    /// The move a queued action runs. `HandleAction_UseMove` reads the lock
+    /// when the action starts, not when it was queued
+    /// (`pokeemerald/src/battle_util.c:97`-`:138`): once a lock ended earlier
+    /// in the turn (Spite emptying the locked move), the action takes the
+    /// move in the slot last selected. A disobedient draw never rewrote that
+    /// slot (`:3989`-`:3993`), so it can hold a move other than the lock's.
+    /// That move was screened on the turn it was selected; it is screened
+    /// again against the current participants, as the disobedient
+    /// alternate is.
+    fn queued_move_after_lock_end(
+        &self,
+        player_is_attacker: bool,
+        move_id: MoveId,
+        slot: Option<usize>,
+    ) -> Result<MoveId, BattleError> {
+        let side = BattlerSide::from_is_player(player_is_attacker);
+        let Some(slot) = slot else {
+            return Ok(move_id);
+        };
+        if self.battler_state(side).locked_move().is_some() {
+            return Ok(move_id);
+        }
+        let (attacker, defender) = if player_is_attacker {
+            (&self.player, &self.enemy)
+        } else {
+            (&self.enemy, &self.player)
+        };
+        let selected = attacker.moves()[slot].move_id;
+        if selected == move_id {
+            return Ok(move_id);
+        }
+        ensure_executable(&self.dex, selected)?;
+        secondary::ensure_admissible(&self.dex, selected, attacker, defender)?;
+        Ok(selected)
     }
 
     /// Runs one battler's turn-order slot: the sleep decrement, the frozen
@@ -1928,7 +1965,7 @@ impl Battle {
                 // the self-hit lands (`data/battle_scripts_1.s:3802`).
                 self.cancel_multi_turn_moves(player_is_attacker);
                 self.apply_self_hit(player_is_attacker, false, move_id, rng, events)?;
-                self.record_confusion_self_hit(player_is_attacker);
+                self.record_self_hit(player_is_attacker, move_id, false);
                 return Ok(());
             }
         }
@@ -1997,7 +2034,7 @@ impl Battle {
                 by_player: player_is_attacker,
                 move_id,
             });
-            self.record_cancelled_move(player_is_attacker, move_id)?;
+            self.record_blocked_move(player_is_attacker, move_id, obeys)?;
             return Ok(());
         }
         match self.spend_pp_or_abort(player_is_attacker, move_id, slot, obeys, rng, events)? {
@@ -2243,7 +2280,7 @@ impl Battle {
                         by_player: player_is_attacker,
                         move_id,
                     });
-                    self.record_cancelled_move(player_is_attacker, move_id)?;
+                    self.record_blocked_move(player_is_attacker, move_id, obeys)?;
                     return Ok(Admission::Ended);
                 }
             }
@@ -2253,6 +2290,12 @@ impl Battle {
                     other => return Ok(other),
                 }
             }
+        }
+        if self.snore_reports_sleep(player_is_attacker, move_id) {
+            events.push(BattleEvent::FastAsleep {
+                by_player: player_is_attacker,
+                move_id,
+            });
         }
         Self::announce_move(player_is_attacker, move_id, events);
         if let Some(slot) = slot.filter(|_| !locked) {
@@ -2286,7 +2329,9 @@ impl Battle {
     /// (`data/battle_scripts_1.s:4232`-`:4250`, `battle_script_commands.c:4405`-
     /// `:4417`), so the attacker becomes its target's last hitter even though
     /// no move ran. The nap's sleep guards already held at the gate, so
-    /// `SetMoveEffect` cannot fail there (`:2287`-`:2298`).
+    /// `SetMoveEffect` cannot fail there (`:2287`-`:2298`). A sleeping
+    /// Snore ignored after the first draw ends the same way
+    /// (`BattleScript_IgnoresWhileAsleep`, `data/battle_scripts_1.s:4221`).
     fn run_obedience_gate(
         &mut self,
         player_is_attacker: bool,
@@ -2298,8 +2343,13 @@ impl Battle {
         let Some(obedience) = self.player_obedience.filter(|_| player_is_attacker) else {
             return Ok(Admission::Proceed);
         };
-        match crate::obedience::check(&obedience, &self.player, slot, rng) {
+        match crate::obedience::check(&obedience, &self.player, move_id, slot, rng) {
             crate::obedience::Obedience::Obeys => Ok(Admission::Proceed),
+            crate::obedience::Obedience::IgnoresWhileAsleep => {
+                events.push(BattleEvent::IgnoredOrdersWhileAsleep);
+                self.record_cancelled_move(true, move_id)?;
+                Ok(Admission::Ended)
+            }
             crate::obedience::Obedience::Loafs(message) => {
                 events.push(BattleEvent::Disobeyed { message });
                 self.record_cancelled_move(true, move_id)?;
@@ -2325,7 +2375,7 @@ impl Battle {
             }
             crate::obedience::Obedience::HurtsItself => {
                 self.apply_self_hit(true, true, move_id, rng, events)?;
-                self.record_confusion_self_hit(true);
+                self.record_self_hit(true, move_id, true);
                 Ok(Admission::Ended)
             }
         }

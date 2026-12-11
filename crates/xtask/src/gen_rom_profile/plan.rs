@@ -499,6 +499,15 @@ pub struct SightTrainerIntroSpeechPlan {
     pub speeches: Vec<SightTrainerIntroSpeechRootPlan>,
 }
 
+/// Mom's fresh-save message root, owned.
+#[derive(Debug, Clone)]
+pub struct MomFreshSaveMessagePlan {
+    /// The GBA bus address of the message's token stream.
+    pub addr: u32,
+    /// The GBA bus address of Mom's script, whose `msgbox` names the message.
+    pub script: u32,
+}
+
 /// The trainer class-name table's root, owned.
 #[derive(Debug, Clone)]
 pub struct TrainerClassNamePlan {
@@ -768,6 +777,8 @@ pub struct ProfilePlan {
     pub trainer_defeat_speeches: TrainerDefeatSpeechPlan,
     /// The sight-trainer intro-speech table.
     pub sight_trainer_intro_speeches: SightTrainerIntroSpeechPlan,
+    /// Mom's fresh-save message.
+    pub mom_fresh_save_message: MomFreshSaveMessagePlan,
     /// The trainer class display-name table.
     pub trainer_class_names: TrainerClassNamePlan,
     /// The battle-animation program catalog.
