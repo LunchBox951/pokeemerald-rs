@@ -357,22 +357,30 @@ pub(super) fn restore_owner_access(file: &File) -> io::Result<()> {
 /// its name, so a swap since the level was verified cannot redirect it; and
 /// only when an owner bit is missing.
 ///
-/// The level must already be held, so this reaches only a level the
-/// platform's [`open_created_directory_at`] can pin: on Apple platforms
-/// that needs the owner's search bit, and on other Unix systems the read bit
-/// too. A mask that takes the bit the pin needs fails the pin, and the level
-/// is left as it was made.
+/// The level must already be held. This is the descriptor half of the
+/// restore: on Linux and Android a level without owner search is reached
+/// only through its `/proc/self/fd` link, so without procfs it fails here
+/// with `EACCES`. `created_dirs` answers that, and a pin the mode refused,
+/// through `owner_access`; which umasks each target covers is the contract
+/// in the `created_dirs` module docs.
+///
+/// `set_mode` is the setter, [`set_held_directory_mode`] in production; a
+/// test passes another to make the restore fail as it does where its route
+/// is unavailable.
 ///
 /// # Errors
 ///
 /// Whatever `fstat(2)` or the setter reports.
 #[cfg(unix)]
-pub(super) fn restore_directory_owner_access(level: &std::os::fd::OwnedFd) -> io::Result<()> {
+pub(super) fn restore_directory_owner_access(
+    level: &std::os::fd::OwnedFd,
+    set_mode: &dyn Fn(&std::os::fd::OwnedFd, rustix::fs::Mode) -> io::Result<()>,
+) -> io::Result<()> {
     let mode = rustix::fs::Mode::from_raw_mode(rustix::fs::fstat(level)?.st_mode);
     if mode.contains(rustix::fs::Mode::RWXU) {
         return Ok(());
     }
-    set_held_directory_mode(level, mode | rustix::fs::Mode::RWXU)
+    set_mode(level, mode | rustix::fs::Mode::RWXU)
 }
 
 /// [`restore_directory_owner_access`]'s setter on Linux and Android, where
@@ -381,21 +389,77 @@ pub(super) fn restore_directory_owner_access(level: &std::os::fd::OwnedFd) -> io
 /// bit the umasks above leave. With that bit gone too, the descriptor's
 /// `/proc/self/fd` link names the same inode. Rollback also grants a held
 /// level's owner the bits to list it through this.
+///
+/// Without procfs a level without owner search answers `EACCES`: rustix 1.1
+/// does not expose `fchmodat2(AT_EMPTY_PATH)`, which would reach the inode
+/// directly. What the caller does then is in the `created_dirs` module docs.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub(super) fn set_held_directory_mode(
     level: &std::os::fd::OwnedFd,
     mode: rustix::fs::Mode,
 ) -> io::Result<()> {
+    set_held_directory_mode_through(level, mode, procfs_route_open())
+}
+
+/// [`set_held_directory_mode`] with the `/proc/self/fd` fallback taken or
+/// not: `procfs` false answers `EACCES` where that route would have run, as
+/// where procfs is not mounted.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn set_held_directory_mode_through(
+    level: &std::os::fd::OwnedFd,
+    mode: rustix::fs::Mode,
+    procfs: bool,
+) -> io::Result<()> {
     use std::os::fd::AsRawFd as _;
 
     match rustix::fs::chmodat(level, ".", mode, rustix::fs::AtFlags::empty()) {
-        Err(rustix::io::Errno::ACCESS) => rustix::fs::chmod(
-            format!("/proc/self/fd/{}", level.as_raw_fd()).as_str(),
-            mode,
-        )
-        .map_err(|_| rustix::io::Errno::ACCESS.into()),
+        Err(rustix::io::Errno::ACCESS) => {
+            if !procfs {
+                return Err(rustix::io::Errno::ACCESS.into());
+            }
+            rustix::fs::chmod(
+                format!("/proc/self/fd/{}", level.as_raw_fd()).as_str(),
+                mode,
+            )
+            .map_err(|_| rustix::io::Errno::ACCESS.into())
+        }
         result => Ok(result?),
     }
+}
+
+/// Whether [`set_held_directory_mode`] may take the `/proc/self/fd` route.
+#[cfg(all(not(test), any(target_os = "linux", target_os = "android")))]
+#[expect(
+    clippy::missing_const_for_fn,
+    reason = "the test twin reads the process environment"
+)]
+fn procfs_route_open() -> bool {
+    true
+}
+
+/// Set in a test child process to withhold the `/proc/self/fd` route from
+/// everything it runs, so a whole import can be driven as it behaves without
+/// procfs. The parent sets it on the child's command; nothing in this
+/// process ever writes it.
+#[cfg(all(test, any(target_os = "linux", target_os = "android")))]
+pub(super) const PROCFS_WITHHELD_ENV: &str = "POKEEMERALD_IMPORT_PROCFS_WITHHELD";
+
+/// Whether [`set_held_directory_mode`] may take the `/proc/self/fd` route:
+/// not in a child [`PROCFS_WITHHELD_ENV`] was set for.
+#[cfg(all(test, any(target_os = "linux", target_os = "android")))]
+fn procfs_route_open() -> bool {
+    std::env::var_os(PROCFS_WITHHELD_ENV).is_none()
+}
+
+/// [`set_held_directory_mode`] as it answers where procfs is not mounted,
+/// for a test to pass as the setter where only its own call may lose the
+/// route.
+#[cfg(all(test, any(target_os = "linux", target_os = "android")))]
+pub(super) fn set_held_directory_mode_without_procfs(
+    level: &std::os::fd::OwnedFd,
+    mode: rustix::fs::Mode,
+) -> io::Result<()> {
+    set_held_directory_mode_through(level, mode, false)
 }
 
 /// [`set_held_directory_mode`] on FreeBSD, where `fchmodat(2)` takes the
@@ -424,6 +488,42 @@ pub(super) fn set_held_directory_mode(
     mode: rustix::fs::Mode,
 ) -> io::Result<()> {
     Ok(rustix::fs::fchmod(level, mode)?)
+}
+
+/// Opens the level `name` in `parent` for reading, refusing a final
+/// symlink: a real descriptor [`restore_real_directory_owner_access`] can
+/// `fchmod`. Needs the owner's read bit, so it fails on the modes the
+/// held-descriptor routes cannot reach either; `owner_access` then refuses
+/// the level rather than `chmod` it by name.
+#[cfg(unix)]
+pub(super) fn open_readable_created_at(
+    parent: &std::os::fd::OwnedFd,
+    name: &OsStr,
+) -> io::Result<std::os::fd::OwnedFd> {
+    Ok(rustix::fs::openat(
+        parent,
+        name,
+        rustix::fs::OFlags::RDONLY
+            | rustix::fs::OFlags::DIRECTORY
+            | rustix::fs::OFlags::CLOEXEC
+            | rustix::fs::OFlags::NOFOLLOW,
+        rustix::fs::Mode::empty(),
+    )?)
+}
+
+/// [`restore_directory_owner_access`] for a descriptor that is a real open
+/// of the directory, where `fchmod(2)` is accepted on every target.
+///
+/// # Errors
+///
+/// Whatever `fstat(2)` or `fchmod(2)` reports.
+#[cfg(unix)]
+pub(super) fn restore_real_directory_owner_access(level: &std::os::fd::OwnedFd) -> io::Result<()> {
+    let mode = rustix::fs::Mode::from_raw_mode(rustix::fs::fstat(level)?.st_mode);
+    if !mode.contains(rustix::fs::Mode::RWXU) {
+        rustix::fs::fchmod(level, mode | rustix::fs::Mode::RWXU)?;
+    }
+    Ok(())
 }
 
 /// Off Unix a file has no owner mode bits to restore.

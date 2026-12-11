@@ -42,9 +42,13 @@ impl OverworldPhase {
         self.pending_turn = None;
     }
 
-    /// Composes the finished frame: with no palette stage, unless an
-    /// escalator ride is playing, whose fade and sprite offset it takes.
+    /// Composes the finished frame: the stage of the bag trip that owns it,
+    /// else an escalator ride's fade and sprite offset while one is playing,
+    /// else no palette stage.
     pub(in crate::flow) fn compose_frame(&self) -> Box<Frame> {
+        if let Some(frame) = self.compose_bag_trip_frame() {
+            return frame;
+        }
         match &self.escalator {
             Some(ride) => self.compose_frame_displaced(ride.palette_stage(), ride.player_offset()),
             None => self.compose_frame_staged(PaletteStage::default()),

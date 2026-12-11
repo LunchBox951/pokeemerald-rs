@@ -2,11 +2,12 @@
 
 use platform::AudioOutput;
 
-use super::super::player::{
+use super::super::output::{
     callback_cadence_frames, device_tail_millis, game_frames_in, max_drain_wait_frames,
-    measured_drain_target, MusicPlayer, DEVICE_TAIL_FLOOR_FRAMES, DEVICE_TAIL_FLOOR_MILLIS,
+    measured_drain_target, DEVICE_TAIL_FLOOR_FRAMES, DEVICE_TAIL_FLOOR_MILLIS,
     DEVICE_TAIL_MARGIN_MILLIS, DEVICE_TAIL_MAX_MILLIS, RING_CAPACITY_FRAMES,
 };
+use super::super::player::MusicPlayer;
 use super::player_shared::short_song_without_its_own_reverb;
 
 /// A device that advertises no concrete buffer range says nothing about
@@ -145,7 +146,7 @@ fn a_ring_that_refills_restarts_the_device_tail() {
     let mut player = MusicPlayer::start(short_song_without_its_own_reverb(), output)
         .expect("null backend never errors");
     let mut sink = vec![0.0_f32; full_ring];
-    let tail = player.max_device_tail_frames;
+    let tail = player.pump.max_device_tail_frames;
     assert!(
         tail > 2,
         "the null backend's floor must leave room for a partial count"
@@ -204,8 +205,8 @@ fn drained_waits_on_the_measured_playback_position_not_the_poll_count() {
 
     // Enabled only after draining, so the latched target below is the
     // real submitted-frame count `drain_null_for_test` just advanced.
-    player.output.enable_playback_progress_for_test();
-    let tail = player.max_device_tail_frames;
+    player.pump.output.enable_playback_progress_for_test();
+    let tail = player.pump.max_device_tail_frames;
     assert!(
         tail > 2,
         "the null backend's floor must leave room for a partial count"
@@ -230,6 +231,7 @@ fn drained_waits_on_the_measured_playback_position_not_the_poll_count() {
     // -- and `drained` must report true immediately, proving the
     // measured signal decided it.
     player
+        .pump
         .output
         .advance_sounded_frames_for_test(RING_FRAMES as u64);
     assert!(
@@ -305,12 +307,16 @@ fn drained_waits_past_the_resamplers_deferred_lookahead_tail() {
         "the fake sounded-frame clock starts at zero, well short of any target"
     );
     let raw_target = player
+        .pump
         .output
         .playback_progress()
         .expect("the test hook was enabled")
         .submitted_frames;
 
-    player.output.advance_sounded_frames_for_test(raw_target);
+    player
+        .pump
+        .output
+        .advance_sounded_frames_for_test(raw_target);
     assert!(
         !player.drained(),
         "reaching the raw submitted-frame count must not read as drained: the resampler's \
@@ -319,6 +325,7 @@ fn drained_waits_past_the_resamplers_deferred_lookahead_tail() {
     );
 
     player
+        .pump
         .output
         .advance_sounded_frames_for_test(raw_target + margin);
     assert!(
@@ -341,7 +348,7 @@ fn a_recovered_stream_error_still_drains_the_queued_fade() {
     let queued = full_ring - player.ring_free_for_test();
     assert!(queued > 0, "the prefill must leave samples to drain");
 
-    player.output.record_stream_error_for_test();
+    player.pump.output.record_stream_error_for_test();
 
     assert!(
         !player.drained(),
@@ -369,7 +376,7 @@ fn a_ring_that_refills_after_a_full_drain_gets_a_fresh_drain_wait() {
         "sanity: the ring starts empty"
     );
 
-    let bound = player.max_drain_wait_frames;
+    let bound = player.pump.max_drain_wait_frames;
     assert_eq!(
         retained.push(&[0.25; 64]),
         64,

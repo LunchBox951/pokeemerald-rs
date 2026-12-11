@@ -171,7 +171,9 @@ fn a_landing_that_triggers_a_door_warp_still_increments_first() {
         None,
     );
     phase.rng = Rng::new(IMMUNITY_SEED);
-    phase.wild_table_screen = Some((CAVE, true));
+    phase.wild_table_screen = Some(crate::flow::wild_encounter::WildTableScreen::with_verdict(
+        CAVE, true,
+    ));
 
     for _ in 0..WALK_FRAMES_PER_TILE {
         phase.step(held(Buttons::RIGHT));
