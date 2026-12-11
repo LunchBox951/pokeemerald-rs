@@ -633,6 +633,36 @@ fn spite_names_the_target_the_reduced_move_and_the_pp_removed() {
     }
 }
 
+/// `BattleScript_EffectMagnitude` prints `STRINGID_MAGNITUDESTRENGTH` once
+/// (`data/battle_scripts_1.s:1683`-`:1692`); the level reaches the template
+/// through buffer one, whichever side used the move.
+#[test]
+fn magnitude_prints_one_line_carrying_its_level_for_either_side() {
+    let fixture = Fixture::new(&[(154, "Magnitude {B_BUFF1}!")], SPECIALS);
+    let selected = |by_player, level| BattleEvent::MagnitudeSelected {
+        by_player,
+        move_id: MoveId::MAGNITUDE,
+        level,
+    };
+
+    for (by_player, level, expected) in [
+        (true, 4, "Magnitude 4!"),
+        (false, 10, "Magnitude 10!"),
+        (true, 7, "Magnitude 7!"),
+    ] {
+        let mut narrator = narrator(BattleKind::Wild);
+        let requests = narrate(&mut narrator, &[selected(by_player, level)]);
+
+        assert_eq!(requests.len(), 1, "player={by_player} level={level}");
+        assert_eq!(requests[0].template, TemplateId::Table(154));
+        assert_eq!(
+            render(&expand(&fixture.table(), &AssetNames, &requests[0]).unwrap()),
+            expected,
+            "player={by_player} level={level}"
+        );
+    }
+}
+
 /// `BattleScript_EffectPainSplit` prints `STRINGID_SHAREDPAIN` once, after the
 /// target's HP update (`data/battle_scripts_1.s:1252`-`:1253`): the user's
 /// record is silent, whichever side used the move, and a record that changed

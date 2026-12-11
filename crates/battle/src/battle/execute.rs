@@ -46,6 +46,7 @@ mod cute_charm;
 mod effect_spore;
 mod fake_out;
 mod flail;
+mod magnitude;
 mod pain_split;
 mod pipelines;
 mod poison_move;
@@ -115,6 +116,7 @@ pub(super) enum MovePipeline {
     LeechSeed,
     Rollout,
     Flail,
+    Magnitude,
     FakeOut,
     Attract,
     Yawn,
@@ -183,6 +185,8 @@ impl MovePipeline {
             (Self::Rollout, crate::rollout::ensure_resolvable)
         } else if is_flail_effect(effect) {
             (Self::Flail, crate::flail::ensure_resolvable)
+        } else if magnitude::is_magnitude_effect(effect) {
+            (Self::Magnitude, magnitude::ensure_resolvable)
         } else if crate::secondary::is_fake_out_effect(effect) {
             (Self::FakeOut, fake_out::ensure_resolvable)
         } else if is_attract_effect(effect) {
@@ -607,6 +611,9 @@ impl Battle {
             }
             MovePipeline::Flail => {
                 self.execute_flail_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::Magnitude => {
+                self.execute_magnitude_move(attacker_is_player, move_id, rng, events)
             }
             MovePipeline::FakeOut => {
                 self.execute_fake_out_move(attacker_is_player, move_id, rng, events)
@@ -1651,6 +1658,7 @@ mod pipeline_agreement_tests {
         (&[84], MovePipeline::LeechSeed),
         (&[117], MovePipeline::Rollout),
         (&[99], MovePipeline::Flail),
+        (&[126], MovePipeline::Magnitude),
         (&[158], MovePipeline::FakeOut),
         (&[120], MovePipeline::Attract),
         (&[187], MovePipeline::Yawn),
@@ -1701,6 +1709,7 @@ mod pipeline_agreement_tests {
                     || crate::leech_seed::ensure_resolvable(dex, move_id).is_ok()
                     || crate::rollout::ensure_resolvable(dex, move_id).is_ok()
                     || crate::flail::ensure_resolvable(dex, move_id).is_ok()
+                    || move_id == MoveId::MAGNITUDE
                     || move_id == MoveId::FAKE_OUT
                     || crate::attract::ensure_resolvable(dex, move_id).is_ok()
                     || move_id == MoveId::TICKLE
