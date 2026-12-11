@@ -425,6 +425,20 @@ pub struct FieldMessageRoot {
     pub addr: GbaPtr,
 }
 
+/// One intro-speech message and the upstream symbol it is.
+///
+/// The ROM string is `EOS`-terminated, so no length is recorded: the reader
+/// finds its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IntroSpeechRoot {
+    /// The upstream symbol, which must be the matching entry of
+    /// `assets::INTRO_SPEECH_LABELS`. Recorded so a profile whose roots
+    /// drifted out of inventory order is refused rather than mislabelled.
+    pub symbol: &'static str,
+    /// Where the message's `EOS`-terminated token stream starts.
+    pub addr: GbaPtr,
+}
+
 /// One trainer defeat speech and the context it is.
 ///
 /// The ROM string is `EOS`-terminated, so no length is recorded: the reader
@@ -458,6 +472,20 @@ pub struct SightTrainerIntroSpeechRoot {
     /// Where the script's `trainerbattle` command sits. Amy and Liv share a
     /// trainer and a rematch can repeat a speech, so only this command ties
     /// the text to its script.
+    pub script: GbaPtr,
+}
+
+/// Mom's fresh-save message and the script that shows it.
+///
+/// The ROM string is `EOS`-terminated, so no length is recorded: the reader
+/// finds its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MomFreshSaveMessageRoot {
+    /// Where the message's `EOS`-terminated token stream starts.
+    pub addr: GbaPtr,
+    /// Where Mom's script (`PlayersHouse_1F_EventScript_Mom`) starts. The
+    /// moving-in script opens with a `msgbox` naming the same text, so only
+    /// this script's own `msgbox` ties the text to Mom.
     pub script: GbaPtr,
 }
 
@@ -777,10 +805,14 @@ pub struct Roots {
     pub battle_messages: BattleMessageRoots,
     /// The field-message token table.
     pub field_messages: &'static [FieldMessageRoot],
+    /// The intro-speech token table.
+    pub intro_speeches: &'static [IntroSpeechRoot],
     /// The trainer defeat-speech table.
     pub trainer_defeat_speeches: &'static [TrainerDefeatSpeechRoot],
     /// The sight-trainer intro-speech table.
     pub sight_trainer_intro_speeches: &'static [SightTrainerIntroSpeechRoot],
+    /// Mom's fresh-save message. `None` when the profile records none.
+    pub mom_fresh_save_message: Option<MomFreshSaveMessageRoot>,
     /// Where `gTrainerClassNames` starts: 66 fixed-width rows of 13 bytes, each
     /// a charmap name, `EOS`, and zero padding. `None` when the profile
     /// records no class-name table.
@@ -856,8 +888,10 @@ impl Roots {
         },
         battle_messages: BattleMessageRoots::NONE,
         field_messages: &[],
+        intro_speeches: &[],
         trainer_defeat_speeches: &[],
         sight_trainer_intro_speeches: &[],
+        mom_fresh_save_message: None,
         trainer_class_names: None,
         battle_anims: BattleAnimationRoots::NONE,
         bag: BagRoots::NONE,
