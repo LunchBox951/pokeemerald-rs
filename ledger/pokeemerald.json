@@ -392,6 +392,12 @@
           "spec": "S-6",
           "status": "stubbed"
         },
+        "BattleScript_EffectTripleKick": {
+          "reason": "data/battle_scripts_1.s:1384-1438. Rewritten as battle::execute::triple_kick for a single-target singles battle: one announcement and PP spend through the shared action path, a fixed three-attempt budget with no hit-count draw, accumulated base power of 10, 20 and 30 across passed accuracy checks, per-strike critical and variance draws including the variance draw of an immune target, contact abilities once per damaging strike, and one trailing effect-chance draw on every path that reaches the script end including a first miss. NOT modelled: the MOVE_SLEEP_TALK exemption from the sleep check, Endure and Focus Band interruption, and animation and message timing.",
+          "rust_target": "crates/battle/src/battle/execute/triple_kick.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
         "BattleScript_EffectYawn": {
           "reason": "data/battle_scripts_1.s:2451-2473, dispatched from EFFECT_YAWN (187). Modelled by crate::battle::execute::Battle::execute_yawn_move: the Vital Spirit and Insomnia jumps run first (YawnAbilityProtected, STRINGID_PKMNSXMADEITINEFFECTIVE), the accuracycheck takes its NO_ACC_CALC_CHECK_LOCK_ON branch so the move draws nothing, then jumpifcantmakeasleep and setyawn (see src/battle_script_commands.c#Cmd_jumpifcantmakeasleep and #Cmd_setyawn) either fail with ButItFailed or set yawn_turns and report MadeDrowsy (STRINGID_PKMNWASMADEDROWSY). The delayed sleep is BattleScript_YawnMakesAsleep (:3878-3885), reached from ENDTURN_YAWN (see src/battle_util.c#DoBattlerEndTurnEffects) and reported as FellAsleepFromYawn (STRINGID_PKMNFELLASLEEP). NOT modelled: the STATUS2_SUBSTITUTE and SIDE_STATUS_SAFEGUARD jumps (:2457-2458), the Lock-On, Protect and semi-invulnerable arms of the accuracy branch, and Uproar.",
           "rust_target": "crates/battle/src/battle/execute/yawn.rs",
@@ -443,6 +449,12 @@
         "BattleScript_SAtkDown2": {
           "reason": "data/battle_scripts_1.s:3698-3707. The stat-drop subscript SetMoveEffect pushes for MOVE_EFFECT_SP_ATK_TWO_DOWN (battle_script_commands.c:2897-2899): setstatchanger STAT_SPATK, 2, TRUE, then statbuffchange with MOVE_EFFECT_AFFECTS_USER | MOVE_EFFECT_CERTAIN | STAT_CHANGE_ALLOW_PTR, so ChangeStatBuffs makes the attacker gActiveBattler (:6943-6948) and its `certain` flag skips the decrease branch's Mist, Clear Body and White Smoke guards (:6962, :6987-7008), while the Keen Eye and Hyper Cutter guards read other stats and Shield Dust's needs flags == 0 (:7009-7038). A user with Clear Body or White Smoke therefore still drops. The two-stage drop clamps at MIN_STAT_STAGE: 0 becomes -2, -5 becomes -6 and -6 stays, where the script jumps to its end without a message on B_MSG_STAT_WONT_DECREASE (:3703). That value equals B_MSG_STAT_WONT_INCREASE and the call carries STAT_CHANGE_ALLOW_PTR, so ChangeStatBuffs also sets MOVE_RESULT_MISSED (:7091-7092): the move end then skips the target's defrost (:4257-4262), its contact abilities (battle_util.c:2753) and its landed-move record (:4419-4433). Battle::user_drop_is_floored reads the floor before the drop, and the defrost, contact-ability and landed-move steps honour it only once the move landed a hit: a miss, an immunity or an absorbing ability exits before this script and sets its own result. Battle::apply_secondary_user_stat_change applies it from the secondary::OVERHEAT_DROP change (Special Attack, two stages, lowering) and emits BattleEvent::UserStatFell for a drop that changes the stage, narrated through STRINGID_ATTACKERSSTATFELL (src/battle_message.c:1018, gStatDownStringIds) with the harshly prefix of a two-stage change; a user already at the floor reports nothing, as the script jumps past its message. NOT modelled: the playstatchangeanimation and the message wait, the Mist timer and the Protect gate in ChangeStatBuffs (no such state is tracked, and the certain flag skips Mist anyway).",
           "rust_target": "crates/battle/src/battle/execute.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
+        "BattleScript_TripleKickLoop": {
+          "reason": "data/battle_scripts_1.s:1391-1438. Rewritten as battle::execute::triple_kick::run_triple_kick_strikes: the live attacker-HP, target-HP and attacker-sleep guards before each attempt, the accuracy check, the +10 power step and passed-check count, the critical and variance draws before the no-effect exit, contact abilities per damaging strike, and the closing result and count messages (a later miss clears only the missed result, a typing immunity suppresses the count, an attacker with no HP skips both). NOT modelled: the MOVE_SLEEP_TALK branch at :1394, Endure and Focus Band (MOVE_RESULT_FOE_ENDURED at :1417), and animation and message timing.",
+          "rust_target": "crates/battle/src/battle/execute/triple_kick.rs",
           "spec": "S-6",
           "status": "stubbed"
         },
@@ -30238,6 +30250,12 @@
           "spec": "S-6",
           "status": "stubbed"
         },
+        "Cmd_addbyte": {
+          "reason": "battle_script_commands.c:3823-3828. Modelled for BattleScript_TripleKickLoop (data/battle_scripts_1.s:1399-1400) as the +10 power step and the passed-check count in battle::execute::triple_kick. Arbitrary byte-address operands and other scripts are not modelled.",
+          "rust_target": "crates/battle/src/battle/execute/triple_kick.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
         "Cmd_adjustnormaldamage": {
           "reason": "battle_script_commands.c:1658-1698 (Cmd_adjustnormaldamage; data/battle_moves.h:2681-2691). Modelled: the 85-100% variance roll (damage::apply_damage_roll through hit::damage_core, ApplyRandomDmgMultiplier) and EFFECT_FALSE_SWIPE's survival clamp (:1682-1686), applied by hit::survive_with_one_hp from hit::resolve_hit to a connected HitOutcome::Hit only: HP loss is capped at hp - 1, so a target at one HP loses none yet still reaches HitOutcome::Hit with every ordinary draw (accuracy, critical, variance, effect chance) spent and its contact abilities skipped because no HP was lost (battle::execute::Battle::execute_move's HP-before/after gate, as TARGET_TURN_DAMAGED). Ghost immunity stays HitOutcome::NoEffect. The clamp runs after the variance roll and spends no draw. NOT modelled: the Focus Band roll (:1664-1670, a Random() % 100 drawn only for a holder; held items are not modelled), Endure (gProtectStructs.endured), the Substitute exemption (no Substitute state) and the MOVE_RESULT_FOE_ENDURED / FOE_HUNG_ON flags. Trainer AI scoring of EFFECT_FALSE_SWIPE is not modelled: a scoring trainer holding it stays refused (battle::trainer_ai::ensure_scoreable). Cmd_adjustsetdamage is the fixed-damage twin (ledger src/battle_script_commands.c#Cmd_adjustsetdamage).",
           "rust_target": "crates/battle/src/hit.rs",
@@ -30259,6 +30277,12 @@
         "Cmd_attackstring": {
           "reason": "battle_script_commands.c Cmd_attackstring (not whole): the move announcement is BattleEvent::UsedMove, pushed by Battle::announce_move from spend_pp_or_abort after the no-PP abort and the obedience gate and before ppreduce, which is where the scripts that reach it (including BattleScript_EffectSnore on both its awake and asleep paths) place it. The HITMARKER_NO_ATTACKSTRING suppression and the text itself are not modelled.",
           "rust_target": "crates/battle/src/battle.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
+        "Cmd_bicbyte": {
+          "reason": "battle_script_commands.c:3889-3894. Modelled for the MOVE_RESULT_MISSED clear in BattleScript_TripleKickNoMoreHits (data/battle_scripts_1.s:1424-1425) as the unreported later miss in battle::execute::triple_kick. Other flag operands and scripts are not modelled.",
+          "rust_target": "crates/battle/src/battle/execute/triple_kick.rs",
           "spec": "S-6",
           "status": "stubbed"
         },
@@ -30293,7 +30317,7 @@
           "status": "rewritten"
         },
         "Cmd_damagecalc": {
-          "reason": "battle_script_commands.c:1290-:1303. Modelled (hit::damage_before_roll): the CalculateBaseDamage call, the gCritMultiplier x2 multiply at :1296, and -- since issue #321 gave the engine Charge -- the STATUS3_CHARGED_UP Electric doubling at :1298-:1299, applied after the crit multiply and before typecalc, reading crate::volatile::Volatiles::charge_timer. gDynamicBasePower is modelled for two of its producers (hit::damage_before_roll_with_power takes Cmd_rolloutdamagecalculation's or Cmd_remaininghptopower's power in place of the move's static one). The SmellingSalt script's dmgMultiplier of two for a paralysed target (data/battle_scripts_1.s:2268-2275) is modelled by hit::damage_core_with_multiplier, which multiplies the damage after the crit multiply and before the Charge doubling, STAB and typecalc, never the base power. NOT modelled: every other gBattleScripting.dmgMultiplier producer (doubles/spread moves), gBattleStruct->dynamicMoveType (no move this engine executes sets it), every other gDynamicBasePower producer, and Helping Hand's x1.5 at :1301-:1302 (a double-battle move). None of the unmodelled terms draws.",
+          "reason": "battle_script_commands.c:1290-:1303. Modelled (hit::damage_before_roll): the CalculateBaseDamage call, the gCritMultiplier x2 multiply at :1296, and -- since issue #321 gave the engine Charge -- the STATUS3_CHARGED_UP Electric doubling at :1298-:1299, applied after the crit multiply and before typecalc, reading crate::volatile::Volatiles::charge_timer. gDynamicBasePower is modelled for three of its producers (hit::damage_before_roll_with_power takes Cmd_rolloutdamagecalculation's, Cmd_remaininghptopower's or Triple Kick's accumulated power in place of the move's static one). The SmellingSalt script's dmgMultiplier of two for a paralysed target (data/battle_scripts_1.s:2268-2275) is modelled by hit::damage_core_with_multiplier, which multiplies the damage after the crit multiply and before the Charge doubling, STAB and typecalc, never the base power. NOT modelled: every other gBattleScripting.dmgMultiplier producer (doubles/spread moves), gBattleStruct->dynamicMoveType (no move this engine executes sets it), every other gDynamicBasePower producer, and Helping Hand's x1.5 at :1301-:1302 (a double-battle move). None of the unmodelled terms draws.",
           "rust_target": "crates/battle/src/hit.rs",
           "spec": "S-6",
           "status": "stubbed"
@@ -30307,6 +30331,12 @@
         "Cmd_datahpupdate": {
           "reason": "battle_script_commands.c:1844-:1960. Both HP-moving branches are now modelled. Damage (:1920-:1932): Battle::apply_damage_to_target clamps to the target's remaining HP and RETURNS gHpDealt, which is what makes the drain pipeline's heal derive from the HP actually lost rather than the formula's raw output (issue #321; crates/battle/tests/turn_engine/pipelines.rs pins the wiring). Healing (:1896-:1900, the gBattleMoveDamage < 0 branch): BattlePokemon::heal_hp adds and clamps at maxHP, which is why a full-HP drainer still prints its string but reports 0 HP gained. NOT modelled: Substitute damage routing (:1866-:1893), the physicalDmg/specialDmg and gBideDmg bookkeeping consumed by Counter/Mirror Coat/Bide, shellBellDmg, and HITMARKER_IGNORE_SUBSTITUTE / HITMARKER_IGNORE_BIDE -- none of those systems exists this slice. Pain Split drives both modelled branches for the two battlers (pain_split::set_to_shared: BattlePokemon::heal_hp for a gain, BattlePokemon::apply_damage for a loss). Its exclusion from the physicalDmg tracker (:1938) is what keeps its HP loss from counting as damage taken; that tracker is not modelled, so Battle::execute_move skips the contact-ability and Color Change tail for MovePipeline::PainSplit instead.",
           "rust_target": "crates/battle/src/battle/execute.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
+        "Cmd_decrementmultihit": {
+          "reason": "battle_script_commands.c:3644-3649. Modelled for BattleScript_TripleKickLoop only: the strike loop in battle::execute::triple_kick re-enters its guards after each completed strike and goes straight to the closing messages once the three-strike budget is spent. Other scripts that decrement a multi-hit counter are not modelled here.",
+          "rust_target": "crates/battle/src/battle/execute/triple_kick.rs",
           "spec": "S-6",
           "status": "stubbed"
         },
@@ -30334,6 +30364,12 @@
           "spec": "S-6",
           "status": "stubbed"
         },
+        "Cmd_initmultihitstring": {
+          "reason": "battle_script_commands.c:7157-7162. Modelled for BattleScript_EffectTripleKick as the zero-initialised count of passed accuracy checks, published through BattleEvent::MultiHit. The upstream text-buffer encoding is not modelled.",
+          "rust_target": "crates/battle/src/battle/execute/triple_kick.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
         "Cmd_jumpifcantmakeasleep": {
           "reason": "battle_script_commands.c:6828-6847. Narrow Yawn slice only: a target with Insomnia or Vital Spirit prevents the drowsiness with no Random() call, reported as BattleEvent::YawnAbilityProtected (STRINGID_PKMNSXMADEITINEFFECTIVE), and this check precedes the primary-status and existing-drowsiness failure so the ability message wins. The same two abilities refuse the sleep at the end-turn expiry (battle_util.c:1759-1761) through status1::try_inflict_sleep. NOT modelled: UproarWakeUpCheck and its branch, and every other caller of the command.",
           "rust_target": "crates/battle/src/battle/execute/yawn.rs",
@@ -30342,6 +30378,12 @@
         },
         "Cmd_jumpifhalfword": {
           "status": "pending"
+        },
+        "Cmd_jumpifhasnohp": {
+          "reason": "battle_script_commands.c:9609-9617. Modelled for the two BS_ATTACKER and BS_TARGET tests in BattleScript_TripleKickLoop (data/battle_scripts_1.s:1392-1393) as the live HP checks in battle::execute::triple_kick, whose destinations differ: an attacker with no HP skips the result and count messages, a target with no HP reports them. Other scripts that use the command are not modelled here.",
+          "rust_target": "crates/battle/src/battle/execute/triple_kick.rs",
+          "spec": "S-6",
+          "status": "stubbed"
         },
         "Cmd_jumpifnotfirstturn": {
           "reason": "src/battle_script_commands.c:6786-6794, whole body: continue when the attacker's isFirstTurn counter is nonzero, otherwise jump to the failure pointer. Rewritten as BattlerState::is_on_first_turn (first_turn != 0), read by Battle::execute_fake_out_move, which reports BattleEvent::ButItFailed for the jump and draws nothing. It differs from the Speed Boost test, which refuses only a counter of exactly 2 (ledger src/battle_util.c#AbilityBattleEffects): an initial lead (counter 1), a battler one cleanup on, and a fresh switch-in (counter 2) all pass; only a counter that has run out fails. The counter's writes and end-of-turn decrement are unchanged. The command makes no Random() call.",
@@ -30400,6 +30442,12 @@
           "spec": "S-6",
           "status": "rewritten"
         },
+        "Cmd_resultmessage": {
+          "reason": "battle_script_commands.c:2048-2103. Modelled for the closing messages of BattleScript_EffectTripleKick (data/battle_scripts_1.s:1422-1432) in battle::execute::triple_kick: a first miss reports its classified failure, a typing immunity reports no effect, and a super effective or not very effective latest strike reports its matchup. The effectiveness of the latest damage calculation is read before contact abilities can retype the target. Endure and Focus Band results, one-hit KO and failure results, and other scripts are not modelled.",
+          "rust_target": "crates/battle/src/battle/execute/triple_kick.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
         "Cmd_rolloutdamagecalculation": {
           "reason": "src/battle_script_commands.c:8536-8571. crate::rollout::next_attempt models the landed arm: the first attempt of a series starts rolloutTimer at 5, every landed attempt decrements it and the fifth releases the lock, and the dynamic base power is the move's power doubled once per earlier landed attempt (30, 60, 120, 240, 480) and once more while Volatiles::defense_curl is set, kept as a u32 so the curled fifth attempt reaches 960. crate::battle::BattlerState holds the lock (the locked MoveId standing for gLockedMoves and STATUS2_MULTIPLETURNS, the attempts left for rolloutTimer) and crate::battle::execute::Battle::execute_rollout_move commits it before the damage call, which takes the power through hit::damage_core_with_power. The MOVE_RESULT_NO_EFFECT arm is modelled too: a failed accuracy roll and a typecalc2 block (Levitate, Wonder Guard, type immunity) cancel the lock through BattlerState::cancel_multi_turn_moves and end the move before any critical-hit, variance or effect-chance draw (data/battle_scripts_1.s:1601-1606; battle_script_commands.c:4500-4592). Rollout and Ice Ball share EFFECT_ROLLOUT. NOT modelled: rolloutTimerStartValue, the animation-facing copy of the starting timer read by the Rollout and Ice Ball animations (src/battle_anim_rock.c:757-764; src/battle_anim_ice.c:1538-1545).",
           "rust_target": "crates/battle/src/rollout.rs",
@@ -30448,8 +30496,14 @@
           "spec": "S-6",
           "status": "stubbed"
         },
+        "Cmd_setmultihit": {
+          "reason": "battle_script_commands.c:3638-3642. Rewritten for the literal three of BattleScript_EffectTripleKick (data/battle_scripts_1.s:1390) as battle::execute::triple_kick STRIKE_LIMIT, with no Random() call. No other script operand is modelled.",
+          "rust_target": "crates/battle/src/battle/execute/triple_kick.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
         "Cmd_setmultihitcounter": {
-          "reason": "battle_script_commands.c:7139-:7155. The gBattlescriptCurrInstr[1] == 0 branch (:7147-:7151) is rewritten as multi_hit::roll_hit_count, reproducing the TWO-STAGE draw rather than its output distribution: Random() & 3 settles at 2 or 3 for one draw when it lands on 0/1, and redraws-and-adds-2 for two draws when it lands on 2/3. Sampling the resulting 3/8,3/8,1/8,1/8 shape directly would spend the wrong number of draws half the time. The literal-count branch (:7143, gBattlescriptCurrInstr[1] != 0) is rewritten for the one literal that is executable here: BattleScript_EffectDoubleHit's setmultihitcounter 2 (Double Kick, Bonemerang), taken by multi_hit::resolve_multi_hit as multi_hit::FIXED_DOUBLE_HIT_COUNT with no Random() call. NOT modelled: the other literal counts (Twineedle's 2 and Triple Kick's 3 belong to scripts that are not executable effects here).",
+          "reason": "battle_script_commands.c:7139-:7155. The gBattlescriptCurrInstr[1] == 0 branch (:7147-:7151) is rewritten as multi_hit::roll_hit_count, reproducing the TWO-STAGE draw rather than its output distribution: Random() & 3 settles at 2 or 3 for one draw when it lands on 0/1, and redraws-and-adds-2 for two draws when it lands on 2/3. Sampling the resulting 3/8,3/8,1/8,1/8 shape directly would spend the wrong number of draws half the time. The literal-count branch (:7143, gBattlescriptCurrInstr[1] != 0) is rewritten for the one literal that is executable here: BattleScript_EffectDoubleHit's setmultihitcounter 2 (Double Kick, Bonemerang), taken by multi_hit::resolve_multi_hit as multi_hit::FIXED_DOUBLE_HIT_COUNT with no Random() call. NOT modelled: Twineedle's literal 2. Triple Kick's three is set by Cmd_setmultihit, not this command.",
           "rust_target": "crates/battle/src/multi_hit.rs",
           "spec": "S-6",
           "status": "stubbed"

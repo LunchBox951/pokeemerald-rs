@@ -334,7 +334,9 @@ pub enum BattleEvent {
     /// The number of hits completed by a multi-hit move.
     ///
     /// This follows the move's per-hit [`BattleEvent::Hit`] events and is absent
-    /// when the move had no effect.
+    /// when the move had no effect. Triple Kick reports its script's count of
+    /// passed accuracy checks, which can exceed its `Hit` events when Wonder
+    /// Guard blocks a strike.
     MultiHit {
         /// Whether the player used the move.
         by_player: bool,
