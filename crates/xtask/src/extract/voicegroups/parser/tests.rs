@@ -902,6 +902,155 @@ fn parse_link_order_marks_foreign_includes_as_barriers_in_file_order() {
 }
 
 #[test]
+fn parse_link_order_does_not_treat_groups_separated_by_emitted_bytes_as_adjacent() {
+    for directive in [
+        ".byte 0",
+        ".space 12",
+        "\t.2byte 0x1234",
+        ".word 0",
+        ".incbin \"sound/blob.bin\"",
+    ] {
+        let text = format!(
+            ".include \"sound/voicegroups/title.inc\"\n{directive}\n.include \"sound/voicegroups/intro.inc\"\n"
+        );
+        assert_eq!(
+            parse_link_order(&text),
+            vec![
+                LinkOrderItem::VoiceGroup("title.inc".to_owned()),
+                LinkOrderItem::Foreign,
+                LinkOrderItem::VoiceGroup("intro.inc".to_owned()),
+            ],
+            "`{directive}` emits bytes between the groups, so they must not be adjacent"
+        );
+    }
+}
+
+#[test]
+fn parse_link_order_treats_a_malformed_include_as_a_barrier() {
+    let text = "\
+.include \"sound/voicegroups/title.inc\"
+.include sound/voicegroups/middle.inc
+.include \"sound/voicegroups/intro.inc\"
+";
+    assert_eq!(
+        parse_link_order(text),
+        vec![
+            LinkOrderItem::VoiceGroup("title.inc".to_owned()),
+            LinkOrderItem::Foreign,
+            LinkOrderItem::VoiceGroup("intro.inc".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn parse_link_order_keeps_an_include_whose_line_has_a_trailing_statement() {
+    let text = "\
+.include \"sound/voicegroups/a.inc\"
+.include \"sound/voicegroups/b.inc\"; .byte 0
+";
+    assert_eq!(
+        parse_link_order(text),
+        vec![
+            LinkOrderItem::VoiceGroup("a.inc".to_owned()),
+            LinkOrderItem::VoiceGroup("b.inc".to_owned()),
+            LinkOrderItem::Foreign,
+        ]
+    );
+}
+
+#[test]
+fn parse_link_order_keeps_an_include_whose_line_has_a_leading_statement() {
+    let text = "\
+.include \"sound/voicegroups/a.inc\"
+.byte 0; .include \"sound/voicegroups/b.inc\"
+";
+    assert_eq!(
+        parse_link_order(text),
+        vec![
+            LinkOrderItem::VoiceGroup("a.inc".to_owned()),
+            LinkOrderItem::Foreign,
+            LinkOrderItem::VoiceGroup("b.inc".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn parse_link_order_treats_a_foreign_include_with_a_trailing_statement_as_two_barriers() {
+    let text = ".include \"sound/cry_tables.inc\"; .byte 0\n";
+    assert_eq!(
+        parse_link_order(text),
+        vec![LinkOrderItem::Foreign, LinkOrderItem::Foreign]
+    );
+}
+
+#[test]
+fn parse_link_order_does_not_split_a_quoted_path_at_a_delimiter() {
+    let text = ".include \"sound/voicegroups/a;b@c.inc\" @ trailing\n";
+    assert_eq!(
+        parse_link_order(text),
+        vec![LinkOrderItem::VoiceGroup("a;b@c.inc".to_owned())]
+    );
+}
+
+#[test]
+fn parse_link_order_respects_an_escaped_quote_before_a_delimiter() {
+    let text = ".ascii \"x\\\"y\"; .include \"sound/voicegroups/b.inc\"\n";
+    assert_eq!(
+        parse_link_order(text),
+        vec![
+            LinkOrderItem::Foreign,
+            LinkOrderItem::VoiceGroup("b.inc".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn parse_link_order_closes_a_string_after_an_escaped_backslash() {
+    // `"x\\"` ends at its final quote: the backslash pair is one escape, so the
+    // `;` and `@` after it are real delimiters.
+    let text = ".ascii \"x\\\\\"; .include \"sound/voicegroups/b.inc\" @ \"c\n";
+    assert_eq!(
+        parse_link_order(text),
+        vec![
+            LinkOrderItem::Foreign,
+            LinkOrderItem::VoiceGroup("b.inc".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn parse_link_order_keeps_a_delimiter_inside_a_string_after_an_escaped_quote() {
+    // The `;` sits inside the string, so the whole line is one statement.
+    let text = ".ascii \"x\\\";y\"\n.include \"sound/voicegroups/b.inc\"\n";
+    assert_eq!(
+        parse_link_order(text),
+        vec![
+            LinkOrderItem::Foreign,
+            LinkOrderItem::VoiceGroup("b.inc".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn parse_link_order_ignores_blank_lines_and_comments_between_groups() {
+    let text = "\
+.include \"sound/voicegroups/title.inc\"
+
+   \t
+@ a comment emits nothing
+  @ an indented comment emits nothing
+.include \"sound/voicegroups/intro.inc\"
+";
+    assert_eq!(
+        parse_link_order(text),
+        vec![
+            LinkOrderItem::VoiceGroup("title.inc".to_owned()),
+            LinkOrderItem::VoiceGroup("intro.inc".to_owned()),
+        ]
+    );
+}
+
+#[test]
 fn parse_link_order_on_empty_text_is_empty() {
     assert_eq!(parse_link_order(""), Vec::<LinkOrderItem>::new());
 }

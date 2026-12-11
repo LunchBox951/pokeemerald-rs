@@ -39,7 +39,9 @@ fn a_door_warp_is_looked_up_at_the_retained_previous_elevation() {
     );
     phase.rng = Rng::new(IMMUNITY_SEED);
     // Same screen override as `a_door_warp_frame_never_reaches_the_encounter_roll`.
-    phase.wild_table_screen = Some((CAVE, true));
+    phase.wild_table_screen = Some(crate::flow::wild_encounter::WildTableScreen::with_verdict(
+        CAVE, true,
+    ));
 
     for _ in 0..WALK_FRAMES_PER_TILE {
         phase.step(held(Buttons::RIGHT));
