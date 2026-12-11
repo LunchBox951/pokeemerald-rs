@@ -803,6 +803,77 @@ mod tests {
         assert_eq!(tokens[0].line, 2);
     }
 
+    const DEF: &str = "const u8 gText_PkmnFainted_FldPsn[] = _(\"a\");";
+
+    #[test]
+    fn a_spliced_block_comment_opener_hides_the_definition() {
+        for splice in ["\\\n", "\\\r\n", "\\\r", "\\ \n", "\\\t\r\n"] {
+            let src = format!("/{splice}* {DEF} */\n");
+            let tokens = tokenize(&src).expect("tokenizes");
+            let defs = parse_definitions(&tokens).expect("parses");
+            assert!(defs.is_empty(), "{src:?} extracted {defs:?}");
+        }
+    }
+
+    #[test]
+    fn a_spliced_line_comment_opener_hides_the_definition() {
+        for splice in ["\\\n", "\\\r\n", "\\\r", "\\ \n", "\\\t\r\n"] {
+            let src = format!("/{splice}/ {DEF}\n{}\n", DEF.replace("\"a\"", "\"b\""));
+            let tokens = tokenize(&src).expect("tokenizes");
+            let defs = parse_definitions(&tokens).expect("C sees exactly one definition");
+            assert_eq!(defs["gText_PkmnFainted_FldPsn"].0, "b", "{src:?}");
+        }
+    }
+
+    #[test]
+    fn a_spliced_comment_opener_is_still_one_opener_after_several_splices() {
+        for src in [
+            format!("/\\\n\\\r\n\\\n* {DEF} */\n"),
+            format!("/\\\n\\\r\n\\\n/ {DEF}\n"),
+        ] {
+            let tokens = tokenize(&src).expect("tokenizes");
+            assert!(tokens.is_empty(), "{src:?} left {tokens:?}");
+        }
+    }
+
+    #[test]
+    fn a_spliced_comment_opener_keeps_physical_line_numbers() {
+        // The opener spans physical lines 2-3 (`/`, then `*`); the comment body
+        // runs to line 4, so the token after it is on line 4 or 5, never a
+        // logical line counted without the splices.
+        for (src, line) in [
+            ("a\n/\\\n* x\n*/ b\n", 4),
+            ("a\r\n/\\\r\n* x\r\n*/ b\r\n", 4),
+            ("a\n/\\\n/ x \\\n y\nb\n", 5),
+            ("a\r\n/\\\r\n/ x \\\r\n y\r\nb\r\n", 5),
+        ] {
+            let tokens = tokenize(src).expect("tokenizes");
+            assert_eq!(tokens.len(), 2, "{src:?}");
+            assert_eq!(tokens[0].line, 1, "{src:?}");
+            assert_eq!(tokens[1].tok, Tok::Ident("b".to_owned()), "{src:?}");
+            assert_eq!(tokens[1].line, line, "{src:?}");
+        }
+    }
+
+    #[test]
+    fn a_spliced_slash_that_is_no_opener_stays_punctuation_beside_a_spliced_opener() {
+        for src in [
+            "a /\\\n b /\\\n* hidden */ c\n",
+            "a /\\\r\n= b /\\\r\n/ hidden \\\r\n more\nc\n",
+        ] {
+            let tokens = tokenize(src).expect("tokenizes");
+            let idents: Vec<&str> = tokens
+                .iter()
+                .filter_map(|t| match &t.tok {
+                    Tok::Ident(name) => Some(name.as_str()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(idents, ["a", "b", "c"], "{src:?}");
+            assert!(tokens.iter().any(|t| t.tok == Tok::Punct('/')), "{src:?}");
+        }
+    }
+
     // Sized so that rescanning the chain from every character could not finish.
     const LONG_CHAIN: usize = 200_000;
 

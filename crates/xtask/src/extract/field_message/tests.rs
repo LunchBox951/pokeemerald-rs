@@ -95,6 +95,49 @@ fn a_spliced_line_comment_hides_a_definition_from_the_build() {
     assert!(detail(build(CHARMAP, &hidden)).contains("has no definition"));
 }
 
+const FAINTED_DEF: &str = "const u8 gText_PkmnFainted_FldPsn[] = _";
+
+#[test]
+fn a_spliced_comment_opener_hides_the_mandatory_definition_from_the_build() {
+    for opener in [
+        "/\\\n* ",
+        "/\\\r\n* ",
+        "/\\ \n* ",
+        "/\\\n\\\r\n* ",
+        "/\\\n/ ",
+        "/\\\r\n/ ",
+        "/\\ \n/ ",
+        "/\\\n\\\r\n/ ",
+    ] {
+        let tail = if opener.ends_with("* ") { " */" } else { "" };
+        let hidden = STRINGS.replace(
+            "const u8 gText_PkmnFainted_FldPsn[] = _(\"{STR_VAR_1} fainted…\\p\\n\");",
+            &format!(
+                "{opener}const u8 gText_PkmnFainted_FldPsn[] = _(\"{{STR_VAR_1}} fainted…\\p\\n\");{tail}"
+            ),
+        );
+        assert_ne!(hidden, STRINGS, "{opener:?}");
+        let detail = detail(build(CHARMAP, &hidden));
+        assert!(detail.contains("has no definition"), "{opener:?}: {detail}");
+    }
+}
+
+#[test]
+fn a_definition_commented_out_behind_a_spliced_opener_is_not_defined_twice() {
+    // Without the splice handling the commented-out copy would be a second,
+    // live definition and the build would refuse the name as defined twice.
+    for opener in ["/\\\n* ", "/\\\r\n* ", "/\\\n/ ", "/\\\r\n/ "] {
+        let tail = if opener.ends_with("* ") { " */" } else { "" };
+        let stale = format!("{opener}{FAINTED_DEF}(\"unmapped zzz\");{tail}\n");
+        let source = format!("{stale}{STRINGS}");
+        assert_eq!(
+            build(CHARMAP, &source).unwrap(),
+            canonical(&FAINTED),
+            "{opener:?}"
+        );
+    }
+}
+
 #[test]
 fn extractor_pushes_exactly_one_entry_and_nothing_on_failure() {
     let dir = std::env::temp_dir().join(format!("pokeemerald-rs-fmsg-{}", std::process::id()));
