@@ -52,6 +52,13 @@ fn entries() -> Vec<PackEntry> {
     ]
 }
 
+fn palette_bytes() -> Vec<u8> {
+    palette_colors()
+        .iter()
+        .flat_map(|color| color.to_le_bytes())
+        .collect()
+}
+
 fn rom_with(arrow_copies: &[usize]) -> Vec<u8> {
     let palette: Vec<u8> = palette_colors()
         .iter()
@@ -168,4 +175,71 @@ fn a_second_copy_of_the_dark_arrow_is_ambiguous_rather_than_paired() {
         let err = locate(ctx, &mut Vec::new()).unwrap_err();
         assert!(matches!(err, GenRomProfileError::Ambiguous { .. }), "{err}");
     });
+}
+
+/// Locate with `light` and `dark` swapped in for the valid arrow entries.
+fn locate_with(
+    name: &str,
+    rom: &[u8],
+    light: PackEntry,
+    dark: PackEntry,
+) -> Result<super::InterfacePlan, GenRomProfileError> {
+    let entries = vec![
+        light,
+        dark,
+        palette_entry(PALETTE.to_owned(), &palette_colors()).expect("palette"),
+    ];
+    with_context(name, rom, entries, |ctx| locate(ctx, &mut Vec::new()))
+}
+
+fn assert_entry_shape(result: &Result<super::InterfacePlan, GenRomProfileError>, id: &str) {
+    assert!(
+        matches!(result, Err(GenRomProfileError::EntryShape { id: got, .. }) if got == id),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn a_reshaped_arrow_sheet_is_refused() {
+    // The same six tiles laid out as 48x8 keep the ROM signature but not the
+    // 8x48 shape the text printer accessors require.
+    let reshaped =
+        image_entry_from_tiles(ARROW.to_owned(), &arrow_tiles(), 4, 48, 8, None).expect("entry");
+    let result = locate_with(
+        "interface-arrow-reshaped",
+        &rom_with(&[ARROW_AT]),
+        reshaped,
+        dark_arrow_entry(),
+    );
+    assert_entry_shape(&result, ARROW);
+}
+
+#[test]
+fn a_reshaped_dark_arrow_sheet_is_refused() {
+    let reshaped =
+        image_entry_from_tiles(DARK_ARROW.to_owned(), &dark_arrow_tiles(), 4, 16, 24, None)
+            .expect("entry");
+    let result = locate_with(
+        "interface-dark-arrow-reshaped",
+        &rom_with(&[ARROW_AT]),
+        arrow_entry(),
+        reshaped,
+    );
+    assert_entry_shape(&result, DARK_ARROW);
+}
+
+#[test]
+fn an_eight_bit_arrow_sheet_is_refused() {
+    // 8x48 as the text printer wants, but 8bpp. The ROM holds the entry's own
+    // bytes, so the search would match; only the shape check refuses it.
+    let eight_bit = distinctive_tiles(12);
+    let wide = image_entry_from_tiles(ARROW.to_owned(), &eight_bit, 8, 8, 48, None).expect("entry");
+    let rom = RomFixture::new()
+        .emerald_header()
+        .write(ARROW_AT, &eight_bit)
+        .write(DARK_ARROW_AT, &dark_arrow_tiles())
+        .write(PALETTE_AT, &palette_bytes())
+        .finish();
+    let result = locate_with("interface-arrow-eight-bit", &rom, wide, dark_arrow_entry());
+    assert_entry_shape(&result, ARROW);
 }
