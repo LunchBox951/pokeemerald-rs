@@ -77,6 +77,7 @@ impl Player {
         let tracks = (0..song.track_count()).map(|_| TrackState::new()).collect();
         let bursts = (0..song.track_count()).map(|_| BurstProbe::new()).collect();
         let tempo = TempoControl::new(song.initial_tempo());
+        let start_pending = song.track_count() > 0;
         Self {
             owner,
             song,
@@ -90,7 +91,10 @@ impl Player {
             pending_fade: None,
             turn_fade: None,
             status: StatusLatch {
-                start_pending: true,
+                // `MPlayStart` writes `MPT_FLG_START` only on tracks the
+                // song has (`m4a.c:643-656`), so a trackless song guards
+                // nothing.
+                start_pending,
                 live: false,
                 entry_live: false,
             },

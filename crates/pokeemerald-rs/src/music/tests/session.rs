@@ -629,3 +629,17 @@ fn a_packed_effect_plays_on_its_assigned_player_and_reports_real_activity() {
 }
 
 use assets::SongEvent as SongEventAlias;
+
+/// A zero-track song sets no `MPT_FLG_START` (`m4a.c:643`-`:656`), so the
+/// guarded player admits a lower-priority request before any frame.
+#[test]
+fn an_empty_cue_admits_a_lower_priority_request() {
+    let (mut live, mut context) = session(held(20, 60, 400));
+    let empty = Song::new(vec![pcm(6)], Vec::new(), 150).with_priority(50);
+    assert_eq!(
+        live.start_cue(&mut context, cue(SessionSlot::Se1, empty)),
+        StartOutcome::Started
+    );
+    let low = cue(SessionSlot::Se1, held(30, 72, 400).with_priority(49));
+    assert_eq!(live.start_cue(&mut context, low), StartOutcome::Started);
+}
