@@ -57,6 +57,7 @@ mod smellingsalt;
 mod snore;
 mod spite;
 mod tickle;
+mod triple_kick;
 mod yawn;
 use pipelines::hit_failure_event;
 
@@ -125,6 +126,7 @@ pub(super) enum MovePipeline {
     Smellingsalt,
     Snore,
     Spite,
+    TripleKick,
     OrdinaryHit,
 }
 
@@ -203,6 +205,8 @@ impl MovePipeline {
             (Self::Snore, snore::ensure_resolvable)
         } else if spite::is_spite_effect(effect) {
             (Self::Spite, spite::ensure_resolvable)
+        } else if triple_kick::is_triple_kick_effect(effect) {
+            (Self::TripleKick, triple_kick::ensure_resolvable)
         } else {
             (Self::OrdinaryHit, crate::hit::ensure_resolvable)
         }
@@ -249,8 +253,10 @@ impl Battle {
             self.battlers(attacker_is_player).1.current_hp() < target_hp_before;
         // Pain Split's loss is excluded from the damage trackers that
         // `TARGET_TURN_DAMAGED` reads (`battle_script_commands.c:1938`).
-        let hp_loss_is_move_damage =
-            !matches!(pipeline, MovePipeline::MultiHit | MovePipeline::PainSplit);
+        let hp_loss_is_move_damage = !matches!(
+            pipeline,
+            MovePipeline::MultiHit | MovePipeline::PainSplit | MovePipeline::TripleKick
+        );
         if hp_loss_is_move_damage && target_was_damaged && !move_marked_missed {
             self.apply_contact_abilities(attacker_is_player, move_id, rng, events)?;
         }
@@ -642,6 +648,9 @@ impl Battle {
             }
             MovePipeline::Spite => {
                 self.execute_spite_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::TripleKick => {
+                self.execute_triple_kick_move(attacker_is_player, move_id, rng, events)
             }
             MovePipeline::OrdinaryHit => {
                 self.execute_hit_move(attacker_is_player, move_id, rng, events)
@@ -1661,6 +1670,7 @@ mod pipeline_agreement_tests {
         (&[171], MovePipeline::Smellingsalt),
         (&[92], MovePipeline::Snore),
         (&[100], MovePipeline::Spite),
+        (&[104], MovePipeline::TripleKick),
         (
             &[
                 0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 69, 70, 71, 73,
@@ -1713,7 +1723,8 @@ mod pipeline_agreement_tests {
                     || move_id == MoveId::PAIN_SPLIT
                     || move_id == MoveId::SMELLING_SALT
                     || move_id == MoveId::SNORE
-                    || move_id == MoveId::SPITE;
+                    || move_id == MoveId::SPITE
+                    || triple_kick::ensure_resolvable(dex, move_id).is_ok();
                 if accepted {
                     Ok(())
                 } else {
