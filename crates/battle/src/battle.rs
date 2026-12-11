@@ -1261,6 +1261,7 @@ impl Battle {
             return;
         }
         for state in &mut self.battler_states {
+            state.clear_damage_receipts();
             state.tick_first_turn();
         }
         self.end_turn_cleanup_pending = false;

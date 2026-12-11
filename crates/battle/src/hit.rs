@@ -729,7 +729,10 @@ pub fn resolve_hit(
     resolve_admitted_hit(
         dex,
         move_id,
-        power,
+        ScriptedDamage {
+            power,
+            multiplier: 1,
+        },
         attacker,
         defender,
         critical_hits_suppressed,
@@ -761,7 +764,39 @@ pub(crate) fn resolve_hit_at_power(
     resolve_admitted_hit(
         dex,
         move_id,
-        power,
+        ScriptedDamage {
+            power,
+            multiplier: 1,
+        },
+        attacker,
+        defender,
+        critical_hits_suppressed,
+        rng,
+    )
+}
+
+/// [`resolve_hit_at_power`] for a script that hands `Cmd_damagecalc` a
+/// calculated-damage multiplier (`gBattleScripting.dmgMultiplier`) before it
+/// reaches the ordinary hit, keeping the move's own base power; see
+/// [`damage_core_with_multiplier`] for where the multiplier lands.
+///
+/// # Errors
+///
+/// Returns the errors of [`resolve_hit_at_power`].
+pub(crate) fn resolve_hit_with_multiplier(
+    dex: &Dex,
+    move_id: MoveId,
+    multiplier: u32,
+    attacker: &BattlePokemon,
+    defender: &BattlePokemon,
+    critical_hits_suppressed: bool,
+    rng: &mut impl BattleRng,
+) -> Result<HitResolution, BattleError> {
+    let power = u32::from(ensure_damaging_hit(dex, move_id)?.power);
+    resolve_admitted_hit(
+        dex,
+        move_id,
+        ScriptedDamage { power, multiplier },
         attacker,
         defender,
         critical_hits_suppressed,
@@ -772,7 +807,7 @@ pub(crate) fn resolve_hit_at_power(
 fn resolve_admitted_hit(
     dex: &Dex,
     move_id: MoveId,
-    power: u32,
+    scripted: ScriptedDamage,
     attacker: &BattlePokemon,
     defender: &BattlePokemon,
     critical_hits_suppressed: bool,
@@ -785,10 +820,10 @@ fn resolve_admitted_hit(
         });
     }
 
-    let outcome = damage_core_with_power(
+    let outcome = damage_core_scaled(
         dex,
         move_id,
-        power,
+        scripted,
         attacker,
         defender,
         critical_hits_suppressed,

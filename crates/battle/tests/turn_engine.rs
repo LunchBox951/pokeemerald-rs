@@ -106,6 +106,8 @@ mod recoil;
 mod refresh;
 #[path = "turn_engine/restore_hp.rs"]
 mod restore_hp;
+#[path = "turn_engine/revenge.rs"]
+mod revenge;
 #[path = "turn_engine/rollout/mod.rs"]
 mod rollout;
 #[path = "turn_engine/rough_skin_contact.rs"]

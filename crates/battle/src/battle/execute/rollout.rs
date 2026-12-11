@@ -90,7 +90,7 @@ impl Battle {
             events.push(hit_failure_event(outcome, attacker_is_player, move_id));
             return Ok(());
         };
-        let hp_lost = self.apply_damage_to_target(attacker_is_player, damage);
+        let hp_lost = self.apply_move_damage_to_target(attacker_is_player, move_id, damage)?;
         events.push(BattleEvent::Hit {
             by_player: attacker_is_player,
             move_id,

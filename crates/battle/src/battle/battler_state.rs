@@ -6,8 +6,14 @@
 //! `gStatuses3[].STATUS3_TRACE`) that `SwitchInClearSetData` and
 //! `FaintClearSetData` reset, so they belong to the battler's occupancy of the
 //! field and not to a party member. None of it reaches a save.
+//!
+//! The same-turn damage receipts Revenge reads (`gProtectStructs[].physicalDmg`
+//! and its siblings) live here too: `TurnValuesCleanUp` clears them every turn
+//! (`src/battle_main.c:4870`-`:4876`) and a replaced battler starts without any.
 
 use assets::{AbilityId, MoveId};
+
+use crate::damage::MoveCategory;
 
 /// One of the two battlers in a single battle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -72,9 +78,23 @@ pub(super) struct MoveLock {
     pub(super) attempts_left: u8,
 }
 
+/// One `gProtectStructs[].physicalDmg`/`physicalBattlerId` (or special) pair:
+/// the HP the battler actually lost to the latest move-damage write of one
+/// category, and the battler that dealt it
+/// (`src/battle_script_commands.c:1938`-`:1968`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DamageReceipt {
+    hp_lost: u32,
+    source: BattlerSide,
+}
+
 /// Everything the battle remembers about one battler's time on the field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BattlerState {
+    /// Same-turn physical damage receipt; a later write replaces it.
+    physical_damage: Option<DamageReceipt>,
+    /// Same-turn special damage receipt; a later write replaces it.
+    special_damage: Option<DamageReceipt>,
     last_landed_move: LastLandedMove,
     last_hitter: Option<BattlerSide>,
     last_chosen_move: Option<MoveId>,
@@ -93,6 +113,8 @@ impl Default for BattlerState {
     /// end-turn cleanup.
     fn default() -> Self {
         Self {
+            physical_damage: None,
+            special_damage: None,
             last_landed_move: LastLandedMove::None,
             last_hitter: None,
             last_chosen_move: None,
@@ -112,6 +134,8 @@ impl BattlerState {
     /// lead's Speed Boost already acts at the end of turn one.
     pub(super) const fn initial_lead() -> Self {
         Self {
+            physical_damage: None,
+            special_damage: None,
             last_landed_move: LastLandedMove::None,
             last_hitter: None,
             last_chosen_move: None,
@@ -121,6 +145,40 @@ impl BattlerState {
             trace_pending: false,
             first_turn: FRESH_FIRST_TURN - 1,
         }
+    }
+
+    /// `Cmd_datahpupdate`'s damage-tracker write for a move hit
+    /// (`battle_script_commands.c:1938`-`:1968`): the actual HP lost and its
+    /// source replace this battler's receipt of the move's category. A zero
+    /// loss still overwrites, leaving that category unable to qualify.
+    pub(super) fn record_damage_taken(
+        &mut self,
+        category: MoveCategory,
+        hp_lost: u32,
+        source: BattlerSide,
+    ) {
+        let receipt = Some(DamageReceipt { hp_lost, source });
+        match category {
+            MoveCategory::Physical => self.physical_damage = receipt,
+            MoveCategory::Special => self.special_damage = receipt,
+        }
+    }
+
+    /// `Cmd_doubledamagedealtifdamaged`'s test for the battler that will
+    /// act: a nonzero physical or special receipt naming `target` as its
+    /// source (`battle_script_commands.c:9341`-`:9345`).
+    pub(super) fn was_damaged_by(self, target: BattlerSide) -> bool {
+        [self.physical_damage, self.special_damage]
+            .into_iter()
+            .flatten()
+            .any(|receipt| receipt.hp_lost != 0 && receipt.source == target)
+    }
+
+    /// `TurnValuesCleanUp`'s clear of the damage receipts
+    /// (`battle_main.c:4870`-`:4873`).
+    pub(super) fn clear_damage_receipts(&mut self) {
+        self.physical_damage = None;
+        self.special_damage = None;
     }
 
     /// Whether `isFirstTurn` is 2, the only value Speed Boost refuses

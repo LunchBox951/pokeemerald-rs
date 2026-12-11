@@ -52,6 +52,7 @@ mod poison_move;
 mod psych_up;
 mod refresh;
 mod restore_hp;
+mod revenge;
 mod rollout;
 mod smellingsalt;
 mod snore;
@@ -122,6 +123,7 @@ pub(super) enum MovePipeline {
     Refresh,
     PsychUp,
     PainSplit,
+    Revenge,
     Smellingsalt,
     Snore,
     Spite,
@@ -197,6 +199,8 @@ impl MovePipeline {
             (Self::PsychUp, psych_up::ensure_resolvable)
         } else if pain_split::is_pain_split_effect(effect) {
             (Self::PainSplit, pain_split::ensure_resolvable)
+        } else if revenge::is_revenge_effect(effect) {
+            (Self::Revenge, revenge::ensure_resolvable)
         } else if smellingsalt::is_smellingsalt_effect(effect) {
             (Self::Smellingsalt, smellingsalt::ensure_resolvable)
         } else if snore::is_snore_effect(effect) {
@@ -634,6 +638,9 @@ impl Battle {
                 self.execute_pain_split_move(attacker_is_player, move_id, events);
                 Ok(())
             }
+            MovePipeline::Revenge => {
+                self.execute_revenge_move(attacker_is_player, move_id, rng, events)
+            }
             MovePipeline::Smellingsalt => {
                 self.execute_smellingsalt_move(attacker_is_player, move_id, rng, events)
             }
@@ -746,7 +753,8 @@ impl Battle {
                 damage,
                 is_critical,
             } => {
-                let hp_lost = self.apply_damage_to_target(attacker_is_player, damage);
+                let hp_lost =
+                    self.apply_move_damage_to_target(attacker_is_player, move_id, damage)?;
                 events.push(BattleEvent::Hit {
                     by_player: attacker_is_player,
                     move_id,
@@ -1112,6 +1120,40 @@ impl Battle {
         let hp_lost = damage.min(target.current_hp());
         target.apply_damage(hp_lost);
         hp_lost
+    }
+
+    /// [`Self::apply_damage_to_target`] for a move's own hit: it also writes
+    /// the target's same-turn damage receipt for the move's category, with
+    /// the HP actually lost and the attacker as its source
+    /// (`Cmd_datahpupdate`, `battle_script_commands.c:1938`-`:1968`).
+    /// Passive damage (Rough Skin, recoil, residual) and Pain Split stay on
+    /// the unrecorded primitive, as upstream's passive marker and Pain Split
+    /// exclusion skip the write.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BattleError::UnknownMove`] or
+    /// [`BattleError::UnsupportedMoveType`] before any HP changes.
+    pub(super) fn apply_move_damage_to_target(
+        &mut self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        damage: u32,
+    ) -> Result<u32, BattleError> {
+        let move_type = self
+            .dex
+            .move_data(move_id)?
+            .move_type
+            .battle_type()
+            .ok_or(BattleError::UnsupportedMoveType(move_id))?;
+        let hp_lost = self.apply_damage_to_target(attacker_is_player, damage);
+        self.battler_states[BattlerSide::from_is_player(!attacker_is_player).index()]
+            .record_damage_taken(
+                MoveCategory::for_type(move_type),
+                hp_lost,
+                BattlerSide::from_is_player(attacker_is_player),
+            );
+        Ok(hp_lost)
     }
 
     /// `MOVE_EFFECT_RECOIL_25`: a quarter of the HP just dealt, floored to
@@ -1658,6 +1700,7 @@ mod pipeline_agreement_tests {
         (&[193], MovePipeline::Refresh),
         (&[143], MovePipeline::PsychUp),
         (&[91], MovePipeline::PainSplit),
+        (&[185], MovePipeline::Revenge),
         (&[171], MovePipeline::Smellingsalt),
         (&[92], MovePipeline::Snore),
         (&[100], MovePipeline::Spite),
@@ -1711,6 +1754,7 @@ mod pipeline_agreement_tests {
                     )
                     || move_id == MoveId::PSYCH_UP
                     || move_id == MoveId::PAIN_SPLIT
+                    || move_id == MoveId::REVENGE
                     || move_id == MoveId::SMELLING_SALT
                     || move_id == MoveId::SNORE
                     || move_id == MoveId::SPITE;
