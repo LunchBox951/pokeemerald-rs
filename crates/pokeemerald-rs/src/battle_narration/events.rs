@@ -130,6 +130,9 @@ pub(super) fn requests(
     if let Some(requests) = spite_results(narrator, event) {
         return Ok(requests);
     }
+    if let Some(requests) = pain_split_results(narrator, event) {
+        return Ok(requests);
+    }
     if let Some(requests) = status_results(narrator, event) {
         return Ok(requests);
     }
@@ -632,6 +635,24 @@ fn spite_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narrati
                 }]),
             ),
     )])
+}
+
+/// `BattleScript_EffectPainSplit` prints `STRINGID_SHAREDPAIN` once, after
+/// both HP updates (`data/battle_scripts_1.s:1252`-`:1253`), so the user's
+/// record prints nothing and the target's closes the move.
+fn pain_split_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
+    let BattleEvent::PainSplitHpChanged {
+        by_player,
+        battler_is_player,
+        ..
+    } = *event
+    else {
+        return None;
+    };
+    if by_player == battler_is_player {
+        return Some(Vec::new());
+    }
+    Some(vec![table(id::SHAREDPAIN, narrator.context())])
 }
 
 /// Flame Body's contact burn and its Synchronize reflection
