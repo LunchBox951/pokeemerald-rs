@@ -1,0 +1,35 @@
+mod shared;
+
+mod audio;
+mod bag;
+mod battle_anim;
+mod battle_effect;
+mod battle_interface;
+mod battle_interface_elements;
+mod battle_message;
+mod battler;
+mod container;
+mod door_animation;
+mod event_scripts;
+mod evolution_scene;
+mod field_message;
+mod intro_speech;
+mod layout;
+mod mom_fresh_save_message;
+mod naming_screen;
+mod opening_scene;
+mod party_menu;
+mod pc_wallpaper;
+mod poke_ball;
+mod pokedex;
+mod pokedex_graphics;
+mod real_pack;
+mod sight_trainer_intro_speech;
+mod starter_chooser;
+mod text_printer;
+mod trainer_battler;
+mod trainer_class_names;
+mod trainer_defeat_speech;
+mod trainer_pic;
+
+mod battle_interface_frames;
