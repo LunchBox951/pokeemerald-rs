@@ -291,6 +291,33 @@ fn the_opponents_health_at_a_send_out_undoes_the_effects_after_it() {
     assert_eq!(opponent_health_at(&enemy, &[]), 50);
 }
 
+/// The opponent's own Memento sets its HP to zero, so the health the sequence
+/// shows before the move is the HP the event reports lost.
+#[test]
+fn an_opponent_memento_is_undone_to_the_hp_it_spent() {
+    use super::opponent_health_at;
+    use battle::{BattlePokemon, Dex, Ivs};
+
+    let mut enemy = BattlePokemon::new(
+        &Dex::new(),
+        assets::SpeciesId(277),
+        50,
+        Ivs::default(),
+        0,
+        vec![MoveId::MEMENTO],
+    )
+    .unwrap();
+    enemy.apply_damage(enemy.stats().max_hp);
+    let spent = |by_player| BattleEvent::UserHpSetToZero {
+        by_player,
+        move_id: MoveId::MEMENTO,
+        hp_before: 31,
+    };
+
+    assert_eq!(opponent_health_at(&enemy, &[spent(false)]), 31);
+    assert_eq!(opponent_health_at(&enemy, &[spent(true)]), 0);
+}
+
 /// Pain Split reports each battler's own HP change, so the opponent's records
 /// count whichever side used the move, and the player's records count for
 /// nothing; the reconstructed health is the opponent's HP before the exchange.

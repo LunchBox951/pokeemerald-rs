@@ -60,6 +60,8 @@ mod freeze;
 mod leech_seed;
 #[path = "turn_engine/lifecycle.rs"]
 mod lifecycle;
+#[path = "turn_engine/memento.rs"]
+mod memento;
 #[path = "turn_engine/move_resolution.rs"]
 mod move_resolution;
 #[path = "turn_engine/move_selection.rs"]

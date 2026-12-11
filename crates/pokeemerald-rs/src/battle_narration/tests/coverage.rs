@@ -81,6 +81,11 @@ fn move_events() -> Vec<BattleEvent> {
             move_id,
             damage: 2,
         },
+        BattleEvent::UserHpSetToZero {
+            by_player,
+            move_id,
+            hp_before: 7,
+        },
         BattleEvent::Fainted { by_player },
         BattleEvent::Drained {
             by_player,
@@ -305,7 +310,7 @@ fn party_events() -> Vec<BattleEvent> {
 }
 
 /// How many variants `BattleEvent` has.
-const VARIANTS: usize = 109;
+const VARIANTS: usize = 110;
 
 /// A variant's position in `BattleEvent`. The match has no wildcard, so a new
 /// variant stops this file compiling until it is listed here and in the
@@ -422,6 +427,7 @@ const fn variant(event: &BattleEvent) -> usize {
         BattleEvent::IgnoredOrdersWhileAsleep => 106,
         BattleEvent::PpReduced { .. } => 107,
         BattleEvent::PainSplitHpChanged { .. } => 108,
+        BattleEvent::UserHpSetToZero { .. } => 109,
     }
 }
 
@@ -429,14 +435,17 @@ const fn variant(event: &BattleEvent) -> usize {
 fn every_event_variant_maps_to_at_least_the_requests_upstream_prints() {
     let mut narrator = narrator(BattleKind::Trainer);
 
-    // A landed `Hit` and the seeder's `LeechSeedHealed` print nothing upstream.
+    // A landed `Hit`, the seeder's `LeechSeedHealed` and Memento's HP-zero
+    // step print nothing upstream.
     for event in every_event() {
         let requests = narrator.requests(&AssetNames, &event);
         assert!(
             requests.is_ok_and(|requests| !requests.is_empty()
                 || matches!(
                     event,
-                    BattleEvent::Hit { .. } | BattleEvent::LeechSeedHealed { .. }
+                    BattleEvent::Hit { .. }
+                        | BattleEvent::LeechSeedHealed { .. }
+                        | BattleEvent::UserHpSetToZero { .. }
                 )),
             "{event:?} has no narration"
         );

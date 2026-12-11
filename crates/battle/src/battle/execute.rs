@@ -46,6 +46,7 @@ mod cute_charm;
 mod effect_spore;
 mod fake_out;
 mod flail;
+mod memento;
 mod pain_split;
 mod pipelines;
 mod poison_move;
@@ -103,6 +104,7 @@ type MoveValidator = fn(&Dex, MoveId) -> Result<(), BattleError>;
 pub(super) enum MovePipeline {
     StatChange,
     Tickle,
+    Memento,
     Drain,
     FixedDamage,
     Endeavor,
@@ -156,6 +158,8 @@ impl MovePipeline {
             (Self::StatChange, crate::stat_change::ensure_resolvable)
         } else if tickle::is_tickle_effect(effect) {
             (Self::Tickle, tickle::ensure_resolvable)
+        } else if memento::is_memento_effect(effect) {
+            (Self::Memento, memento::ensure_resolvable)
         } else if is_drain_effect(effect) {
             (Self::Drain, crate::drain::ensure_resolvable)
         } else if is_fixed_damage_effect(effect) {
@@ -222,10 +226,13 @@ impl Battle {
         let pipeline = MovePipeline::for_move(&self.dex, move_id)?;
         let target_hp_before = self.battlers(attacker_is_player).1.current_hp();
         let events_before = events.len();
-        // Tickle's silent stat floors never reach the event stream, so the
+        // Tickle's and Memento's silent stat floors never reach the event stream, so the
         // no-effect result they set must be read before the stages move.
-        let silent_floor = pipeline == MovePipeline::Tickle
-            && self.tickle_has_unprotected_floor(attacker_is_player);
+        let silent_floor = match pipeline {
+            MovePipeline::Tickle => self.tickle_has_unprotected_floor(attacker_is_player),
+            MovePipeline::Memento => self.memento_has_unprotected_floor(attacker_is_player),
+            _ => false,
+        };
         let user_drop_floored = self.user_drop_is_floored(attacker_is_player, move_id)?;
         self.execute_move_pipeline(pipeline, attacker_is_player, move_id, rng, events)?;
         // The drop script runs only after a landed hit; a miss, an immunity or
@@ -573,6 +580,10 @@ impl Battle {
             }
             MovePipeline::Tickle => {
                 self.execute_tickle_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::Memento => {
+                self.execute_memento_move(attacker_is_player, move_id, events);
+                Ok(())
             }
             MovePipeline::Drain => {
                 self.execute_drain_move(attacker_is_player, move_id, rng, events)
@@ -1639,6 +1650,7 @@ mod pipeline_agreement_tests {
             MovePipeline::StatChange,
         ),
         (&[205], MovePipeline::Tickle),
+        (&[168], MovePipeline::Memento),
         (&[3], MovePipeline::Drain),
         (&[40, 41, 87, 88, 130], MovePipeline::FixedDamage),
         (&[189], MovePipeline::Endeavor),
@@ -1704,6 +1716,7 @@ mod pipeline_agreement_tests {
                     || move_id == MoveId::FAKE_OUT
                     || crate::attract::ensure_resolvable(dex, move_id).is_ok()
                     || move_id == MoveId::TICKLE
+                    || move_id == MoveId::MEMENTO
                     || move_id == MoveId::YAWN
                     || matches!(
                         move_id,
