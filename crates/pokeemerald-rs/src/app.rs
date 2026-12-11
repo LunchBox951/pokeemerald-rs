@@ -138,7 +138,7 @@ use crate::flow::{self, AppScene, TitleInit};
 use crate::frame::to_platform_frame;
 use crate::game_save::SaveSlot;
 use crate::main_menu::MainMenuItem;
-use crate::music::{MusicContext, MusicError, MusicPlayer};
+use crate::music::{MusicContext, MusicError, MusicSession};
 use crate::new_game::RngSeedSource;
 use crate::scene::BootScene;
 use crate::title::{self, TitleSceneError};
@@ -320,7 +320,7 @@ pub struct App {
     /// `App` this module's other constructors build. Best-effort: a missing
     /// pack or audio device silences the BGM rather than failing the whole
     /// boot (module docs' "log-or-ignore is fine" policy, issue #70).
-    music: Option<MusicPlayer>,
+    music: Option<MusicSession>,
     /// This session's carried-forward reverb level ([`MusicContext`]'s own
     /// docs), threaded through every [`Self::start_title_music`] call so a
     /// title BGM whose header leaves reverb unset inherits whatever the
@@ -636,21 +636,29 @@ impl App {
         pack_source: &crate::pack_source::PackSource,
         context: &mut MusicContext,
         open_audio: impl FnOnce() -> Result<platform::AudioOutput, PlatformError>,
-    ) -> Option<MusicPlayer> {
-        let pack = match pack_source.load() {
-            Ok(pack) => pack,
-            // A bare `PackError` carries no subsystem prefix of its own, so
-            // this log line needs one -- unlike the `MusicError` branch
-            // below ([`title_music_start_failure_message`]'s doc comment).
-            Err(err) => {
-                eprintln!("music: {err} -- the title screen will play without music");
-                return None;
-            }
-        };
-        match MusicPlayer::start_from_pack_with_context(context, &pack, "mus_title", open_audio) {
-            Ok(player) => Some(player),
+    ) -> Option<MusicSession> {
+        let pack = Self::load_title_music_pack(pack_source)?;
+        match MusicSession::start_from_pack_with_context(context, &pack, "mus_title", open_audio) {
+            Ok(session) => Some(session),
             Err(err) => {
                 eprintln!("{}", title_music_start_failure_message(&err));
+                None
+            }
+        }
+    }
+
+    /// [`Self::start_title_music`]'s pack load, logging and returning `None`
+    /// on failure.
+    fn load_title_music_pack(
+        pack_source: &crate::pack_source::PackSource,
+    ) -> Option<assets::AssetPack> {
+        match pack_source.load() {
+            Ok(pack) => Some(pack),
+            // A bare `PackError` carries no subsystem prefix of its own, so
+            // this log line needs one -- unlike the `MusicError` branch
+            // ([`title_music_start_failure_message`]'s doc comment).
+            Err(err) => {
+                eprintln!("music: {err} -- the title screen will play without music");
                 None
             }
         }
@@ -778,8 +786,8 @@ impl App {
     /// `CB2_InitTitleScreen`'s state 4 has run, on the boot and after the main
     /// menu's B alike: start `mus_title` afresh (`m4aSongNumStart(MUS_TITLE)`,
     /// `pokeemerald/src/title_screen.c:662`). The old
-    /// player, if the fade-out has not dropped it yet, is replaced rather than
-    /// resumed -- a faded sequencer cannot be rewound. A no-op for an `App`
+    /// song, if the fade-out has not dropped the session yet, is replaced
+    /// rather than resumed -- a faded sequencer cannot be rewound. A no-op for an `App`
     /// built without title audio ([`TitleAudio::Disabled`]).
     fn restart_title_music(&mut self) {
         let open: fn() -> Result<platform::AudioOutput, PlatformError> = match self.title_audio {
@@ -794,9 +802,31 @@ impl App {
                 ))
             },
         };
-        // Release the old output before opening the new one.
-        self.music = None;
-        self.music = Self::start_title_music(&self.pack_source, &mut self.music_context, open);
+        if self.music.is_some() {
+            self.restart_title_music_in_session();
+        } else {
+            self.music = Self::start_title_music(&self.pack_source, &mut self.music_context, open);
+        }
+    }
+
+    /// Starts `mus_title` on the live session's background player, so the
+    /// output and any effect still sounding stay as they are. A cue that
+    /// fails to load drops the session: the title plays without music, as
+    /// when no session existed.
+    fn restart_title_music_in_session(&mut self) {
+        let cue = Self::load_title_music_pack(&self.pack_source).and_then(|pack| {
+            crate::music::load_cue_from_pack(&pack, "mus_title")
+                .map_err(|err| eprintln!("{}", title_music_start_failure_message(&err)))
+                .ok()
+        });
+        match (self.music.as_mut(), cue) {
+            (Some(session), Some(cue)) => {
+                // The background player is not priority-guarded, so the
+                // title cue always starts.
+                let _started = session.start_cue(&mut self.music_context, cue);
+            }
+            _ => self.music = None,
+        }
     }
 
     /// The title flow's own "play/fade out" cue for its BGM (Discussion
@@ -812,27 +842,27 @@ impl App {
     /// (`pokeemerald/src/title_screen.c:784`) *before* handing off with
     /// `SetMainCallback2(CB2_GoToMainMenu)` (`:786`), so the BGM keeps
     /// playing, quieter each step, across the palette fade into the main
-    /// menu. [`MusicPlayer::fade_out`] models `m4aMPlayFadeOut`'s schedule
+    /// menu. [`MusicSession::fade_out_bgm`] models `m4aMPlayFadeOut`'s schedule
     /// (see its own docs for the arithmetic and the one divergence).
     ///
     /// The fade's terminal step stops every track but leaves the master-mix
     /// reverb ring holding the frames it delayed, and upstream keeps mixing
     /// through the paused player (`m4a_1.s:20`-`:119`), so rendering
-    /// continues while [`MusicPlayer::tail_sounding`] rather than stopping
-    /// on [`MusicPlayer::fade_finished`] and cutting the wet tail short
+    /// continues while [`MusicSession::is_busy`] rather than stopping
+    /// on [`MusicSession::bgm_fade_finished`] and cutting the wet tail short
     /// (issue #1281). Only once that tail is silent does this keep the
-    /// player alive until [`MusicPlayer::drained`] reports the queued audio
+    /// player alive until [`MusicSession::drained`] reports the queued audio
     /// out of the ring and the device's own advertised buffering waited out,
     /// then drop it (issue #458).
     ///
-    /// [`MusicPlayer::fade_out`] is idempotent, so calling it on every
+    /// [`MusicSession::fade_out_bgm`] is idempotent, so calling it on every
     /// post-title frame simply keeps the one running fade running.
     ///
     /// A fresh advance press leaves `AppScene::Title` for its fade-wait
     /// state on the press frame itself (I-3, issue #1329), so this fade
     /// already starts before the deferred menu load is even attempted; if
     /// that load then fails and the fade-wait restores `AppScene::Title`,
-    /// [`MusicPlayer::cancel_fade`] cancels the now-stale fade so the
+    /// [`MusicSession::cancel_bgm_fade`] cancels the now-stale fade so the
     /// recovered, interactive title keeps its music instead of running
     /// down to silence for a screen the player never left.
     ///
@@ -843,17 +873,19 @@ impl App {
         let Some(music) = &mut self.music else {
             return;
         };
-        if self.scene.as_ref().is_some_and(AppScene::holds_title_music) {
-            music.cancel_fade();
+        let holds_title_music = self.scene.as_ref().is_some_and(AppScene::holds_title_music);
+        if holds_title_music {
+            music.cancel_bgm_fade();
         } else {
-            music.fade_out(crate::music::TITLE_FADE_OUT_SPEED);
+            music.fade_out_bgm(crate::music::TITLE_FADE_OUT_SPEED);
         }
-        if music.fade_finished() && !music.tail_sounding() {
-            if music.drained() {
-                self.music = None;
-            }
-        } else {
+        // The title keeps rendering whatever its song does, a song that
+        // ended included; afterwards the session lives only while a player
+        // still plays or the mixer still rings down.
+        if holds_title_music || music.is_busy() {
             music.advance_frame();
+        } else if music.drained() {
+            self.music = None;
         }
     }
 
@@ -962,10 +994,10 @@ impl App {
 
 #[cfg(test)]
 impl App {
-    /// Test-only: attach an already-started [`MusicPlayer`] directly (bypassing
+    /// Test-only: attach an already-started [`MusicSession`] directly (bypassing
     /// [`Self::start_title_music`]'s pack load), for tests that want to drive
     /// [`Self::advance_music`] without a real asset pack.
-    fn attach_music_for_test(&mut self, music: MusicPlayer) {
+    fn attach_music_for_test(&mut self, music: MusicSession) {
         self.music = Some(music);
     }
 
@@ -975,7 +1007,7 @@ impl App {
     }
 
     /// Test-only: drain this session's music ring by hand (mirrors
-    /// `platform::AudioOutput::pull_null`/`MusicPlayer::drain_null_for_test`),
+    /// `platform::AudioOutput::pull_null`/`MusicSession::drain_null_for_test`),
     /// so a test can prove the frame-driven push [`Self::step`] performs
     /// never underruns when paired with a steady drain -- exactly what a
     /// real device callback provides. A no-op if no music is playing.
@@ -988,13 +1020,13 @@ impl App {
     /// Test-only: this session's music underrun count, or `None` if no
     /// music is playing.
     fn music_underruns_for_test(&self) -> Option<u64> {
-        self.music.as_ref().map(MusicPlayer::underruns)
+        self.music.as_ref().map(MusicSession::underruns)
     }
 
     /// Test-only: this session's ring free-space in samples, or `None` if no
     /// music is playing.
     fn music_ring_free_for_test(&self) -> Option<usize> {
-        self.music.as_ref().map(MusicPlayer::ring_free_for_test)
+        self.music.as_ref().map(MusicSession::ring_free_for_test)
     }
 }
 
