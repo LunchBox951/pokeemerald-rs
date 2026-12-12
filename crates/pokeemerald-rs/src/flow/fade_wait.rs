@@ -24,6 +24,8 @@ use engine::save::ButtonMode;
 /// alongside the fade whose palettes recompose its last tick toward white.
 pub(crate) struct TitleFadeWait {
     title: Box<AnimatedTitle>,
+    /// Where the fade leads, fixed by what began it.
+    exit: TitleExit,
     /// The cloud-scroll clock, frozen at the last frame before the confirming press: upstream's
     /// confirm branch skips the background counter update (`title_screen.c:782-787, :805-814`),
     /// while [`AnimatedTitle::tick`] (the sprite clock) takes that frame's `AnimateSprites`
@@ -32,10 +34,36 @@ pub(crate) struct TitleFadeWait {
     fade: NormalPaletteFade,
 }
 
+/// How the title is being left, fixed by what began the white fade.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TitleExit {
+    /// A fresh A/Start: `CB2_GoToMainMenu` (`title_screen.c:779-787, :824-828`).
+    MainMenu,
+    /// The title BGM finished: `CB2_GoToCopyrightScreen`
+    /// (`title_screen.c:815-820, :830-834`), which this port answers with a
+    /// fresh `CB2_InitTitleScreen`: it has no copyright screen or opening
+    /// movie, which upstream runs before the title is installed again
+    /// (`intro.c:1054-1057, :1118-1122, :1162-1165`).
+    ReplayTitle,
+}
+
 impl TitleFadeWait {
     /// The retained title's button mode ([`AnimatedTitle::button_mode`]).
     pub(super) fn button_mode(&self) -> ButtonMode {
         self.title.button_mode()
+    }
+
+    /// Whether this wait is the natural-completion return rather than the
+    /// main-menu hand-off.
+    #[cfg(test)]
+    pub(super) fn replays_title(&self) -> bool {
+        self.exit == TitleExit::ReplayTitle
+    }
+
+    /// The cloud-scroll clock the retained title is composed at.
+    #[cfg(test)]
+    pub(super) const fn background_tick(&self) -> u32 {
+        self.background_tick
     }
 }
 
@@ -128,28 +156,41 @@ fn faded_menu_frame(state: &MainMenuState, exit: MenuExit, fade: &NormalPaletteF
     })
 }
 
-/// The [`AppScene::Title`] arm of [`super::advance_scene`]: on a fresh
-/// advance press, begins the white fade over the just-composed frame and
-/// hands off to [`AppScene::TitleFadeWait`] instead of loading the main
-/// menu directly.
+/// The [`AppScene::Title`] arm of [`super::advance_scene`], in
+/// `Task_TitleScreenPhase3`'s branch order (`title_screen.c:779-821`): a fresh
+/// advance press begins the white fade over the just-composed frame and hands
+/// off to [`AppScene::TitleFadeWait`] for the main menu; the held cheat combos
+/// come next (their screens are not modelled, so they only keep the title);
+/// and otherwise a finished title song (`title_song_complete`, the BGM
+/// player's status reading zero, `:815`) begins the same white fade toward
+/// [`TitleExit::ReplayTitle`]. That last branch runs after the cloud counter
+/// update, so it keeps the current clock, unlike the confirm press.
 pub(super) fn advance_title(
     mut title: Box<AnimatedTitle>,
     buttons: ButtonState,
+    title_song_complete: bool,
 ) -> (AppScene, Box<Frame>) {
     if title.presented {
         title.tick = title.tick.wrapping_add(1);
     }
     title.presented = true;
 
-    if title_advance_pressed(buttons) {
+    let exit = if title_advance_pressed(buttons) {
         // The sprite clock above has already taken this frame's `AnimateSprites` step; the
         // clouds keep the previous frame's offset (`confirm_background_tick`).
-        let background_tick = confirm_background_tick(title.tick);
+        Some((TitleExit::MainMenu, confirm_background_tick(title.tick)))
+    } else if title_song_complete && !cheat_combo_held(buttons) {
+        Some((TitleExit::ReplayTitle, title.tick))
+    } else {
+        None
+    };
+    if let Some((exit, background_tick)) = exit {
         let fade = begin_on_press_frame(PaletteFadeTarget::White);
         let frame = faded_title_frame(&title, background_tick, &fade);
         return (
             AppScene::TitleFadeWait(Box::new(TitleFadeWait {
                 title,
+                exit,
                 background_tick,
                 fade,
             })),
@@ -161,17 +202,27 @@ pub(super) fn advance_title(
     (AppScene::Title(title), frame)
 }
 
+/// Whether a held cheat combo claims this frame ahead of the song-end branch:
+/// all three contain B+SELECT (`title_screen.c:39-41`), and the RTC one falls
+/// through to the Berry one when it is not eligible (`:793-805`).
+fn cheat_combo_held(buttons: ButtonState) -> bool {
+    buttons.is_held(Buttons::B) && buttons.is_held(Buttons::SELECT)
+}
+
 /// The [`AppScene::TitleFadeWait`] arm of [`super::advance_scene`]. The
-/// done frame hands off to [`AppScene::MainMenuFadeIn`] on a white frame:
-/// upstream's `CB2_GoToMainMenu` only installs the next callback
+/// main-menu exit's done frame hands off to [`AppScene::MainMenuFadeIn`] on a
+/// white frame: upstream's `CB2_GoToMainMenu` only installs the next callback
 /// (`pokeemerald/src/title_screen.c:824-828`), and `InitMainMenu(FALSE)`'s
 /// white fade-in and setup tasks run from there
-/// ([`MainMenuFadeIn::from_title`]).
+/// ([`MainMenuFadeIn::from_title`]). The replay exit hands off on the call
+/// whose update reports done, because `CB2_GoToCopyrightScreen` installs the
+/// next callback in that same call (`:830-834`): the fresh initializer's white
+/// frame is presented there, and its state 0 runs on the next.
 pub(super) fn advance_title_fade_wait(
     mut wait: Box<TitleFadeWait>,
     pack_source: &crate::pack_source::PackSource,
 ) -> (AppScene, Box<Frame>) {
-    if wait.fade.is_done() {
+    if wait.exit == TitleExit::MainMenu && wait.fade.is_done() {
         let background_tick = wait.background_tick;
         return match title_to_main_menu(pack_source, wait.title) {
             Ok(result) => result,
@@ -185,7 +236,12 @@ pub(super) fn advance_title_fade_wait(
             }
         };
     }
-    wait.fade.update();
+    let status = wait.fade.update();
+    if wait.exit == TitleExit::ReplayTitle && status == PaletteFadeStatus::Done {
+        let AnimatedTitle { scene, saved, .. } = *wait.title;
+        let (init, frame) = TitleInit::new(scene, saved);
+        return (AppScene::TitleInit(Box::new(init)), frame);
+    }
     let frame = faded_title_frame(&wait.title, wait.background_tick, &wait.fade);
     (AppScene::TitleFadeWait(wait), frame)
 }

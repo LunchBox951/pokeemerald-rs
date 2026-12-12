@@ -138,7 +138,7 @@ use crate::flow::{self, AppScene, TitleInit};
 use crate::frame::to_platform_frame;
 use crate::game_save::SaveSlot;
 use crate::main_menu::MainMenuItem;
-use crate::music::{MusicContext, MusicError, MusicSession};
+use crate::music::{MusicContext, MusicError, MusicSession, SessionSlot, SlotActivity};
 use crate::new_game::RngSeedSource;
 use crate::scene::BootScene;
 use crate::title::{self, TitleSceneError};
@@ -365,6 +365,24 @@ pub(crate) enum TitleAudio {
     Device,
     #[cfg(test)]
     Null,
+    /// Test-only: a device that refuses to open, as on a host whose audio
+    /// cannot be reached.
+    #[cfg(test)]
+    Unavailable,
+}
+
+/// The output `open` yields, or the null backend after logging when it
+/// cannot open. Upstream's mixer runs whether or not a host device sounds it,
+/// so the title song must still run, silently, for the title to see it end
+/// (`title_screen.c:815-820`); the session's completion does not read the
+/// output.
+fn open_or_silent(
+    open: fn() -> Result<platform::AudioOutput, PlatformError>,
+) -> platform::AudioOutput {
+    open().unwrap_or_else(|err| {
+        eprintln!("audio: {err} -- the title music will run silently");
+        platform::AudioOutput::null(crate::music::RING_CAPACITY_FRAMES)
+    })
 }
 
 /// Wrap an already-loaded [`title::TitleScene`] in `CB2_InitTitleScreen`'s
@@ -764,12 +782,14 @@ impl App {
         }
         if let Some(scene) = self.scene.take() {
             let starts_title_music = scene.starts_title_music();
+            let title_song_complete = self.title_song_complete();
             let (next, frame) = flow::advance_scene_seeded(
                 scene,
                 buttons,
                 &mut self.save_slot,
                 self.pack_source.clone(),
                 self.seeds,
+                title_song_complete,
             );
             if starts_title_music {
                 self.restart_title_music();
@@ -801,11 +821,16 @@ impl App {
                     crate::music::RING_CAPACITY_FRAMES,
                 ))
             },
+            #[cfg(test)]
+            TitleAudio::Unavailable => || Err(PlatformError::NoAudioDevice),
         };
         if self.music.is_some() {
             self.restart_title_music_in_session();
         } else {
-            self.music = Self::start_title_music(&self.pack_source, &mut self.music_context, open);
+            self.music =
+                Self::start_title_music(&self.pack_source, &mut self.music_context, || {
+                    Ok(open_or_silent(open))
+                });
         }
     }
 
@@ -858,6 +883,12 @@ impl App {
     /// [`MusicSession::fade_out_bgm`] is idempotent, so calling it on every
     /// post-title frame simply keeps the one running fade running.
     ///
+    /// A title song that ended on its own is not faded:
+    /// [`Self::title_song_complete`] sends the idle title into its own white
+    /// wait, and upstream's `FadeOutBGM(4)` belongs to the confirm press
+    /// alone (`title_screen.c:784`), so a [`SlotActivity::Complete`] player
+    /// is only drained and dropped here.
+    ///
     /// A fresh advance press leaves `AppScene::Title` for its fade-wait
     /// state on the press frame itself (I-3, issue #1329), so this fade
     /// already starts before the deferred menu load is even attempted; if
@@ -876,7 +907,10 @@ impl App {
         let holds_title_music = self.scene.as_ref().is_some_and(AppScene::holds_title_music);
         if holds_title_music {
             music.cancel_bgm_fade();
-        } else {
+        } else if music.slot_activity(SessionSlot::Bgm) != SlotActivity::Complete {
+            // A song that ended on its own (the title's natural return,
+            // `title_screen.c:815-820`) has nothing left to fade: upstream
+            // calls `FadeOutBGM` only on the confirm path (`:784`).
             music.fade_out_bgm(crate::music::TITLE_FADE_OUT_SPEED);
         }
         // The title keeps rendering whatever its song does, a song that
@@ -887,6 +921,17 @@ impl App {
         } else if music.drained() {
             self.music = None;
         }
+    }
+
+    /// Whether the title BGM's player has finished its song
+    /// (`gMPlayInfo_BGM.status & 0xFFFF == 0`, `title_screen.c:815`), read
+    /// before the frame so [`flow::advance_scene_seeded`] sees what the
+    /// previous [`Self::advance_music`] left. No session is not a finished
+    /// song.
+    fn title_song_complete(&self) -> bool {
+        self.music
+            .as_ref()
+            .is_some_and(|music| music.slot_activity(SessionSlot::Bgm) == SlotActivity::Complete)
     }
 
     /// Set the buttons the headless backend will report as held on its next
