@@ -87,6 +87,15 @@ fn refuses_missing_duplicate_and_unmappable_definitions() {
 }
 
 #[test]
+fn a_spliced_line_comment_hides_a_definition_from_the_build() {
+    let hidden = STRINGS.replace(
+        "const u8 gText_PkmnFainted_FldPsn[] = _",
+        "// disabled \\\nconst u8 gText_PkmnFainted_FldPsn[] = _",
+    );
+    assert!(detail(build(CHARMAP, &hidden)).contains("has no definition"));
+}
+
+#[test]
 fn extractor_pushes_exactly_one_entry_and_nothing_on_failure() {
     let dir = std::env::temp_dir().join(format!("pokeemerald-rs-fmsg-{}", std::process::id()));
     for (path, text) in [(CHARMAP_PATH, CHARMAP), (STRINGS_PATH, STRINGS)] {
@@ -126,4 +135,36 @@ fn field_message_is_extracted_from_the_real_checkout() {
         [0xFD, 0x02, 0x00, 0xDA, 0xD5, 0xDD, 0xE2, 0xE8, 0xD9, 0xD8, 0xB0, 0xFB, 0xFE, 0xFF]
     );
     let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn conditional_directives_around_definitions_are_refused() {
+    let def = "const u8 gText_PkmnFainted_FldPsn[] = _(\"{STR_VAR_1} fainted…\\p\\n\");\n";
+    let alternative = "const u8 gText_PkmnFainted_FldPsn[] = _(\"unmapped zzz\");\n";
+    for wrapped in [
+        format!("#if 0\n{def}#endif\n"),
+        format!("#ifdef X\n{alternative}#else\n{def}#endif\n"),
+        format!("#if 1\n{def}#elif 0\n{alternative}#endif\n"),
+        format!("%:if 0\n{def}%:endif\n"),
+        format!("  %: ifdef X\n{alternative}%:else\n{def}%:endif\n"),
+    ] {
+        let conditional = STRINGS.replace(def, &wrapped);
+        assert_ne!(conditional, STRINGS);
+        let detail = detail(build(CHARMAP, &conditional));
+        assert!(detail.contains("conditional directive"), "{detail}");
+    }
+}
+
+#[test]
+fn conditional_directives_after_cr_only_newlines_are_refused() {
+    let def = "const u8 gText_PkmnFainted_FldPsn[] = _(\"{STR_VAR_1} fainted…\\p\\n\");\n";
+    for wrapped in [
+        format!("int unused;\r#if 0\r{}\r#endif\r", def.trim_end()),
+        format!("int unused;\r%:if 0\r{}\r%:endif\r", def.trim_end()),
+    ] {
+        let conditional = STRINGS.replace(def, &wrapped);
+        assert_ne!(conditional, STRINGS);
+        let detail = detail(build(CHARMAP, &conditional));
+        assert!(detail.contains("conditional directive"), "{detail}");
+    }
 }
