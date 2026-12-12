@@ -184,6 +184,21 @@ pub enum ExtractError {
         /// Decoded bit depth.
         bit_depth: u8,
     },
+    /// A sprite sheet is not the size the overworld frames it at.
+    SpriteSheetWrongDimensions {
+        /// Source path.
+        path: PathBuf,
+        /// The sheet's pack id.
+        id: String,
+        /// Decoded width in pixels.
+        width: u32,
+        /// Decoded height in pixels.
+        height: u32,
+        /// Required width in pixels.
+        expected_width: u32,
+        /// Required height in pixels.
+        expected_height: u32,
+    },
     /// A text-window image does not match its required dimensions.
     TextWindowImageWrongDimensions {
         /// Source path.
@@ -633,6 +648,19 @@ impl fmt::Display for ExtractError {
                 f,
                 "text-printer down-arrow sheet `{}` is {width}x{height} at {bit_depth}bpp: \
                  expected exactly 8x48 at 4bpp",
+                path.display()
+            ),
+            Self::SpriteSheetWrongDimensions {
+                path,
+                id,
+                width,
+                height,
+                expected_width,
+                expected_height,
+            } => write!(
+                f,
+                "sprite sheet `{id}` (`{}`) is {width}x{height}: the overworld frames it at \
+                 exactly {expected_width}x{expected_height}",
                 path.display()
             ),
             Self::TextWindowImageWrongDimensions {

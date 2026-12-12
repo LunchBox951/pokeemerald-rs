@@ -20,7 +20,8 @@
 //!   limit applied to `pokemon_logo`;
 //! - every player and NPC PNG, the `brendan` and `may` palettes, the four
 //!   generic `npc_1` through `npc_4` palettes, and the non-people sheets and
-//!   palettes in `OBJECT_SHEETS` and `OBJECT_PALETTES`;
+//!   palettes in `OBJECT_SHEETS` and `OBJECT_PALETTES`, each NPC and object
+//!   sheet the overworld frames checked against its runtime size;
 //! - the tall-grass field-effect sheet and its `general_1` palette;
 //! - the map and border grids named by `LAYOUTS`;
 //! - the five Latin font sheets, every text-window image and palette, and the
