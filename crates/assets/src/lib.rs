@@ -48,8 +48,10 @@
 //! Pokémon location sets (see [`roamer_locations`]),
 //! the Roulette wheel-slot grid squares and hit flags (see
 //! [`roulette_slots`]), the Battle Dome per-round match numbers by
-//! tournament position (see [`battle_dome_matches`]), and the Route 119 and
-//! Route 123 weather cycles (see [`weather_cycles`]); more data follows as the crate fills out.
+//! tournament position (see [`battle_dome_matches`]), the Route 119 and
+//! Route 123 weather cycles (see [`weather_cycles`]), and the Secret Base
+//! entrance positions (see [`secret_base_entrances`]); more data follows as
+//! the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
 //! audio-extraction backends emit into (S-4) live in [`audio`].
@@ -132,6 +134,7 @@ pub mod ribbon_descriptions;
 pub mod roamer_locations;
 pub mod roulette_slots;
 pub mod script_refs;
+pub mod secret_base_entrances;
 pub mod slot_machine_payouts;
 pub mod slot_machine_reel_time;
 pub mod slot_machine_reels;
@@ -267,6 +270,9 @@ pub use roamer_locations::{
     ROAMER_CANDIDATES_PER_SET, ROAMER_LOCATION_SET_COUNT,
 };
 pub use script_refs::{MapScriptTableRef, ScriptRef};
+pub use secret_base_entrances::{
+    secret_base_entrance, SecretBaseEntrance, SecretBaseEntranceError, SECRET_BASE_GROUP_COUNT,
+};
 pub use slot_machine_payouts::{slot_match_payout, SlotMatch, SlotMatchError, SLOT_MATCH_COUNT};
 
 // `items::ItemId` is the full item-table identifier; it is intentionally *not*
