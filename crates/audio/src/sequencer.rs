@@ -26,7 +26,7 @@ mod player;
 mod tempo;
 
 use adsr_override::{AdsrOverride, XCMD_ATTA, XCMD_RELE};
-pub use multi::MultiSequencer;
+pub use multi::{MultiSequencer, PlayerStatus};
 use player::Player;
 use tempo::TempoControl;
 
@@ -583,7 +583,7 @@ impl Sequencer {
             return;
         }
         match fade_vol_x {
-            Some(0) => player.pause(mixer),
+            Some(0) => player.pause_after_fade(mixer),
             Some(vol_x) => {
                 player.stage_fade_volume(vol_x);
                 player.advance_frame(mixer);

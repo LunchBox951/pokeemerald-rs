@@ -431,8 +431,8 @@ fn burn_can_land(defender: &BattlePokemon) -> bool {
 }
 
 /// [`burn_can_land`] without the primary-status guard, for the screen in
-/// [`ensure_admissible`]: an asleep or frozen defender can clear its status
-/// on its own earlier action the same turn, so the status read at that
+/// [`ensure_admissible`]: a defender can clear its status on its own earlier
+/// action the same turn ([`status_may_clear`]), so the status read at that
 /// checkpoint cannot rule a burn out.
 #[must_use]
 fn burn_could_ever_land(defender: &BattlePokemon) -> bool {
@@ -458,10 +458,20 @@ fn defender_status_may_clear(dex: &Dex, defender: &BattlePokemon) -> bool {
 }
 
 /// Whether the defender's primary status, as read at an admission checkpoint,
-/// can still clear before the attacker's move executes.
+/// can still clear before the attacker's move executes: sleep and freeze end
+/// on the defender's own action, and a defender that knows Refresh cures every
+/// other status there (`Cmd_cureifburnedparalyzedorpoisoned`,
+/// `battle_script_commands.c:9119`-`:9133`). Its PP is not read because an
+/// admission checkpoint cannot rule out a later use.
 fn status_may_clear(defender: &BattlePokemon) -> bool {
     let status = defender.status1();
-    status.is_healthy() || status.is_asleep() || status.is_frozen()
+    status.is_healthy()
+        || status.is_asleep()
+        || status.is_frozen()
+        || defender
+            .moves()
+            .iter()
+            .any(|slot| slot.move_id == MoveId::REFRESH)
 }
 
 /// A `MOVE_EFFECT_*_MINUS_1` secondary's silent guards on a landing: Clear Body
