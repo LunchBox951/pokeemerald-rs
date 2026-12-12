@@ -16,7 +16,9 @@
 //!   and CGB output, and produces clipped interleaved stereo `f32` samples.
 //! - [`sequencer`] handles track timing, LFO modulation, pattern calls,
 //!   repeats, memory-accumulator mutations and conditional jumps, and the
-//!   `xIECV`/`xIECL` pseudo-echo commands.
+//!   `xIECV`/`xIECL` pseudo-echo commands. [`MultiSequencer`] advances
+//!   several independent songs into one shared [`Mixer`], so voices, CGB
+//!   slots, priority and reverb are common to all of them.
 //! - [`animation_pan`] holds the battle animation pan clamp and sweep-direction
 //!   helpers; nothing in the sequencer or mixer calls them yet.
 //!
@@ -33,9 +35,12 @@
 //!
 //! ## Limitations
 //!
-//! Cross-song SFX priority/interruption and compressed or reversed
-//! DirectSound waves are not implemented. Single-song voice allocation is
-//! implemented. `PORT` and `XCMD` commands other than the ADSR overrides
+//! Compressed or reversed DirectSound waves are not implemented. Voice
+//! allocation and priority interruption are implemented across the players of
+//! a [`MultiSequencer`] as well as the tracks of one song; the policy that
+//! decides which player gets which cue (`MPlayStart`'s admission test,
+//! fanfares, cries) is left to the caller. `MEMACC` cells are per player, not
+//! shared as upstream's table players share them. `PORT` and `XCMD` commands other than the ADSR overrides
 //! (`xATTA`..`xRELE`), `xWAIT`, `xIECV`/`xIECL`, the sample-progress kind
 //! `0x0D` and the terminal reserved kinds 0 and 3 are decoded but not
 //! executed.
@@ -72,7 +77,7 @@ pub use mixer::{Mixer, DEFAULT_MASTER_VOLUME, DEFAULT_MAX_VOICES};
 pub use pitch::{MIXER_RATE, SAMPLES_PER_FRAME};
 pub use sample::WaveData;
 pub use sequence::{decode_track, DecodeError, Event};
-pub use sequencer::Sequencer;
+pub use sequencer::{MultiSequencer, PlayerStatus, Sequencer};
 pub use song::{
     rhythm_pan_from_pan_sweep, Instrument, KeySplit, Rhythm, RhythmChild, Song, ToneData, KEY_SLOTS,
 };

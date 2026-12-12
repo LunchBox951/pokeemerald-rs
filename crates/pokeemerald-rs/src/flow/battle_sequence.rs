@@ -280,6 +280,14 @@ fn opponent_hp_change(event: &BattleEvent) -> i64 {
             healed,
             ..
         } => i64::from(healed),
+        // Both records name the battler whose HP they report; the user's own
+        // record can describe the opponent when the opponent used the move.
+        BattleEvent::PainSplitHpChanged {
+            battler_is_player: false,
+            hp_before,
+            hp_after,
+            ..
+        } => i64::from(hp_after) - i64::from(hp_before),
         _ => 0,
     }
 }
@@ -522,9 +530,12 @@ impl BattleSequence {
     /// player's moveset.
     fn decline_prompt(&mut self, battle: &mut Battle, rng: &mut Rng) -> Vec<BattleEvent> {
         decline_pending_move_learn(battle, rng).unwrap_or_else(|error| {
-            eprintln!("move learn: declining failed ({error:?}) -- ending the encounter");
+            eprintln!(
+                "move learn: declining failed ({:?}) -- ending the encounter",
+                error.error()
+            );
             self.turn_failed = true;
-            Vec::new()
+            error.into_events()
         })
     }
 

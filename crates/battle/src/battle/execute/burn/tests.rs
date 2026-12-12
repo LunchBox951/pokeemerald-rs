@@ -106,3 +106,75 @@ fn the_synchronize_burn_reflection_checks_fire_typing_before_the_existing_status
         SynchronizeBurnReflectionOutcome::TypeProtected
     );
 }
+
+/// Builds a battle between a faster statused `player` that knows only Refresh
+/// and a slower `enemy` that knows only `enemy_move`.
+fn refresh_battle(
+    player_species: SpeciesId,
+    player_status: Status1,
+    enemy_species: SpeciesId,
+    enemy_move: MoveId,
+) -> Result<Battle, crate::error::BattleError> {
+    let dex = Dex::new();
+    let mut player = BattlePokemon::new(
+        &dex,
+        player_species,
+        50,
+        fixed_ivs(255),
+        0,
+        vec![MoveId::REFRESH],
+    )
+    .unwrap();
+    player.set_status1(player_status);
+    let enemy =
+        BattlePokemon::new(&dex, enemy_species, 5, fixed_ivs(255), 0, vec![enemy_move]).unwrap();
+    Battle::new(dex, player, enemy, false, &mut SequenceRng::new([0]))
+}
+
+#[test]
+fn a_refresh_user_keeps_a_synchronize_burn_refused_whatever_its_status() {
+    for status in [
+        Status1::Burned,
+        Status1::Paralysed,
+        Status1::Poisoned,
+        Status1::BadPoisoned { counter: 0 },
+    ] {
+        assert_eq!(
+            refresh_battle(
+                SpeciesId::RALTS,
+                status,
+                SpeciesId::ZIGZAGOON,
+                MoveId::FLAME_WHEEL
+            )
+            .err(),
+            Some(crate::error::BattleError::UnportedAbilityInteraction(
+                AbilityId::SYNCHRONIZE
+            )),
+            "{status:?}"
+        );
+    }
+}
+
+#[test]
+fn a_refresh_user_keeps_a_serene_grace_burn_or_poison_refused() {
+    for (enemy_move, status) in [
+        (MoveId::FLAME_WHEEL, Status1::Poisoned),
+        (MoveId::FLAME_WHEEL, Status1::Paralysed),
+        (MoveId::POISON_STING, Status1::Paralysed),
+        (MoveId::POISON_STING, Status1::Burned),
+    ] {
+        let result = refresh_battle(
+            SpeciesId::ZIGZAGOON,
+            status,
+            SpeciesId::DUNSPARCE,
+            enemy_move,
+        );
+        assert_eq!(
+            result.err(),
+            Some(crate::error::BattleError::UnportedAbilityInteraction(
+                AbilityId::SERENE_GRACE
+            )),
+            "{enemy_move:?} against {status:?}"
+        );
+    }
+}

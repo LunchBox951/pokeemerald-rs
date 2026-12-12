@@ -155,21 +155,6 @@ fn steel_wing_is_a_resolvable_damaging_move() {
     assert_eq!(ensure_resolvable(&Dex::new(), MoveId::STEEL_WING), Ok(()));
 }
 
-/// The sibling self-boost effects (Attack +1) are not ported and keep failing
-/// closed after their draw. Overheat and Superpower are certain effects that
-/// refuse before drawing, and stay unresolvable.
-#[test]
-fn the_certain_self_drop_moves_stay_unresolvable() {
-    let dex = Dex::new();
-    for move_id in [MoveId::OVERHEAT, MoveId::SUPERPOWER] {
-        assert_eq!(
-            ensure_resolvable(&dex, move_id),
-            Err(BattleError::UnsupportedMoveEffect(move_id)),
-            "{move_id:?}"
-        );
-    }
-}
-
 #[test]
 fn the_other_user_side_effects_stay_refused() {
     let dex = Dex::new();

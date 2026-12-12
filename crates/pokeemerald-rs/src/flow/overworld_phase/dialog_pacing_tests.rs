@@ -73,7 +73,9 @@ fn a_field_dialog_interaction_leaves_an_in_range_saved_text_speed_untouched() {
 #[test]
 fn a_field_dialog_opened_by_the_real_step_pipeline_paces_at_the_saved_text_speed() {
     use crate::pack_source::PackSource;
-    use crate::pack_test_support::{image_entry, pack_bytes_with_fonts, palette_entry};
+    use crate::pack_test_support::{
+        image_entry, invented_mom_message, mom_message_entry, pack_bytes_with_fonts, palette_entry,
+    };
 
     const MESSAGE_BOX_WIDTH: u32 = 56;
     const MESSAGE_BOX_HEIGHT: u32 = 16;
@@ -81,9 +83,10 @@ fn a_field_dialog_opened_by_the_real_step_pipeline_paces_at_the_saved_text_speed
     const FONT_BIT_DEPTH: u8 = 2;
     const PALETTE_COLOUR_COUNT: u16 = 16;
     const PRINT_FRAME_BUDGET: usize = 64;
-    /// Mom's real script text ([`crate::overworld::npc_scripts::script_text`])
-    /// starts well past the third glyph -- plenty of room for FAST/SLOW to
-    /// diverge before either dialog panics on a missing font glyph.
+    /// The invented Mom message packed below
+    /// ([`crate::pack_test_support::invented_mom_message`]) holds well past
+    /// three glyphs -- plenty of room for FAST/SLOW to diverge before either
+    /// dialog panics on a missing font glyph.
     const GLYPH_TARGET: usize = 3;
     const OPTIONS_TEXT_SPEED_SLOW: u8 = 0;
     const OPTIONS_TEXT_SPEED_FAST: u8 = 2;
@@ -97,6 +100,7 @@ fn a_field_dialog_opened_by_the_real_step_pipeline_paces_at_the_saved_text_speed
             0,
         ),
         palette_entry("text-window/palette/message_box", PALETTE_COLOUR_COUNT),
+        mom_message_entry(&invented_mom_message()),
         image_entry(
             "font/normal/glyphs",
             assets::fonts::SHEET_WIDTH,

@@ -79,7 +79,8 @@ pub(in crate::extract) fn string_args(
 
 /// Every `NAME[...] = _("...")` definition: raw body and line. Forward
 /// declarations carry no initializer and are skipped; a second definition of a
-/// name is refused.
+/// name is refused, and so is an initializer that does not end at its `)`,
+/// whose remaining tokens would otherwise be dropped.
 pub(in crate::extract) fn parse_definitions(
     tokens: &[Token],
 ) -> Result<HashMap<String, (String, usize)>, Fault> {
@@ -96,7 +97,13 @@ pub(in crate::extract) fn parse_definitions(
         {
             continue;
         }
-        let (body, _) = string_args(tokens, j + 3)?;
+        let (body, end) = string_args(tokens, j + 3)?;
+        if !is_punct(tokens, end, ';') {
+            return Err(Fault::new(
+                token.line,
+                format!("`{name}` has tokens after its `_()` initializer"),
+            ));
+        }
         if out.insert(name.clone(), (body, token.line)).is_some() {
             return Err(Fault::new(token.line, format!("`{name}` is defined twice")));
         }

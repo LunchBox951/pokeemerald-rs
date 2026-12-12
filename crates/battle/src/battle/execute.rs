@@ -26,12 +26,13 @@ use crate::paralyze::{
 };
 use crate::rollout::is_rollout_effect;
 use crate::secondary::{
-    poison_point_can_land, resolve_synchronize_poison_reflection, SecondaryApplication,
-    SynchronizePoisonReflectionOutcome,
+    is_all_stats_up_hit_effect, is_overheat_effect, is_superpower_effect, poison_point_can_land,
+    resolve_synchronize_poison_reflection, SecondaryApplication,
+    SynchronizePoisonReflectionOutcome, ALL_STATS_UP_ORDER, OVERHEAT_DROP, SUPERPOWER_DROPS,
 };
 use crate::stat_change::{
     is_stat_change_effect, resolve_stat_change_move, set_stage, stage_of, ChangedStat,
-    StatChangeDirection, StatChangeEffect, StatChangeOutcome,
+    StatChangeDirection, StatChangeEffect, StatChangeMagnitude, StatChangeOutcome,
 };
 use crate::stat_stage::StatStage;
 use crate::status1::Status1;
@@ -43,12 +44,18 @@ mod burn;
 mod color_change;
 mod cute_charm;
 mod effect_spore;
+mod fake_out;
 mod flail;
+mod pain_split;
 mod pipelines;
+mod poison_move;
+mod psych_up;
 mod refresh;
 mod restore_hp;
 mod rollout;
 mod smellingsalt;
+mod snore;
+mod spite;
 mod tickle;
 mod yawn;
 use pipelines::hit_failure_event;
@@ -61,8 +68,9 @@ const CONFUSION_SELF_HIT_POWER: u8 = 40;
 /// flag that turns the target's landed-move record into `MOVE_UNAVAILABLE`
 /// (`battle_script_commands.c:4419`-`:4433`). A miss, a type immunity,
 /// Levitate, Wonder Guard, a move an absorbing ability healed through or made
-/// useless, an explicit failure and a capped primary stat change set it
-/// (`data/battle_scripts_1.s:4088`, `:4098`); a blocked status that
+/// useless, an explicit failure, a capped primary stat change and a capped
+/// stat in Ancient Power's or Silver Wind's secondary set it
+/// (`data/battle_scripts_1.s:4088`, `:4098`; `battle_script_commands.c:7091`-`:7092`); a blocked status that
 /// leaves `gMoveResultFlags` alone (Limber, Own Tempo, an already-applied
 /// status, Flash Fire) does not.
 fn last_landed_from(events: &[BattleEvent], move_id: MoveId) -> LastLandedMove {
@@ -97,19 +105,26 @@ pub(super) enum MovePipeline {
     Tickle,
     Drain,
     FixedDamage,
+    Endeavor,
     MultiHit,
     Flag,
     DefenseCurl,
     Paralyze,
+    Poison,
     Confuse,
     LeechSeed,
     Rollout,
     Flail,
+    FakeOut,
     Attract,
     Yawn,
     RestoreHp,
     Refresh,
+    PsychUp,
+    PainSplit,
     Smellingsalt,
+    Snore,
+    Spite,
     OrdinaryHit,
 }
 
@@ -145,6 +160,11 @@ impl MovePipeline {
             (Self::Drain, crate::drain::ensure_resolvable)
         } else if is_fixed_damage_effect(effect) {
             (Self::FixedDamage, crate::fixed_damage::ensure_resolvable)
+        } else if crate::fixed_damage::is_endeavor_effect(effect) {
+            (
+                Self::Endeavor,
+                crate::fixed_damage::ensure_endeavor_resolvable,
+            )
         } else if is_multi_hit_effect(effect) {
             (Self::MultiHit, crate::multi_hit::ensure_resolvable)
         } else if is_flag_move_effect(effect) {
@@ -153,6 +173,8 @@ impl MovePipeline {
             (Self::DefenseCurl, crate::defense_curl::ensure_resolvable)
         } else if is_paralyze_effect(effect) {
             (Self::Paralyze, crate::paralyze::ensure_resolvable)
+        } else if crate::poison_move::is_poison_effect(effect) {
+            (Self::Poison, crate::poison_move::ensure_resolvable)
         } else if is_confuse_effect(effect) {
             (Self::Confuse, crate::confuse::ensure_resolvable)
         } else if is_leech_seed_effect(effect) {
@@ -161,6 +183,8 @@ impl MovePipeline {
             (Self::Rollout, crate::rollout::ensure_resolvable)
         } else if is_flail_effect(effect) {
             (Self::Flail, crate::flail::ensure_resolvable)
+        } else if crate::secondary::is_fake_out_effect(effect) {
+            (Self::FakeOut, fake_out::ensure_resolvable)
         } else if is_attract_effect(effect) {
             (Self::Attract, crate::attract::ensure_resolvable)
         } else if yawn::is_yawn_effect(effect) {
@@ -169,8 +193,16 @@ impl MovePipeline {
             (Self::RestoreHp, restore_hp::ensure_resolvable)
         } else if refresh::is_refresh_effect(effect) {
             (Self::Refresh, refresh::ensure_resolvable)
+        } else if psych_up::is_psych_up_effect(effect) {
+            (Self::PsychUp, psych_up::ensure_resolvable)
+        } else if pain_split::is_pain_split_effect(effect) {
+            (Self::PainSplit, pain_split::ensure_resolvable)
         } else if smellingsalt::is_smellingsalt_effect(effect) {
             (Self::Smellingsalt, smellingsalt::ensure_resolvable)
+        } else if snore::is_snore_effect(effect) {
+            (Self::Snore, snore::ensure_resolvable)
+        } else if spite::is_spite_effect(effect) {
+            (Self::Spite, spite::ensure_resolvable)
         } else {
             (Self::OrdinaryHit, crate::hit::ensure_resolvable)
         }
@@ -194,32 +226,60 @@ impl Battle {
         // no-effect result they set must be read before the stages move.
         let silent_floor = pipeline == MovePipeline::Tickle
             && self.tickle_has_unprotected_floor(attacker_is_player);
+        let user_drop_floored = self.user_drop_is_floored(attacker_is_player, move_id)?;
         self.execute_move_pipeline(pipeline, attacker_is_player, move_id, rng, events)?;
+        // The drop script runs only after a landed hit; a miss, an immunity or
+        // an absorbing ability exits earlier and sets its own result.
+        let drop_marked_move_missed = user_drop_floored
+            && events[events_before..].iter().any(|event| {
+                matches!(
+                    event,
+                    BattleEvent::Hit { by_player, move_id: hit, .. }
+                        if *by_player == attacker_is_player && *hit == move_id
+                )
+            });
+        // A capped stat reported by the five-stat secondary marks the move
+        // missed after its damage landed; an all-capped proc reports nothing.
+        let all_stats_up_marked_move_missed =
+            self.all_stats_up_reported_cap(attacker_is_player, move_id, &events[events_before..])?;
+        let move_marked_missed = drop_marked_move_missed || all_stats_up_marked_move_missed;
         // Multi-hit moves run their contact abilities after each hit instead
         // (`data/battle_scripts_1.s:637`), inside their own loop.
         let target_was_damaged =
             self.battlers(attacker_is_player).1.current_hp() < target_hp_before;
-        if pipeline != MovePipeline::MultiHit && target_was_damaged {
+        // Pain Split's loss is excluded from the damage trackers that
+        // `TARGET_TURN_DAMAGED` reads (`battle_script_commands.c:1938`).
+        let hp_loss_is_move_damage =
+            !matches!(pipeline, MovePipeline::MultiHit | MovePipeline::PainSplit);
+        if hp_loss_is_move_damage && target_was_damaged && !move_marked_missed {
             self.apply_contact_abilities(attacker_is_player, move_id, rng, events)?;
         }
-        let landed = if silent_floor {
+        let landed = if silent_floor || move_marked_missed {
             LastLandedMove::Unavailable
         } else {
             last_landed_from(&events[events_before..], move_id)
         };
-        self.record_move_end(attacker_is_player, move_id, landed)
+        self.record_move_end(attacker_is_player, move_id, true, landed)
     }
 
-    /// `MOVEEND_UPDATE_LAST_MOVES` (`battle_script_commands.c:4389`-`:4433`)
-    /// for a move that reached `Cmd_attackcanceler`'s end: the target
-    /// records the attacker as its last hitter while it survives, and the
-    /// landed move. A self-targeting move is its own target.
-    fn record_move_end(
+    /// `MOVEEND_UPDATE_LAST_MOVES` (`battle_script_commands.c:4389`-`:4433`):
+    /// the attacker records the move it chose when the action was obeyed, and
+    /// nothing when a canceller stopped it (`obeyed` is `HITMARKER_OBEYS`);
+    /// an obeyed move that missed or failed is still its chosen move. A
+    /// fainted attacker keeps no history. The target records the attacker as
+    /// its last hitter while it survives, and the landed move. A
+    /// self-targeting move is its own target.
+    pub(super) fn record_move_end(
         &mut self,
         attacker_is_player: bool,
         move_id: MoveId,
+        obeyed: bool,
         landed: LastLandedMove,
     ) -> Result<(), BattleError> {
+        let attacker_side = BattlerSide::from_is_player(attacker_is_player);
+        let attacker_survived = !self.battlers(attacker_is_player).0.is_fainted();
+        self.battler_states[attacker_side.index()]
+            .record_chosen_move((obeyed && attacker_survived).then_some(move_id));
         let targets_user = self.dex.move_data(move_id)?.target == MoveTarget::USER;
         let target_is_player = attacker_is_player == targets_user;
         let target_survived = !self.battlers(target_is_player).0.is_fainted();
@@ -232,13 +292,33 @@ impl Battle {
     }
 
     /// The move-end write for an action a canceller stopped before
-    /// `HITMARKER_OBEYS` was set: its target records `MOVE_UNAVAILABLE`.
+    /// `HITMARKER_OBEYS` was set: its target records `MOVE_UNAVAILABLE`, and
+    /// the attacker's chosen move is cleared.
     pub(super) fn record_cancelled_move(
         &mut self,
         attacker_is_player: bool,
         move_id: MoveId,
     ) -> Result<(), BattleError> {
-        self.record_move_end(attacker_is_player, move_id, LastLandedMove::Unavailable)
+        self.record_blocked_move(attacker_is_player, move_id, false)
+    }
+
+    /// The move-end write for an action `Cmd_attackcanceler` ended after its
+    /// Soundproof block or no-PP abort. `obeys` is `HITMARKER_OBEYS`, already
+    /// set when a disobedient battler's alternate move re-entered the
+    /// canceller, so the alternate stays the attacker's chosen move; otherwise
+    /// the block precedes the flag and the chosen move is cleared.
+    pub(super) fn record_blocked_move(
+        &mut self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        obeys: bool,
+    ) -> Result<(), BattleError> {
+        self.record_move_end(
+            attacker_is_player,
+            move_id,
+            obeys,
+            LastLandedMove::Unavailable,
+        )
     }
 
     /// `CancelMultiTurnMoves` for one battler (`src/battle_util.c:877`-
@@ -249,11 +329,22 @@ impl Battle {
             .cancel_multi_turn_moves();
     }
 
-    /// Confusion's self-hit ends the action with the attacker as its own
-    /// target (`battle_util.c:2169`-`:2177`).
-    pub(super) fn record_confusion_self_hit(&mut self, attacker_is_player: bool) {
+    /// A self-hit ends the action with the attacker as its own target
+    /// (`battle_util.c:2169`-`:2177`, `:4021`-`:4027`). Confusion's runs in
+    /// `CANCELER_CONFUSED`, before `HITMARKER_OBEYS`, so the chosen move is
+    /// cleared; a disobedient battler's hurts itself after the obedience gate
+    /// returned `DISOBEDIENCE_OTHER`, which sets the flag, so a surviving
+    /// battler keeps the move it chose. `obeyed` is that flag.
+    pub(super) fn record_self_hit(
+        &mut self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        obeyed: bool,
+    ) {
         let survived = !self.battlers(attacker_is_player).0.is_fainted();
         let side = BattlerSide::from_is_player(attacker_is_player);
+        self.battler_states[side.index()]
+            .record_chosen_move((obeyed && survived).then_some(move_id));
         self.battler_states[side.index()].record_move_end(
             side,
             survived,
@@ -489,6 +580,9 @@ impl Battle {
             MovePipeline::FixedDamage => {
                 self.execute_fixed_damage_move(attacker_is_player, move_id, rng, events)
             }
+            MovePipeline::Endeavor => {
+                self.execute_endeavor_move(attacker_is_player, move_id, rng, events)
+            }
             MovePipeline::MultiHit => {
                 self.execute_multi_hit_move(attacker_is_player, move_id, rng, events)
             }
@@ -498,6 +592,9 @@ impl Battle {
             }
             MovePipeline::Paralyze => {
                 self.execute_paralyze_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::Poison => {
+                self.execute_poison_move(attacker_is_player, move_id, rng, events)
             }
             MovePipeline::Confuse => {
                 self.execute_confuse_move(attacker_is_player, move_id, rng, events)
@@ -510,6 +607,9 @@ impl Battle {
             }
             MovePipeline::Flail => {
                 self.execute_flail_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::FakeOut => {
+                self.execute_fake_out_move(attacker_is_player, move_id, rng, events)
             }
             MovePipeline::Attract => {
                 self.execute_attract_move(attacker_is_player, move_id, rng, events)
@@ -526,8 +626,22 @@ impl Battle {
                 self.execute_refresh_move(attacker_is_player, move_id, events);
                 Ok(())
             }
+            MovePipeline::PsychUp => {
+                self.execute_psych_up_move(attacker_is_player, move_id, events);
+                Ok(())
+            }
+            MovePipeline::PainSplit => {
+                self.execute_pain_split_move(attacker_is_player, move_id, events);
+                Ok(())
+            }
             MovePipeline::Smellingsalt => {
                 self.execute_smellingsalt_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::Snore => {
+                self.execute_snore_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::Spite => {
+                self.execute_spite_move(attacker_is_player, move_id, rng, events)
             }
             MovePipeline::OrdinaryHit => {
                 self.execute_hit_move(attacker_is_player, move_id, rng, events)
@@ -645,7 +759,9 @@ impl Battle {
                 // leads with an `hp == 0` guard on the effect's battler
                 // (`battle_script_commands.c:2261`-`:2264`): the target for
                 // every target-side arm applied below. The user-side arms
-                // (`UserStatChange` here, recoil after it) act on the attacker.
+                // (`UserStatChange` and `UserStatChanges` here, recoil after
+                // it) act on the attacker.
+                let user_drop_floored = self.user_drop_is_floored(attacker_is_player, move_id)?;
                 let poisoned_synchronize_holder = self.apply_hit_secondary_effect(
                     attacker_is_player,
                     move_id,
@@ -664,7 +780,9 @@ impl Battle {
                     self.apply_recoil(attacker_is_player, move_id, hp_lost, events);
                 }
                 self.settle_faint(!attacker_is_player, events);
-                self.defrost_target_of_fire_move(attacker_is_player, move_id, hp_lost, events)?;
+                if !user_drop_floored {
+                    self.defrost_target_of_fire_move(attacker_is_player, move_id, hp_lost, events)?;
+                }
                 // See `BattleEvent::PoisonedBySynchronize`'s docs for why the
                 // reflection runs here, after the target's own faint check.
                 if poisoned_synchronize_holder {
@@ -696,6 +814,9 @@ impl Battle {
         match secondary_effect {
             // Recoil acts on the attacker, so `execute_hit_move` applies it.
             SecondaryApplication::None | SecondaryApplication::Recoil => {}
+            SecondaryApplication::UserAllStatsUp => {
+                self.apply_secondary_user_all_stats_up(attacker_is_player, move_id, events);
+            }
             SecondaryApplication::Poison => {
                 let defender = if attacker_is_player {
                     &mut self.enemy
@@ -747,10 +868,28 @@ impl Battle {
             SecondaryApplication::UserStatChange(change) => {
                 self.apply_secondary_user_stat_change(attacker_is_player, move_id, change, events);
             }
+            SecondaryApplication::UserStatChanges(changes) => {
+                // Each change is its own `statbuffchange`: a capped first
+                // stat is silent and the script still attempts the second
+                // (`data/battle_scripts_1.s:3624-3641`).
+                for change in changes {
+                    self.apply_secondary_user_stat_change(
+                        attacker_is_player,
+                        move_id,
+                        change,
+                        events,
+                    );
+                }
+            }
             SecondaryApplication::Burn => {
                 self.apply_secondary_burn(attacker_is_player, move_id, events);
             }
-            SecondaryApplication::Flinch => self.apply_secondary_flinch(attacker_is_player),
+            SecondaryApplication::Flinch => {
+                self.apply_secondary_flinch(attacker_is_player, move_id, false, events);
+            }
+            SecondaryApplication::CertainFlinch => {
+                self.apply_secondary_flinch(attacker_is_player, move_id, true, events);
+            }
         }
         poisoned_synchronize_holder
     }
@@ -792,10 +931,12 @@ impl Battle {
         });
     }
 
-    /// `MOVE_EFFECT_*_PLUS_1 | MOVE_EFFECT_AFFECTS_USER`: `SetMoveEffect`'s
+    /// `MOVE_EFFECT_*_PLUS_1 | MOVE_EFFECT_AFFECTS_USER` and
+    /// `MOVE_EFFECT_SP_ATK_TWO_DOWN | MOVE_EFFECT_AFFECTS_USER`: `SetMoveEffect`'s
     /// effect battler is the attacker (`battle_script_commands.c:2240-2251`),
     /// so its `hp == 0` guard (`:2261-2264`) reads the user and a knockout
-    /// still raises it. A capped stage is silent (`:7062-7095`).
+    /// still changes it. A capped stage is silent (`:7062-7095`; for the
+    /// drop, `data/battle_scripts_1.s:3703`).
     fn apply_secondary_user_stat_change(
         &mut self,
         attacker_is_player: bool,
@@ -803,9 +944,6 @@ impl Battle {
         change: StatChangeEffect,
         events: &mut Vec<BattleEvent>,
     ) {
-        if change.direction != StatChangeDirection::Raise {
-            return;
-        }
         let user = if attacker_is_player {
             &mut self.player
         } else {
@@ -817,26 +955,148 @@ impl Battle {
         }
         let new_stage = current_stage.saturating_add(change.delta());
         set_stage(user, change.stat, new_stage);
-        events.push(BattleEvent::StatRose {
-            by_player: attacker_is_player,
-            move_id,
-            stat: change.stat,
-            new_stage,
-            magnitude: change.magnitude.get(),
+        let (by_player, stat, magnitude) =
+            (attacker_is_player, change.stat, change.magnitude.get());
+        events.push(match change.direction {
+            StatChangeDirection::Raise => BattleEvent::StatRose {
+                by_player,
+                move_id,
+                stat,
+                new_stage,
+                magnitude,
+            },
+            StatChangeDirection::Lower => BattleEvent::UserStatFell {
+                by_player,
+                move_id,
+                stat,
+                new_stage,
+                magnitude,
+            },
         });
+    }
+
+    /// `MOVE_EFFECT_ALL_STATS_UP | MOVE_EFFECT_AFFECTS_USER`
+    /// (`BattleScript_AllStatsUp`, `data/battle_scripts_1.s:3452`-`:3486`): a
+    /// surviving user with all five stats maxed gets no report. Otherwise each
+    /// stat in [`ALL_STATS_UP_ORDER`] is reported, a maxed one as
+    /// [`BattleEvent::StatWontGoHigher`] and the rest as a one-stage rise.
+    /// Like [`Self::apply_secondary_user_stat_change`], a knocked-out target
+    /// does not suppress it.
+    fn apply_secondary_user_all_stats_up(
+        &mut self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        events: &mut Vec<BattleEvent>,
+    ) {
+        let user = self.battlers(attacker_is_player).0;
+        if user.is_fainted()
+            || ALL_STATS_UP_ORDER
+                .iter()
+                .all(|&stat| stage_of(user, stat) == StatStage::MAX)
+        {
+            return;
+        }
+        for stat in ALL_STATS_UP_ORDER {
+            if stage_of(self.battlers(attacker_is_player).0, stat) == StatStage::MAX {
+                events.push(BattleEvent::StatWontGoHigher {
+                    by_player: attacker_is_player,
+                    move_id,
+                    stat,
+                });
+            } else {
+                let rise = StatChangeEffect {
+                    stat,
+                    magnitude: StatChangeMagnitude::One,
+                    direction: StatChangeDirection::Raise,
+                };
+                self.apply_secondary_user_stat_change(attacker_is_player, move_id, rise, events);
+            }
+        }
+    }
+
+    /// Whether `move_events` hold a maxed stat reported by the five-stat
+    /// secondary of `move_id`, which sets `MOVE_RESULT_MISSED`
+    /// (`battle_script_commands.c:7091`-`:7092`) after the hit's damage.
+    fn all_stats_up_reported_cap(
+        &self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        move_events: &[BattleEvent],
+    ) -> Result<bool, BattleError> {
+        if !is_all_stats_up_hit_effect(self.dex.move_data(move_id)?.effect) {
+            return Ok(false);
+        }
+        Ok(move_events.iter().any(|event| {
+            matches!(
+                event,
+                BattleEvent::StatWontGoHigher { by_player, move_id: capped, .. }
+                    if *by_player == attacker_is_player && *capped == move_id
+            )
+        }))
+    }
+
+    /// Whether a landed Overheat, Psycho Boost or Superpower finds a stat it
+    /// is about to lower already at the minimum stage, which upstream marks
+    /// as a miss (`battle_script_commands.c:7091`-`:7092`). Superpower's
+    /// two calls share the move's result flags and the second never clears
+    /// what the first set, so either stat at the floor is enough
+    /// (`data/battle_scripts_1.s:3624`-`:3641`). Read it before the stages
+    /// move: reaching the minimum is not starting there.
+    fn user_drop_is_floored(
+        &self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+    ) -> Result<bool, BattleError> {
+        let effect = self.dex.move_data(move_id)?.effect;
+        let drops: &[StatChangeEffect] = if is_overheat_effect(effect) {
+            &[OVERHEAT_DROP]
+        } else if is_superpower_effect(effect) {
+            &SUPERPOWER_DROPS
+        } else {
+            return Ok(false);
+        };
+        let user = if attacker_is_player {
+            &self.player
+        } else {
+            &self.enemy
+        };
+        Ok(drops
+            .iter()
+            .any(|drop| stage_of(user, drop.stat) == drop.cap()))
     }
 
     /// `MOVE_EFFECT_FLINCH` sets the flag silently; [`BattleEvent::Flinched`] reports
     /// it at the cancelled action (`battle_script_commands.c:2261`-`:2264`,
     /// `:2561`-`:2565`).
-    fn apply_secondary_flinch(&mut self, attacker_is_player: bool) {
+    ///
+    /// Upstream tests Inner Focus before the action order, so a holder that
+    /// already acted still reports a certain flinch (`:2547`-`:2565`).
+    fn apply_secondary_flinch(
+        &mut self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        certain: bool,
+        events: &mut Vec<BattleEvent>,
+    ) {
         let target_acted = self.acted_this_turn[usize::from(attacker_is_player)];
         let defender = if attacker_is_player {
             &mut self.enemy
         } else {
             &mut self.player
         };
-        if defender.is_fainted() || target_acted {
+        if defender.is_fainted() {
+            return;
+        }
+        if defender.ability() == AbilityId::INNER_FOCUS {
+            if certain {
+                events.push(BattleEvent::InnerFocusProtected {
+                    by_player: attacker_is_player,
+                    move_id,
+                });
+            }
+            return;
+        }
+        if target_acted {
             return;
         }
         defender.volatiles_mut().set_flinched();
@@ -1381,23 +1641,30 @@ mod pipeline_agreement_tests {
         (&[205], MovePipeline::Tickle),
         (&[3], MovePipeline::Drain),
         (&[40, 41, 87, 88, 130], MovePipeline::FixedDamage),
-        (&[29], MovePipeline::MultiHit),
+        (&[189], MovePipeline::Endeavor),
+        (&[29, 44], MovePipeline::MultiHit),
         (&[47, 85, 174], MovePipeline::Flag),
         (&[156], MovePipeline::DefenseCurl),
         (&[67], MovePipeline::Paralyze),
+        (&[66], MovePipeline::Poison),
         (&[49], MovePipeline::Confuse),
         (&[84], MovePipeline::LeechSeed),
         (&[117], MovePipeline::Rollout),
         (&[99], MovePipeline::Flail),
+        (&[158], MovePipeline::FakeOut),
         (&[120], MovePipeline::Attract),
         (&[187], MovePipeline::Yawn),
         (&[32], MovePipeline::RestoreHp),
         (&[193], MovePipeline::Refresh),
+        (&[143], MovePipeline::PsychUp),
+        (&[91], MovePipeline::PainSplit),
         (&[171], MovePipeline::Smellingsalt),
+        (&[92], MovePipeline::Snore),
+        (&[100], MovePipeline::Spite),
         (
             &[
                 0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 69, 70, 71, 73,
-                74, 76, 78, 96, 101, 103, 110, 125, 131, 138, 141, 150, 163, 209,
+                74, 76, 78, 96, 101, 103, 110, 125, 131, 138, 140, 141, 150, 163, 182, 204, 209,
             ],
             MovePipeline::OrdinaryHit,
         ),
@@ -1424,14 +1691,17 @@ mod pipeline_agreement_tests {
                 let accepted = crate::stat_change::ensure_resolvable(dex, move_id).is_ok()
                     || crate::drain::ensure_resolvable(dex, move_id).is_ok()
                     || crate::fixed_damage::ensure_resolvable(dex, move_id).is_ok()
+                    || crate::fixed_damage::ensure_endeavor_resolvable(dex, move_id).is_ok()
                     || crate::multi_hit::ensure_resolvable(dex, move_id).is_ok()
                     || crate::flag_move::ensure_resolvable(dex, move_id).is_ok()
                     || crate::defense_curl::ensure_resolvable(dex, move_id).is_ok()
                     || crate::paralyze::ensure_resolvable(dex, move_id).is_ok()
+                    || crate::poison_move::ensure_resolvable(dex, move_id).is_ok()
                     || crate::confuse::ensure_resolvable(dex, move_id).is_ok()
                     || crate::leech_seed::ensure_resolvable(dex, move_id).is_ok()
                     || crate::rollout::ensure_resolvable(dex, move_id).is_ok()
                     || crate::flail::ensure_resolvable(dex, move_id).is_ok()
+                    || move_id == MoveId::FAKE_OUT
                     || crate::attract::ensure_resolvable(dex, move_id).is_ok()
                     || move_id == MoveId::TICKLE
                     || move_id == MoveId::YAWN
@@ -1439,7 +1709,11 @@ mod pipeline_agreement_tests {
                         move_id,
                         MoveId::RECOVER | MoveId::SLACK_OFF | MoveId::REFRESH
                     )
-                    || move_id == MoveId::SMELLING_SALT;
+                    || move_id == MoveId::PSYCH_UP
+                    || move_id == MoveId::PAIN_SPLIT
+                    || move_id == MoveId::SMELLING_SALT
+                    || move_id == MoveId::SNORE
+                    || move_id == MoveId::SPITE;
                 if accepted {
                     Ok(())
                 } else {
@@ -1615,12 +1889,12 @@ mod flinch_adapter_tests {
     fn a_landed_flinch_flags_a_target_whose_slot_is_still_ahead() {
         let mut battle = battle();
         battle.acted_this_turn = [true, false];
-        battle.apply_secondary_flinch(true);
+        battle.apply_secondary_flinch(true, MoveId::HEADBUTT, false, &mut Vec::new());
         assert!(battle.enemy.volatiles().flinched);
         assert!(!battle.player.volatiles().flinched);
 
         battle.acted_this_turn = [false, true];
-        battle.apply_secondary_flinch(false);
+        battle.apply_secondary_flinch(false, MoveId::HEADBUTT, false, &mut Vec::new());
         assert!(battle.player.volatiles().flinched);
     }
 
@@ -1628,8 +1902,8 @@ mod flinch_adapter_tests {
     fn a_target_that_already_acted_is_never_flagged() {
         let mut battle = battle();
         battle.acted_this_turn = [true, true];
-        battle.apply_secondary_flinch(true);
-        battle.apply_secondary_flinch(false);
+        battle.apply_secondary_flinch(true, MoveId::HEADBUTT, false, &mut Vec::new());
+        battle.apply_secondary_flinch(false, MoveId::HEADBUTT, false, &mut Vec::new());
         assert!(!battle.enemy.volatiles().flinched);
         assert!(!battle.player.volatiles().flinched);
     }
@@ -1641,7 +1915,7 @@ mod flinch_adapter_tests {
         let max_hp = battle.enemy.stats().max_hp;
         battle.enemy.apply_damage(max_hp);
         assert!(battle.enemy.is_fainted());
-        battle.apply_secondary_flinch(true);
+        battle.apply_secondary_flinch(true, MoveId::HEADBUTT, false, &mut Vec::new());
         assert!(!battle.enemy.volatiles().flinched);
     }
 
@@ -1661,5 +1935,81 @@ mod flinch_adapter_tests {
         assert!(events.is_empty());
         assert!(battle.enemy.volatiles().flinched);
         rng.assert_exhausted();
+    }
+
+    fn inner_focus_battle() -> Battle {
+        let mon = |species: u16| {
+            BattlePokemon::new(
+                &Dex::new(),
+                SpeciesId(species),
+                5,
+                MAX_IVS,
+                0,
+                vec![MoveId::TACKLE],
+            )
+            .unwrap()
+        };
+        let mut rng = SequenceRng::new([0, 0]);
+        let battle = Battle::new(Dex::new(), mon(19), mon(41), false, &mut rng).unwrap();
+        assert_eq!(battle.enemy.ability(), AbilityId::INNER_FOCUS);
+        battle
+    }
+
+    #[test]
+    fn a_certain_flinch_flags_a_pending_target_silently() {
+        let mut battle = battle();
+        battle.acted_this_turn = [true, false];
+        let mut events = Vec::new();
+        battle.apply_secondary_flinch(true, MoveId::FAKE_OUT, true, &mut events);
+        assert!(battle.enemy.volatiles().flinched);
+        assert!(events.is_empty());
+    }
+
+    #[test]
+    fn inner_focus_reports_a_certain_flinch_and_stays_unflagged() {
+        let mut battle = inner_focus_battle();
+        battle.acted_this_turn = [true, false];
+        let mut events = Vec::new();
+        battle.apply_secondary_flinch(true, MoveId::FAKE_OUT, true, &mut events);
+        assert!(!battle.enemy.volatiles().flinched);
+        assert_eq!(
+            events,
+            [BattleEvent::InnerFocusProtected {
+                by_player: true,
+                move_id: MoveId::FAKE_OUT,
+            }]
+        );
+    }
+
+    #[test]
+    fn inner_focus_prevention_precedes_the_already_acted_test() {
+        let mut battle = inner_focus_battle();
+        battle.acted_this_turn = [true, true];
+        let mut events = Vec::new();
+        battle.apply_secondary_flinch(true, MoveId::FAKE_OUT, true, &mut events);
+        assert_eq!(events.len(), 1);
+        assert!(!battle.enemy.volatiles().flinched);
+    }
+
+    #[test]
+    fn inner_focus_skips_a_chance_flinch_silently() {
+        let mut battle = inner_focus_battle();
+        battle.acted_this_turn = [true, false];
+        let mut events = Vec::new();
+        battle.apply_secondary_flinch(true, MoveId::HEADBUTT, false, &mut events);
+        assert!(events.is_empty());
+        assert!(!battle.enemy.volatiles().flinched);
+    }
+
+    #[test]
+    fn a_fainted_inner_focus_target_reports_nothing() {
+        let mut battle = inner_focus_battle();
+        battle.acted_this_turn = [true, false];
+        let max_hp = battle.enemy.stats().max_hp;
+        battle.enemy.apply_damage(max_hp);
+        let mut events = Vec::new();
+        battle.apply_secondary_flinch(true, MoveId::FAKE_OUT, true, &mut events);
+        assert!(events.is_empty());
+        assert!(!battle.enemy.volatiles().flinched);
     }
 }

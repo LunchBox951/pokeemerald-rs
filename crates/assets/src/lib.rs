@@ -29,7 +29,8 @@
 //! tables (see [`battle_pike_rooms`]), the Battle Pyramid floor-item and Pickup
 //! distributions (see [`battle_pyramid_items`]), the Trainer Hill prize
 //! lists (see [`trainer_hill_prizes`]), the slot-machine reel strips and
-//! starting positions (see [`slot_machine_reels`]), the Reel Time number
+//! starting positions (see [`slot_machine_reels`]), the slot-machine match
+//! payouts (see [`slot_machine_payouts`]), the Reel Time number
 //! strip (see [`slot_machine_reel_time`]), the region-map section
 //! grid (see [`region_map_layout`]), the Battle Palace per-nature
 //! move-group, target and flavor tables (see [`battle_palace`]), the Easy Chat
@@ -37,11 +38,22 @@
 //! and trainer-class lookups (see [`facility_classes`]), the four NPC trade
 //! offers with their mail messages (see [`ingame_trades`]), and the Lilycove
 //! Lady quiz, favor, and contest data (see [`lilycove_lady`]), the Frontier
-//! Brain appearance thresholds (see [`frontier_brain_thresholds`]), and the
+//! Brain appearance thresholds (see [`frontier_brain_thresholds`]), the
+//! Frontier Maniac streak thresholds (see [`frontier_maniac`]), the
 //! Battle Frontier banned-species list (see [`frontier_banned_species`]), the
-//! Battle Pyramid wild Pokémon rosters (see [`battle_pyramid_wild_mons`]), and the Petalburg Gym
-//! sliding-door frame metatiles and delays (see [`petalburg_gym_door_frames`]);
-//! more data follows as the crate fills out.
+//! Battle Pyramid wild Pokémon rosters (see [`battle_pyramid_wild_mons`]), the Petalburg Gym
+//! sliding-door frame metatiles and delays (see [`petalburg_gym_door_frames`]),
+//! the type-boosting hold-effect table (see [`hold_effect_types`]), the
+//! Pokémon Lottery prize items (see [`lottery_prizes`]), the roaming
+//! Pokémon location sets (see [`roamer_locations`]),
+//! the Roulette wheel-slot grid squares and hit flags (see
+//! [`roulette_slots`]), the Battle Dome per-round match numbers by
+//! tournament position (see [`battle_dome_matches`]), the Route 119 and
+//! Route 123 weather cycles (see [`weather_cycles`]), the Secret Base
+//! entrance positions (see [`secret_base_entrances`]),
+//! and the Mauville Gym floor-switch grid coordinates (see
+//! [`mauville_gym_switches`]); more data follows as
+//! the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
 //! audio-extraction backends emit into (S-4) live in [`audio`].
@@ -68,13 +80,16 @@ pub mod audio;
 pub mod bard_events;
 pub mod battle_anim;
 pub mod battle_arena_prizes;
+pub mod battle_dome_matches;
 pub mod battle_factory_styles;
 pub mod battle_moves;
 pub mod battle_palace;
 pub mod battle_pike_rooms;
 pub mod battle_pike_wild_mons;
 pub mod battle_pyramid_items;
+pub mod battle_pyramid_prizes;
 pub mod battle_pyramid_wild_mons;
+pub mod battle_tent_rewards;
 pub mod berries;
 pub mod bundled_overworld;
 pub mod credits;
@@ -90,18 +105,24 @@ pub mod experience;
 pub mod facility_classes;
 pub mod fonts;
 pub mod frontier_banned_species;
+pub mod frontier_brain_ids;
 pub mod frontier_brain_thresholds;
 pub mod frontier_exchange_corner;
 pub mod frontier_held_items;
+pub mod frontier_maniac;
+pub mod frontier_tutor_moves;
 pub mod hidden_item_flags;
+pub mod hold_effect_types;
 pub mod ingame_trades;
 pub mod items;
 pub mod keypad_icons;
 pub mod level_up_learnsets;
 pub mod lilycove_lady;
+pub mod lottery_prizes;
 pub mod map_events;
 pub mod map_headers;
 pub mod map_layouts;
+pub mod mauville_gym_switches;
 pub mod metatile_attributes;
 pub mod move_names;
 pub mod new_game_flags;
@@ -114,7 +135,11 @@ pub mod pokedex;
 pub mod pokenav_city_maps;
 pub mod region_map_layout;
 pub mod ribbon_descriptions;
+pub mod roamer_locations;
+pub mod roulette_slots;
 pub mod script_refs;
+pub mod secret_base_entrances;
+pub mod slot_machine_payouts;
 pub mod slot_machine_reel_time;
 pub mod slot_machine_reels;
 pub mod species;
@@ -124,6 +149,7 @@ pub mod trainer_hill_prizes;
 pub mod trainers;
 pub mod tutor_learnsets;
 pub mod type_chart;
+pub mod weather_cycles;
 pub mod wild_encounters;
 
 pub use abilities::{Abilities, AbilityData, ABILITIES_COUNT};
@@ -140,6 +166,10 @@ pub use audio::{
     Square2Voice, VoiceEntry, VoiceGroup, VoiceGroupId, MAX_TRACKS, VOICE_SLOT_COUNT,
 };
 pub use bard_events::{BardEventsError, BardSlot, BardSoundTemplate, EventsBardTemplates};
+pub use battle_dome_matches::{
+    match_number, match_number_at, match_numbers, DomeMatchError, DomeRound, TournamentPosition,
+    DOME_ROUND_COUNT, TOURNAMENT_POSITION_COUNT,
+};
 pub use battle_factory_styles::{FactoryStyle, FACTORY_LISTED_STYLE_COUNT};
 pub use battle_moves::{
     MoveData, MoveEffect, MoveFlags, MoveId, MoveTable, MoveTarget, MoveType, MOVES_COUNT,
@@ -198,6 +228,11 @@ pub use frontier_brain_thresholds::{
 pub use frontier_held_items::{
     frontier_held_item, FrontierHeldItemError, FrontierItemIndex, FRONTIER_HELD_ITEM_COUNT,
 };
+pub use frontier_maniac::{
+    frontier_maniac_thresholds, FrontierManiacThresholds, FrontierManiacThresholdsError,
+    FRONTIER_MANIAC_FACILITY_COUNT,
+};
+pub use hold_effect_types::{boosted_type, HOLD_EFFECT_TYPES, HOLD_EFFECT_TYPE_COUNT};
 pub use ingame_trades::{
     InGameTrade, InGameTradeError, InGameTradeId, InGameTradeMail, InGameTradeTable, TradeOtGender,
     INGAME_TRADES_COUNT, INGAME_TRADE_MAIL_COUNT, INGAME_TRADE_MAIL_WORDS_COUNT,
@@ -209,6 +244,7 @@ pub use lilycove_lady::{
     LilycoveLadyKind, QuizLadyQuiz, CONTEST_CATEGORY_COUNT, EC_EMPTY_WORD, FAVOR_REQUEST_COUNT,
     LILYCOVE_LADY_COUNT, QUIZ_COUNT, QUIZ_QUESTION_LEN,
 };
+pub use lottery_prizes::{lottery_prize, LotteryPrizeError, LOTTERY_PRIZE_TIER_COUNT};
 pub use map_events::{
     BgEvent, BgEventKind, CoordEvent, CoordEventKind, CoordWeather, FacingDirection, MapEvents,
     MapEventsTable, MovementType, ObjectEvent, SecretBaseId, TrainerType, WarpDestination,
@@ -222,6 +258,10 @@ pub use map_layouts::{
     BorderGrid, LayoutGrid, LayoutId, LayoutTable, MapLayout, MetatileCell, BORDER_CELLS,
     BORDER_HEIGHT, BORDER_WIDTH, LAYOUT_COUNT,
 };
+pub use mauville_gym_switches::{
+    switch_coords, switch_coords_table, MauvilleGymSwitchError, SwitchCoords, MAP_OFFSET,
+    SWITCH_COUNT,
+};
 pub use metatile_attributes::{MetatileAttribute, MetatileAttributeTable, MetatileLayerType};
 pub use new_game_flags::{
     FLAG_HIDE_LITTLEROOT_TOWN_BRENDANS_HOUSE_RIVAL_BEDROOM, RESET_MAP_FLAGS,
@@ -233,7 +273,15 @@ pub use region_map_layout::{
     map_section_at, map_section_layout, RegionMapLayoutError, MAPSEC_NONE, REGION_MAP_HEIGHT,
     REGION_MAP_WIDTH,
 };
+pub use roamer_locations::{
+    roamer_location_set, roamer_location_sets, RoamerLocationError, RoamerLocationSet,
+    ROAMER_CANDIDATES_PER_SET, ROAMER_LOCATION_SET_COUNT,
+};
 pub use script_refs::{MapScriptTableRef, ScriptRef};
+pub use secret_base_entrances::{
+    secret_base_entrance, SecretBaseEntrance, SecretBaseEntranceError, SECRET_BASE_GROUP_COUNT,
+};
+pub use slot_machine_payouts::{slot_match_payout, SlotMatch, SlotMatchError, SLOT_MATCH_COUNT};
 
 // `items::ItemId` is the full item-table identifier; it is intentionally *not*
 // re-exported at the crate root to avoid clashing with `species::ItemId` (the
@@ -250,15 +298,18 @@ pub use items::{
 };
 pub use move_names::MoveNames;
 pub use pack::{
-    AssetPack, BagAssets, BattlerDirection, BattlerHandle, BirchSpeechHandle, EntryKind,
+    AssetPack, BagAssets, BattlerDirection, BattlerHandle, BirchSpeechHandle, DoorAnimationHandle,
+    DoorAnimationRecord, DoorAnimationTable, DoorSize, DoorSound, DoorTableError, EntryKind,
     EvolutionSceneHandle, ImageRef, PackError, PaletteRef, PaletteVariant, PalettedImage,
     PartyMenuBackground, PartyMenuButton, PartyMenuHandle, PartyMenuSlot, PcWallpaperHandle,
     PcWallpaperId, PcWallpaperTile, PokeBallHandle, PokedexGraphicsHandle, StarterChooserHandle,
     StarterPreviewHandle, StarterSpecies, TextPrinterDownArrow, TilesetHandle,
-    TrainerBattlerHandle, TrainerPicHandle, WallClockHandle,
+    TrainerBattlerHandle, TrainerPicHandle, WallClockHandle, DOOR_PALETTE_SLOTS,
 };
 pub use pack::{
-    SightTrainerIntroSpeechTable, SIGHT_TRAINER_INTRO_COUNT, SIGHT_TRAINER_INTRO_SCRIPTS,
+    IntroSpeechTable, MomFreshSaveMessage, SightTrainerIntroSpeechTable, StartMenuMessage,
+    StartMenuMessageTable, INTRO_SPEECH_COUNT, INTRO_SPEECH_LABELS, MOM_FRESH_SAVE_MESSAGE_LABEL,
+    SIGHT_TRAINER_INTRO_COUNT, SIGHT_TRAINER_INTRO_SCRIPTS, START_MENU_MESSAGE_COUNT,
 };
 pub use petalburg_gym_door_frames::{
     door_frame, door_frames, DoorFrame, DoorFrameError, DOOR_FRAME_COUNT,
@@ -269,6 +320,10 @@ pub use pokedex::{
 };
 pub use ribbon_descriptions::{
     NormalRibbonId, RibbonDescription, RibbonDescriptionTable, RibbonError, NORMAL_RIBBON_COUNT,
+};
+pub use roulette_slots::{
+    wheel_slot, wheel_slot_at, wheel_slots, GridSquare, RouletteSlot, RouletteSlotError, WheelSlot,
+    WHEEL_SLOT_COUNT,
 };
 pub use slot_machine_reel_time::{
     reel_time_number_at, reel_time_strip, ReelTimeError, ReelTimeNumber, REEL_TIME_POSITIONS,
@@ -295,6 +350,9 @@ pub use trainers::{
 };
 pub use tutor_learnsets::{TutorLearnsets, TutorSlot};
 pub use type_chart::{Effectiveness, Type, TypeChart};
+pub use weather_cycles::{
+    weather_cycle_stage, WeatherCycle, WeatherCycleError, WEATHER_CYCLE_LENGTH,
+};
 pub use wild_encounters::{
     FishingEncounters, FishingRod, LandEncounters, MapId, RockSmashEncounters, WaterEncounters,
     WildEncounterHeader, WildEncounterTable, WildPokemon, FISHING_SLOTS, LAND_SLOTS,
