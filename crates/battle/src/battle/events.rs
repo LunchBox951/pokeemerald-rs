@@ -393,6 +393,27 @@ pub enum BattleEvent {
         /// The move that failed to heal.
         move_id: MoveId,
     },
+    /// Present's heal branch restored HP to its target
+    /// (`BattleScript_PresentHealTarget`, `data/battle_scripts_1.s:2032`-
+    /// `:2040`, printing `STRINGID_PKMNREGAINEDHEALTH`). The healed battler is
+    /// the opponent of the user, unlike [`BattleEvent::RegainedHealth`].
+    TargetRegainedHealth {
+        /// Whether the player used the move; the target is the other side.
+        by_player: bool,
+        /// The move that healed.
+        move_id: MoveId,
+        /// HP the target actually regained, after the cap at maximum HP.
+        healed: u32,
+    },
+    /// Present's heal branch found its target at maximum HP and healed
+    /// nothing (`STRINGID_PKMNHPFULL`, `BattleScript_AlreadyAtFullHp`,
+    /// `data/battle_scripts_1.s:2042`-`:2046`). The move still spent its PP.
+    TargetHpAlreadyFull {
+        /// Whether the player used the move; the target is the other side.
+        by_player: bool,
+        /// The move that failed to heal.
+        move_id: MoveId,
+    },
     /// Refresh cleared its user's burn, paralysis, poison or bad poison
     /// (`STRINGID_PKMNSTATUSNORMAL`, `BattleScript_EffectRefresh`,
     /// `data/battle_scripts_1.s:2520`-`:2530`). Any other primary status fails

@@ -525,15 +525,19 @@ fn yawn_protection_results(
 /// `BattleScript_EffectRestoreHp`'s heal and `BattleScript_AlreadyAtFullHp`
 /// (`data/battle_scripts_1.s:672`-`:684`, `:2042`-`:2046`): both print the
 /// user's name, because `Cmd_tryhealhalfhealth` makes the user the target
-/// (`src/battle_script_commands.c:6619`-`:6620`).
+/// (`src/battle_script_commands.c:6619`-`:6620`). Present's two heal results
+/// print the same strings for its target, the user's opponent
+/// (`BattleScript_PresentHealTarget`, `:2032`-`:2040`).
 fn restore_hp_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
-    let (by_player, string) = match *event {
+    let (healed_is_player, string) = match *event {
         BattleEvent::RegainedHealth { by_player, .. } => (by_player, id::PKMNREGAINEDHEALTH),
         BattleEvent::HpAlreadyFull { by_player, .. } => (by_player, id::PKMNHPFULL),
+        BattleEvent::TargetRegainedHealth { by_player, .. } => (!by_player, id::PKMNREGAINEDHEALTH),
+        BattleEvent::TargetHpAlreadyFull { by_player, .. } => (!by_player, id::PKMNHPFULL),
         _ => return None,
     };
     let mut context = narrator.context();
-    context.defender = Some(Side::user(by_player));
+    context.defender = Some(Side::user(healed_is_player));
     Some(vec![table(string, context)])
 }
 
