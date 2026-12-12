@@ -22308,6 +22308,14 @@
       "status": "pending"
     },
     "include/constants/sound.h": {
+      "artifacts": {
+        "FANFARE_IDS": {
+          "reason": "The FANFARE_* indices (sound.h:4-21) reimplemented as the FanfareId variants, in the same order as sFanfares; the numeric values are not exposed, only FanfareId::from_song_num maps a MUS_* song number to a variant.",
+          "rust_target": "crates/pokeemerald-rs/src/music/fanfare.rs",
+          "spec": "S-3",
+          "status": "rewritten"
+        }
+      },
       "category": "code.constants",
       "kind": "file",
       "status": "pending"
@@ -34661,6 +34669,12 @@
           "spec": "S-3",
           "status": "stubbed"
         },
+        "MPlayContinue": {
+          "reason": "MPlayContinue (m4a.c:48-55) reimplemented as MultiSequencer::resume: clears only the player's pause bit, so tracks, tempo accumulator, waits and an unfinished tick carry on from the position m4aMPlayStop left; vacated voices are not restored and a song an ordinary fade's terminal step ended (which now marks every track ended, m4a.c:724-742) has nothing to continue. The ident lock is not modelled.",
+          "rust_target": "crates/audio/src/sequencer/multi.rs",
+          "spec": "S-3",
+          "status": "rewritten"
+        },
         "MPlayExtender": {
           "reason": "MPlayExtender's square-channel power-on triggers are modelled: REG_NR12/REG_NR22 = 0x8 and REG_NR14/REG_NR24 = 0x80 (m4a.c:268-273) trigger Square1 and Square2 at frequency 0 with the DAC on before any note, so their duty index free-runs from the start. Mixer::new seeds the Square1/Square2 idle hardware with CgbVoice::initialized_square_hardware, Mixer::mix_frame advances it through CgbVoice::render_idle_hardware, and the first note's Mixer::add_cgb_voice inherits the elapsed duty phase through CgbVoice::carry_hardware_state_from, as mGBA's GBAudioRun catches the index up on a register write (mgba/src/gb/audio.c:162-171,493-510). Not modelled: SOUNDCNT_X/SOUNDCNT_L/NR50 master setup, the NR42/NR44 noise triggers (a freshly started noise channel's latch is already zero), NR30 wave-off, and the SoundInfo ident handshake, which the port has no register state for.",
           "rust_target": "crates/audio/src/cgb_voice.rs",
@@ -34697,9 +34711,21 @@
           "spec": "S-3",
           "status": "rewritten"
         },
+        "m4aMPlayContinue": {
+          "reason": "m4aMPlayContinue (m4a.c:186-189) is MPlayContinue for one player: MultiSequencer::resume, reached for the background player through MusicSession's fanfare task. m4aMPlayAllContinue and m4aSongNumContinue are not modelled.",
+          "rust_target": "crates/audio/src/sequencer/multi.rs",
+          "spec": "S-3",
+          "status": "rewritten"
+        },
         "m4aMPlayFadeOut": {
           "reason": "m4aMPlayFadeOut/MPlayFadeOut's seeding (m4a.c:58-65, :202) and FadeOutBody's per-frame ramp (m4a.c:692-762, fade-out arm only) reimplemented as the private FadeOut state (music/player.rs), shared by MusicPlayer::fade_out and MusicSession::fade_out_bgm (music/session.rs): fadeOC/fadeOI/fadeOV with the same 4-per-step drop every 'speed' frames (m4a.c:700, :715) and the same terminal stop-all-tracks state (m4a.c:717-744), stepped once per rendered frame for the title screen's FadeOutBGM(4) (title_screen.c:784): App::advance_music drives it through MusicSession::fade_out_bgm, which feeds each step to audio::MultiSequencer::render_frame_with_fade for the background player only, while MusicPlayer::fade_out feeds Sequencer::render_frame_with_fade for the one-song player. Covers only this fade-out arm at that one call site. Each step's volX (m4a.c:756) reaches Sequencer::render_frame_with_fade or MultiSequencer::render_frame_with_fade, which stage it across that frame's ticks and only then re-derives each surviving track's volume through TrkVolPitSet's Rust port (sequencer::track_volume, m4a.c:772), before Mixer::mix_frame sums voices and wraps the DirectSound sum to a signed byte, mod 256 (m4a_1.s:308-339; issue #1243): matching upstream's per-track-then-wrap order instead of the earlier clip-then-scale shortcut that diverged on multi-voice frames that overflow the mix, and matching TrkVolPitSet's single deferred, post-tick propagation (m4a_1.s:1361-1400), which ply_pan and the other volume commands only flag (MPT_FLG_VOLCHG) rather than applying mid-tick -- so neither a track whose Fine lands in that frame nor an intervening PAN receives the step, mirroring ply_fine's flag clear (m4a_1.s:750-777). The terminal step that reaches volX 0 instead stops every surviving track outright through Mixer::stop_track, which now drops every matching DirectSound or CGB slot immediately, matching TrackStop's immediate channel clear (m4a_1.s:1469-1506) rather than continuing through TrkVolPitSet -- for CGB this forces the oscillator silent on that same frame instead of leaving it to the next latched envelope-goal boundary. That step also latches the player's paused state and clears its track status and pending-start flag as m4a.c:740 does, upstream's MUSICPLAYER_STATUS_PAUSE (m4a.c:740): the sequencer never ticks or restarts again, while App::advance_music keeps rendering frames (MusicSession::is_busy) through Mixer::mix_frame until the mixer falls silent -- the master-mix reverb ring's delayed samples and any voice an already-ended track left in release -- matching SoundMain/SoundMainRAM_Reverb running regardless of the pause (m4a_1.s:20-119) rather than truncating that tail (issue #1281). FADE_IN (m4aMPlayFadeIn, m4a.c:219-227) and TEMPORARY_FADE (m4aMPlayFadeOutTemporarily, m4a.c:207) are NOT implemented and stay pending on src/m4a.c. In the shared mixer a step for a player whose tick is suspended, or that already ran in the frame being resumed, waits and applies after the group commits its one mix, and no other player's volume changes.",
           "rust_target": "crates/pokeemerald-rs/src/music/player.rs",
+          "spec": "S-3",
+          "status": "rewritten"
+        },
+        "m4aMPlayStop": {
+          "reason": "m4aMPlayStop (m4a.c:668-689) reimplemented as MultiSequencer::stop: latches the pause bit, vacates the voices of every unended track and leaves track state and the status mask as they were so MultiSequencer::resume can continue. The ident lock is not modelled.",
+          "rust_target": "crates/audio/src/sequencer/multi.rs",
           "spec": "S-3",
           "status": "rewritten"
         },
@@ -36880,8 +36906,20 @@
     },
     "src/sound.c": {
       "artifacts": {
+        "CreateFanfareTask": {
+          "reason": "CreateFanfareTask (sound.c:258-262) is modelled as the single MusicSession fanfare_task value: a request while the task exists restarts its count on that task and creates no second one. The session owns the task because no application task scheduler exists for it; the observable lifecycle is Task_Fanfare's. Not modelled: the task's priority 80 and its ordering among other application tasks.",
+          "rust_target": "crates/pokeemerald-rs/src/music/session.rs",
+          "spec": "S-3",
+          "status": "stubbed"
+        },
         "IsBGMPlaying": {
           "reason": "IsBGMPlaying (sound.c:615-622) reimplemented as MusicSession::is_bgm_playing: the background player is not paused and has track status. A song started but not yet ticked reads no track status, as MPlayStart zeroes it (m4a.c:629) until the next MPlayMain (PlayerStatus::reads_track_bit), though MPlayStart's admission test still protects that song.",
+          "rust_target": "crates/pokeemerald-rs/src/music/session.rs",
+          "spec": "S-3",
+          "status": "rewritten"
+        },
+        "IsFanfareTaskInactive": {
+          "reason": "IsFanfareTaskInactive (sound.c:231-236) reimplemented as MusicSession::is_fanfare_task_inactive: whether the session's fanfare task exists, independent of the fanfare song's player activity and of the output ring draining. MusicSession::is_busy also holds while the task runs, so a caller that stops advancing frames when idle never strands the suspended music.",
           "rust_target": "crates/pokeemerald-rs/src/music/session.rs",
           "spec": "S-3",
           "status": "rewritten"
@@ -36904,11 +36942,35 @@
           "spec": "S-3",
           "status": "rewritten"
         },
+        "PlayFanfare": {
+          "reason": "PlayFanfare (sound.c:213-229) reimplemented as FanfareId::from_song_num (the first row whose song matches, else row 0; MUS_DUMMY, song 0, matches no row) and MusicSession::play_fanfare, which resolves the row's packed song first and returns MusicError::MissingCue without changing the session when the pack lacks it. The caller supplies the FanfareId; no script command or map-music policy is modelled.",
+          "rust_target": "crates/pokeemerald-rs/src/music/session.rs",
+          "spec": "S-3",
+          "status": "rewritten"
+        },
+        "PlayFanfareByFanfareNum": {
+          "reason": "PlayFanfareByFanfareNum (sound.c:180-187) is modelled only as the first half of MusicSession::play_fanfare and start_fanfare_cue: stop the background player, set the counter to the row's duration, then request the row's song through the packed player routing and MPlayStart admission; a refused song still leaves the music stopped and the counter set. Not modelled: the standalone call that leaves the counter to a caller without creating the task (the WaitFanfare consumer, sound.c:189-205); the session always creates the task, as PlayFanfare does.",
+          "rust_target": "crates/pokeemerald-rs/src/music/session.rs",
+          "spec": "S-3",
+          "status": "stubbed"
+        },
         "PlaySE": {
           "reason": "PlaySE (sound.c:572-575) is m4aSongNumStart; MusicSession::play_sound_effect resolves a typed SoundEffectCue (se_select, se_failure, se_ledge, se_win_open, se_ball, packed audio/song/<name>) through load_cue_from_pack and starts it on its packed player under MPlayStart's admission test. Covers only the named cues, not an arbitrary numeric song number; wiring each caller's request to it belongs to the screens.",
           "rust_target": "crates/pokeemerald-rs/src/music/session.rs",
           "spec": "S-3",
           "status": "stubbed"
+        },
+        "Task_Fanfare": {
+          "reason": "Task_Fanfare (sound.c:238-252) is modelled as MusicSession::run_fanfare_task, called at the start of each advance_frame before that frame is mixed: a nonzero counter drops by one, and at zero the background player continues from where m4aMPlayStop left it and the task ends, so the music ticks in the completion frame itself. Not modelled: the task's priority 80 and its ordering among other application tasks.",
+          "rust_target": "crates/pokeemerald-rs/src/music/session.rs",
+          "spec": "S-3",
+          "status": "stubbed"
+        },
+        "sFanfares": {
+          "reason": "sFanfares (sound.c:36-56) reimplemented as the FanfareId table in music/fanfare.rs: the 18 rows in FANFARE_* order with each MUS_* song number (songs.h), its packed name and its duration in frames. Row values are checked against the upstream table in music/tests/fanfare.rs.",
+          "rust_target": "crates/pokeemerald-rs/src/music/fanfare.rs",
+          "spec": "S-3",
+          "status": "rewritten"
         }
       },
       "category": "code.source",

@@ -16,9 +16,9 @@ use super::super::{
 };
 use super::shared::RING_CAPACITY_SAMPLES;
 
-const FRAME: usize = MultiSequencer::FRAME_SAMPLES;
+pub(super) const FRAME: usize = MultiSequencer::FRAME_SAMPLES;
 
-fn pcm(sample: i8) -> Instrument {
+pub(super) fn pcm(sample: i8) -> Instrument {
     Instrument::DirectSound(ToneData::new(
         Arc::new(WaveData::looping(1 << 20, 0, vec![sample; 16])),
         Adsr::flat(),
@@ -26,7 +26,7 @@ fn pcm(sample: i8) -> Instrument {
 }
 
 /// A tied note of `sample` held for `ticks` frames, then `Fine`.
-fn held(sample: i8, key: u8, ticks: usize) -> Song {
+pub(super) fn held(sample: i8, key: u8, ticks: usize) -> Song {
     let mut track = vec![
         Event::Voice(0),
         Event::Volume(127),
@@ -42,15 +42,15 @@ fn held(sample: i8, key: u8, ticks: usize) -> Song {
 }
 
 /// `Fine` on the first tick: complete one tick later.
-fn instant(sample: i8) -> Song {
+pub(super) fn instant(sample: i8) -> Song {
     Song::new(vec![pcm(sample)], vec![vec![Event::Fine]], 150)
 }
 
-fn cue(slot: SessionSlot, song: Song) -> ResolvedCue {
+pub(super) fn cue(slot: SessionSlot, song: Song) -> ResolvedCue {
     ResolvedCue::new(slot, song)
 }
 
-fn session(bgm: Song) -> (MusicSession, MusicContext) {
+pub(super) fn session(bgm: Song) -> (MusicSession, MusicContext) {
     let mut context = MusicContext::new();
     let output = AudioOutput::null(super::super::RING_CAPACITY_FRAMES);
     let session =
@@ -59,21 +59,21 @@ fn session(bgm: Song) -> (MusicSession, MusicContext) {
     (session, context)
 }
 
-fn advance(session: &mut MusicSession, frames: usize) {
+pub(super) fn advance(session: &mut MusicSession, frames: usize) {
     for _ in 0..frames {
         session.advance_frame();
     }
 }
 
 /// Drains the whole ring and returns what it held.
-fn take_ring(session: &mut MusicSession) -> Vec<f32> {
+pub(super) fn take_ring(session: &mut MusicSession) -> Vec<f32> {
     let queued = RING_CAPACITY_SAMPLES - session.ring_free_for_test();
     let mut out = vec![0.0; queued];
     session.drain_null_for_test(&mut out);
     out
 }
 
-fn prefill_frames() -> usize {
+pub(super) fn prefill_frames() -> usize {
     (RING_CAPACITY_SAMPLES / 2) / FRAME
 }
 

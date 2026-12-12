@@ -261,6 +261,102 @@ fn a_terminal_fade_clears_the_status_a_stop_keeps() {
     assert!(faded.paused && !faded.tracks_live && !faded.start_pending);
 }
 
+fn paced_notes() -> Song {
+    let mut track = vec![Event::Voice(0), Event::Volume(127)];
+    for step in 0..8 {
+        track.push(Event::Note {
+            key: 60 + step,
+            velocity: 127,
+            gate: 1,
+        });
+        track.push(Event::Wait(4));
+    }
+    track.push(Event::Fine);
+    test_song(vec![track], 150)
+}
+
+/// `m4aMPlayContinue` clears only the pause bit (`m4a.c:48`..`:55`): the
+/// tracks, tempo accumulator and waits stay where `TrackStop` left them.
+#[test]
+fn resume_continues_from_the_saved_position() {
+    let mut group = MultiSequencer::new();
+    let mut twin = MultiSequencer::new();
+    group.start(FIRST, paced_notes());
+    twin.start(FIRST, paced_notes());
+    for _ in 0..7 {
+        frame(&mut group, None);
+        frame(&mut twin, None);
+    }
+    assert!(group.stop(FIRST));
+    for _ in 0..40 {
+        frame(&mut group, None);
+    }
+    assert_eq!(
+        group.voice_count(),
+        0,
+        "the stop vacated the player's voices"
+    );
+    assert!(group.resume(FIRST));
+    assert!(!group.player_status(FIRST).unwrap().paused);
+    assert_eq!(group.players[&FIRST].tracks, twin.players[&FIRST].tracks);
+    assert_eq!(group.players[&FIRST].tempo_c, twin.players[&FIRST].tempo_c);
+    for _ in 0..30 {
+        frame(&mut group, None);
+        frame(&mut twin, None);
+        assert_eq!(group.players[&FIRST].tracks, twin.players[&FIRST].tracks);
+    }
+    assert!(group.players[&FIRST].tracks_ended());
+}
+
+#[test]
+fn resume_leaves_an_absent_owner_vacant() {
+    let mut group = MultiSequencer::new();
+    assert!(!group.resume(FIRST));
+    assert!(group.player_status(FIRST).is_none());
+}
+
+#[test]
+fn resume_is_idempotent_on_a_running_player() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, paced_notes());
+    frame(&mut group, None);
+    let before = group.players[&FIRST].tracks.clone();
+    assert!(group.resume(FIRST));
+    assert_eq!(group.players[&FIRST].tracks, before);
+    assert!(!group.player_status(FIRST).unwrap().paused);
+}
+
+#[test]
+fn resume_does_not_restart_a_finished_song() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, test_song(vec![vec![Event::Fine]], 150));
+    frame(&mut group, None);
+    assert!(group.players[&FIRST].tracks_ended());
+    assert!(group.stop(FIRST));
+    assert!(group.resume(FIRST));
+    for _ in 0..4 {
+        frame(&mut group, None);
+    }
+    assert!(group.players[&FIRST].tracks_ended());
+    assert!(!group.is_playing(FIRST));
+}
+
+/// The terminal fade step zeroes every track's flags (`m4a.c:724`..`:742`),
+/// so a later continue finds no live track and plays nothing.
+#[test]
+fn resume_does_not_revive_the_tracks_a_terminal_fade_ended() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, held(60));
+    frame(&mut group, None);
+    frame(&mut group, Some((FIRST, 0)));
+    assert!(group.resume(FIRST));
+    for _ in 0..4 {
+        frame(&mut group, None);
+    }
+    assert_eq!(group.voice_count(), 0);
+    assert!(!group.is_playing(FIRST));
+}
+
 /// A track that waits `wait` ticks, then holds `key` at track priority
 /// `priority`.
 fn prioritised(priority: u8, wait: u8, key: u8) -> Song {
