@@ -35,7 +35,8 @@
 //! grid (see [`region_map_layout`]), the Battle Palace per-nature
 //! move-group, target and flavor tables (see [`battle_palace`]), the Easy Chat
 //! Events word group (see [`easy_chat_events`]), the facility-class portrait
-//! and trainer-class lookups (see [`facility_classes`]), the four NPC trade
+//! and trainer-class lookups (see [`facility_classes`]), the Frontier opponent
+//! trainer-index ranges (see [`frontier_trainer_ranges`]), the four NPC trade
 //! offers with their mail messages (see [`ingame_trades`]), and the Lilycove
 //! Lady quiz, favor, and contest data (see [`lilycove_lady`]), the Frontier
 //! Brain appearance thresholds (see [`frontier_brain_thresholds`]), the
@@ -110,6 +111,7 @@ pub mod frontier_brain_thresholds;
 pub mod frontier_exchange_corner;
 pub mod frontier_held_items;
 pub mod frontier_maniac;
+pub mod frontier_trainer_ranges;
 pub mod frontier_tutor_moves;
 pub mod hidden_item_flags;
 pub mod hold_effect_types;
@@ -231,6 +233,10 @@ pub use frontier_held_items::{
 pub use frontier_maniac::{
     frontier_maniac_thresholds, FrontierManiacThresholds, FrontierManiacThresholdsError,
     FRONTIER_MANIAC_FACILITY_COUNT,
+};
+pub use frontier_trainer_ranges::{
+    trainer_range, FrontierTrainerId, FrontierTrainerRange, FrontierTrainerRangeError,
+    FrontierTrainerTable, FRONTIER_TRAINER_RANGE_ROWS,
 };
 pub use hold_effect_types::{boosted_type, HOLD_EFFECT_TYPES, HOLD_EFFECT_TYPE_COUNT};
 pub use ingame_trades::{
