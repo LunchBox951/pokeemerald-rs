@@ -19,6 +19,8 @@
 //!   `xIECV`/`xIECL` pseudo-echo commands. [`MultiSequencer`] advances
 //!   several independent songs into one shared [`Mixer`], so voices, CGB
 //!   slots, priority and reverb are common to all of them.
+//! - [`animation_pan`] holds the battle animation pan clamp and sweep-direction
+//!   helpers; nothing in the sequencer or mixer calls them yet.
 //!
 //! [`Sequencer::mix_into`] renders whole frames offline, deterministically
 //! and without an audio device or wall clock. Each frame contains
@@ -48,6 +50,7 @@
 // variables retain the driver's closely related names.
 #![allow(clippy::doc_markdown, clippy::similar_names)]
 
+pub mod animation_pan;
 pub mod cgb_envelope;
 pub mod cgb_pitch;
 pub mod cgb_voice;
