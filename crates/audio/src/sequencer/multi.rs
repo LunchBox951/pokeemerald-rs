@@ -189,6 +189,21 @@ impl MultiSequencer {
         true
     }
 
+    /// Clears `owner`'s pause bit, so its song carries on from the position
+    /// [`Self::stop`] left it at (`m4aMPlayContinue`, `m4a.c:48`..`:55`,
+    /// `:186`..`:189`). Nothing else changes: no track restarts, no tempo,
+    /// wait or volume resets, and the voices the stop vacated stay vacant
+    /// until later notes allocate new ones. A running or finished player is
+    /// unaffected, and a song a terminal fade ended stays ended. Returns
+    /// whether `owner` held a song.
+    pub fn resume(&mut self, owner: TrackOwner) -> bool {
+        let Some(player) = self.players.get_mut(&owner) else {
+            return false;
+        };
+        player.paused = false;
+        true
+    }
+
     /// Whether `owner` holds a song that is neither stopped nor finished with
     /// every track.
     #[must_use]

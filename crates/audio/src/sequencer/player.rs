@@ -137,9 +137,10 @@ impl Player {
     }
 
     /// The terminal step of an ordinary fade: pauses like [`Self::pause`],
-    /// and also clears the track status and the pending `START` flag, which
-    /// upstream overwrites with the bare pause bit and zeroed track flags
-    /// (`m4a.c:725`..`:740`). A plain stop leaves both as they were.
+    /// and also ends every track and clears the track status and the pending
+    /// `START` flag, which upstream overwrites with the bare pause bit and
+    /// zeroed track flags (`m4a.c:725`..`:740`). A plain stop leaves all of
+    /// them as they were, which is what lets a continue resume it.
     ///
     /// An already-paused player is left alone: its `MPlayMain` returns on
     /// the pause bit before `FadeOutBody` runs (`m4a_1.s:1154`..`:1157`,
@@ -150,6 +151,11 @@ impl Player {
             return;
         }
         self.pause(mixer);
+        // Upstream zeroes every track's flags, so no track survives to be
+        // continued (`m4a.c:724`..`:740`).
+        for track in &mut self.tracks {
+            track.ended = true;
+        }
         self.status.live = false;
         self.status.start_pending = false;
         self.first_tick_pending = false;
