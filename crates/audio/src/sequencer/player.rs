@@ -13,6 +13,23 @@ use super::{
 };
 use crate::mixer::{TrackKey, TrackOwner};
 
+/// The song status `MPlayStart`'s admission test reads (`m4a.c:622`..`:628`).
+#[derive(Debug)]
+pub(super) struct StatusLatch {
+    /// `MPT_FLG_START` on the first track: the song was started and its first
+    /// tick has not begun (`m4a.c:646`, cleared at `m4a_1.s:1185`).
+    pub(super) start_pending: bool,
+    /// The committed `MUSICPLAYER_STATUS_TRACK` mask, as a flag: whether any
+    /// track existed when the last whole tick began. Upstream builds the mask
+    /// during the tick and stores it after the last track, so the tick whose
+    /// `Fine` ends the final track still leaves it set (`m4a_1.s:1179`,
+    /// `:1341`).
+    pub(super) live: bool,
+    /// The mask the tick in progress is building; becomes [`Self::live`]
+    /// when the tick completes, so a yielded tick commits nothing early.
+    entry_live: bool,
+}
+
 /// Song and track state of one player.
 ///
 /// Fields are visible to the `sequencer` module and its test modules only;
@@ -44,6 +61,19 @@ pub struct Player {
     /// to complete and `render_completed_frame` applies it then, through
     /// either render path; a later step replaces it.
     pub(super) pending_fade: Option<u8>,
+    /// A fade step a [`MultiSequencer`](super::MultiSequencer) frame handed
+    /// to this player before its turn came. `FadeOutBody` runs inside this
+    /// player's own `MPlayMain`, after the players ahead of it
+    /// (`m4a_1.s:1140`..`:1144`, `:1163`), so the step applies when the group
+    /// reaches this player, which may be in a later call if an earlier
+    /// player's tick yields first; a later step replaces it.
+    pub(super) turn_fade: Option<u8>,
+    /// What `MPlayStart`'s admission test reads of the song.
+    /// No tick has begun since `MPlayStart` zeroed the status (`m4a.c:629`),
+    /// trackless song or not. Until one does, nothing has stored the pause
+    /// bit a tick without live tracks leaves (`m4a_1.s:1341`).
+    pub(super) first_tick_pending: bool,
+    pub(super) status: StatusLatch,
 }
 
 impl Player {
@@ -51,6 +81,7 @@ impl Player {
         let tracks = (0..song.track_count()).map(|_| TrackState::new()).collect();
         let bursts = (0..song.track_count()).map(|_| BurstProbe::new()).collect();
         let tempo = TempoControl::new(song.initial_tempo());
+        let start_pending = song.track_count() > 0;
         Self {
             owner,
             song,
@@ -62,6 +93,16 @@ impl Player {
             paused: false,
             suspended_tick: None,
             pending_fade: None,
+            turn_fade: None,
+            first_tick_pending: true,
+            status: StatusLatch {
+                // `MPlayStart` writes `MPT_FLG_START` only on tracks the
+                // song has (`m4a.c:643-656`), so a trackless song guards
+                // nothing.
+                start_pending,
+                live: false,
+                entry_live: false,
+            },
         }
     }
 
@@ -95,6 +136,25 @@ impl Player {
         }
     }
 
+    /// The terminal step of an ordinary fade: pauses like [`Self::pause`],
+    /// and also clears the track status and the pending `START` flag, which
+    /// upstream overwrites with the bare pause bit and zeroed track flags
+    /// (`m4a.c:725`..`:740`). A plain stop leaves both as they were.
+    ///
+    /// An already-paused player is left alone: its `MPlayMain` returns on
+    /// the pause bit before `FadeOutBody` runs (`m4a_1.s:1154`..`:1157`,
+    /// `:1163`), so a step reaching a stopped player keeps the status the
+    /// stop left, a suspended tick's track bit included.
+    pub(super) fn pause_after_fade(&mut self, mixer: &mut Mixer) {
+        if self.paused {
+            return;
+        }
+        self.pause(mixer);
+        self.status.live = false;
+        self.status.start_pending = false;
+        self.first_tick_pending = false;
+    }
+
     pub(super) fn stage_fade_volume(&mut self, vol_x: u8) {
         for track in &mut self.tracks {
             if !track.ended && track.vol_x != vol_x {
@@ -107,6 +167,7 @@ impl Player {
     /// Returns every live track's `volX` to full scale; see
     /// [`Sequencer::restore_full_volume`].
     pub(super) fn restore_full_volume(&mut self) {
+        self.turn_fade = None;
         if self.holds_mix() {
             self.pending_fade = Some(TRACK_VOLUME_SCALE);
             return;
@@ -161,8 +222,21 @@ impl Player {
     /// Stages the fade step that waited on a suspended tick, or pauses on its
     /// terminal step. Runs after the completed frame's mix.
     pub(super) fn apply_pending_fade(&mut self, mixer: &mut Mixer) {
-        match self.pending_fade.take() {
-            Some(0) => self.pause(mixer),
+        let step = self.pending_fade.take();
+        self.apply_fade_step(mixer, step);
+    }
+
+    /// Stages the fade step a group handed to this player before its turn,
+    /// or pauses on its terminal step. Runs at the player's turn, before it
+    /// advances.
+    pub(super) fn apply_turn_fade(&mut self, mixer: &mut Mixer) {
+        let step = self.turn_fade.take();
+        self.apply_fade_step(mixer, step);
+    }
+
+    fn apply_fade_step(&mut self, mixer: &mut Mixer, step: Option<u8>) {
+        match step {
+            Some(0) => self.pause_after_fade(mixer),
             Some(vol_x) => self.stage_fade_volume(vol_x),
             None => {}
         }
@@ -179,6 +253,11 @@ impl Player {
         first_ticks_gates: bool,
     ) -> bool {
         self.suspended_tick = None;
+        if first == 0 && first_ticks_gates {
+            self.status.start_pending = false;
+            self.first_tick_pending = false;
+            self.status.entry_live = self.tracks.iter().any(|track| !track.ended);
+        }
         for track_id in first..self.tracks.len() {
             self.step_track(mixer, track_id, first_ticks_gates || track_id != first);
             if self.bursts[track_id].yielded {
@@ -186,6 +265,7 @@ impl Player {
                 return false;
             }
         }
+        self.status.live = self.status.entry_live;
         true
     }
 
