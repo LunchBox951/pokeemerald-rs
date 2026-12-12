@@ -1,8 +1,10 @@
-//! Per-battler move history, Perish Song, Truant, Trace and multi-turn lock state.
+//! Per-battler move history, Perish Song, Truant, Trace, multi-turn lock and
+//! Fury Cutter counter state.
 //!
 //! Upstream keeps these in arrays indexed by battler (`gLastLandedMoves`,
 //! `gLastHitBy`, `gLastMoves`, `gStatuses3[].perishSongTimer`, `gLockedMoves`,
-//! `gDisableStructs[].rolloutTimer`, `gDisableStructs[].truantCounter`,
+//! `gDisableStructs[].rolloutTimer`, `gDisableStructs[].furyCutterCounter`,
+//! `gDisableStructs[].truantCounter`,
 //! `gStatuses3[].STATUS3_TRACE`) that `SwitchInClearSetData` and
 //! `FaintClearSetData` reset, so they belong to the battler's occupancy of the
 //! field and not to a party member. None of it reaches a save.
@@ -60,6 +62,10 @@ pub struct PerishSongTurns(pub u8);
 /// `FaintClearSetData` all write 2 (`battle_main.c:3051`, `:3220`, `:3312`).
 const FRESH_FIRST_TURN: u8 = 2;
 
+/// The counter ceiling `Cmd_furycuttercalc` stops incrementing at
+/// (`src/battle_script_commands.c:8590`-`:8591`).
+const FURY_CUTTER_CAP: u8 = 5;
+
 /// A multi-turn lock on a battler's selection: `gLockedMoves[battler]` with
 /// `STATUS2_MULTIPLETURNS` set, and the `rolloutTimer` that counts it down
 /// (`Cmd_rolloutdamagecalculation`, `src/battle_script_commands.c:8547`-
@@ -80,6 +86,8 @@ pub struct BattlerState {
     last_chosen_move: Option<MoveId>,
     perish_song: Option<PerishSongTurns>,
     move_lock: Option<MoveLock>,
+    /// `gDisableStructs[].furyCutterCounter`, always `0..=FURY_CUTTER_CAP`.
+    fury_cutter_counter: u8,
     truant_loafing: bool,
     trace_pending: bool,
     /// `isFirstTurn`: 2 until the first end-of-turn cleanup after the battler
@@ -98,6 +106,7 @@ impl Default for BattlerState {
             last_chosen_move: None,
             perish_song: None,
             move_lock: None,
+            fury_cutter_counter: 0,
             truant_loafing: false,
             trace_pending: false,
             first_turn: FRESH_FIRST_TURN,
@@ -117,6 +126,7 @@ impl BattlerState {
             last_chosen_move: None,
             perish_song: None,
             move_lock: None,
+            fury_cutter_counter: 0,
             truant_loafing: false,
             trace_pending: false,
             first_turn: FRESH_FIRST_TURN - 1,
@@ -203,13 +213,39 @@ impl BattlerState {
         self.move_lock = lock;
     }
 
+    /// The Fury Cutter counter (`furyCutterCounter`): how many consecutive
+    /// landed attempts the occupant has stacked, zero when the next use starts
+    /// at the move's own power. It is not a selection lock.
+    #[must_use]
+    pub const fn fury_cutter_counter(&self) -> u8 {
+        self.fury_cutter_counter
+    }
+
+    /// `Cmd_furycuttercalc`'s increment, stopping at five
+    /// (`src/battle_script_commands.c:8590`-`:8591`); returns the new value.
+    pub(super) fn advance_fury_cutter(&mut self) -> u8 {
+        if self.fury_cutter_counter != FURY_CUTTER_CAP {
+            self.fury_cutter_counter += 1;
+        }
+        self.fury_cutter_counter
+    }
+
+    /// Clears the counter: `Cmd_furycuttercalc`'s no-effect branch
+    /// (`:8582`-`:8586`) and the failed-Run clear of
+    /// `ClearFuryCutterDestinyBondGrudge` (`src/battle_util.c:3815`-`:3819`).
+    pub(super) fn reset_fury_cutter(&mut self) {
+        self.fury_cutter_counter = 0;
+    }
+
     /// `CancelMultiTurnMoves` (`src/battle_util.c:877`-`:887`): the one seam
-    /// that releases a lock early. A failed attempt, a Truant loafing turn,
-    /// a full-paralysis or confusion self-hit cancellation and an accepted
+    /// that releases a lock early and clears the Fury Cutter counter, with or
+    /// without a lock. A failed attempt, a Truant loafing turn, a
+    /// full-paralysis or confusion self-hit cancellation and an accepted
     /// sleep all end here. Defense Curl and ordinary confusion are separate
     /// state and stay.
     pub(super) fn cancel_multi_turn_moves(&mut self) {
         self.move_lock = None;
+        self.fury_cutter_counter = 0;
     }
 
     /// Whether this occupant's Truant counter (`gDisableStructs[].truantCounter`)
