@@ -46,6 +46,7 @@ mod cute_charm;
 mod effect_spore;
 mod fake_out;
 mod flail;
+mod fury_cutter;
 mod pain_split;
 mod pipelines;
 mod poison_move;
@@ -125,6 +126,7 @@ pub(super) enum MovePipeline {
     Smellingsalt,
     Snore,
     Spite,
+    FuryCutter,
     OrdinaryHit,
 }
 
@@ -203,6 +205,8 @@ impl MovePipeline {
             (Self::Snore, snore::ensure_resolvable)
         } else if spite::is_spite_effect(effect) {
             (Self::Spite, spite::ensure_resolvable)
+        } else if fury_cutter::is_fury_cutter_effect(effect) {
+            (Self::FuryCutter, fury_cutter::ensure_resolvable)
         } else {
             (Self::OrdinaryHit, crate::hit::ensure_resolvable)
         }
@@ -323,7 +327,7 @@ impl Battle {
 
     /// `CancelMultiTurnMoves` for one battler (`src/battle_util.c:877`-
     /// `:887`): the single place every cancellation releases the battler's
-    /// multi-turn lock through.
+    /// multi-turn lock and clears its Fury Cutter counter through.
     pub(super) fn cancel_multi_turn_moves(&mut self, battler_is_player: bool) {
         self.battler_states[BattlerSide::from_is_player(battler_is_player).index()]
             .cancel_multi_turn_moves();
@@ -642,6 +646,9 @@ impl Battle {
             }
             MovePipeline::Spite => {
                 self.execute_spite_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::FuryCutter => {
+                self.execute_fury_cutter_move(attacker_is_player, move_id, rng, events)
             }
             MovePipeline::OrdinaryHit => {
                 self.execute_hit_move(attacker_is_player, move_id, rng, events)
@@ -1661,6 +1668,7 @@ mod pipeline_agreement_tests {
         (&[171], MovePipeline::Smellingsalt),
         (&[92], MovePipeline::Snore),
         (&[100], MovePipeline::Spite),
+        (&[119], MovePipeline::FuryCutter),
         (
             &[
                 0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 69, 70, 71, 73,
@@ -1713,7 +1721,8 @@ mod pipeline_agreement_tests {
                     || move_id == MoveId::PAIN_SPLIT
                     || move_id == MoveId::SMELLING_SALT
                     || move_id == MoveId::SNORE
-                    || move_id == MoveId::SPITE;
+                    || move_id == MoveId::SPITE
+                    || move_id == MoveId::FURY_CUTTER;
                 if accepted {
                     Ok(())
                 } else {

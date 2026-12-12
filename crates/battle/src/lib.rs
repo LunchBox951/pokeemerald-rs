@@ -54,6 +54,7 @@
 //! | `battle::execute::smellingsalt` | `BattleScript_EffectSmellingsalt` |
 //! | `battle::execute::snore` | `BattleScript_EffectSnore` |
 //! | `battle::execute::spite` | `BattleScript_EffectSpite` |
+//! | `battle::execute::fury_cutter` | `BattleScript_EffectFuryCutter` |
 //!
 //! The screen is guarded at a two-sided boundary. [`battle::Battle::new`]
 //! rejects a battle whose **opposing** mon knows anything else (its

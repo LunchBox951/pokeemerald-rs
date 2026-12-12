@@ -39,6 +39,8 @@ mod attract_tests;
 pub mod battler_state;
 mod events;
 mod execute;
+#[cfg(test)]
+mod fury_cutter_tests;
 pub(crate) mod held_item;
 pub(crate) mod opponent_ai;
 #[cfg(test)]
@@ -133,8 +135,8 @@ pub struct Battle {
     /// base-damage move, matching upstream
     /// (`pokeemerald/src/battle_ai_switch_items.c:772`-`:779`).
     last_move_used: MoveId,
-    /// Move history, Perish Song, Truant and multi-turn lock state per
-    /// battler, `[player, enemy]`, reset whenever a battler leaves or enters
+    /// Move history, Perish Song, Truant, multi-turn lock and Fury Cutter
+    /// counter state per battler, `[player, enemy]`, reset whenever a battler leaves or enters
     /// the field.
     battler_states: [BattlerState; 2],
     /// Whether each battler's turn-order slot has begun this turn,
@@ -1147,6 +1149,9 @@ impl Battle {
             self.finish(events, BattleOutcome::PlayerRan);
             return Ok(());
         }
+        // A failed Run clears the player's Fury Cutter counter through
+        // `ClearFuryCutterDestinyBondGrudge` (`src/battle_util.c:514`-`:522`).
+        self.battler_states[BattlerSide::Player.index()].reset_fury_cutter();
         self.resolve_enemy_action(enemy_action, rng, events)
     }
 
@@ -2374,6 +2379,11 @@ impl Battle {
                 Ok(Admission::Ended)
             }
             crate::obedience::Obedience::HurtsItself => {
+                // `BattleScript_IgnoresAndHitsItself` joins
+                // `BattleScript_DoSelfConfusionDmg`, whose first command is
+                // `cancelmultiturnmoves` (`data/battle_scripts_1.s:3801`,
+                // `:4252`-`:4255`).
+                self.cancel_multi_turn_moves(true);
                 self.apply_self_hit(true, true, move_id, rng, events)?;
                 self.record_self_hit(true, move_id, true);
                 Ok(Admission::Ended)
