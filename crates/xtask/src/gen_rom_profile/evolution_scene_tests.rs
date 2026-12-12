@@ -322,3 +322,134 @@ fn a_wrong_kind_scene_entry_is_refused() {
         );
     });
 }
+
+fn with_image(entries: &mut Vec<PackEntry>, id: &str, entry: PackEntry) {
+    entries.retain(|e| e.id != id);
+    entries.push(entry);
+}
+
+fn with_sparkle(entries: &mut Vec<PackEntry>, entry: PackEntry) {
+    with_image(entries, "evolution-scene/image/evo_sparkle", entry);
+}
+
+/// `tiles` (4bpp) widened to one byte per pixel, as an 8-bit image stores it.
+fn widen(tiles: &[u8]) -> Vec<u8> {
+    tiles.iter().flat_map(|b| [b & 0x0F, b >> 4]).collect()
+}
+
+/// Asserts `locate` refuses with an `EntryShape` error naming `id`.
+fn assert_refused_as_shape(name: &str, rom: &[u8], entries: Vec<PackEntry>, id: &str) {
+    with_context(name, rom, entries, |ctx| {
+        let result = locate(ctx, &mut Vec::new());
+        let emitted = result.as_ref().ok().map(|plan| {
+            plan.images
+                .iter()
+                .map(|i| (i.id.clone(), i.width, i.height, i.pack_bit_depth))
+                .collect::<Vec<_>>()
+        });
+        let err = result.expect_err(&format!("emitted: {emitted:?}"));
+        assert!(
+            matches!(&err, GenRomProfileError::EntryShape { id: named, .. } if named == id),
+            "{err}"
+        );
+    });
+}
+
+#[test]
+fn a_sparkle_at_the_wrong_bit_depth_is_refused() {
+    let (rom, mut entries) = fixture();
+    // The same 8x8 pixels the ROM holds as 4bpp, stored at 8 bits per pixel.
+    let sparkle4: Vec<u8> = distinctive_tiles(1).iter().map(|b| b ^ 0x33).collect();
+    with_sparkle(
+        &mut entries,
+        image_entry_from_tiles(
+            "evolution-scene/image/evo_sparkle".into(),
+            &widen(&sparkle4),
+            8,
+            8,
+            8,
+            None,
+        )
+        .expect("8-bit sparkle"),
+    );
+    assert_refused_as_shape(
+        "evolution-sparkle-8bpp",
+        &rom,
+        entries,
+        "evolution-scene/image/evo_sparkle",
+    );
+}
+
+#[test]
+fn a_sparkle_of_the_wrong_size_is_refused() {
+    let (rom, mut entries) = fixture();
+    let sparkle: Vec<u8> = distinctive_tiles(2).iter().map(|b| b ^ 0x33).collect();
+    let mut rom = rom;
+    let packed = lz77_literals(&sparkle);
+    rom[0x11_0000..0x11_0000 + packed.len()].copy_from_slice(&packed);
+    with_sparkle(
+        &mut entries,
+        image_entry_from_tiles(
+            "evolution-scene/image/evo_sparkle".into(),
+            &sparkle,
+            4,
+            16,
+            8,
+            None,
+        )
+        .expect("16x8 sparkle"),
+    );
+    assert_refused_as_shape(
+        "evolution-sparkle-16x8",
+        &rom,
+        entries,
+        "evolution-scene/image/evo_sparkle",
+    );
+}
+
+#[test]
+fn a_background_at_the_wrong_bit_depth_is_refused() {
+    let (rom, mut entries) = fixture();
+    let background4 = distinctive_tiles(BACKGROUND_TILES);
+    with_image(
+        &mut entries,
+        "evolution-scene/image/bg",
+        image_entry_from_tiles(
+            "evolution-scene/image/bg".into(),
+            &widen(&background4),
+            8,
+            128,
+            112,
+            None,
+        )
+        .expect("8-bit background"),
+    );
+    assert_refused_as_shape(
+        "evolution-background-8bpp",
+        &rom,
+        entries,
+        "evolution-scene/image/bg",
+    );
+}
+
+#[test]
+fn a_background_of_the_wrong_size_is_refused() {
+    let (rom, mut entries) = fixture();
+    // One tile row short: 128x104, with the ROM holding exactly those tiles.
+    let short = distinctive_tiles(BACKGROUND_TILES - 128 / 8);
+    let mut rom = rom;
+    let packed = lz77_literals(&short);
+    rom[0x10_0000..0x10_0000 + packed.len()].copy_from_slice(&packed);
+    with_image(
+        &mut entries,
+        "evolution-scene/image/bg",
+        image_entry_from_tiles("evolution-scene/image/bg".into(), &short, 4, 128, 104, None)
+            .expect("128x104 background"),
+    );
+    assert_refused_as_shape(
+        "evolution-background-128x104",
+        &rom,
+        entries,
+        "evolution-scene/image/bg",
+    );
+}
