@@ -393,6 +393,42 @@ pub enum BattleEvent {
         /// The move that failed to heal.
         move_id: MoveId,
     },
+    /// Rest replaced its user's primary status with sleep
+    /// (`BattleScript_EffectRest`, `data/battle_scripts_1.s:735`-`:746`;
+    /// `STRINGID_PKMNWENTTOSLEEP` or `STRINGID_PKMNSLEPTHEALTHY`). It precedes
+    /// the [`BattleEvent::RegainedHealth`] that fills the user's HP.
+    FellAsleepFromRest {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that put its user to sleep.
+        move_id: MoveId,
+        /// Whether the user carried a primary status that sleep replaced
+        /// (`Cmd_trysetrest`, `battle_script_commands.c:6772`-`:6775`).
+        replaced_status: bool,
+    },
+    /// Rest found its user already asleep
+    /// (`BattleScript_RestIsAlreadyAsleep`,
+    /// `data/battle_scripts_1.s:756`-`:760`; `STRINGID_PKMNALREADYASLEEP2`).
+    /// The script runs before the sleep and HP checks, and the move still
+    /// spent its PP.
+    RestAlreadyAsleep {
+        /// Whether the player used the move; the sleeper is its user.
+        by_player: bool,
+        /// The move that failed.
+        move_id: MoveId,
+    },
+    /// Rest's user holds Insomnia or Vital Spirit, which keeps it awake
+    /// (`BattleScript_RestCantSleep`, `data/battle_scripts_1.s:749`-`:754`;
+    /// `STRINGID_PKMNSTAYEDAWAKEUSING`). The check wins over the full-HP
+    /// failure, and the move still spent its PP.
+    RestStayedAwake {
+        /// Whether the player used the move; the ability is its user's.
+        by_player: bool,
+        /// The move that failed.
+        move_id: MoveId,
+        /// The user's ability that prevented the sleep.
+        ability: AbilityId,
+    },
     /// Refresh cleared its user's burn, paralysis, poison or bad poison
     /// (`STRINGID_PKMNSTATUSNORMAL`, `BattleScript_EffectRefresh`,
     /// `data/battle_scripts_1.s:2520`-`:2530`). Any other primary status fails

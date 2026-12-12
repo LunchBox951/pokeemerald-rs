@@ -104,6 +104,8 @@ mod psych_up;
 mod recoil;
 #[path = "turn_engine/refresh.rs"]
 mod refresh;
+#[path = "turn_engine/rest.rs"]
+mod rest;
 #[path = "turn_engine/restore_hp.rs"]
 mod restore_hp;
 #[path = "turn_engine/rollout/mod.rs"]

@@ -48,6 +48,7 @@
 //! | `battle::execute::tickle` | `BattleScript_EffectTickle` |
 //! | `battle::execute::yawn` | `BattleScript_EffectYawn` |
 //! | `battle::execute::restore_hp` | `BattleScript_EffectRestoreHp` |
+//! | `battle::execute::rest` | `BattleScript_EffectRest` |
 //! | `battle::execute::refresh` | `BattleScript_EffectRefresh` |
 //! | `battle::execute::psych_up` | `BattleScript_EffectPsychUp` |
 //! | `battle::execute::pain_split` | `BattleScript_EffectPainSplit` |
@@ -258,9 +259,9 @@
 //! [`status1::Status1::Frozen`], and
 //! [`status1::Status1::Asleep`] (a loaded bad poison ticks through
 //! [`status1::bad_poison_residual_damage`] between poison and burn — see
-//! [`status1`]'s module docs; no modelled move inflicts toxic, sleep or freeze
-//! yet, and burn comes only from a burn secondary, so those arrive only
-//! through [`pokemon::BattlePokemon::set_status1`]), every
+//! [`status1`]'s module docs; no modelled move inflicts toxic or freeze yet,
+//! so those arrive only through [`pokemon::BattlePokemon::set_status1`], while
+//! Rest and Yawn put a mon to sleep and burn also comes from Flame Body), every
 //! `status2`/`gStatuses3` bit outside [`volatile::Volatiles`]'s tracked set
 //! (Substitute chief among them — see [`volatile`]'s module docs), weather,
 //! multi/double battles, Mist/Substitute/Safeguard/Protect, and the
