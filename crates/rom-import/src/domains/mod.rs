@@ -29,11 +29,14 @@ pub(crate) mod battle_anim;
 pub(crate) mod battle_interface;
 pub(crate) mod battle_messages;
 pub(crate) mod battlers;
+pub(crate) mod door_animation;
 pub(crate) mod evolution_scene;
 pub(crate) mod field_messages;
 pub(crate) mod fonts;
 pub(crate) mod interface;
+pub(crate) mod intro_speeches;
 pub(crate) mod layouts;
+pub(crate) mod mom_fresh_save_message;
 pub(crate) mod naming_screen;
 pub(crate) mod opening_scene;
 pub(crate) mod party_menu;
@@ -77,8 +80,10 @@ pub(crate) const DOMAINS: &[Domain] = &[
     song::write,
     battle_messages::write,
     field_messages::write,
+    intro_speeches::write,
     trainer_defeat_speeches::write,
     sight_trainer_intro_speeches::write,
+    mom_fresh_save_message::write,
     trainer_class_names::write,
     battle_anim::write,
     bag::write,
@@ -90,6 +95,7 @@ pub(crate) const DOMAINS: &[Domain] = &[
     naming_screen::write,
     party_menu::write,
     poke_ball::write,
+    door_animation::write,
     trainer_front::write,
     trainer_battlers::write,
 ];
@@ -230,5 +236,7 @@ pub(crate) fn len_usize(len: u32) -> usize {
     usize::try_from(len).unwrap_or(usize::MAX)
 }
 
+#[cfg(test)]
+mod closure_tests;
 #[cfg(test)]
 mod tests;
