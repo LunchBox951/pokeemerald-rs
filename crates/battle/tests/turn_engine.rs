@@ -22,6 +22,8 @@ mod bad_poison;
 mod badge_boosts;
 #[path = "turn_engine/burn.rs"]
 mod burn;
+#[path = "turn_engine/burn_move.rs"]
+mod burn_move;
 #[path = "turn_engine/color_change.rs"]
 mod color_change;
 #[path = "turn_engine/confusion.rs"]

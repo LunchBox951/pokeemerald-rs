@@ -186,6 +186,11 @@ fn ability_and_status_events() -> Vec<BattleEvent> {
         BattleEvent::AlreadyParalyzed { by_player, move_id },
         BattleEvent::AlreadyPoisoned { by_player, move_id },
         BattleEvent::ImmunityProtected { by_player, move_id },
+        BattleEvent::AlreadyBurned { by_player, move_id },
+        BattleEvent::WaterVeilProtected { by_player, move_id },
+        BattleEvent::BurnedBySynchronize { by_player, move_id },
+        BattleEvent::SynchronizeWaterVeilProtected { by_player, move_id },
+        BattleEvent::SynchronizeFireTypeProtected { by_player, move_id },
         BattleEvent::InnerFocusProtected { by_player, move_id },
         BattleEvent::LimberProtected { by_player, move_id },
         BattleEvent::SynchronizeLimberProtected { by_player, move_id },
@@ -305,7 +310,7 @@ fn party_events() -> Vec<BattleEvent> {
 }
 
 /// How many variants `BattleEvent` has.
-const VARIANTS: usize = 109;
+const VARIANTS: usize = 114;
 
 /// A variant's position in `BattleEvent`. The match has no wildcard, so a new
 /// variant stops this file compiling until it is listed here and in the
@@ -422,6 +427,11 @@ const fn variant(event: &BattleEvent) -> usize {
         BattleEvent::IgnoredOrdersWhileAsleep => 106,
         BattleEvent::PpReduced { .. } => 107,
         BattleEvent::PainSplitHpChanged { .. } => 108,
+        BattleEvent::AlreadyBurned { .. } => 109,
+        BattleEvent::WaterVeilProtected { .. } => 110,
+        BattleEvent::BurnedBySynchronize { .. } => 111,
+        BattleEvent::SynchronizeWaterVeilProtected { .. } => 112,
+        BattleEvent::SynchronizeFireTypeProtected { .. } => 113,
     }
 }
 
