@@ -11,9 +11,10 @@
 //!
 //! Upstream's `status1` is a bitfield with one flag per status
 //! (`pokeemerald/include/constants/battle.h:112`-`:125`), but every
-//! infliction path this crate models refuses a nonzero field
-//! (`pokeemerald/src/battle_script_commands.c:2334`-`:2335`), so an enum with
-//! one variant per status loses nothing. Sleep keeps its remaining turn count
+//! infliction path this crate models either refuses a nonzero field
+//! (`pokeemerald/src/battle_script_commands.c:2334`-`:2335`) or, as Rest does
+//! (`Cmd_trysetrest`, `:6762`-`:6782`), replaces the whole field, so an enum
+//! with one variant per status loses nothing. Sleep keeps its remaining turn count
 //! in the low three bits of that field (`STATUS1_SLEEP`,
 //! `pokeemerald/include/constants/battle.h:112`), which [`Status1::Asleep`]
 //! carries as `turns`.
@@ -140,8 +141,9 @@ impl Status1 {
         }
     }
 
-    /// Whether no primary status is set, the guard every infliction path this
-    /// crate models shares (`pokeemerald/src/battle_script_commands.c:2334`-`:2335`).
+    /// Whether no primary status is set, the guard the ordinary infliction
+    /// paths share (`pokeemerald/src/battle_script_commands.c:2334`-`:2335`);
+    /// Rest replaces an existing status instead.
     #[must_use]
     pub const fn is_healthy(self) -> bool {
         matches!(self.normalised(), Self::Healthy)

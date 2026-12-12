@@ -115,6 +115,9 @@ pub(super) fn requests(
     if let Some(requests) = restore_hp_results(narrator, event) {
         return Ok(requests);
     }
+    if let Some(requests) = rest_results(narrator, event) {
+        return Ok(requests);
+    }
     if let Some(requests) = refresh_results(narrator, event) {
         return Ok(requests);
     }
@@ -534,6 +537,40 @@ fn restore_hp_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Na
     };
     let mut context = narrator.context();
     context.defender = Some(Side::user(by_player));
+    Some(vec![table(string, context)])
+}
+
+/// `BattleScript_EffectRest`'s three messages (`data/battle_scripts_1.s:735`-
+/// `:760`). The success and already-asleep strings read the attacker, and the
+/// ability string reads the target; Rest targets its own user, so every
+/// string names the user.
+fn rest_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
+    let mut context = narrator.context();
+    let (string, by_player) = match *event {
+        BattleEvent::FellAsleepFromRest {
+            by_player,
+            replaced_status,
+            ..
+        } => (
+            if replaced_status {
+                id::PKMNSLEPTHEALTHY
+            } else {
+                id::PKMNWENTTOSLEEP
+            },
+            by_player,
+        ),
+        BattleEvent::RestAlreadyAsleep { by_player, .. } => (id::PKMNALREADYASLEEP2, by_player),
+        BattleEvent::RestStayedAwake {
+            by_player, ability, ..
+        } => {
+            context = context.with_ability(Side::user(by_player), ability);
+            (id::PKMNSTAYEDAWAKEUSING, by_player)
+        }
+        _ => return None,
+    };
+    let user = Side::user(by_player);
+    context.attacker = Some(user);
+    context.defender = Some(user);
     Some(vec![table(string, context)])
 }
 

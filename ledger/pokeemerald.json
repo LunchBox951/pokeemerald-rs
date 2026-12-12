@@ -129,7 +129,7 @@
           "status": "stubbed"
         },
         "BattleScript_AlreadyAtFullHp": {
-          "reason": "data/battle_scripts_1.s:2042-2046, the failure target of tryhealhalfhealth in BattleScript_EffectRestoreHp (:676). Modelled only for that caller, as BattleEvent::HpAlreadyFull (STRINGID_PKMNHPFULL) from crate::battle::execute::Battle::execute_restore_hp_move: no HP changes, no status changes, no Random() call, and the PP was already spent by ppreduce. The script sets no gMoveResultFlags, so the move still records as landed. NOT modelled: the pause and waitmessage delays, and the script's other callers, Rest (trysetrest, :741) and the weather-based heal (recoverbasedonsunlight, :1737).",
+          "reason": "data/battle_scripts_1.s:2042-2046, the failure target of tryhealhalfhealth in BattleScript_EffectRestoreHp (:676) and of trysetrest in BattleScript_EffectRest (:741). Modelled for those two callers, as BattleEvent::HpAlreadyFull (STRINGID_PKMNHPFULL) from crate::battle::execute::Battle::execute_restore_hp_move and Battle::execute_rest_move: no HP changes, no status changes, no Random() call, and the PP was already spent by ppreduce. The script sets no gMoveResultFlags, so the move still records as landed. NOT modelled: the pause and waitmessage delays, and the script's other caller, the weather-based heal (recoverbasedonsunlight, :1737).",
           "rust_target": "crates/battle/src/battle/execute/restore_hp.rs",
           "spec": "S-6",
           "status": "stubbed"
@@ -293,6 +293,12 @@
         "BattleScript_EffectRefresh": {
           "reason": "data/battle_scripts_1.s:2520-2530. Runs the selective user status cure or failure after shared action cancellation, announcement and PP spending, with no accuracy check and no randomness; success and failure map to message ids 167 and 229 in the narration crate. Missing presentation: the move animation, the message waits and the status-icon update. Snatch redirection is outside the battle model.",
           "rust_target": "crates/battle/src/battle/execute/refresh.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
+        "BattleScript_EffectRest": {
+          "reason": "data/battle_scripts_1.s:735-760, dispatched from EFFECT_REST (37; Rest). Modelled by crate::battle::execute::Battle::execute_rest_move after the shared attackcanceler, attackstring and ppreduce steps (see src/battle_script_commands.c#Cmd_attackcanceler and #Cmd_ppreduce): UsedMove precedes the outcome, the move spends one PP even against a Pressure holder because it targets the user, and no outcome draws from the RNG. The branches run in upstream order: a user that is already asleep (jumpifstatus BS_ATTACKER STATUS1_SLEEP, BattleScript_RestIsAlreadyAsleep) reports BattleEvent::RestAlreadyAsleep (STRINGID_PKMNALREADYASLEEP2); src/battle_script_commands.c#Cmd_jumpifcantmakeasleep with an Insomnia or Vital Spirit user reports BattleEvent::RestStayedAwake (BattleScript_RestCantSleep, STRINGID_PKMNSTAYEDAWAKEUSING) ahead of the full-HP check; src/battle_script_commands.c#Cmd_trysetrest then either jumps to BattleScript_AlreadyAtFullHp (HpAlreadyFull) or replaces the status and the script joins the shared heal tail at BattleScript_PresentHealTarget, reported as BattleEvent::FellAsleepFromRest (STRINGID_PKMNWENTTOSLEEP or STRINGID_PKMNSLEPTHEALTHY by gRestUsedStringIds) before BattleEvent::RegainedHealth. No failure branch sets gMoveResultFlags, so none uses ButItFailed. NOT modelled: Uproar and its message table (no Uproar state exists in this battle model), attackanimation and waitanimation, updatestatusicon and the healthbarupdate and datahpupdate presentation, the pause and waitmessage delays, the HITMARKER_IGNORE_SUBSTITUTE write, and the Snatch steal at Cmd_attackcanceler (FLAG_SNATCH_AFFECTED). The battle_narration layer in crates/pokeemerald-rs maps the new events to their strings but plays no animation or status icon update.",
+          "rust_target": "crates/battle/src/battle/execute/rest.rs",
           "spec": "S-6",
           "status": "stubbed"
         },
@@ -30343,7 +30349,7 @@
           "status": "stubbed"
         },
         "Cmd_jumpifcantmakeasleep": {
-          "reason": "battle_script_commands.c:6828-6847. Narrow Yawn slice only: a target with Insomnia or Vital Spirit prevents the drowsiness with no Random() call, reported as BattleEvent::YawnAbilityProtected (STRINGID_PKMNSXMADEITINEFFECTIVE), and this check precedes the primary-status and existing-drowsiness failure so the ability message wins. The same two abilities refuse the sleep at the end-turn expiry (battle_util.c:1759-1761) through status1::try_inflict_sleep. NOT modelled: UproarWakeUpCheck and its branch, and every other caller of the command.",
+          "reason": "battle_script_commands.c:6828-6847. Modelled for Yawn and Rest, after the Uproar branch they do not reach: a target with Insomnia or Vital Spirit prevents the sleep with no Random() call. Yawn reports BattleEvent::YawnAbilityProtected (STRINGID_PKMNSXMADEITINEFFECTIVE) and this check precedes its primary-status and existing-drowsiness failure so the ability message wins. Rest checks its own user, which is its target, after the already-asleep jump and before the full-HP failure, and reports BattleEvent::RestStayedAwake (STRINGID_PKMNSTAYEDAWAKEUSING; see data/battle_scripts_1.s#BattleScript_EffectRest). The same two abilities refuse the sleep at the end-turn expiry (battle_util.c:1759-1761) through status1::try_inflict_sleep. NOT modelled: UproarWakeUpCheck and its branch, and every other caller of the command.",
           "rust_target": "crates/battle/src/battle/execute/yawn.rs",
           "spec": "S-6",
           "status": "stubbed"
@@ -30358,7 +30364,7 @@
           "status": "rewritten"
         },
         "Cmd_jumpifstatus": {
-          "reason": "battle_script_commands.c Cmd_jumpifstatus (not whole): only the STATUS1_SLEEP test of BS_ATTACKER in BattleScript_EffectSnore is modelled, as Status1::is_asleep read in Battle::execute_snore_move and Battle::snore_reports_sleep after the sleep decrement. Every other status mask and every other script that uses the command stays unmodelled.",
+          "reason": "battle_script_commands.c Cmd_jumpifstatus (not whole): only the STATUS1_SLEEP test of BS_ATTACKER is modelled, in BattleScript_EffectSnore as Status1::is_asleep read in Battle::execute_snore_move and Battle::snore_reports_sleep after the sleep decrement, and in BattleScript_EffectRest as the same test in crate::battle::execute::rest::resolve_rest before any other Rest check. Every other status mask and every other script that uses the command stays unmodelled.",
           "rust_target": "crates/battle/src/battle/execute/snore.rs",
           "spec": "S-6",
           "status": "stubbed"
@@ -30510,6 +30516,12 @@
         "Cmd_tryinfatuating": {
           "reason": "src/battle_script_commands.c:7654-:7697. A target with ABILITY_OBLIVIOUS is protected first (BattleScript_ObliviousPreventsAttraction, no failure jump); otherwise an attacker and target of the same gender, an already STATUS2_INFATUATION target, or a genderless attacker or target jumps to BattleScript_ButItFailed; any other target is infatuated with the attacker's battler id. Rewritten as attract::resolve_attract_move and AttractOutcome, applied by Battle::execute_attract_move: BattleScript_EffectAttract (data/battle_scripts_1.s:1645-:1655) spends PP, then accuracycheck, so the single accuracy Random() is spent in every outcome and nothing else is drawn, and a miss reports BattleEvent::Missed because MOVE_RESULT_MISSED outranks the failure jump's MOVE_RESULT_FAILED (:1176-:1187, Cmd_resultmessage). Gender is Gender::of_personality over the species ratio and stored personality (BattlePokemon::gender). Success stores the attacker's slot as Volatiles::infatuated_by and reports BattleEvent::Infatuated; the gender and reapplication failures report BattleEvent::ButItFailed; Oblivious reports BattleEvent::ObliviousPreventsAttraction, which sets no no-effect result, so the target's landed-move record stays the move. Cute Charm's contact infatuation (src/battle_util.c#AbilityBattleEffects) writes the same Volatiles::infatuated_by without this command. The infatuation coin and its cancellation live in src/battle_util.c#AtkCanceler_UnableToUseMove. NOT modelled: doubles (the attacker is a field slot, not a battler bitmask), RecordAbilityBattle's battle-history write when Oblivious protects (:7679; the AI's ability guess is refused instead, see data/battle_ai_scripts.s#AI_CheckBadMove), the Oblivious move-end cure of an existing infatuation (an initially infatuated Oblivious holder is refused by ensure_participant_admissible) and the cure-attract held items.",
           "rust_target": "crates/battle/src/attract.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
+        "Cmd_trysetrest": {
+          "reason": "battle_script_commands.c:6762-6782. crate::battle::execute::rest::resolve_rest takes the failure jump exactly when the user's current HP equals its maximum HP (:6767-6770), whatever primary status it carries; otherwise Battle::execute_rest_move replaces the whole status through BattlePokemon::set_status1 with Status1::Asleep { turns: 3 }, the fixed STATUS1_SLEEP_TURN(3) count and not a drawn duration (:6777), which clears the live toxic count the setter reloads. FellAsleepFromRest::replaced_status records the B_MSG_REST_STATUSED choice (a status other than sleep was set, :6772-6775). The heal to maximum HP is applied with BattlePokemon::heal_hp after the status event, and RegainedHealth reports the HP actually gained. The command makes no Random() call, writes no Synchronize marker, and leaves volatile conditions and stat stages alone. NOT modelled: the REQUEST_STATUS_BATTLE controller transport and MarkBattlerForControllerExec, and the gBattleMoveDamage hand-off to the shared heal tail.",
+          "rust_target": "crates/battle/src/battle/execute/rest.rs",
           "spec": "S-6",
           "status": "stubbed"
         },

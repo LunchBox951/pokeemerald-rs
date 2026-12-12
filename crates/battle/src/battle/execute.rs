@@ -51,6 +51,7 @@ mod pipelines;
 mod poison_move;
 mod psych_up;
 mod refresh;
+mod rest;
 mod restore_hp;
 mod rollout;
 mod smellingsalt;
@@ -119,6 +120,7 @@ pub(super) enum MovePipeline {
     Attract,
     Yawn,
     RestoreHp,
+    Rest,
     Refresh,
     PsychUp,
     PainSplit,
@@ -191,6 +193,8 @@ impl MovePipeline {
             (Self::Yawn, yawn::ensure_resolvable)
         } else if restore_hp::is_restore_hp_effect(effect) {
             (Self::RestoreHp, restore_hp::ensure_resolvable)
+        } else if rest::is_rest_effect(effect) {
+            (Self::Rest, rest::ensure_resolvable)
         } else if refresh::is_refresh_effect(effect) {
             (Self::Refresh, refresh::ensure_resolvable)
         } else if psych_up::is_psych_up_effect(effect) {
@@ -620,6 +624,10 @@ impl Battle {
             }
             MovePipeline::RestoreHp => {
                 self.execute_restore_hp_move(attacker_is_player, move_id, events);
+                Ok(())
+            }
+            MovePipeline::Rest => {
+                self.execute_rest_move(attacker_is_player, move_id, events);
                 Ok(())
             }
             MovePipeline::Refresh => {
@@ -1655,6 +1663,7 @@ mod pipeline_agreement_tests {
         (&[120], MovePipeline::Attract),
         (&[187], MovePipeline::Yawn),
         (&[32], MovePipeline::RestoreHp),
+        (&[37], MovePipeline::Rest),
         (&[193], MovePipeline::Refresh),
         (&[143], MovePipeline::PsychUp),
         (&[91], MovePipeline::PainSplit),
@@ -1705,6 +1714,7 @@ mod pipeline_agreement_tests {
                     || crate::attract::ensure_resolvable(dex, move_id).is_ok()
                     || move_id == MoveId::TICKLE
                     || move_id == MoveId::YAWN
+                    || move_id == MoveId::REST
                     || matches!(
                         move_id,
                         MoveId::RECOVER | MoveId::SLACK_OFF | MoveId::REFRESH

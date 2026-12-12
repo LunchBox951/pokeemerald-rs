@@ -6,7 +6,7 @@ use battle::{BattleEvent, BattleOutcome, ChangedStat, LoafMessage, StatStage, St
 
 use super::fixtures::{narrator, RATTATA};
 use crate::battle_narration::string_ids::PKMNLEARNEDMOVE;
-use crate::battle_narration::{AssetNames, BattleKind, NarrationError, TemplateId};
+use crate::battle_narration::{AssetNames, BattleKind, NarrationError, Side, TemplateId};
 
 const BY_PLAYER: bool = true;
 const MOVE: MoveId = MoveId::TACKLE;
@@ -15,6 +15,7 @@ fn every_event() -> Vec<BattleEvent> {
     let mut events = move_events();
     events.extend(stat_change_events());
     events.extend(ability_and_status_events());
+    events.extend(rest_events());
     events.extend(party_events());
     events.extend(disobedience_events());
     events
@@ -146,6 +147,23 @@ fn stat_change_events() -> Vec<BattleEvent> {
             by_player,
             move_id,
             stat,
+        },
+    ]
+}
+
+fn rest_events() -> Vec<BattleEvent> {
+    let (by_player, move_id) = (BY_PLAYER, MOVE);
+    vec![
+        BattleEvent::FellAsleepFromRest {
+            by_player,
+            move_id,
+            replaced_status: true,
+        },
+        BattleEvent::RestAlreadyAsleep { by_player, move_id },
+        BattleEvent::RestStayedAwake {
+            by_player,
+            move_id,
+            ability: AbilityId::INSOMNIA,
         },
     ]
 }
@@ -305,7 +323,7 @@ fn party_events() -> Vec<BattleEvent> {
 }
 
 /// How many variants `BattleEvent` has.
-const VARIANTS: usize = 109;
+const VARIANTS: usize = 112;
 
 /// A variant's position in `BattleEvent`. The match has no wildcard, so a new
 /// variant stops this file compiling until it is listed here and in the
@@ -422,6 +440,9 @@ const fn variant(event: &BattleEvent) -> usize {
         BattleEvent::IgnoredOrdersWhileAsleep => 106,
         BattleEvent::PpReduced { .. } => 107,
         BattleEvent::PainSplitHpChanged { .. } => 108,
+        BattleEvent::FellAsleepFromRest { .. } => 109,
+        BattleEvent::RestAlreadyAsleep { .. } => 110,
+        BattleEvent::RestStayedAwake { .. } => 111,
     }
 }
 
@@ -518,6 +539,79 @@ fn restore_hp_outcomes_print_the_regained_and_full_hp_strings() {
     assert_eq!(regained[0].template, TemplateId::Table(75));
     assert_eq!(full.len(), 1);
     assert_eq!(full[0].template, TemplateId::Table(76));
+}
+
+/// Rest's success prints `STRINGID_PKMNWENTTOSLEEP` for a healthy user and
+/// `STRINGID_PKMNSLEPTHEALTHY` for one whose status it replaced, its failures
+/// print `STRINGID_PKMNALREADYASLEEP2` and `STRINGID_PKMNSTAYEDAWAKEUSING`, and
+/// every string names the user.
+#[test]
+fn rest_outcomes_print_their_strings_naming_the_user() {
+    let mut narrator = narrator(BattleKind::Wild);
+    let move_id = MoveId::REST;
+    let events = [
+        BattleEvent::FellAsleepFromRest {
+            by_player: true,
+            move_id,
+            replaced_status: false,
+        },
+        BattleEvent::FellAsleepFromRest {
+            by_player: false,
+            move_id,
+            replaced_status: true,
+        },
+        BattleEvent::RestAlreadyAsleep {
+            by_player: true,
+            move_id,
+        },
+        BattleEvent::RestStayedAwake {
+            by_player: false,
+            move_id,
+            ability: AbilityId::VITAL_SPIRIT,
+        },
+    ];
+
+    let requests: Vec<_> = events
+        .iter()
+        .map(|event| narrator.requests(&AssetNames, event).unwrap())
+        .collect();
+
+    let templates: Vec<_> = requests
+        .iter()
+        .map(|requests| {
+            assert_eq!(requests.len(), 1);
+            (
+                requests[0].template,
+                requests[0].context.attacker,
+                requests[0].context.defender,
+            )
+        })
+        .collect();
+    assert_eq!(
+        templates,
+        [
+            (
+                TemplateId::Table(82),
+                Some(Side::Player),
+                Some(Side::Player)
+            ),
+            (
+                TemplateId::Table(83),
+                Some(Side::Opponent),
+                Some(Side::Opponent)
+            ),
+            (
+                TemplateId::Table(38),
+                Some(Side::Player),
+                Some(Side::Player)
+            ),
+            (
+                TemplateId::Table(119),
+                Some(Side::Opponent),
+                Some(Side::Opponent)
+            ),
+        ]
+    );
 }
 
 /// Refresh's cure prints `STRINGID_PKMNSTATUSNORMAL` naming the user, and its
