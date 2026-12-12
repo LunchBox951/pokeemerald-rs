@@ -49,8 +49,10 @@
 //! the Roulette wheel-slot grid squares and hit flags (see
 //! [`roulette_slots`]), the Battle Dome per-round match numbers by
 //! tournament position (see [`battle_dome_matches`]), the Route 119 and
-//! Route 123 weather cycles (see [`weather_cycles`]), and the Secret Base
-//! entrance positions (see [`secret_base_entrances`]); more data follows as
+//! Route 123 weather cycles (see [`weather_cycles`]), the Secret Base
+//! entrance positions (see [`secret_base_entrances`]),
+//! and the Mauville Gym floor-switch grid coordinates (see
+//! [`mauville_gym_switches`]); more data follows as
 //! the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
@@ -120,6 +122,7 @@ pub mod lottery_prizes;
 pub mod map_events;
 pub mod map_headers;
 pub mod map_layouts;
+pub mod mauville_gym_switches;
 pub mod metatile_attributes;
 pub mod move_names;
 pub mod new_game_flags;
@@ -254,6 +257,10 @@ pub use map_headers::{
 pub use map_layouts::{
     BorderGrid, LayoutGrid, LayoutId, LayoutTable, MapLayout, MetatileCell, BORDER_CELLS,
     BORDER_HEIGHT, BORDER_WIDTH, LAYOUT_COUNT,
+};
+pub use mauville_gym_switches::{
+    switch_coords, switch_coords_table, MauvilleGymSwitchError, SwitchCoords, MAP_OFFSET,
+    SWITCH_COUNT,
 };
 pub use metatile_attributes::{MetatileAttribute, MetatileAttributeTable, MetatileLayerType};
 pub use new_game_flags::{

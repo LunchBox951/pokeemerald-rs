@@ -34032,6 +34032,12 @@
           "spec": "S-4",
           "status": "ported"
         },
+        "sMauvilleGymSwitchCoords": {
+          "reason": "src/field_specials.c:611-617 sMauvilleGymSwitchCoords, transcribed as the four switch positions in upstream order, (0,15), (4,12), (3,9) and (8,9) plus MAP_OFFSET (7) on both axes, kept in map-grid space as upstream stores them and read the same way by MauvilleGymPressSwitch (src/field_specials.c:620-629). Exposed behind switch_coords, which refuses an out-of-range switch index, and switch_coords_table. Pinned for all four pairs, their order and the offset by unit tests and an ignored test that re-parses src/field_specials.c and include/fieldmap.h. Data only: pressing and raising switches, the barrier metatiles, scripts and graphics are NOT modelled. The parent file stays pending.",
+          "rust_target": "crates/assets/src/mauville_gym_switches.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
         "sPetalburgGymSlidingDoorMetatiles": {
           "reason": "src/field_specials.c:786-792 sPetalburgGymSlidingDoorMetatiles, transcribed as the metatile id of each of the five sliding-door frames (0x218 to 0x21C, from METATILE_PetalburgGym_SlidingDoor_Frame0 to Frame4 in include/constants/metatile_labels.h:400-404), index-aligned with the delay in one DoorFrame, behind door_frames/door_frame, which refuses an out-of-range frame. Pinned for all five frames by unit tests and an ignored test that re-parses src/field_specials.c and include/constants/metatile_labels.h. Data only: the task (Task_PetalburgGymSlideOpenRoomDoors), room-door coordinates, map edits, sound and script resumption are NOT modelled.",
           "rust_target": "crates/assets/src/petalburg_gym_door_frames.rs",
