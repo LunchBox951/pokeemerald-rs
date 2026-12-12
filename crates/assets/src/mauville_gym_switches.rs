@@ -51,13 +51,27 @@ impl Error for MauvilleGymSwitchError {}
 /// [`MAP_OFFSET`] on both axes, as `sMauvilleGymSwitchCoords` stores it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SwitchCoords {
-    /// The grid column; the map-local column plus [`MAP_OFFSET`].
-    pub x: u8,
-    /// The grid row; the map-local row plus [`MAP_OFFSET`].
-    pub y: u8,
+    /// The grid column; the map-local column plus [`MAP_OFFSET`], so never
+    /// below it.
+    x: u8,
+    /// The grid row; the map-local row plus [`MAP_OFFSET`], so never below
+    /// it.
+    y: u8,
 }
 
 impl SwitchCoords {
+    /// Returns the grid column; the map-local column plus [`MAP_OFFSET`].
+    #[must_use]
+    pub const fn x(self) -> u8 {
+        self.x
+    }
+
+    /// Returns the grid row; the map-local row plus [`MAP_OFFSET`].
+    #[must_use]
+    pub const fn y(self) -> u8 {
+        self.y
+    }
+
     /// Returns the map-local column, with [`MAP_OFFSET`] removed.
     #[must_use]
     pub const fn local_x(self) -> u8 {
@@ -136,6 +150,15 @@ mod tests {
             .map(|switch| (switch.local_x(), switch.local_y()))
             .collect();
         assert_eq!(local, [(0, 15), (4, 12), (3, 9), (8, 9)]);
+    }
+
+    #[test]
+    fn the_grid_accessors_read_the_stored_pair() {
+        let grid: Vec<(u8, u8)> = switch_coords_table()
+            .iter()
+            .map(|switch| (switch.x(), switch.y()))
+            .collect();
+        assert_eq!(grid, EXPECTED_GRID);
     }
 
     #[test]
