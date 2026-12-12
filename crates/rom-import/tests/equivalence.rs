@@ -966,22 +966,10 @@ fn the_rom_backend_matches_the_checkout_pack() {
         (&checkout_bytes, &checkout),
     ));
 
-    differences.extend(start_menu_message_differences(
+    differences.extend(report_start_menu_message_check(
         (&rom_bytes, &imported),
         (&checkout_bytes, &checkout),
     ));
-    // Printed after a real comparison, so a skipped run cannot pass for one.
-    eprintln!(
-        "checked {START_MENU_MESSAGE_PACK_ID}: {}",
-        if differences
-            .iter()
-            .any(|difference| difference.starts_with(START_MENU_MESSAGE_PACK_ID))
-        {
-            "DIFFERS"
-        } else {
-            "identical whole entry from both backends"
-        }
-    );
 
     differences.extend(reference_table_differences(
         (&rom_bytes, &imported),
@@ -1937,6 +1925,23 @@ fn start_menu_message_differences(
             ));
         }
     }
+    differences
+}
+
+/// [`start_menu_message_differences`], then a line saying the entry was
+/// checked, printed only after a real comparison so a skipped run cannot pass
+/// for one.
+fn report_start_menu_message_check(
+    imported: (&[u8], &BTreeMap<String, DirectoryEntry>),
+    checkout: (&[u8], &BTreeMap<String, DirectoryEntry>),
+) -> Vec<String> {
+    let differences = start_menu_message_differences(imported, checkout);
+    let verdict = if differences.is_empty() {
+        "identical whole entry from both backends"
+    } else {
+        "DIFFERS"
+    };
+    eprintln!("checked {START_MENU_MESSAGE_PACK_ID}: {verdict}");
     differences
 }
 
