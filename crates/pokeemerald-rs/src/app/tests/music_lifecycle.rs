@@ -12,7 +12,7 @@ const TITLE_INIT_FRAMES: usize = 35;
 const MUSIC_FRAME: usize = 4;
 
 /// `song` as the background music cue of a session.
-fn bgm_cue(song: audio::Song) -> crate::music::ResolvedCue {
+pub(super) fn bgm_cue(song: audio::Song) -> crate::music::ResolvedCue {
     crate::music::ResolvedCue::new(crate::music::SessionSlot::Bgm, song)
 }
 

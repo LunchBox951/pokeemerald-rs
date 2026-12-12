@@ -12,6 +12,7 @@ use platform::{ButtonState, Buttons};
 
 mod music_lifecycle;
 mod subprocess_harness;
+mod title_song_end;
 
 /// A headless `App` -- every scripted scenario and e2e lane -- keeps the fixed
 /// seed, so its new games and continues replay exactly; only the real

@@ -16,6 +16,10 @@
 //!
 //! # Waiting for the front-end palette fade (I-3)
 //!
+//! A finished title song takes the same white wait back to a fresh
+//! `TitleInit`, the stand-in for upstream's copyright screen and opening
+//! movie, which the port does not model (`title_screen.c:815-820,830-834`).
+//!
 //! `Title` -> `MainMenu` and a `MainMenu` confirm on `NEW GAME`/`CONTINUE`
 //! hold the outgoing frame through a [`rendering::NormalPaletteFade`]
 //! before the destination loads, matching upstream's own
@@ -132,6 +136,9 @@ mod title_button_mode_tests;
 mod title_init;
 #[cfg(test)]
 mod title_init_tests;
+/// The idle title's return once its BGM finishes.
+#[cfg(test)]
+mod title_song_end_tests;
 mod wild_encounter;
 pub(crate) use overworld_phase::OverworldPhase;
 
@@ -276,11 +283,15 @@ pub(crate) enum AppScene {
     /// [`AppScene::Title`].
     TitleInit(Box<TitleInit>),
     /// The idle/animating title screen, waiting for A or Start
-    /// ([`title_advance_pressed`]).
+    /// ([`title_advance_pressed`]) or for its BGM to finish
+    /// ([`advance_scene_seeded`]'s `title_song_complete`).
     Title(Box<AnimatedTitle>),
     /// Waiting for the title's white front-end palette fade before
     /// [`title_to_main_menu`] runs (I-3, issue #1329: module docs' "Waiting
-    /// for the front-end palette fade" section). [`AnimatedTitle::tick`]
+    /// for the front-end palette fade" section) -- or, when the BGM's end
+    /// began it, before a fresh [`AppScene::TitleInit`]
+    /// stands in for the copyright screen's return
+    /// (`title_screen.c:815-820, :830-834`). [`AnimatedTitle::tick`]
     /// stays fixed here -- the retained title stops animating, matching
     /// upstream parking `CB2_GoToMainMenu` on the fade rather than the
     /// title task. The cloud scroll is held one tick behind it: the
@@ -676,12 +687,19 @@ fn load_menu_for(
 /// `seeds` is where a new game's and a continue's RNG seed comes from
 /// ([`RngSeedSource`]): [`App`](crate::App) holds one for the whole session,
 /// varying for a real window and fixed for a headless scenario.
+///
+/// `title_song_complete` is whether the title BGM's player has finished its
+/// song this frame (`gMPlayInfo_BGM.status & 0xFFFF == 0`,
+/// `pokeemerald/src/title_screen.c:815`), read by [`App`](crate::App) from its
+/// music session before the frame runs; only the idle title consults it, and
+/// no session reads as `false`.
 pub(crate) fn advance_scene_seeded(
     scene: AppScene,
     buttons: ButtonState,
     save_slot: &mut SaveSlot,
     pack_source: crate::pack_source::PackSource,
     seeds: RngSeedSource,
+    title_song_complete: bool,
 ) -> (AppScene, Box<Frame>) {
     // `ReadKeys` (`pokeemerald/src/main.c:279-288`) applies the saved L=A
     // mode before any scene reads input, so the projection lives here, ahead
@@ -693,7 +711,7 @@ pub(crate) fn advance_scene_seeded(
     };
     match scene {
         AppScene::TitleInit(init) => advance_title_init(init),
-        AppScene::Title(title) => advance_title(title, buttons),
+        AppScene::Title(title) => advance_title(title, buttons, title_song_complete),
         AppScene::TitleFadeWait(wait) => advance_title_fade_wait(wait, &pack_source),
         AppScene::MainMenu(state) => advance_main_menu(state, buttons),
         AppScene::MainMenuHighlight(state) => {
@@ -786,7 +804,14 @@ pub(crate) fn advance_scene(
     save_slot: &mut SaveSlot,
     pack_source: crate::pack_source::PackSource,
 ) -> (AppScene, Box<Frame>) {
-    advance_scene_seeded(scene, buttons, save_slot, pack_source, RngSeedSource::FIXED)
+    advance_scene_seeded(
+        scene,
+        buttons,
+        save_slot,
+        pack_source,
+        RngSeedSource::FIXED,
+        false,
+    )
 }
 
 #[cfg(test)]

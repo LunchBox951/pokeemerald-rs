@@ -33,6 +33,7 @@ fn real_pack_intro_hand_off_seeds_the_new_game_from_the_source() {
         &mut slot,
         crate::pack_source::PackSource::Repo,
         RngSeedSource::Fixed(SEED),
+        false,
     );
 
     let AppScene::Overworld(phase) = next else {
@@ -79,6 +80,7 @@ fn real_pack_continue_seeds_the_field_stream_from_the_source() {
             &mut slot,
             crate::pack_source::PackSource::Repo,
             RngSeedSource::Fixed(SEED),
+            false,
         );
         input = ButtonState::new();
         match next {
