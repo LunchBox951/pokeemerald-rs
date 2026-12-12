@@ -23,6 +23,7 @@ pub(super) const PKMNWASPOISONED: u16 = 40;
 pub(super) const PKMNPOISONEDBY: u16 = 41;
 pub(super) const PKMNHURTBYPOISON: u16 = 42;
 pub(super) const PKMNALREADYPOISONED: u16 = 43;
+pub(super) const PKMNBADLYPOISONED: u16 = 44;
 pub(super) const PKMNENERGYDRAINED: u16 = 45;
 pub(super) const PKMNREGAINEDHEALTH: u16 = 75;
 pub(super) const PKMNHPFULL: u16 = 76;

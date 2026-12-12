@@ -57,6 +57,7 @@ mod smellingsalt;
 mod snore;
 mod spite;
 mod tickle;
+mod toxic_move;
 mod yawn;
 use pipelines::hit_failure_event;
 
@@ -111,6 +112,7 @@ pub(super) enum MovePipeline {
     DefenseCurl,
     Paralyze,
     Poison,
+    Toxic,
     Confuse,
     LeechSeed,
     Rollout,
@@ -175,6 +177,8 @@ impl MovePipeline {
             (Self::Paralyze, crate::paralyze::ensure_resolvable)
         } else if crate::poison_move::is_poison_effect(effect) {
             (Self::Poison, crate::poison_move::ensure_resolvable)
+        } else if crate::toxic_move::is_toxic_effect(effect) {
+            (Self::Toxic, crate::toxic_move::ensure_resolvable)
         } else if is_confuse_effect(effect) {
             (Self::Confuse, crate::confuse::ensure_resolvable)
         } else if is_leech_seed_effect(effect) {
@@ -595,6 +599,9 @@ impl Battle {
             }
             MovePipeline::Poison => {
                 self.execute_poison_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::Toxic => {
+                self.execute_toxic_move(attacker_is_player, move_id, rng, events)
             }
             MovePipeline::Confuse => {
                 self.execute_confuse_move(attacker_is_player, move_id, rng, events)
@@ -1647,6 +1654,7 @@ mod pipeline_agreement_tests {
         (&[156], MovePipeline::DefenseCurl),
         (&[67], MovePipeline::Paralyze),
         (&[66], MovePipeline::Poison),
+        (&[33], MovePipeline::Toxic),
         (&[49], MovePipeline::Confuse),
         (&[84], MovePipeline::LeechSeed),
         (&[117], MovePipeline::Rollout),
@@ -1697,6 +1705,7 @@ mod pipeline_agreement_tests {
                     || crate::defense_curl::ensure_resolvable(dex, move_id).is_ok()
                     || crate::paralyze::ensure_resolvable(dex, move_id).is_ok()
                     || crate::poison_move::ensure_resolvable(dex, move_id).is_ok()
+                    || crate::toxic_move::ensure_resolvable(dex, move_id).is_ok()
                     || crate::confuse::ensure_resolvable(dex, move_id).is_ok()
                     || crate::leech_seed::ensure_resolvable(dex, move_id).is_ok()
                     || crate::rollout::ensure_resolvable(dex, move_id).is_ok()
