@@ -4,8 +4,10 @@
 //! that a conditional directive is refused: the tokenizer does not evaluate
 //! branches, so definitions it scans could belong to an inactive one. String
 //! bodies keep their escapes for the charmap converter. Line ends are LF, CRLF,
-//! or a lone CR, as for GCC. No source text is ever
-//! handed to a compiler or a shell.
+//! or a lone CR, as for GCC. A backslash-newline splice is removed wherever it
+//! falls (between tokens, inside a name or a literal), as C does before it forms
+//! tokens; tokens and diagnostics keep their physical line numbers. No source
+//! text is ever handed to a compiler or a shell.
 
 use super::Fault;
 
@@ -53,8 +55,10 @@ pub(in crate::extract) fn tokenize(src: &str) -> Result<Vec<Token>, Fault> {
                 i += 1;
             }
             _ if ch.is_whitespace() => i += 1,
-            _ if line_start && splice_len(&c, i) > 0 => {
-                // A splice before the introducer is removed before C looks for it.
+            _ if splice_len(&c, i) > 0 => {
+                // C removes a splice before it forms tokens, so one between tokens
+                // is nothing, and one before a directive's introducer leaves the
+                // line still at its start.
                 let mut cur = Spliced { c: &c, i, line };
                 cur.settle();
                 (i, line) = (cur.i, cur.line);
@@ -77,7 +81,7 @@ pub(in crate::extract) fn tokenize(src: &str) -> Result<Vec<Token>, Fault> {
                     (i, line) = skip_line_comment(&c, next, next_line);
                 }
                 Some((true, next, next_line)) => {
-                    (i, line) = skip_block_comment(&c, next, next_line)?;
+                    (i, line) = skip_block_comment(&c, next, next_line, line)?;
                 }
                 None => {
                     line_start = false;
@@ -91,8 +95,8 @@ pub(in crate::extract) fn tokenize(src: &str) -> Result<Vec<Token>, Fault> {
             '"' => {
                 line_start = false;
                 let start = line;
-                let (body, next) = string_body(&c, i + 1, start)?;
-                i = next;
+                let (body, next, next_line) = string_body(&c, i + 1, start)?;
+                (i, line) = (next, next_line);
                 out.push(Token {
                     tok: Tok::Str(body),
                     line: start,
@@ -100,28 +104,25 @@ pub(in crate::extract) fn tokenize(src: &str) -> Result<Vec<Token>, Fault> {
             }
             '\'' => {
                 line_start = false;
-                i += 1;
-                while i < c.len() && c[i] != '\'' {
-                    if c[i] == '\n' {
-                        return Err(Fault::new(line, "unterminated character literal"));
-                    }
-                    i += if c[i] == '\\' { 2 } else { 1 };
-                }
-                if i >= c.len() {
-                    return Err(Fault::new(line, "unterminated character literal"));
-                }
-                i += 1;
+                (i, line) = skip_character_literal(&c, i + 1, line)?;
             }
             _ if ch.is_ascii_alphabetic() || ch == '_' => {
                 line_start = false;
-                let start = i;
-                while i < c.len() && (c[i].is_ascii_alphanumeric() || c[i] == '_') {
-                    i += 1;
+                let mut name = String::new();
+                let mut cur = Spliced { c: &c, i, line };
+                while let Some(d) = cur
+                    .peek()
+                    .filter(|d| d.is_ascii_alphanumeric() || *d == '_')
+                {
+                    cur.bump();
+                    name.push(d);
                 }
                 out.push(Token {
-                    tok: Tok::Ident(c[start..i].iter().collect()),
+                    tok: Tok::Ident(name),
                     line,
                 });
+                // A splice that ends the name is left for the loop to skip.
+                (i, line) = (cur.i, cur.line);
             }
             _ => {
                 line_start = false;
@@ -350,9 +351,14 @@ fn spliced_slash(c: &[char], mut i: usize) -> Option<(usize, usize)> {
 }
 
 /// Skip a block comment whose body starts at `i`, on physical line `line`;
-/// returns the index past its terminator and the line reached.
-fn skip_block_comment(c: &[char], mut i: usize, mut line: usize) -> Result<(usize, usize), Fault> {
-    let start = line;
+/// returns the index past its terminator and the line reached. `start` is the
+/// line of the opening `/`, which a spliced opener puts before `line`.
+fn skip_block_comment(
+    c: &[char],
+    mut i: usize,
+    mut line: usize,
+    start: usize,
+) -> Result<(usize, usize), Fault> {
     loop {
         match c.get(i) {
             Some('*') => {
@@ -368,26 +374,42 @@ fn skip_block_comment(c: &[char], mut i: usize, mut line: usize) -> Result<(usiz
     }
 }
 
-/// Read a string-literal body from just past the opening quote; returns the raw
-/// body (escapes kept) and the index past the closing quote.
-fn string_body(c: &[char], mut i: usize, line: usize) -> Result<(String, usize), Fault> {
+/// Read a string-literal body from just past the opening quote, through any
+/// splices; returns the raw body (escapes kept), the index past the closing
+/// quote, and the line reached. `line` is the line of the opening quote.
+fn string_body(c: &[char], i: usize, line: usize) -> Result<(String, usize, usize), Fault> {
+    let mut cur = Spliced { c, i, line };
     let mut body = String::new();
     loop {
-        match c.get(i) {
+        match cur.bump() {
             None | Some('\n') => return Err(Fault::new(line, "unterminated string literal")),
-            Some('"') => return Ok((body, i + 1)),
+            Some('"') => return Ok((body, cur.i, cur.line)),
             Some('\\') => {
                 body.push('\\');
-                match c.get(i + 1) {
-                    Some(&next) if next != '\n' => body.push(next),
+                match cur.bump() {
+                    Some(next) if next != '\n' => body.push(next),
                     _ => return Err(Fault::new(line, "unterminated string literal")),
                 }
-                i += 2;
             }
-            Some(&d) => {
-                body.push(d);
-                i += 1;
+            Some(d) => body.push(d),
+        }
+    }
+}
+
+/// Skip a character literal from just past its opening quote, through any
+/// splices; returns the index past the closing quote and the line reached.
+fn skip_character_literal(c: &[char], i: usize, line: usize) -> Result<(usize, usize), Fault> {
+    let mut cur = Spliced { c, i, line };
+    loop {
+        match cur.bump() {
+            None | Some('\n') => return Err(Fault::new(line, "unterminated character literal")),
+            Some('\'') => return Ok((cur.i, cur.line)),
+            Some('\\') => {
+                if matches!(cur.bump(), None | Some('\n')) {
+                    return Err(Fault::new(line, "unterminated character literal"));
+                }
             }
+            Some(_) => {}
         }
     }
 }
@@ -833,5 +855,149 @@ mod tests {
         let src = format!("/*{}*/ x\n", format!("*{chain} ").repeat(100));
         let tokens = tokenize(&src).unwrap();
         assert_eq!(tokens.len(), 1);
+    }
+
+    fn idents(src: &str) -> Vec<(String, usize)> {
+        tokenize(src)
+            .expect(src)
+            .into_iter()
+            .map(|t| match t.tok {
+                Tok::Ident(name) => (name, t.line),
+                Tok::Str(body) => (format!("\"{body}\""), t.line),
+                Tok::Punct(p) => (p.to_string(), t.line),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_splice_between_punctuation_characters_leaves_no_backslash_token() {
+        for nl in ["\n", "\r\n", "\r"] {
+            let src = format!("a /\\{nl} b{nl}");
+            assert_eq!(
+                idents(&src),
+                [("a".into(), 1), ("/".into(), 1), ("b".into(), 2)],
+                "{src:?}"
+            );
+            let src = format!("a ;\\{nl};{nl}");
+            assert_eq!(
+                idents(&src),
+                [("a".into(), 1), (";".into(), 1), (";".into(), 2)],
+                "{src:?}"
+            );
+            let src = format!("a \\ {nl}\\{nl}b{nl}");
+            assert_eq!(idents(&src), [("a".into(), 1), ("b".into(), 3)], "{src:?}");
+        }
+    }
+
+    #[test]
+    fn a_splice_inside_an_identifier_joins_its_halves() {
+        for nl in ["\n", "\r\n", "\r"] {
+            let src = format!("gText_Pkmn\\{nl}Fainted x{nl}");
+            assert_eq!(
+                idents(&src),
+                [("gText_PkmnFainted".into(), 1), ("x".into(), 2)],
+                "{src:?}"
+            );
+        }
+        assert_eq!(
+            idents("a\\ \n\\\nb c\n"),
+            [("ab".into(), 1), ("c".into(), 3)]
+        );
+        // A splice after an identifier ends it without joining the next one.
+        assert_eq!(
+            idents("a\\\n+b\n"),
+            [("a".into(), 1), ("+".into(), 2), ("b".into(), 2)]
+        );
+    }
+
+    #[test]
+    fn a_splice_inside_a_definition_name_still_defines_it() {
+        let src = "const u8 gText_PkmnFainted_\\\nFldPsn[] = _(\"a\");\n";
+        let tokens = tokenize(src).expect("tokenizes");
+        let defs = parse_definitions(&tokens).expect("parses");
+        assert_eq!(defs["gText_PkmnFainted_FldPsn"], ("a".to_owned(), 1));
+    }
+
+    #[test]
+    fn a_splice_inside_a_string_or_character_literal_is_removed() {
+        for nl in ["\n", "\r\n", "\r"] {
+            let src = format!("\"ab\\{nl}cd\" x{nl}");
+            assert_eq!(
+                idents(&src),
+                [("\"abcd\"".into(), 1), ("x".into(), 2)],
+                "{src:?}"
+            );
+            // The splice sits between a backslash and the escaped character.
+            let src = format!("\"a\\\\{nl}n\" x{nl}");
+            assert_eq!(
+                idents(&src),
+                [("\"a\\n\"".into(), 1), ("x".into(), 2)],
+                "{src:?}"
+            );
+            let src = format!("'a\\{nl}' x{nl}");
+            assert_eq!(idents(&src), [("x".into(), 2)], "{src:?}");
+            let src = format!("'\\\\{nl}n' x{nl}");
+            assert_eq!(idents(&src), [("x".into(), 2)], "{src:?}");
+        }
+    }
+
+    #[test]
+    fn a_literal_a_splice_leaves_open_is_unterminated_at_its_first_line() {
+        let fault = tokenize("x\n\"ab\\\ncd\ny\n").expect_err("open string");
+        assert_eq!(fault.line, 2);
+        assert!(fault.detail.contains("unterminated"), "{}", fault.detail);
+        let fault = tokenize("x\n'a\\\nb\ny\n").expect_err("open character literal");
+        assert!(fault.detail.contains("unterminated"), "{}", fault.detail);
+    }
+
+    #[test]
+    fn a_lone_backslash_and_a_mid_line_splice_do_not_open_a_directive() {
+        assert_eq!(
+            idents("a \\ b\n"),
+            [("a".into(), 1), ("\\".into(), 1), ("b".into(), 1)]
+        );
+        // The splice joins the lines, so the `#` is not first on its logical line.
+        assert_eq!(
+            idents("x \\\n#if 0\n"),
+            [
+                ("x".into(), 1),
+                ("#".into(), 2),
+                ("if".into(), 2),
+                ("0".into(), 2)
+            ]
+        );
+    }
+
+    #[test]
+    fn long_splice_chains_inside_an_identifier_or_string_lex_in_linear_time() {
+        let src = format!("a{}b x\n", "\\\n".repeat(LONG_CHAIN));
+        assert_eq!(
+            idents(&src),
+            [("ab".into(), 1), ("x".into(), LONG_CHAIN + 1)]
+        );
+        let src = format!("\"a{}b\" x\n", "\\\n".repeat(LONG_CHAIN));
+        assert_eq!(
+            idents(&src),
+            [("\"ab\"".into(), 1), ("x".into(), LONG_CHAIN + 1)]
+        );
+        let src = format!("a {} b\n", "\\\n".repeat(LONG_CHAIN));
+        assert_eq!(
+            idents(&src),
+            [("a".into(), 1), ("b".into(), LONG_CHAIN + 1)]
+        );
+    }
+
+    #[test]
+    fn an_unterminated_block_comment_is_reported_at_its_opening_slash() {
+        for (src, line) in [
+            ("/* a\n", 1),
+            ("x\n/\\\n* a\n", 2),
+            ("x\n/\\\r\n\\\n* a\n", 2),
+            ("x\n\\\n/\\\n* a\n", 3),
+        ] {
+            let fault = tokenize(src).expect_err(src);
+            assert_eq!(fault.line, line, "{src:?}");
+            assert!(fault.detail.contains("unterminated"), "{src:?}");
+        }
     }
 }
