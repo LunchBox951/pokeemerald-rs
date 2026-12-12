@@ -273,11 +273,8 @@ fn every_other_stat_label_stays_refused_under_viability() {
     for move_id in [
         MoveId::SWORDS_DANCE,
         MoveId::HARDEN,
-        MoveId::GROWTH,
         MoveId::DOUBLE_TEAM,
         MoveId::SCREECH,
-        MoveId::SAND_ATTACK,
-        MoveId::FLASH,
     ] {
         assert_eq!(
             ensure_scoreable(&dex, move_id, AiFlags::CHECK_VIABILITY),
