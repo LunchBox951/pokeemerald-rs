@@ -47,8 +47,9 @@
 //! Pokémon Lottery prize items (see [`lottery_prizes`]), the roaming
 //! Pokémon location sets (see [`roamer_locations`]),
 //! the Roulette wheel-slot grid squares and hit flags (see
-//! [`roulette_slots`]), and the Battle Dome per-round match numbers by
-//! tournament position (see [`battle_dome_matches`]); more data follows as the crate fills out.
+//! [`roulette_slots`]), the Battle Dome per-round match numbers by
+//! tournament position (see [`battle_dome_matches`]), and the Route 119 and
+//! Route 123 weather cycles (see [`weather_cycles`]); more data follows as the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
 //! audio-extraction backends emit into (S-4) live in [`audio`].
@@ -141,6 +142,7 @@ pub mod trainer_hill_prizes;
 pub mod trainers;
 pub mod tutor_learnsets;
 pub mod type_chart;
+pub mod weather_cycles;
 pub mod wild_encounters;
 
 pub use abilities::{Abilities, AbilityData, ABILITIES_COUNT};
@@ -291,9 +293,9 @@ pub use pack::{
     TrainerBattlerHandle, TrainerPicHandle, WallClockHandle, DOOR_PALETTE_SLOTS,
 };
 pub use pack::{
-    IntroSpeechTable, MomFreshSaveMessage, SightTrainerIntroSpeechTable, INTRO_SPEECH_COUNT,
-    INTRO_SPEECH_LABELS, MOM_FRESH_SAVE_MESSAGE_LABEL, SIGHT_TRAINER_INTRO_COUNT,
-    SIGHT_TRAINER_INTRO_SCRIPTS,
+    IntroSpeechTable, MomFreshSaveMessage, SightTrainerIntroSpeechTable, StartMenuMessage,
+    StartMenuMessageTable, INTRO_SPEECH_COUNT, INTRO_SPEECH_LABELS, MOM_FRESH_SAVE_MESSAGE_LABEL,
+    SIGHT_TRAINER_INTRO_COUNT, SIGHT_TRAINER_INTRO_SCRIPTS, START_MENU_MESSAGE_COUNT,
 };
 pub use petalburg_gym_door_frames::{
     door_frame, door_frames, DoorFrame, DoorFrameError, DOOR_FRAME_COUNT,
@@ -334,6 +336,9 @@ pub use trainers::{
 };
 pub use tutor_learnsets::{TutorLearnsets, TutorSlot};
 pub use type_chart::{Effectiveness, Type, TypeChart};
+pub use weather_cycles::{
+    weather_cycle_stage, WeatherCycle, WeatherCycleError, WEATHER_CYCLE_LENGTH,
+};
 pub use wild_encounters::{
     FishingEncounters, FishingRod, LandEncounters, MapId, RockSmashEncounters, WaterEncounters,
     WildEncounterHeader, WildEncounterTable, WildPokemon, FISHING_SLOTS, LAND_SLOTS,
