@@ -53,8 +53,9 @@
 //! tournament position (see [`battle_dome_matches`]), the Route 119 and
 //! Route 123 weather cycles (see [`weather_cycles`]), the Secret Base
 //! entrance positions (see [`secret_base_entrances`]),
-//! and the Mauville Gym floor-switch grid coordinates (see
-//! [`mauville_gym_switches`]); more data follows as
+//! the Mauville Gym floor-switch grid coordinates (see
+//! [`mauville_gym_switches`]), and the
+//! Roulette per-table motion settings (see [`roulette_tables`]); more data follows as
 //! the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
@@ -141,6 +142,7 @@ pub mod region_map_layout;
 pub mod ribbon_descriptions;
 pub mod roamer_locations;
 pub mod roulette_slots;
+pub mod roulette_tables;
 pub mod script_refs;
 pub mod secret_base_entrances;
 pub mod slot_machine_payouts;
@@ -335,6 +337,10 @@ pub use ribbon_descriptions::{
 pub use roulette_slots::{
     wheel_slot, wheel_slot_at, wheel_slots, GridSquare, RouletteSlot, RouletteSlotError, WheelSlot,
     WHEEL_SLOT_COUNT,
+};
+pub use roulette_tables::{
+    roulette_motion_at, RouletteMotionSettings, RouletteTableError, ShroomishSettings,
+    TaillowSettings, ROULETTE_TABLE_COUNT,
 };
 pub use slot_machine_reel_time::{
     reel_time_number_at, reel_time_strip, ReelTimeError, ReelTimeNumber, REEL_TIME_POSITIONS,
