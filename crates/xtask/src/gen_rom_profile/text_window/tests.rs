@@ -361,3 +361,28 @@ fn a_short_message_box_bank_is_refused() {
         other => panic!("expected StructMismatch, got {other}"),
     }
 }
+
+#[test]
+fn a_fifteen_colour_frame_palette_is_refused() {
+    let (rom, mut entries) = domain();
+    let id = "text-window/palette/2";
+    let slot = entries
+        .iter()
+        .position(|entry| entry.id == id)
+        .expect("frame 2 palette");
+    let short: Vec<u16> = palette_colors(2)[..15].to_vec();
+    entries[slot] = palette_entry(id.to_owned(), &short).expect("palette entry");
+    let result = with_context("tw-short-frame", &rom, entries, |ctx| {
+        let mut report = Vec::new();
+        locate(ctx, &mut report).map(|plan| {
+            plan.palettes
+                .iter()
+                .find(|p| p.id == id)
+                .map(|p| p.color_count)
+        })
+    });
+    match result {
+        Err(GenRomProfileError::StructMismatch { id: found, .. }) => assert_eq!(found, id),
+        other => panic!("a 15-colour frame palette must be refused, got {other:?}"),
+    }
+}
