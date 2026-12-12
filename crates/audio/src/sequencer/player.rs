@@ -68,6 +68,13 @@ pub struct Player {
     /// reaches this player, which may be in a later call if an earlier
     /// player's tick yields first; a later step replaces it.
     pub(super) turn_fade: Option<FadeStep>,
+    /// A `panX` write that arrived while a tick was suspended. The upstream
+    /// control runs between whole `MPlayMain` passes, so it waits for the
+    /// completed frame's mix, like [`Self::pending_fade`]; a later write
+    /// replaces it.
+    pending_pan: Option<i8>,
+    /// [`Self::pending_pan`]'s counterpart for `m4aMPlayVolumeControl`.
+    pending_volume: Option<u16>,
     /// What `MPlayStart`'s admission test reads of the song.
     /// No tick has begun since `MPlayStart` zeroed the status (`m4a.c:629`),
     /// trackless song or not. Until one does, nothing has stored the pause
@@ -94,6 +101,8 @@ impl Player {
             suspended_tick: None,
             pending_fade: None,
             turn_fade: None,
+            pending_pan: None,
+            pending_volume: None,
             first_tick_pending: true,
             status: StatusLatch {
                 // `MPlayStart` writes `MPT_FLG_START` only on tracks the
@@ -230,6 +239,12 @@ impl Player {
     pub(super) fn apply_pending_fade(&mut self, mixer: &mut Mixer) {
         let step = self.pending_fade.take();
         self.apply_fade_step(mixer, step);
+        if let Some(pan) = self.pending_pan.take() {
+            self.set_pan_x(pan);
+        }
+        if let Some(volume) = self.pending_volume.take() {
+            self.set_volume_x(volume);
+        }
     }
 
     /// Stages the fade step a group handed to this player before its turn,
@@ -268,6 +283,10 @@ impl Player {
     /// live track's `panX` becomes `pan` and its volume is recomputed by the
     /// next whole frame's propagation pass.
     pub(super) fn set_pan_x(&mut self, pan: i8) {
+        if self.holds_mix() {
+            self.pending_pan = Some(pan);
+            return;
+        }
         for track in self.tracks.iter_mut().filter(|track| !track.ended) {
             track.pan_x = pan;
             track.vol_dirty = true;
@@ -277,6 +296,10 @@ impl Player {
     /// `m4aMPlayVolumeControl` over every track (`m4a.c:1245`..`:1277`): each
     /// live track's `volX` becomes `volume / 4` (a byte field).
     pub(super) fn set_volume_x(&mut self, volume: u16) {
+        if self.holds_mix() {
+            self.pending_volume = Some(volume);
+            return;
+        }
         let vol_x = u8::try_from((volume / 4) & u16::from(u8::MAX)).unwrap_or(0);
         for track in self.tracks.iter_mut().filter(|track| !track.ended) {
             track.vol_x = vol_x;

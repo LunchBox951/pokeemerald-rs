@@ -92,10 +92,13 @@ impl PlayerStatus {
         self.start_pending || self.tick_suspended || self.tracks_live
     }
 
-    /// Whether the song is running: not paused and [`Self::has_track_status`].
+    /// Whether the song is running: not paused, and either waiting for its
+    /// first tick or holding track status ([`Self::has_track_status`]). A song
+    /// whose first tick `m4aMPlayImmInit` already ran for is still waiting,
+    /// though it no longer has track status for `MPlayStart` to guard.
     #[must_use]
     pub fn is_running(self) -> bool {
-        !self.paused && self.has_track_status()
+        !self.paused && (self.first_tick_pending || self.has_track_status())
     }
 
     /// Whether the status word a query reads has its track bit: the song's

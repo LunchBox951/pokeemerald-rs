@@ -315,3 +315,35 @@ fn a_volume_control_sets_volx_to_a_quarter_of_its_argument() {
     assert_eq!(group.players[&FIRST].tracks[0].vol_x, 32);
     group.volume_control(SECOND, 130);
 }
+
+/// Upstream's control runs between whole `MPlayMain` passes, so a pan written
+/// while a tick is suspended must reach both notes of that tick alike.
+#[test]
+fn a_pan_control_during_a_suspended_tick_reaches_both_notes_of_the_tick() {
+    let mut track = vec![Event::Voice(0), Event::Volume(127), tied_note(60)];
+    track.extend(std::iter::repeat_n(
+        Event::Pan(0),
+        super::super::TRACK_COMMANDS_PER_TICK as usize + 10,
+    ));
+    track.extend([tied_note(64), Event::Wait(48), Event::Fine]);
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, test_song(vec![track], 150));
+    frame(&mut group, None);
+    assert!(
+        group.players[&FIRST].suspended_tick.is_some(),
+        "tick yielded"
+    );
+    group.pan_control(FIRST, 127);
+    frame(&mut group, None);
+    assert!(
+        group.players[&FIRST].suspended_tick.is_none(),
+        "tick completed"
+    );
+    frame(&mut group, None);
+    frame(&mut group, None);
+    assert_eq!(
+        volume_of(&group, 60),
+        volume_of(&group, 64),
+        "both notes of one tick share the pan control"
+    );
+}

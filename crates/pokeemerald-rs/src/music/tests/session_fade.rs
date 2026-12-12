@@ -553,3 +553,46 @@ fn a_stopped_background_player_holds_its_fade_schedule() {
     );
     assert_eq!(twin.bgm(), SlotActivity::Stopped);
 }
+
+#[test]
+fn a_song_started_with_immediate_init_reads_as_playing_before_its_first_tick() {
+    let mut twin = Twin::new(held(30, 60, 200));
+    let outcome = twin.session.start_cue_with_pan(
+        &mut twin.context,
+        cue(SessionSlot::Se1, held(40, 62, 200)),
+        EffectPlayers::Se1,
+        32,
+    );
+    assert_eq!(outcome, StartOutcome::Started);
+    assert_eq!(
+        twin.session.slot_activity(SessionSlot::Se1),
+        SlotActivity::Playing,
+        "a panned effect started this frame must read as playing"
+    );
+    assert!(twin.session.is_any_effect_playing());
+
+    let outcome = twin.session.fade_in_new_bgm(
+        &mut twin.context,
+        cue(SessionSlot::Bgm, held(50, 64, 200)),
+        2,
+    );
+    assert_eq!(outcome, StartOutcome::Started);
+    assert_eq!(
+        twin.bgm(),
+        SlotActivity::Playing,
+        "a background song faded in this frame must read as playing"
+    );
+}
+
+#[test]
+fn a_background_song_faded_in_reads_as_playing_before_its_first_tick() {
+    let mut twin = Twin::new(held(30, 60, 200));
+    let outcome = twin.session.fade_in_new_bgm(
+        &mut twin.context,
+        cue(SessionSlot::Bgm, held(50, 64, 200)),
+        2,
+    );
+    assert_eq!(outcome, StartOutcome::Started);
+    assert_eq!(twin.bgm(), SlotActivity::Playing);
+    assert!(twin.session.is_busy());
+}
