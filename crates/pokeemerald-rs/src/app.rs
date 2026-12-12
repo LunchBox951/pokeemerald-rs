@@ -365,6 +365,24 @@ pub(crate) enum TitleAudio {
     Device,
     #[cfg(test)]
     Null,
+    /// Test-only: a device that refuses to open, as on a host whose audio
+    /// cannot be reached.
+    #[cfg(test)]
+    Unavailable,
+}
+
+/// The output `open` yields, or the null backend after logging when it
+/// cannot open. Upstream's mixer runs whether or not a host device sounds it,
+/// so the title song must still run, silently, for the title to see it end
+/// (`title_screen.c:815-820`); the session's completion does not read the
+/// output.
+fn open_or_silent(
+    open: fn() -> Result<platform::AudioOutput, PlatformError>,
+) -> platform::AudioOutput {
+    open().unwrap_or_else(|err| {
+        eprintln!("audio: {err} -- the title music will run silently");
+        platform::AudioOutput::null(crate::music::RING_CAPACITY_FRAMES)
+    })
 }
 
 /// Wrap an already-loaded [`title::TitleScene`] in `CB2_InitTitleScreen`'s
@@ -803,11 +821,16 @@ impl App {
                     crate::music::RING_CAPACITY_FRAMES,
                 ))
             },
+            #[cfg(test)]
+            TitleAudio::Unavailable => || Err(PlatformError::NoAudioDevice),
         };
         if self.music.is_some() {
             self.restart_title_music_in_session();
         } else {
-            self.music = Self::start_title_music(&self.pack_source, &mut self.music_context, open);
+            self.music =
+                Self::start_title_music(&self.pack_source, &mut self.music_context, || {
+                    Ok(open_or_silent(open))
+                });
         }
     }
 
