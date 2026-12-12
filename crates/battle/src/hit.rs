@@ -779,12 +779,53 @@ fn resolve_admitted_hit(
     rng: &mut impl BattleRng,
 ) -> Result<HitResolution, BattleError> {
     if !accuracy_roll(dex, move_id, attacker, defender, rng)? {
-        return Ok(HitResolution {
-            outcome: classify_accuracy_failure(dex, move_id, defender)?,
-            secondary_effect: SecondaryApplication::None,
-        });
+        return accuracy_failure_resolution(dex, move_id, defender);
     }
+    resolve_landed_hit(
+        dex,
+        move_id,
+        power,
+        attacker,
+        defender,
+        critical_hits_suppressed,
+        rng,
+    )
+}
 
+/// The resolution of a move whose accuracy roll failed: the classified
+/// verdict and no secondary effect, with no draw beyond the failed roll.
+///
+/// # Errors
+///
+/// Returns the errors from [`classify_accuracy_failure`].
+pub(crate) fn accuracy_failure_resolution(
+    dex: &Dex,
+    move_id: MoveId,
+    defender: &BattlePokemon,
+) -> Result<HitResolution, BattleError> {
+    Ok(HitResolution {
+        outcome: classify_accuracy_failure(dex, move_id, defender)?,
+        secondary_effect: SecondaryApplication::None,
+    })
+}
+
+/// The part of [`resolve_hit_at_power`] after a successful accuracy roll:
+/// the critical, variance and effect-chance draws of a landed hit, for a
+/// script that runs its own steps between the accuracy check and the hit.
+///
+/// # Errors
+///
+/// Returns the errors from [`damage_core_with_power`] or
+/// [`spend_effect_chance_draw`].
+pub(crate) fn resolve_landed_hit(
+    dex: &Dex,
+    move_id: MoveId,
+    power: u32,
+    attacker: &BattlePokemon,
+    defender: &BattlePokemon,
+    critical_hits_suppressed: bool,
+    rng: &mut impl BattleRng,
+) -> Result<HitResolution, BattleError> {
     let outcome = damage_core_with_power(
         dex,
         move_id,

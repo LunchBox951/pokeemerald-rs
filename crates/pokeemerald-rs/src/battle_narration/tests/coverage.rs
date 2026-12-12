@@ -6,7 +6,7 @@ use battle::{BattleEvent, BattleOutcome, ChangedStat, LoafMessage, StatStage, St
 
 use super::fixtures::{narrator, RATTATA};
 use crate::battle_narration::string_ids::PKMNLEARNEDMOVE;
-use crate::battle_narration::{AssetNames, BattleKind, NarrationError, TemplateId};
+use crate::battle_narration::{AssetNames, BattleKind, NarrationError, Side, TemplateId};
 
 const BY_PLAYER: bool = true;
 const MOVE: MoveId = MoveId::TACKLE;
@@ -15,6 +15,7 @@ fn every_event() -> Vec<BattleEvent> {
     let mut events = move_events();
     events.extend(stat_change_events());
     events.extend(ability_and_status_events());
+    events.extend(target_heal_events());
     events.extend(party_events());
     events.extend(disobedience_events());
     events
@@ -147,6 +148,18 @@ fn stat_change_events() -> Vec<BattleEvent> {
             move_id,
             stat,
         },
+    ]
+}
+
+fn target_heal_events() -> Vec<BattleEvent> {
+    let (by_player, move_id) = (BY_PLAYER, MoveId::PRESENT);
+    vec![
+        BattleEvent::TargetRegainedHealth {
+            by_player,
+            move_id,
+            healed: 4,
+        },
+        BattleEvent::TargetHpAlreadyFull { by_player, move_id },
     ]
 }
 
@@ -305,7 +318,7 @@ fn party_events() -> Vec<BattleEvent> {
 }
 
 /// How many variants `BattleEvent` has.
-const VARIANTS: usize = 109;
+const VARIANTS: usize = 111;
 
 /// A variant's position in `BattleEvent`. The match has no wildcard, so a new
 /// variant stops this file compiling until it is listed here and in the
@@ -422,6 +435,8 @@ const fn variant(event: &BattleEvent) -> usize {
         BattleEvent::IgnoredOrdersWhileAsleep => 106,
         BattleEvent::PpReduced { .. } => 107,
         BattleEvent::PainSplitHpChanged { .. } => 108,
+        BattleEvent::TargetRegainedHealth { .. } => 109,
+        BattleEvent::TargetHpAlreadyFull { .. } => 110,
     }
 }
 
@@ -518,6 +533,40 @@ fn restore_hp_outcomes_print_the_regained_and_full_hp_strings() {
     assert_eq!(regained[0].template, TemplateId::Table(75));
     assert_eq!(full.len(), 1);
     assert_eq!(full[0].template, TemplateId::Table(76));
+}
+
+/// Present's heal results print the same two strings but name the user's
+/// opponent, the battler the heal went to.
+#[test]
+fn present_heal_results_name_the_target_not_the_user() {
+    let mut narrator = narrator(BattleKind::Wild);
+    let move_id = MoveId::PRESENT;
+
+    for by_player in [true, false] {
+        let healed = narrator
+            .requests(
+                &AssetNames,
+                &BattleEvent::TargetRegainedHealth {
+                    by_player,
+                    move_id,
+                    healed: 52,
+                },
+            )
+            .unwrap();
+        let full = narrator
+            .requests(
+                &AssetNames,
+                &BattleEvent::TargetHpAlreadyFull { by_player, move_id },
+            )
+            .unwrap();
+
+        assert_eq!(healed.len(), 1);
+        assert_eq!(healed[0].template, TemplateId::Table(75));
+        assert_eq!(healed[0].context.defender, Some(Side::user(!by_player)));
+        assert_eq!(full.len(), 1);
+        assert_eq!(full[0].template, TemplateId::Table(76));
+        assert_eq!(full[0].context.defender, Some(Side::user(!by_player)));
+    }
 }
 
 /// Refresh's cure prints `STRINGID_PKMNSTATUSNORMAL` naming the user, and its

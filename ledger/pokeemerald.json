@@ -129,7 +129,7 @@
           "status": "stubbed"
         },
         "BattleScript_AlreadyAtFullHp": {
-          "reason": "data/battle_scripts_1.s:2042-2046, the failure target of tryhealhalfhealth in BattleScript_EffectRestoreHp (:676). Modelled only for that caller, as BattleEvent::HpAlreadyFull (STRINGID_PKMNHPFULL) from crate::battle::execute::Battle::execute_restore_hp_move: no HP changes, no status changes, no Random() call, and the PP was already spent by ppreduce. The script sets no gMoveResultFlags, so the move still records as landed. NOT modelled: the pause and waitmessage delays, and the script's other callers, Rest (trysetrest, :741) and the weather-based heal (recoverbasedonsunlight, :1737).",
+          "reason": "data/battle_scripts_1.s:2042-2046, the failure target of tryhealhalfhealth in BattleScript_EffectRestoreHp (:676) and of Cmd_presentdamagecalculation's full-HP branch (ledger src/battle_script_commands.c#Cmd_presentdamagecalculation). Modelled for those two callers. The restore-HP caller reports BattleEvent::HpAlreadyFull (STRINGID_PKMNHPFULL) from crate::battle::execute::Battle::execute_restore_hp_move, naming the user; Present's reports BattleEvent::TargetHpAlreadyFull from Battle::heal_present_target (crate::battle::execute::present), naming the target. Either way: no HP changes, no status changes, no Random() call, and the PP was already spent by ppreduce. The script sets no gMoveResultFlags, so the move records as landed unless an earlier typecalc flag is still set; Present keeps a Wonder Guard or immunity flag through it, which marks the target's landed-move record as unavailable, while Recover's user-targeted script never has one. NOT modelled: the pause and waitmessage delays, and the script's other callers, Rest (trysetrest, :741), Softboiled (tryhealhalfhealth with BS_TARGET, :2031) and the weather-based heal (recoverbasedonsunlight, :1737).",
           "rust_target": "crates/battle/src/battle/execute/restore_hp.rs",
           "spec": "S-6",
           "status": "stubbed"
@@ -269,6 +269,12 @@
         "BattleScript_EffectPoisonHit": {
           "reason": "data/battle_scripts_1.s:319-321 prepares MOVE_EFFECT_POISON and enters BattleScript_EffectHit; the effect table selects it for EFFECT_POISON_HIT (:23, Poison Sting, Smog, Sludge, Sludge Bomb) and EFFECT_POISON_TAIL (:230, Poison Tail). Both keep distinct effect identities and trampoline rows and share secondary::is_poison_hit_effect: the 4-draw hit (accuracy, critical, variance, chance), Poison Tail's 10% chance, the silent poison guards, a surviving-target write and the Synchronize reflection, admitted through hit::ensure_resolvable's poison arm. Poison Tail alone adds one critical stage (crate::critical, battle_script_commands.c:1267-1285), so its critical denominator is 8. Serene Grace stays refused by secondary::ensure_admissible wherever its chance doubling could affect poison, so the doubled-chance 19/20 boundary does not execute for either effect. Battle presentation, animations and waits are not modelled.",
           "rust_target": "crates/battle/src/secondary.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
+        "BattleScript_EffectPresent": {
+          "reason": "data/battle_scripts_1.s:1664-1670, EFFECT_PRESENT. Executed through MovePipeline::Present (battle::execute::present::is_present_effect, ensure_resolvable, Battle::execute_present_move) after Battle::run_action's cancellers and PP spend. accuracycheck draws once (hit::accuracy_roll); a miss reports through the ordinary failure classification (hit::accuracy_failure_resolution, Missed, NoEffect, LevitateBlocked or WonderGuardBlocked) and spends no branch draw. A hit draws once for ledger src/battle_script_commands.c#Cmd_presentdamagecalculation: a damaging branch resolves the ordinary hit at that power (hit::resolve_landed_hit) and so draws critical, variance and the discarded effect-chance value in that order and shares Battle::apply_hit_resolution's reporting and faint tail; the heal branch draws nothing more, deals no damage and so triggers no contact ability, secondary effect or type-effectiveness report (ledger data/battle_scripts_1.s#BattleScript_PresentHealTarget). The typecalc that precedes the branch is carried by the flags the branches read: a Wonder Guard target, and an immune target at full HP, keep a no-effect landed-move record through the heal (Battle::present_heal_marks_no_effect). NOT modelled: the animation and string instructions, Substitute, and the limitations recorded under ledger data/battle_scripts_1.s#BattleScript_EffectHit and src/battle_script_commands.c#Cmd_damagecalc. The trainer AI does not score EFFECT_PRESENT (AI_CBM_HighRiskForDamage, data/battle_ai_scripts.s:172), so a scoring trainer holding Present is still refused while a flagless one may use it.",
+          "rust_target": "crates/battle/src/battle/execute/present.rs",
           "spec": "S-6",
           "status": "stubbed"
         },
@@ -425,6 +431,12 @@
         "BattleScript_LeechSeedTurnDrain": {
           "reason": "data/battle_scripts_1.s:3265-:3284. Reached from ENDTURN_LEECH_SEED (src/battle_util.c:1509-:1523; see src/battle_util.c#DoBattlerEndTurnEffects) and rewritten as Battle::apply_leech_seed_residual: the seeded battler loses the drain (crate::leech_seed::leech_seed_residual_damage, capped at its current HP) as BattleEvent::SappedByLeechSeed, then the seeder slot regains gHpDealt (copyword gBattleMoveDamage, gHpDealt) capped at its max HP as BattleEvent::LeechSeedHealed; tryfaintmon is Battle::settle_faint. The script ends in end2 without checkteamslost, so a lethal drain does not stop the other battler's end-turn pass. NOT modelled: the ABILITY_LIQUID_OOZE branch (BattleScript_LeechSeedTurnPrintLiquidOoze, :3275-:3276), which admission refuses before any draw, and the animation and message steps, reported as events instead.",
           "rust_target": "crates/battle/src/battle.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
+        "BattleScript_PresentHealTarget": {
+          "reason": "data/battle_scripts_1.s:2032-2040, the heal script Cmd_presentdamagecalculation selects for a target below maximum HP. Battle::heal_present_target heals the opponent of the user by a quarter of its maximum HP (at least one) with BattlePokemon::heal_hp, which caps at maximum HP as Cmd_datahpupdate's HP-gain branch does, and reports the HP actually gained as BattleEvent::TargetRegainedHealth (STRINGID_PKMNREGAINEDHEALTH, naming the target). No Random() call, no damage report and no reaction to a damaging hit: the target's status is unchanged and it records the move as landed. The script clears MOVE_RESULT_DOESNT_AFFECT_FOE, so an immune target is healed and records the move as landed. A Wonder Guard holder keeps the MOVE_RESULT_MISSED flag typecalc set, which Cmd_datahpupdate treats as no effect (battle_script_commands.c:1862): the message still prints with zero HP gained and its landed-move record is unavailable (Battle::present_heal_marks_no_effect). That is reachable only for a Trace holder that copied Wonder Guard, since Shedinja's one HP is always full. NOT modelled: the animation, the health-bar update and the wait delays, and HITMARKER_IGNORE_SUBSTITUTE, since Substitute is not modelled.",
+          "rust_target": "crates/battle/src/battle/execute/present.rs",
           "spec": "S-6",
           "status": "stubbed"
         },
@@ -30393,6 +30405,12 @@
           "spec": "S-6",
           "status": "stubbed"
         },
+        "Cmd_presentdamagecalculation": {
+          "reason": "src/battle_script_commands.c:8613-8649. present::present_branch takes the low byte of one Random() (the draw is spent only after a landed accuracy check) and selects a power of 40 below 102, 80 below 178, 120 below 204, otherwise the heal; the thresholds are strict. present::quarter_max_hp is the heal's quarter of the target's maximum HP raised to one when zero (:8631-8634). A damaging branch joins the ordinary hit at its critical-hit step with the selected power in place of the move's table power, which is gDynamicBasePower. The heal branch takes the full-HP failure when the target's HP equals its maximum HP (BattleEvent::TargetHpAlreadyFull, ledger data/battle_scripts_1.s#BattleScript_AlreadyAtFullHp) and otherwise the heal; it clears MOVE_RESULT_DOESNT_AFFECT_FOE (:8647), so an immune target is healed. The gBattleMoveDamage hand-off is not carried: the heal is applied directly.",
+          "rust_target": "crates/battle/src/battle/execute/present.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
         "Cmd_printstring": {
           "status": "pending"
         },
@@ -30502,7 +30520,7 @@
           "status": "stubbed"
         },
         "Cmd_tryhealhalfhealth": {
-          "reason": "battle_script_commands.c:6615-6631, attacker branch only (BS_ATTACKER, :6619-6620). crate::battle::execute::restore_hp::half_max_hp halves the user's maximum HP rounding down and raises a zero to one (:6622-6624), and resolve_restore_hp takes the failure jump exactly when current HP equals maximum HP (:6627-6628), otherwise falls through (:6630). The command makes no Random() call. The heal is not carried in gBattleMoveDamage (:6625): Battle::execute_restore_hp_move applies it with BattlePokemon::heal_hp, which caps at maximum HP as Cmd_datahpupdate's HP-gain branch does (:1896-1900), and reports the HP actually gained in BattleEvent::RegainedHealth; the failure jump is BattleEvent::HpAlreadyFull. A one-HP maximum is always full, so the minimum of one never heals. NOT modelled: the BS_TARGET branch, whose only user is the Present heal script (data/battle_scripts_1.s:2031), and the gBattleMoveDamage hand-off to later commands.",
+          "reason": "battle_script_commands.c:6615-6631, attacker branch only (BS_ATTACKER, :6619-6620). crate::battle::execute::restore_hp::half_max_hp halves the user's maximum HP rounding down and raises a zero to one (:6622-6624), and resolve_restore_hp takes the failure jump exactly when current HP equals maximum HP (:6627-6628), otherwise falls through (:6630). The command makes no Random() call. The heal is not carried in gBattleMoveDamage (:6625): Battle::execute_restore_hp_move applies it with BattlePokemon::heal_hp, which caps at maximum HP as Cmd_datahpupdate's HP-gain branch does (:1896-1900), and reports the HP actually gained in BattleEvent::RegainedHealth; the failure jump is BattleEvent::HpAlreadyFull. A one-HP maximum is always full, so the minimum of one never heals. NOT modelled: the BS_TARGET branch, whose only user is Softboiled (data/battle_scripts_1.s:2031; Present heals its target through its own command, ledger src/battle_script_commands.c#Cmd_presentdamagecalculation), and the gBattleMoveDamage hand-off to later commands.",
           "rust_target": "crates/battle/src/battle/execute/restore_hp.rs",
           "spec": "S-6",
           "status": "stubbed"

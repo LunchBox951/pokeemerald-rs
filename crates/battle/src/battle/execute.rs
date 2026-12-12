@@ -49,6 +49,7 @@ mod flail;
 mod pain_split;
 mod pipelines;
 mod poison_move;
+mod present;
 mod psych_up;
 mod refresh;
 mod restore_hp;
@@ -125,6 +126,7 @@ pub(super) enum MovePipeline {
     Smellingsalt,
     Snore,
     Spite,
+    Present,
     OrdinaryHit,
 }
 
@@ -203,6 +205,8 @@ impl MovePipeline {
             (Self::Snore, snore::ensure_resolvable)
         } else if spite::is_spite_effect(effect) {
             (Self::Spite, spite::ensure_resolvable)
+        } else if present::is_present_effect(effect) {
+            (Self::Present, present::ensure_resolvable)
         } else {
             (Self::OrdinaryHit, crate::hit::ensure_resolvable)
         }
@@ -254,7 +258,14 @@ impl Battle {
         if hp_loss_is_move_damage && target_was_damaged && !move_marked_missed {
             self.apply_contact_abilities(attacker_is_player, move_id, rng, events)?;
         }
-        let landed = if silent_floor || move_marked_missed {
+        // Present's heal scripts keep a Wonder Guard or immunity result set.
+        let present_heal_marked_no_effect = pipeline == MovePipeline::Present
+            && self.present_heal_marks_no_effect(
+                attacker_is_player,
+                move_id,
+                &events[events_before..],
+            )?;
+        let landed = if silent_floor || move_marked_missed || present_heal_marked_no_effect {
             LastLandedMove::Unavailable
         } else {
             last_landed_from(&events[events_before..], move_id)
@@ -642,6 +653,9 @@ impl Battle {
             }
             MovePipeline::Spite => {
                 self.execute_spite_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::Present => {
+                self.execute_present_move(attacker_is_player, move_id, rng, events)
             }
             MovePipeline::OrdinaryHit => {
                 self.execute_hit_move(attacker_is_player, move_id, rng, events)
@@ -1661,6 +1675,7 @@ mod pipeline_agreement_tests {
         (&[171], MovePipeline::Smellingsalt),
         (&[92], MovePipeline::Snore),
         (&[100], MovePipeline::Spite),
+        (&[122], MovePipeline::Present),
         (
             &[
                 0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 69, 70, 71, 73,
@@ -1713,7 +1728,8 @@ mod pipeline_agreement_tests {
                     || move_id == MoveId::PAIN_SPLIT
                     || move_id == MoveId::SMELLING_SALT
                     || move_id == MoveId::SNORE
-                    || move_id == MoveId::SPITE;
+                    || move_id == MoveId::SPITE
+                    || move_id == MoveId::PRESENT;
                 if accepted {
                     Ok(())
                 } else {
