@@ -4,9 +4,11 @@
 
 use assets::{MapHeaderTable, MapId, MovementType, ObjectEvent};
 use engine::event_data::EventData;
-use engine::overworld::object_event::{ObjectEventCollection, SavedLiveObject, SavedLiveState};
+use engine::overworld::object_event::{
+    ObjectEventCollection, SavedLiveObject, SavedLiveState, SavedTemplateOverride, TemplateOverride,
+};
 use engine::overworld::Direction;
-use engine::save::{Coords16, SaveBlock1, SavedNpcObject, SavedNpcObjects};
+use engine::save::{Coords16, SaveBlock1, SavedNpcObject, SavedNpcObjects, SavedNpcTemplate};
 
 use super::connections::seed_object_events;
 use crate::overworld::{oldale_town_npc_reposition, OverworldScene};
@@ -31,6 +33,8 @@ fn tile(coords: Coords16) -> (i32, i32) {
 /// represented -- an object slot `objectEvents` lacks, or a tile outside an `s16` -- in
 /// which case the save carries no snapshot and a continue seeds the templates instead. An
 /// object carried in across a connection is recorded under the map its template belongs to.
+/// The snapshot also records the templates of `map` an object overrode, active or not
+/// (`gSaveBlock1Ptr->objectEventTemplates`, `src/trainer_see.c:517-519`).
 pub(super) fn capture(map: MapId, objects: &ObjectEventCollection) -> Option<SavedNpcObjects> {
     let (group, num) = map_numbers(map)?;
     let saved = objects
@@ -55,7 +59,45 @@ pub(super) fn capture(map: MapId, objects: &ObjectEventCollection) -> Option<Sav
             })
         })
         .collect::<Option<Vec<_>>>()?;
-    SavedNpcObjects::new(group, num, saved)
+    let templates = objects
+        .saved_template_overrides()
+        .into_iter()
+        .map(|saved| {
+            let (x, y) = saved.template.position;
+            Some(SavedNpcTemplate {
+                local_id: saved.local_id,
+                x: i16::try_from(x).ok()?,
+                y: i16::try_from(y).ok()?,
+                movement_type: saved.template.movement_type.id(),
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    SavedNpcObjects::new(group, num, saved)?.with_templates(templates)
+}
+
+/// The template override a record's template holds in `templates`: `None` for an object carried
+/// in from another map, whose template this map does not hold, or one whose template is the
+/// authored one; `Err` when it names a movement type that does not exist.
+fn template_override(
+    origin: Option<MapId>,
+    local_id: u8,
+    templates: &[SavedNpcTemplate],
+) -> Result<Option<TemplateOverride>, ()> {
+    if origin.is_some() {
+        return Ok(None);
+    }
+    templates
+        .iter()
+        .find(|template| template.local_id == local_id)
+        .map(|template| override_of(*template))
+        .transpose()
+}
+
+fn override_of(template: SavedNpcTemplate) -> Result<TemplateOverride, ()> {
+    Ok(TemplateOverride {
+        position: (i32::from(template.x), i32::from(template.y)),
+        movement_type: MovementType::from_id(template.movement_type).map_err(|_| ())?,
+    })
 }
 
 /// The map a record's template belongs to: `None` for `map` itself, else the map its group and
@@ -81,9 +123,14 @@ fn carried_template(
         .find(|template| template.local_id == local_id)
 }
 
-fn live(map: MapId, saved: &SavedNpcObject) -> Option<SavedLiveObject> {
+fn live(
+    map: MapId,
+    saved: &SavedNpcObject,
+    templates: &[SavedNpcTemplate],
+) -> Option<SavedLiveObject> {
+    let origin = origin(map, saved).ok()?;
     Some(SavedLiveObject {
-        origin: origin(map, saved).ok()?,
+        origin,
         local_id: saved.local_id,
         object_slot: usize::from(saved.object_slot),
         state: SavedLiveState {
@@ -95,6 +142,7 @@ fn live(map: MapId, saved: &SavedNpcObject) -> Option<SavedLiveObject> {
             movement_type: MovementType::from_id(saved.movement_type).ok()?,
             initial: tile(saved.initial),
             direction_sequence_index: saved.direction_sequence_index,
+            template_override: template_override(origin, saved.local_id, templates).ok()?,
         },
     })
 }
@@ -145,13 +193,25 @@ pub(super) fn restore_or_seed(
     let live: Option<Vec<SavedLiveObject>> = saved
         .objects()
         .iter()
-        .map(|record| live(map, record))
+        .map(|record| live(map, record, saved.templates()))
         .collect();
-    if let Some(live) = live {
+    let overrides: Result<Vec<SavedTemplateOverride>, ()> = saved
+        .templates()
+        .iter()
+        .map(|template| {
+            Ok(SavedTemplateOverride {
+                local_id: template.local_id,
+                template: override_of(*template)?,
+            })
+        })
+        .collect();
+    if let (Some(live), Ok(overrides)) = (live, overrides) {
         let restored = objects.restore_saved(&live, player, |origin, local_id| {
             carried_template(event_data, origin, local_id)
         });
         if restored == live.len() {
+            // A template naming no entry of this map is left out: there is nothing to put it on.
+            objects.restore_template_overrides(&overrides);
             return objects;
         }
     }

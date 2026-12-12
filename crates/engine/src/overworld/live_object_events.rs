@@ -20,7 +20,7 @@ use assets::{MapId, ObjectEvent};
 
 use crate::overworld::collision::elevations_compatible;
 
-use super::{ObjectEventState, SavedLiveState};
+use super::{ObjectEventState, SavedLiveState, TemplateOverride};
 use crate::overworld::player::TilePos;
 
 #[path = "object_event_scheduler.rs"]
@@ -30,7 +30,7 @@ use scheduler::Lifecycle;
 
 #[path = "object_event_saved.rs"]
 mod saved;
-pub use saved::SavedLiveObject;
+pub use saved::{SavedLiveObject, SavedTemplateOverride};
 
 #[path = "object_event_collision.rs"]
 mod object_collision;

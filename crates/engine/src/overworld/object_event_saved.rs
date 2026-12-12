@@ -6,7 +6,10 @@
 //! save held active (`ReturnToField` -> `TrySpawnObjectEvents` finds them already spawned,
 //! `event_object_movement.c:1645-1675`; a flag set since only gates a *later* spawn).
 
-use super::{Lifecycle, LiveObjectEvent, ObjectEventCollection, ObjectEventState, SavedLiveState};
+use super::{
+    Lifecycle, LiveObjectEvent, ObjectEventCollection, ObjectEventState, SavedLiveState,
+    TemplateOverride,
+};
 use crate::overworld::player::TilePos;
 use assets::{MapId, ObjectEvent};
 
@@ -26,7 +29,79 @@ pub struct SavedLiveObject {
     pub state: SavedLiveState,
 }
 
+/// One of the collection's own map's templates whose coordinates or movement type an object
+/// overrode, named by the template's `localId`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SavedTemplateOverride {
+    /// The template's `localId` on the collection's map.
+    pub local_id: u8,
+    /// The overridden fields.
+    pub template: TemplateOverride,
+}
+
+impl LiveObjectEvent {
+    /// The template fields this entry has overridden, `None` when its snapshots still equal its
+    /// authored template or it was carried in from another map, whose template
+    /// (and coordinate frame) this collection's map does not hold.
+    fn template_override(&self) -> Option<TemplateOverride> {
+        let template = TemplateOverride {
+            position: self.state.template_position(),
+            movement_type: self.state.template_movement_type(),
+        };
+        let authored = (
+            (i32::from(self.template.x), i32::from(self.template.y)),
+            self.template.movement_type,
+        );
+        (self.carried_from.is_none() && (template.position, template.movement_type) != authored)
+            .then_some(template)
+    }
+}
+
 impl ObjectEventCollection {
+    /// Every entry of the collection's own map that has overridden its template's coordinates or
+    /// movement type, active or not, as upstream keeps those overrides in
+    /// `gSaveBlock1Ptr->objectEventTemplates` until the map is left
+    /// (`OverrideTemplateCoordsForObjectEvent`, `event_object_movement.c:2478-2487`;
+    /// `TryOverrideTemplateCoordsForObjectEvent`, `:2499-2506`; both written for a stopped
+    /// trainer by `PlayerFaceApproachingTrainer`, `trainer_see.c:517-519`). An active entry's
+    /// override is also in its [`SavedLiveState`].
+    #[must_use]
+    pub fn saved_template_overrides(&self) -> Vec<SavedTemplateOverride> {
+        self.entries
+            .iter()
+            .filter_map(|entry| {
+                Some(SavedTemplateOverride {
+                    local_id: entry.template.local_id,
+                    template: entry.template_override()?,
+                })
+            })
+            .collect()
+    }
+
+    /// Puts `overrides` back into the templates of the collection's own map that are not active,
+    /// as a continue keeps `objectEventTemplates` (`SaveBlock1` is saved whole). An active entry
+    /// takes its override from [`Self::restore_saved`] instead. Returns how many took; one naming
+    /// no such entry is skipped.
+    pub fn restore_template_overrides(&mut self, overrides: &[SavedTemplateOverride]) -> usize {
+        let mut restored = 0;
+        for saved in overrides {
+            let Some(entry) = self.entries.iter_mut().find(|entry| {
+                entry.carried_from.is_none()
+                    && !entry.lifecycle.is_active()
+                    && entry.template.local_id == saved.local_id
+            }) else {
+                continue;
+            };
+            entry.state.restore_template(saved.template);
+            // Its next spawn reads the templates (`InitObjectEventStateFromTemplate`,
+            // `event_object_movement.c:1287-1330`), which a not yet admitted entry's state
+            // otherwise would not.
+            entry.state.reinit_from_template_snapshots();
+            restored += 1;
+        }
+        restored
+    }
+
     /// The active entries, in object-slot order -- their `gObjectEvents` order, which a return
     /// to the field also creates their sprites, and so runs them, in
     /// ([`Self::recreate_sprites_on_return_to_field`]) -- as [`Self::restore_saved`] takes them
@@ -66,6 +141,7 @@ impl ObjectEventCollection {
                         movement_type: state.movement_type(),
                         initial,
                         direction_sequence_index: sequence_index,
+                        template_override: entry.template_override(),
                     },
                 })
             })
@@ -87,7 +163,9 @@ impl ObjectEventCollection {
     /// them in `gObjectEvents` order (`SpawnObjectEventsOnReturnToField`,
     /// `event_object_movement.c:1715-1726`). Its callback restarts at step 0 with no
     /// delay, as a recreated sprite's data is cleared (`event_object_movement.c:4895-4901`).
-    /// Its range is its template's, as admission leaves it. The player
+    /// Its range is its template's, as admission leaves it. A saved
+    /// [`SavedLiveState::template_override`] is put back into its template snapshots, which a
+    /// respawn reads (`InitObjectEventStateFromTemplate`, `event_object_movement.c:1287-1330`). The player
     /// tile is taken as the one the spawn window was last reconciled at, so no map-load
     /// admission follows: an entry not restored stays unadmitted until the player moves.
     pub fn restore_saved(

@@ -21,7 +21,7 @@ use crate::event_data::EventData;
 mod live_object_events;
 pub use live_object_events::{
     collision_in_direction, FrameContext, LiveObjectEvent, MovementRange, NpcCollision,
-    ObjectEventCollection, Occupant, SavedLiveObject,
+    ObjectEventCollection, Occupant, SavedLiveObject, SavedTemplateOverride,
 };
 
 #[path = "object_event_motion.rs"]
@@ -286,6 +286,22 @@ pub struct SavedLiveState {
     pub initial: TilePos,
     /// `directionSequenceIndex` (`include/global.fieldmap.h:251`).
     pub direction_sequence_index: u8,
+    /// The template coordinates and movement type a respawn reads, when the object has
+    /// overridden its authored ones (`OverrideTemplateCoordsForObjectEvent`,
+    /// `TryOverrideTemplateCoordsForObjectEvent`, `event_object_movement.c:2478-2506`); `None`
+    /// keeps the template the restoring entry holds.
+    pub template_override: Option<TemplateOverride>,
+}
+
+/// The template fields an object overrides in `gSaveBlock1Ptr->objectEventTemplates`: where a
+/// respawn puts it and the movement type it takes
+/// (`InitObjectEventStateFromTemplate`, `event_object_movement.c:1287-1330`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TemplateOverride {
+    /// The template's `x` and `y`.
+    pub position: TilePos,
+    /// The template's `movementType`.
+    pub movement_type: MovementType,
 }
 
 /// Mutable position, previous-position, elevation, facing, and movement state copied from an
@@ -495,8 +511,11 @@ impl ObjectEventState {
     /// into `gObjectEvents` (`load_save.c:188-194`). Nothing the object was mid-way through
     /// survives, since `ReturnToField` recreates its sprite and clears its movement
     /// (`event_object_movement.c:1769-1809`, `:4895-4901`); the template snapshots, which a
-    /// respawn reads, are kept.
+    /// respawn reads, are kept unless the save carries overrides of them, which are put back too.
     pub const fn restore_live(&mut self, saved: &SavedLiveState) {
+        if let Some(template) = saved.template_override {
+            self.restore_template(template);
+        }
         self.position = saved.position;
         self.previous_position = saved.previous_position;
         self.elevation = saved.elevation;
@@ -504,6 +523,12 @@ impl ObjectEventState {
         self.facing = saved.facing;
         self.movement_type = saved.movement_type;
         self.step = None;
+    }
+
+    /// Puts back the template coordinates and movement type a save recorded as overridden.
+    pub const fn restore_template(&mut self, template: TemplateOverride) {
+        self.template_position = template.position;
+        self.template_movement_type = template.movement_type;
     }
 
     /// Shifts the current, previous, and template-snapshot tiles by `shift`, as

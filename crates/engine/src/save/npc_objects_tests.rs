@@ -263,3 +263,163 @@ fn the_block_round_trips_the_snapshot_and_a_legacy_block_has_none() {
     let decoded = SaveBlock1::from_bytes(&block.to_bytes(0), 0).unwrap();
     assert_eq!(decoded.npc_objects, block.npc_objects);
 }
+
+fn trainer_template() -> SavedNpcTemplate {
+    SavedNpcTemplate {
+        local_id: 3,
+        x: 21,
+        y: -2,
+        movement_type: WEST,
+    }
+}
+
+fn with_templates(templates: Vec<SavedNpcTemplate>) -> SavedNpcObjects {
+    snapshot(vec![youngster()])
+        .with_templates(templates)
+        .unwrap()
+}
+
+#[test]
+fn a_template_override_sits_in_its_array_slot_at_the_upstream_offsets() {
+    // `objectEventTemplates` is at 0xC70 (`include/global.h:1019`), each template 0x18 bytes
+    // (`include/global.fieldmap.h:92-110`), and a template's slot is its `localId - 1`.
+    assert_eq!(template(0), 0xC70);
+    let bytes = patched(&with_templates(vec![trainer_template()]));
+    let at = 0xC70 + 2 * 0x18;
+    assert_eq!(bytes[at + 0x04..at + 0x06], 21i16.to_le_bytes(), "x");
+    assert_eq!(bytes[at + 0x06..at + 0x08], (-2i16).to_le_bytes(), "y");
+    assert_eq!(bytes[at + 0x09], WEST, "movementType");
+    assert_eq!(bytes[at + 0x16], 1, "overridden");
+    assert_eq!(bytes[template(0) + 0x16], 0);
+    // `unused_9C2[6]` (`include/global.h:1014`) holds the saved map, then the stamp.
+    assert_eq!(bytes[0x9C2..0x9C8], [ROUTE_101.0, ROUTE_101.1, 0, 0, 0, 0]);
+    assert!(
+        bytes[at..at + 0x04].iter().all(|&byte| byte == 0),
+        "the fields the port does not model stay as the base held them"
+    );
+}
+
+#[test]
+fn template_overrides_round_trip_through_the_bytes() {
+    let templates = vec![
+        SavedNpcTemplate {
+            local_id: 64,
+            ..trainer_template()
+        },
+        trainer_template(),
+    ];
+    let saved = with_templates(templates);
+    assert_eq!(
+        saved.templates()[0],
+        trainer_template(),
+        "in local id order"
+    );
+    let decoded = SavedNpcObjects::from_bytes(&patched(&saved)).unwrap();
+    assert_eq!(decoded, saved);
+
+    let block = SaveBlock1 {
+        npc_objects: Some(saved.clone()),
+        ..SaveBlock1::default()
+    };
+    let decoded = SaveBlock1::from_bytes(&block.to_bytes(0), 0).unwrap();
+    assert_eq!(
+        decoded.npc_objects,
+        Some(saved),
+        "without the store's stamp"
+    );
+}
+
+#[test]
+fn a_snapshot_with_no_overrides_decodes_with_none_and_clears_the_ones_it_replaces() {
+    assert!(snapshot(vec![youngster()]).templates().is_empty());
+    let mut bytes = patched(&with_templates(vec![trainer_template()]));
+    SavedNpcObjects::patch(Some(&snapshot(vec![youngster()])), &mut bytes);
+    let decoded = SavedNpcObjects::from_bytes(&bytes).unwrap();
+    assert!(decoded.templates().is_empty());
+}
+
+#[test]
+fn a_snapshot_written_before_overrides_were_recorded_has_none() {
+    // Its template region is whatever the base held -- zero, or an upstream template array whose
+    // `padding3` bytes may hold anything -- and the snapshot does not say it records templates.
+    let mut bytes = patched(&with_templates(vec![trainer_template()]));
+    bytes[record(0) + MARKER_OFFSET] &= !TEMPLATES_RECORDED_BIT;
+    let decoded = SavedNpcObjects::from_bytes(&bytes).unwrap();
+    assert!(decoded.templates().is_empty());
+    assert_eq!(decoded.objects(), [youngster()], "the objects still load");
+
+    let mut legacy = vec![0xFFu8; SaveBlock1::PAYLOAD_LEN];
+    legacy[record(0) + MARKER_OFFSET] = OBJECT_EVENT_MARKER_BIT;
+    legacy[record(0)] = 0;
+    assert!(SavedNpcObjects::from_bytes(&legacy)
+        .unwrap()
+        .templates()
+        .is_empty());
+}
+
+#[test]
+fn overrides_a_build_without_them_left_behind_are_not_read() {
+    let block = SaveBlock1 {
+        npc_objects: Some(with_templates(vec![trainer_template()])),
+        ..SaveBlock1::default()
+    };
+    let mut bytes = block.to_bytes(0);
+    block.stamp_generation(&mut bytes, 7);
+    let loaded = SaveBlock1::from_bytes(&bytes, 0).unwrap();
+    assert_eq!(loaded.npc_objects, block.npc_objects);
+
+    // An older build rewrote the file: it kept the template bytes and the bit, restamped the
+    // snapshot, and (here) named another map.
+    let mut rewritten = bytes;
+    for (index, byte) in 8u32.to_le_bytes().into_iter().enumerate() {
+        rewritten[record(index) + 0x23] = byte;
+    }
+    let decoded = SavedNpcObjects::from_bytes(&rewritten).unwrap();
+    assert!(decoded.templates().is_empty(), "the stamp moved on");
+
+    // No later stamp, whatever its low byte, or map is mistaken for the one the overrides were
+    // written under: the binding holds the map and stamp exactly.
+    for later in 8..=1024u32 {
+        for (index, byte) in later.to_le_bytes().into_iter().enumerate() {
+            rewritten[record(index) + 0x23] = byte;
+        }
+        assert!(SavedNpcObjects::from_bytes(&rewritten)
+            .unwrap()
+            .templates()
+            .is_empty());
+    }
+
+    for map_num in (0..=u8::MAX).filter(|&num| num != ROUTE_101.1) {
+        let mut moved = bytes;
+        moved[record(MAP_NUM_RECORD) + 0x23] = map_num;
+        assert!(SavedNpcObjects::from_bytes(&moved)
+            .unwrap()
+            .templates()
+            .is_empty());
+    }
+}
+
+#[test]
+fn a_template_naming_a_slot_twice_or_outside_the_array_is_refused() {
+    let snapshot = snapshot(vec![youngster()]);
+    assert!(snapshot
+        .clone()
+        .with_templates(vec![trainer_template(), trainer_template()])
+        .is_none());
+    for local_id in [0, 65] {
+        assert!(snapshot
+            .clone()
+            .with_templates(vec![SavedNpcTemplate {
+                local_id,
+                ..trainer_template()
+            }])
+            .is_none());
+    }
+}
+
+#[test]
+fn withdrawing_a_snapshot_withdraws_its_overrides() {
+    let mut bytes = patched(&with_templates(vec![trainer_template()]));
+    SavedNpcObjects::patch(None, &mut bytes);
+    assert_eq!(SavedNpcObjects::from_bytes(&bytes), None);
+}

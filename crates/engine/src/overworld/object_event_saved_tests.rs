@@ -435,3 +435,156 @@ fn a_saved_object_naming_a_held_or_out_of_range_slot_is_skipped() {
     let mut resumed = reloaded(&rig);
     assert_eq!(resumed.restore_saved(&clashing, PLAYER, no_carried), 1);
 }
+
+#[test]
+fn a_template_override_survives_save_continue_and_a_respawn() {
+    // A sight trainer stopped by `PlayerFaceApproachingTrainer` (trainer_see.c:517-519).
+    let mut rig = Rig::new(
+        vec![template(1, 20, 20, MovementType::FaceUp, NEVER_HIDDEN)],
+        PLAYER,
+    );
+    rig.tick(1);
+    {
+        let state = rig.collection.get_mut(1).unwrap().state_mut();
+        state.walk(Direction::East);
+        state.settle_previous_position();
+        state.set_movement_type(MovementType::FaceLeft);
+        state.override_template_movement_type(MovementType::FaceLeft);
+        state.override_template_coords();
+    }
+    // Save, then continue: upstream keeps gSaveBlock1Ptr->objectEventTemplates.
+    let saved = rig.collection.saved_objects();
+    let mut resumed = reloaded(&rig);
+    assert_eq!(resumed.restore_saved(&saved, PLAYER, no_carried), 1);
+    let mut resumed = Rig {
+        collection: resumed,
+        ..rig
+    };
+    // Leave view and come back in the resumed visit.
+    resumed.player = (200, 200);
+    resumed.tick(1);
+    assert!(!resumed.collection.get(1).unwrap().is_active());
+    resumed.player = PLAYER;
+    resumed.tick(1);
+    let state = resumed.collection.get(1).unwrap().state();
+    assert_eq!(state.position(), (21, 20), "respawn at the overridden tile");
+    assert_eq!(
+        state.movement_type(),
+        MovementType::FaceLeft,
+        "overridden movement"
+    );
+}
+
+/// A rig whose only object has stopped one tile east of its authored tile, as a sight trainer
+/// does (`trainer_see.c:517-519`).
+fn stopped_trainer() -> Rig {
+    let mut rig = Rig::new(
+        vec![
+            template(1, 20, 20, MovementType::FaceUp, NEVER_HIDDEN),
+            template(2, 22, 18, MovementType::FaceDown, NEVER_HIDDEN),
+        ],
+        PLAYER,
+    );
+    rig.tick(1);
+    let state = rig.collection.get_mut(1).unwrap().state_mut();
+    state.walk(Direction::East);
+    state.settle_previous_position();
+    state.set_movement_type(MovementType::FaceLeft);
+    state.override_template_movement_type(MovementType::FaceLeft);
+    state.override_template_coords();
+    rig
+}
+
+#[test]
+fn only_an_entry_that_overrode_its_template_has_a_template_override() {
+    let rig = stopped_trainer();
+    let expected = TemplateOverride {
+        position: (21, 20),
+        movement_type: MovementType::FaceLeft,
+    };
+    assert_eq!(
+        rig.collection.saved_template_overrides(),
+        [SavedTemplateOverride {
+            local_id: 1,
+            template: expected
+        }]
+    );
+    let saved = rig.collection.saved_objects();
+    assert_eq!(saved[0].state.template_override, Some(expected));
+    assert_eq!(saved[1].state.template_override, None);
+}
+
+#[test]
+fn a_walked_entry_that_overrode_nothing_keeps_the_authored_template() {
+    let mut rig = rig();
+    rig.tick(1);
+    rig.collection
+        .get_mut(3)
+        .unwrap()
+        .state_mut()
+        .walk(Direction::East);
+    assert!(rig.collection.saved_template_overrides().is_empty());
+    assert!(rig
+        .collection
+        .saved_objects()
+        .iter()
+        .all(|object| object.state.template_override.is_none()));
+}
+
+#[test]
+fn an_override_of_a_despawned_entry_survives_save_continue_and_a_respawn() {
+    let mut rig = stopped_trainer();
+    rig.player = (200, 200);
+    rig.tick(1);
+    assert!(!rig.collection.get(1).unwrap().is_active());
+    assert!(
+        rig.collection.saved_objects().is_empty(),
+        "nothing is active, so no object record carries the override"
+    );
+    let overrides = rig.collection.saved_template_overrides();
+    assert_eq!(overrides.len(), 1, "the template still holds it");
+
+    let mut resumed = reloaded(&rig);
+    assert_eq!(resumed.restore_saved(&[], rig.player, no_carried), 0);
+    assert_eq!(resumed.restore_template_overrides(&overrides), 1);
+    let mut resumed = Rig {
+        collection: resumed,
+        ..rig
+    };
+    resumed.player = PLAYER;
+    resumed.tick(1);
+    let state = resumed.collection.get(1).unwrap().state();
+    assert_eq!(state.position(), (21, 20));
+    assert_eq!(state.movement_type(), MovementType::FaceLeft);
+}
+
+#[test]
+fn restoring_overrides_skips_an_active_unknown_or_carried_entry() {
+    let rig = stopped_trainer();
+    let overrides = rig.collection.saved_template_overrides();
+
+    let mut active = reloaded(&rig);
+    active.restore_saved(&rig.collection.saved_objects(), PLAYER, no_carried);
+    active
+        .get_mut(1)
+        .unwrap()
+        .state_mut()
+        .override_template_coords();
+    assert_eq!(
+        active.restore_template_overrides(&overrides),
+        0,
+        "an active entry takes its override from its saved state"
+    );
+
+    let unknown = [SavedTemplateOverride {
+        local_id: 9,
+        ..overrides[0]
+    }];
+    assert_eq!(reloaded(&rig).restore_template_overrides(&unknown), 0);
+
+    let carried = crossed(&rig);
+    assert!(
+        carried.saved_template_overrides().is_empty(),
+        "a carried entry's template is another map's"
+    );
+}
