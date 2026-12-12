@@ -15,6 +15,7 @@ fn every_event() -> Vec<BattleEvent> {
     let mut events = move_events();
     events.extend(stat_change_events());
     events.extend(ability_and_status_events());
+    events.extend(burn_move_events());
     events.extend(party_events());
     events.extend(disobedience_events());
     events
@@ -150,6 +151,17 @@ fn stat_change_events() -> Vec<BattleEvent> {
     ]
 }
 
+fn burn_move_events() -> Vec<BattleEvent> {
+    let (by_player, move_id) = (BY_PLAYER, MOVE);
+    vec![
+        BattleEvent::AlreadyBurned { by_player, move_id },
+        BattleEvent::WaterVeilProtected { by_player, move_id },
+        BattleEvent::BurnedBySynchronize { by_player, move_id },
+        BattleEvent::SynchronizeWaterVeilProtected { by_player, move_id },
+        BattleEvent::SynchronizeFireTypeProtected { by_player, move_id },
+    ]
+}
+
 fn ability_and_status_events() -> Vec<BattleEvent> {
     let (by_player, move_id) = (BY_PLAYER, MOVE);
     vec![
@@ -186,11 +198,6 @@ fn ability_and_status_events() -> Vec<BattleEvent> {
         BattleEvent::AlreadyParalyzed { by_player, move_id },
         BattleEvent::AlreadyPoisoned { by_player, move_id },
         BattleEvent::ImmunityProtected { by_player, move_id },
-        BattleEvent::AlreadyBurned { by_player, move_id },
-        BattleEvent::WaterVeilProtected { by_player, move_id },
-        BattleEvent::BurnedBySynchronize { by_player, move_id },
-        BattleEvent::SynchronizeWaterVeilProtected { by_player, move_id },
-        BattleEvent::SynchronizeFireTypeProtected { by_player, move_id },
         BattleEvent::InnerFocusProtected { by_player, move_id },
         BattleEvent::LimberProtected { by_player, move_id },
         BattleEvent::SynchronizeLimberProtected { by_player, move_id },

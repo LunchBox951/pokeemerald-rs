@@ -578,7 +578,9 @@ fn direct_poison_results(
 
 /// `BattleScript_EffectWillOWisp`'s two named guard exits
 /// (`BattleScript_AlreadyBurned` / `_WaterVeilPrevents`,
-/// `data/battle_scripts_1.s:2191-2202`), both naming the target.
+/// `data/battle_scripts_1.s:2191-2202`), both naming the target, and the
+/// reflection of its burn through the target's Synchronize
+/// (`battle_util.c:2971-2986`).
 fn direct_burn_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
     let base = narrator.context();
     let request = match *event {
@@ -591,6 +593,23 @@ fn direct_burn_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<N
             base.user_vs_target(Side::user(by_player))
                 .with_ability(Side::user(by_player).other(), AbilityId::WATER_VEIL),
         ),
+        BattleEvent::BurnedBySynchronize { by_player, .. } => reflected(
+            id::PKMNBURNEDBY,
+            base,
+            Side::user(by_player),
+            AbilityId::SYNCHRONIZE,
+            Holder::Target,
+        ),
+        BattleEvent::SynchronizeFireTypeProtected { by_player, .. } => reflected(
+            id::PKMNSXHADNOEFFECTONY,
+            base,
+            Side::user(by_player),
+            AbilityId::SYNCHRONIZE,
+            Holder::Target,
+        ),
+        BattleEvent::SynchronizeWaterVeilProtected { by_player, .. } => {
+            blocked_reflection(base, Side::user(by_player), AbilityId::WATER_VEIL)
+        }
         _ => return None,
     };
     Some(vec![request])
@@ -754,23 +773,6 @@ fn status_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narrat
             AbilityId::SYNCHRONIZE,
             Holder::Target,
         ),
-        BattleEvent::BurnedBySynchronize { by_player, .. } => reflected(
-            id::PKMNBURNEDBY,
-            base,
-            Side::user(by_player),
-            AbilityId::SYNCHRONIZE,
-            Holder::Target,
-        ),
-        BattleEvent::SynchronizeFireTypeProtected { by_player, .. } => reflected(
-            id::PKMNSXHADNOEFFECTONY,
-            base,
-            Side::user(by_player),
-            AbilityId::SYNCHRONIZE,
-            Holder::Target,
-        ),
-        BattleEvent::SynchronizeWaterVeilProtected { by_player, .. } => {
-            blocked_reflection(base, Side::user(by_player), AbilityId::WATER_VEIL)
-        }
         BattleEvent::PoisonedBySynchronize { by_player, .. } => reflected(
             id::PKMNPOISONEDBY,
             base,
