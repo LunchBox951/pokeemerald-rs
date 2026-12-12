@@ -10,7 +10,8 @@
 //! tilemaps `.lz`, both LZ77 streams, while the palettes are raw `.gbapal`
 //! runs. Every one is a `static` array, so a linker map cannot confirm its
 //! symbol. Both images are 4-bit in the ROM and in the pack, so the located
-//! depth needs no split.
+//! depth needs no split; the pack's images are checked to be so, and to have
+//! the sizes the consumer requires, before any search.
 
 use rom_import::Encoding;
 
@@ -25,6 +26,13 @@ use super::Context;
 const IMAGE_PREFIX: &str = "evolution-scene/image/";
 const PALETTE_PREFIX: &str = "evolution-scene/palette/";
 const TILEMAP_PREFIX: &str = "evolution-scene/raw/";
+const BACKGROUND_ID: &str = "evolution-scene/image/bg";
+const SPARKLE_ID: &str = "evolution-scene/image/evo_sparkle";
+/// The background's size, as the consumer requires it
+/// (`assets::pack::evolution_scene`).
+const BACKGROUND_SHAPE: (u32, u32) = (128, 112);
+/// The sparkle's size, as the consumer requires it.
+const SPARKLE_SHAPE: (u32, u32) = (8, 8);
 
 /// The fixed ids under `prefix`, in id order.
 fn ids_under(prefix: &str) -> Vec<String> {
@@ -48,6 +56,35 @@ fn local_symbol(id: &str) -> Option<&'static str> {
     }
 }
 
+/// The size an evolution image must have, or `None` for an id outside the
+/// inventory.
+fn expected_shape(id: &str) -> Option<(u32, u32)> {
+    match id {
+        BACKGROUND_ID => Some(BACKGROUND_SHAPE),
+        SPARKLE_ID => Some(SPARKLE_SHAPE),
+        _ => None,
+    }
+}
+
+/// Refuse a pack image that is not the 4-bit raster of the size the consumer
+/// needs.
+fn check_image_shape(ctx: &Context<'_>, id: &str) -> Result<(), GenRomProfileError> {
+    let Some((want_width, want_height)) = expected_shape(id) else {
+        return Ok(());
+    };
+    let (width, height, depth) = ctx.pack.get(id)?.image_shape(id)?;
+    if (width, height) != (want_width, want_height) || depth != 4 {
+        return Err(GenRomProfileError::EntryShape {
+            id: id.to_owned(),
+            reason: format!(
+                "is {width}x{height} at {depth} bits: an evolution-scene image here is \
+                 {want_width}x{want_height} at 4 bits"
+            ),
+        });
+    }
+    Ok(())
+}
+
 /// Locate every evolution-scene root the checkout expects.
 ///
 /// # Errors
@@ -63,10 +100,11 @@ pub fn locate(
     report: &mut Vec<ReportLine>,
 ) -> Result<EvolutionScenePlan, GenRomProfileError> {
     super::inventory::require_evolution_scene(ctx.pack)?;
-    let queries: Vec<ImageQuery> = ids_under(IMAGE_PREFIX)
-        .into_iter()
-        .map(ImageQuery::lz77)
-        .collect();
+    let image_ids = ids_under(IMAGE_PREFIX);
+    for id in &image_ids {
+        check_image_shape(ctx, id)?;
+    }
+    let queries: Vec<ImageQuery> = image_ids.into_iter().map(ImageQuery::lz77).collect();
     Ok(EvolutionScenePlan {
         images: locate_images(ctx, &queries, report)?,
         palettes: locate_palettes(ctx, report)?,
