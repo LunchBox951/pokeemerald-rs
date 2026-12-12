@@ -446,6 +446,95 @@ mod rendered {
         );
     }
 
+    /// `turned_west`'s youngster stopped one tile east of his authored tile with another movement
+    /// type, as a sight trainer is by `PlayerFaceApproachingTrainer` (`trainer_see.c:517-519`).
+    fn stopped_east() -> OverworldPhase {
+        let mut phase = turned_west();
+        let state = phase.object_events.get_mut(1).unwrap().state_mut();
+        state.walk(Direction::East);
+        state.settle_previous_position();
+        state.set_movement_type(MovementType::FaceLeft);
+        state.override_template_movement_type(MovementType::FaceLeft);
+        state.override_template_coords();
+        phase
+    }
+
+    fn respawned_template(phase: &OverworldPhase) -> ((i32, i32), MovementType) {
+        let state = phase.object_events.get(1).unwrap().state();
+        (state.template_position(), state.template_movement_type())
+    }
+
+    #[test]
+    fn a_stopped_trainers_template_override_survives_the_real_save_file() {
+        let temp = crate::flow::tests::TempSave::new("npc-template-override");
+        let mut slot = temp.slot();
+        let mut phase = stopped_east();
+        let overridden = respawned_template(&phase);
+        assert_eq!(
+            overridden,
+            ((YOUNGSTER.0 + 1, YOUNGSTER.1), MovementType::FaceLeft)
+        );
+        crate::flow::save_continue_support::save_from_the_start_menu(&mut phase, &mut slot);
+
+        let loaded = slot.load();
+        let templates = loaded.block1.npc_objects.as_ref().unwrap().templates();
+        assert_eq!(templates.len(), 1);
+        assert_eq!(templates[0].local_id, 1);
+
+        let resumed = continued(loaded.block1, loaded.block2);
+        assert_eq!(respawned_template(&resumed), overridden);
+    }
+
+    #[test]
+    fn a_save_without_recorded_templates_respawns_a_trainer_at_the_authored_template() {
+        let mut phase = stopped_east();
+        phase.copy_party_and_objects_to_save();
+        let objects = phase.save1.npc_objects.as_ref().unwrap();
+        // A save written before the templates were recorded: the same objects, no overrides.
+        phase.save1.npc_objects = engine::save::SavedNpcObjects::new(
+            objects.map_group(),
+            objects.map_num(),
+            objects.objects().to_vec(),
+        );
+
+        let resumed = continued(phase.save1.clone(), phase.save2.clone());
+
+        assert_eq!(
+            respawned_template(&resumed),
+            (YOUNGSTER, MovementType::LookAround),
+            "the authored template"
+        );
+    }
+
+    #[test]
+    fn an_override_naming_an_unknown_movement_type_refuses_the_snapshot_whole() {
+        let mut phase = stopped_east();
+        phase.copy_party_and_objects_to_save();
+        let objects = phase.save1.npc_objects.as_ref().unwrap();
+        let template = engine::save::SavedNpcTemplate {
+            movement_type: 0xFF,
+            ..objects.templates()[0]
+        };
+        phase.save1.npc_objects = engine::save::SavedNpcObjects::new(
+            objects.map_group(),
+            objects.map_num(),
+            objects.objects().to_vec(),
+        )
+        .and_then(|objects| objects.with_templates(vec![template]));
+
+        let resumed = continued(phase.save1.clone(), phase.save2.clone());
+
+        assert_eq!(
+            respawned_template(&resumed),
+            (YOUNGSTER, MovementType::LookAround)
+        );
+        assert_eq!(
+            facing(&resumed, 1),
+            Direction::South,
+            "the templates are seeded"
+        );
+    }
+
     #[test]
     fn an_empty_snapshot_respawns_nothing_until_the_player_moves() {
         let mut phase = turned_west();

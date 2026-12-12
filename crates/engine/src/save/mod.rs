@@ -25,7 +25,9 @@ pub use file::{
 };
 pub use game_stats::{GameStat, GameStats};
 pub use mail::{item_is_mail, Mail, MAIL_COUNT, MAIL_NONE, MAIL_PARTY_SLOTS};
-pub use npc_objects::{SavedNpcObject, SavedNpcObjects, NPC_OBJECT_CAPACITY};
+pub use npc_objects::{
+    SavedNpcObject, SavedNpcObjects, SavedNpcTemplate, NPC_OBJECT_CAPACITY, TEMPLATE_CAPACITY,
+};
 pub use play_time::PlayTimeCounter;
 pub use pokemon::{
     BoxPokemon, Pokemon, PokemonError, PokemonSubstructures, BOX_NICKNAME_LEN, BOX_OT_NAME_LEN,
