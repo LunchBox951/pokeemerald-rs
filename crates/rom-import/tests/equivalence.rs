@@ -966,11 +966,6 @@ fn the_rom_backend_matches_the_checkout_pack() {
         (&checkout_bytes, &checkout),
     ));
 
-    differences.extend(report_start_menu_message_check(
-        (&rom_bytes, &imported),
-        (&checkout_bytes, &checkout),
-    ));
-
     differences.extend(reference_table_differences(
         (&rom_bytes, &imported),
         (&checkout_bytes, &checkout),
@@ -2057,11 +2052,12 @@ fn reference_table_differences(
     checkout: (&[u8], &BTreeMap<String, DirectoryEntry>),
 ) -> Vec<String> {
     let reference = reference_checkout();
-    let mut differences = trainer_defeat_speech_differences(
+    let mut differences = report_start_menu_message_check(imported, checkout);
+    differences.extend(trainer_defeat_speech_differences(
         imported,
         checkout,
         &reference_trainer_defeat_speech_table(&reference),
-    );
+    ));
     differences.extend(sight_trainer_intro_speech_differences(
         imported,
         checkout,
