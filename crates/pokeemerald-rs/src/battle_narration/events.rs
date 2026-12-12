@@ -712,6 +712,10 @@ fn status_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narrat
             id::PKMNWASPOISONED,
             base.user_vs_target(Side::user(by_player)),
         ),
+        BattleEvent::BadlyPoisoned { by_player, .. } => table(
+            id::PKMNBADLYPOISONED,
+            base.user_vs_target(Side::user(by_player)),
+        ),
         BattleEvent::Burned { by_player, .. } => table(
             id::PKMNWASBURNED,
             base.user_vs_target(Side::user(by_player)),

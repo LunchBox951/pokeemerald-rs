@@ -655,6 +655,15 @@ pub enum BattleEvent {
         /// The move that inflicted poison.
         move_id: MoveId,
     },
+    /// A direct bad-poison move inflicted a fresh
+    /// [`crate::status1::Status1::BadPoisoned`] (`BattleScript_MoveEffectToxic`,
+    /// `data/battle_scripts_1.s:3916-3920`; `STRINGID_PKMNBADLYPOISONED`).
+    BadlyPoisoned {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that inflicted bad poison.
+        move_id: MoveId,
+    },
     /// A burn secondary inflicted [`crate::status1::Status1::Burned`]
     /// (`BattleScript_MoveEffectBurn`, `data/battle_scripts_1.s:3893`-`:3897`;
     /// `STRINGID_PKMNWASBURNED` through `gGotBurnedStringIds`).

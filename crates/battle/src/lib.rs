@@ -41,6 +41,7 @@
 //! | [`defense_curl`] | `_EffectDefenseCurl` ([`defense_curl::is_defense_curl_effect`]) |
 //! | [`paralyze`] | `BattleScript_EffectParalyze` ([`paralyze::is_paralyze_effect`]) |
 //! | [`poison_move`] | `BattleScript_EffectPoison` ([`poison_move::is_poison_effect`]) |
+//! | [`toxic_move`] | `BattleScript_EffectToxic` ([`toxic_move::is_toxic_effect`]) |
 //! | [`confuse`] | `BattleScript_EffectConfuse` ([`confuse::is_confuse_effect`]) |
 //! | [`leech_seed`] | `BattleScript_EffectLeechSeed` ([`leech_seed::is_leech_seed_effect`]) |
 //! | [`rollout`] | `BattleScript_EffectRollout` ([`rollout::is_rollout_effect`]) |
@@ -258,8 +259,9 @@
 //! [`status1::Status1::Frozen`], and
 //! [`status1::Status1::Asleep`] (a loaded bad poison ticks through
 //! [`status1::bad_poison_residual_damage`] between poison and burn — see
-//! [`status1`]'s module docs; no modelled move inflicts toxic, sleep or freeze
-//! yet, and burn comes only from a burn secondary, so those arrive only
+//! [`status1`]'s module docs; Toxic inflicts a fresh bad poison through
+//! [`toxic_move`], but no modelled move inflicts sleep or freeze yet, and burn
+//! comes only from a burn secondary, so those arrive only
 //! through [`pokemon::BattlePokemon::set_status1`]), every
 //! `status2`/`gStatuses3` bit outside [`volatile::Volatiles`]'s tracked set
 //! (Substitute chief among them — see [`volatile`]'s module docs), weather,
@@ -328,6 +330,7 @@ pub mod secondary;
 pub mod stat_change;
 pub mod stat_stage;
 pub mod status1;
+pub mod toxic_move;
 pub mod turn_order;
 pub mod volatile;
 pub mod wild;
@@ -402,6 +405,7 @@ pub use stat_change::{
 };
 pub use stat_stage::StatStage;
 pub use status1::Status1;
+pub use toxic_move::{is_toxic_effect, resolve_toxic_move, ToxicMoveOutcome, EFFECT_TOXIC};
 pub use volatile::Volatiles;
 pub use wild::{
     build_pokemon_with_random_personality, build_wild_pokemon, ensure_wild_startable,

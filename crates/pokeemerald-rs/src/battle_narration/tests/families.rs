@@ -494,6 +494,30 @@ fn a_direct_poison_guard_names_the_target_and_its_immunity() {
     }
 }
 
+/// Toxic's landed bad poison prints `STRINGID_PKMNBADLYPOISONED` (44,
+/// `BattleScript_MoveEffectToxic`, `data/battle_scripts_1.s:3916`-`:3920`),
+/// naming the target from either side.
+#[test]
+fn a_direct_bad_poison_names_its_target() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        let requests = narrate(
+            &mut narrator,
+            &[BattleEvent::BadlyPoisoned {
+                by_player,
+                move_id: MoveId::TOXIC,
+            }],
+        );
+        assert_eq!(requests.len(), 1, "player={by_player}");
+        assert_eq!(requests[0].template, TemplateId::Table(44));
+        assert_eq!(requests[0].context.attacker, Some(Side::user(by_player)));
+        assert_eq!(
+            requests[0].context.defender,
+            Some(Side::user(by_player).other())
+        );
+    }
+}
+
 /// Fake Out's certain flinch refused by Inner Focus reports
 /// `STRINGID_PKMNSXPREVENTSFLINCHING` (347, `BattleScript_FlinchPrevention`,
 /// `data/battle_scripts_1.s:4146`-`:4150`), naming the target and its ability.

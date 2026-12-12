@@ -17,6 +17,10 @@ fn every_event() -> Vec<BattleEvent> {
     events.extend(ability_and_status_events());
     events.extend(party_events());
     events.extend(disobedience_events());
+    events.push(BattleEvent::BadlyPoisoned {
+        by_player: BY_PLAYER,
+        move_id: MOVE,
+    });
     events
 }
 
@@ -305,7 +309,7 @@ fn party_events() -> Vec<BattleEvent> {
 }
 
 /// How many variants `BattleEvent` has.
-const VARIANTS: usize = 109;
+const VARIANTS: usize = 110;
 
 /// A variant's position in `BattleEvent`. The match has no wildcard, so a new
 /// variant stops this file compiling until it is listed here and in the
@@ -422,6 +426,7 @@ const fn variant(event: &BattleEvent) -> usize {
         BattleEvent::IgnoredOrdersWhileAsleep => 106,
         BattleEvent::PpReduced { .. } => 107,
         BattleEvent::PainSplitHpChanged { .. } => 108,
+        BattleEvent::BadlyPoisoned { .. } => 109,
     }
 }
 
