@@ -684,3 +684,71 @@ fn a_private_directory_moved_away_from_aside_before_its_unlink_is_reported_gone(
     assert!(moved.is_dir(), "cleanup removed the directory moved away");
     assert_eq!(entry_names(&dir.path), ["moved"]);
 }
+
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+#[test]
+fn a_private_directory_moved_away_from_aside_before_it_is_checked_is_reported_gone() {
+    // The private directory was moved to the aside name, then a writer of
+    // the parent moved it away before cleanup looked there. Nothing stands
+    // at the aside name, so cleanup must say it was moved away, not that a
+    // replacement stands at the aside name.
+    let dir = TempDir::new("discard-aside-moved-before-check");
+    let (parent, name, held) = private_directory_in(&dir.path);
+    let moved = dir.join("moved");
+    let aside = std::ffi::OsString::from(".import-fedcba9876543210");
+    let aside_path = dir.path.join(&aside);
+
+    let outcome = super::acquire::discard_private_seamed(
+        &parent,
+        &name,
+        &aside,
+        &held,
+        &mut || {},
+        &mut || fs::rename(&aside_path, &moved).unwrap(),
+        &mut || {},
+    );
+
+    assert!(
+        matches!(&outcome, super::acquire::Discard::Gone { at } if *at == aside),
+        "a directory moved away from the aside name was reported as a replacement there"
+    );
+    let warning = super::acquire::left_standing_warning(&outcome, std::ffi::OsStr::new("a"))
+        .expect("the user is told the directory was not removed");
+    assert!(warning.contains("moved away"), "{warning:?}");
+    assert!(moved.is_dir(), "cleanup removed the directory moved away");
+    assert_eq!(entry_names(&dir.path), ["moved"]);
+}
+
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+#[test]
+fn a_replacement_left_at_the_aside_name_is_not_called_untouched() {
+    // A replacement was put at the private name before cleanup, which moved
+    // it to the aside name and, with no no-replace rename to put it back
+    // with, left it there. The warning names the aside name and must not say
+    // the replacement was left untouched: cleanup renamed it.
+    let dir = TempDir::new("discard-replaced-left-aside");
+    let (parent, name, held) = private_directory_in(&dir.path);
+    let moved = dir.join("moved");
+    let replacement = dir.path.join(&name);
+    let aside = std::ffi::OsString::from(".import-fedcba9876543210");
+
+    let _refusing = super::acquire::tests_seam::refuse_noreplace(rustix::io::Errno::INVAL);
+    let outcome = super::acquire::discard_private(&parent, &name, &aside, &held, &mut || {
+        fs::rename(&replacement, &moved).unwrap();
+        fs::create_dir(&replacement).unwrap();
+    });
+
+    assert!(
+        matches!(&outcome, super::acquire::Discard::Foreign { at } if *at == aside),
+        "the replacement left at the aside name was not reported there"
+    );
+    assert!(
+        dir.path.join(&aside).is_dir(),
+        "the replacement was removed"
+    );
+    assert!(moved.is_dir(), "the verified directory was removed");
+    let warning = super::acquire::left_standing_warning(&outcome, std::ffi::OsStr::new("a"))
+        .expect("the user is told what was left");
+    assert!(!warning.contains("untouched"), "{warning:?}");
+    assert!(warning.contains(".import-fedcba9876543210"), "{warning:?}");
+}

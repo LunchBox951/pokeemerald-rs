@@ -343,3 +343,38 @@ fn the_private_directory_is_released_before_a_level_is_made_at_its_final_name() 
         "the discarded private directory was still held at the parent sync"
     );
 }
+
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+#[test]
+fn a_level_under_an_append_only_parent_is_made_at_its_final_name() {
+    // An append-only parent (`chattr +a`) lets `mkdirat` make an entry but
+    // refuses to rename or remove one, so a private directory made there
+    // could neither be claimed nor cleaned up, and the import would fail
+    // where making the level at its final name succeeds. Through the seam
+    // every parent reads as append-only: no private directory is ever made,
+    // both levels are made at their final names, and neither is claimed.
+    let dir = TempDir::new("final-name-append-only");
+    let _append_only = super::acquire::tests_seam::append_only_parents();
+    let first = dir.join("a");
+    let target = first.join("b");
+    let owner = rustix::process::geteuid().as_raw();
+    let mut seen = Vec::new();
+
+    let creation = create_as(&target, owner, &mut || {
+        seen.push((private_entries(&dir.path), private_entries(&first)));
+    })
+    .map_err(|(_, source)| source)
+    .expect("both levels are made at their final names");
+
+    assert!(target.is_dir());
+    assert!(
+        creation.created.is_empty(),
+        "a level made at its final name was claimed"
+    );
+    assert_eq!(seen.len(), 2, "one mkdir per level");
+    for (outer, inner) in &seen {
+        assert!(outer.is_empty() && inner.is_empty(), "{seen:?}");
+    }
+    assert_eq!(private_entries(&dir.path), Vec::<String>::new());
+    assert_eq!(private_entries(&first), Vec::<String>::new());
+}

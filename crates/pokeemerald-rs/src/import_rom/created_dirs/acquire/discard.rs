@@ -20,7 +20,9 @@ pub(in super::super) enum Discard {
         error: io::Error,
     },
     /// What stands at `at` was not found to be the directory this run made
-    /// (someone replaced it), so it was not touched beyond being put back.
+    /// (someone replaced it), so it was not removed. Cleanup may have moved it
+    /// to the aside name, and back to the private name where that could be
+    /// done without replacing anything; `at` is the name it stands at now.
     Foreign { at: std::ffi::OsString },
     /// Nothing stood at `at` when cleanup reached it: someone moved this
     /// run's directory away, so nothing was removed and where it is now is
@@ -65,6 +67,28 @@ pub(in super::super) fn discard_private_with(
     before_move: &mut dyn FnMut(),
     before_unlink: &mut dyn FnMut(),
 ) -> Discard {
+    discard_private_seamed(
+        parent,
+        private,
+        aside,
+        held,
+        before_move,
+        &mut || {},
+        before_unlink,
+    )
+}
+
+/// [`discard_private_with`] with `after_move`, the test seam that runs once
+/// the entry was moved to `aside` and before anything there is looked at.
+pub(in super::super) fn discard_private_seamed(
+    parent: &std::rc::Rc<std::os::fd::OwnedFd>,
+    private: &OsStr,
+    aside: &OsStr,
+    held: &std::os::fd::OwnedFd,
+    before_move: &mut dyn FnMut(),
+    after_move: &mut dyn FnMut(),
+    before_unlink: &mut dyn FnMut(),
+) -> Discard {
     before_move();
     let moved = match rename_no_replace(parent, private, parent, aside) {
         // No rename that refuses to replace here. `aside` was never made
@@ -93,13 +117,18 @@ pub(in super::super) fn discard_private_with(
             })
         }
     }
-    let ours = match (
-        rustix::fs::fstat(held),
-        rustix::fs::statat(&**parent, aside, rustix::fs::AtFlags::SYMLINK_NOFOLLOW),
-    ) {
-        (Ok(ours), Ok(found)) => same_directory_identity(&found, &ours),
-        _ => false,
-    };
+    after_move();
+    let found = rustix::fs::statat(&**parent, aside, rustix::fs::AtFlags::SYMLINK_NOFOLLOW);
+    // Moved away from `aside` before it could be looked at.
+    if matches!(found, Err(rustix::io::Errno::NOENT)) {
+        return Discard::Gone {
+            at: aside.to_owned(),
+        };
+    }
+    let ours = found
+        .ok()
+        .zip(rustix::fs::fstat(held).ok())
+        .is_some_and(|(found, ours)| same_directory_identity(&found, &ours));
     if ours {
         before_unlink();
         match rustix::fs::unlinkat(&**parent, aside, rustix::fs::AtFlags::REMOVEDIR) {
@@ -168,8 +197,8 @@ pub(in super::super) fn left_standing_warning(outcome: &Discard, name: &OsStr) -
             rom_import::OneLinePath(std::path::Path::new(at))
         )),
         Discard::Foreign { at } => Some(format!(
-            "warning: {} was made while creating {name} but was replaced and was left \
-             untouched; it is not this import's to delete",
+            "warning: the directory made while creating {name} was replaced, and \
+             what stands at {} is not this import's to delete",
             rom_import::OneLinePath(std::path::Path::new(at))
         )),
         Discard::Gone { at } => Some(format!(

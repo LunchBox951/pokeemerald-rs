@@ -24,7 +24,10 @@
 //! mount, say): the private directory is moved aside under a second
 //! unguessable name by a plain rename and removed only if found there to be
 //! the one checked, and the level is made at its final name and left unclaimed, so
-//! a failed import there leaves the levels it made standing.
+//! a failed import there leaves the levels it made standing. A parent marked
+//! append-only (Linux `chattr +a`, read through `statx`) lets an entry be
+//! made but never renamed or removed, so there no private directory is made
+//! at all and the level is made at its final name, unclaimed.
 //!
 //! # Accepted residuals
 //!
@@ -71,7 +74,9 @@ use discard::report_left_standing;
     test,
     any(target_os = "linux", target_os = "android", target_vendor = "apple")
 ))]
-pub(super) use discard::{discard_private_with, left_standing_warning, Discard};
+pub(super) use discard::{
+    discard_private_seamed, discard_private_with, left_standing_warning, Discard,
+};
 
 #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
 pub(super) use final_name::claim_level;
@@ -162,7 +167,7 @@ pub(super) struct Claimed {
 /// taken is [`ClaimError::Taken`], as `mkdirat` would have said, and the
 /// private directory is removed by [`discard_private`], which only removes
 /// what it finds to be the one that was verified; one that fails
-/// verification is left untouched, since it may be someone else's. Elsewhere
+/// verification is not removed, since it may be someone else's. Elsewhere
 /// there is no such rename, so the directory is made at `name` and is
 /// [`ClaimError::Unowned`], as nothing can show that what stands there is it.
 /// Where the umask took the owner's access to the directory, it is restored
@@ -185,6 +190,22 @@ pub(super) fn claim_level(
     sync_reopen: &mut dyn FnMut(&std::os::fd::OwnedFd) -> io::Result<std::os::fd::OwnedFd>,
     restorers: &Restorers<'_>,
 ) -> Result<Claimed, ClaimError> {
+    if appends_only(parent) {
+        // Entries can be made in an append-only parent but never renamed or
+        // removed, so a private directory could neither be claimed nor
+        // cleaned up. The level is made at its final name and not claimed,
+        // as where no no-replace rename exists.
+        return Err(final_name::claim_at_final_name(
+            created,
+            pin_from,
+            parent,
+            name,
+            owner,
+            after_mkdir,
+            sync_reopen,
+            restorers,
+        ));
+    }
     let private = fresh_private_name(created, pin_from, sync_reopen)?;
     // Chosen now, while a descriptor can still be shed for it: cleanup runs
     // with the verified directory held open and must not fail for lack of one.
@@ -276,6 +297,22 @@ pub(super) mod tests_seam {
         pub(super) static REFUSED: std::cell::Cell<Option<rustix::io::Errno>> =
             const { std::cell::Cell::new(None) };
         pub(super) static REFUSALS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        pub(super) static APPEND_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    /// Makes every parent on this thread read as append-only until the guard
+    /// drops.
+    pub(in super::super) struct AppendOnly;
+
+    pub(in super::super) fn append_only_parents() -> AppendOnly {
+        APPEND_ONLY.with(|cell| cell.set(true));
+        AppendOnly
+    }
+
+    impl Drop for AppendOnly {
+        fn drop(&mut self) {
+            APPEND_ONLY.with(|cell| cell.set(false));
+        }
     }
 
     /// Makes no-replace renames on this thread fail with `errno` until the
@@ -297,6 +334,35 @@ pub(super) mod tests_seam {
         fn drop(&mut self) {
             REFUSED.with(|cell| cell.set(None));
         }
+    }
+}
+
+/// Whether `parent` is marked append-only (`chattr +a`), so that the kernel
+/// lets an entry be made in it but refuses to rename or remove one (`EPERM`).
+/// A filesystem or kernel that does not report the attribute through
+/// `statx` is taken not to set it. Only Linux and Android are asked; the
+/// test seam can mark the parent append-only.
+#[cfg(all(
+    unix,
+    any(target_os = "linux", target_os = "android", target_vendor = "apple")
+))]
+fn appends_only(parent: &std::os::fd::OwnedFd) -> bool {
+    #[cfg(test)]
+    if tests_seam::APPEND_ONLY.with(std::cell::Cell::get) {
+        return true;
+    }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        use rustix::fs::{statx, AtFlags, StatxAttributes, StatxFlags};
+        statx(parent, "", AtFlags::EMPTY_PATH, StatxFlags::empty()).is_ok_and(|found| {
+            found.stx_attributes_mask.contains(StatxAttributes::APPEND)
+                && found.stx_attributes.contains(StatxAttributes::APPEND)
+        })
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        let _ = parent;
+        false
     }
 }
 
