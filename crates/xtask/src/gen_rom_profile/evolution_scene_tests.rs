@@ -443,15 +443,8 @@ fn a_background_of_the_wrong_size_is_refused() {
     with_image(
         &mut entries,
         "evolution-scene/image/bg",
-        image_entry_from_tiles(
-            "evolution-scene/image/bg".into(),
-            &short,
-            4,
-            128,
-            104,
-            None,
-        )
-        .expect("128x104 background"),
+        image_entry_from_tiles("evolution-scene/image/bg".into(), &short, 4, 128, 104, None)
+            .expect("128x104 background"),
     );
     assert_refused_as_shape(
         "evolution-background-128x104",
