@@ -454,6 +454,17 @@ impl PlayerState {
         self.movement_streak_active = false;
     }
 
+    /// Resets the keypad's moving streak and the standing tile's forced-movement
+    /// arming, as `ClearPlayerAvatarInfo` zeroes `runningState` and the avatar
+    /// flags on a return to the field, after which recovery sets only
+    /// `CONTROLLABLE` (`event_object_movement.c:1719,1812-1818`,
+    /// `field_player_avatar.c:412-427,1337-1340`). Position, facing,
+    /// elevations and the walk-cycle phase are kept.
+    pub const fn recover_on_return_to_field(&mut self) {
+        self.movement_streak_active = false;
+        self.forced_movement_armed = false;
+    }
+
     /// Returns frames elapsed in the current tile crossing, or zero at rest.
     #[must_use]
     pub const fn step_progress(&self) -> u8 {

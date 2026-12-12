@@ -7,7 +7,6 @@ use super::{choose_trainer_action, current_hp_percent, ensure_scoreable, score_v
 use super::{MoveScores, PERCENT_SCALE};
 use crate::battle::opponent_ai::EnemyAction;
 use crate::dex::Dex;
-use crate::error::BattleError;
 use crate::pokemon::{BattlePokemon, Ivs, MAX_MON_MOVES};
 use crate::script_rng::SequenceRng;
 use crate::stat_stage::StatStage;
@@ -331,11 +330,10 @@ fn admission_widens_for_vital_throw_only() {
             "{flags:?}"
         );
     }
-    // The one remaining unported viability row stays refused.
+    // `AI_CV_HighCrit` is ported too, so no unchanged-after-prologue row stays refused.
     assert_eq!(
         ensure_scoreable(&dex, MoveId::SLASH, AiFlags::CHECK_VIABILITY),
-        Err(BattleError::UnscoreableMoveEffect(MoveId::SLASH)),
-        "still-unported HIGH_CRITICAL"
+        Ok(())
     );
 }
 

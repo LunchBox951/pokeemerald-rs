@@ -12,3 +12,5 @@ mod playback;
 mod player_fade;
 mod player_output_tail;
 mod player_reverb_context;
+mod session;
+mod session_routing;
