@@ -414,6 +414,20 @@ pub enum BattleEvent {
         /// The move that copied the stages.
         move_id: MoveId,
     },
+    /// Conversion changed its user's two types to one known move's type
+    /// (`STRINGID_PKMNCHANGEDTYPE`, `BattleScript_EffectConversion`,
+    /// `data/battle_scripts_1.s:657`-`:666`; `Cmd_tryconversiontypechange`,
+    /// `src/battle_script_commands.c:7389`-`:7448`). A user with no known move
+    /// of a type it lacks reports [`BattleEvent::ButItFailed`] instead. The
+    /// typing lasts until the user leaves the field.
+    ConversionTypeChanged {
+        /// Whether the player used the move; the user is the one that changed.
+        by_player: bool,
+        /// The move that changed the type.
+        move_id: MoveId,
+        /// The user's new type in both slots.
+        new_type: Type,
+    },
     /// Spite took PP from the slot of the target's last chosen move
     /// (`STRINGID_PKMNREDUCEDPP`, `BattleScript_EffectSpite`,
     /// `data/battle_scripts_1.s:1349`-`:1359`; `Cmd_tryspiteppreduce`,

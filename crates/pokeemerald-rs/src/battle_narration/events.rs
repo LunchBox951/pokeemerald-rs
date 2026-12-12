@@ -133,6 +133,9 @@ pub(super) fn requests(
     if let Some(requests) = pain_split_results(narrator, event) {
         return Ok(requests);
     }
+    if let Some(requests) = conversion_results(narrator, event) {
+        return Ok(requests);
+    }
     if let Some(requests) = status_results(narrator, event) {
         return Ok(requests);
     }
@@ -633,6 +636,30 @@ fn spite_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narrati
                     value: u32::from(amount),
                     width: 1,
                 }]),
+            ),
+    )])
+}
+
+/// `BattleScript_EffectConversion`'s `STRINGID_PKMNCHANGEDTYPE`
+/// (`data/battle_scripts_1.s:664`): the changed user names the type it took
+/// (`B_BUFF1`, a `gTypeNames` index), with no ability.
+fn conversion_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
+    let BattleEvent::ConversionTypeChanged {
+        by_player,
+        new_type,
+        ..
+    } = *event
+    else {
+        return None;
+    };
+    Some(vec![table(
+        id::PKMNCHANGEDTYPE,
+        narrator
+            .context()
+            .user_vs_target(Side::user(by_player))
+            .with_buffer(
+                0,
+                BattleBuffer::Program(vec![BufferOp::Type(new_type.id())]),
             ),
     )])
 }

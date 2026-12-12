@@ -685,7 +685,27 @@ fn confuse_hit_could_ever_land(defender: &BattlePokemon) -> bool {
 /// Ancient Power's and Silver Wind's five stats), which no defender can stop; for the defender's Synchronize, when an
 /// [`EFFECT_THAW_HIT`] burn could land on it; or for the defender's Liquid
 /// Ooze, when the move is Leech Seed and the defender is not a Grass type.
+///
+/// A defender that knows Conversion is screened again at every type that
+/// move could give it, since it can retype itself on its own earlier action
+/// the same turn; the first refusal at any of those typings is the verdict.
 pub fn ensure_admissible(
+    dex: &Dex,
+    move_id: MoveId,
+    attacker: &BattlePokemon,
+    defender: &BattlePokemon,
+) -> Result<(), BattleError> {
+    ensure_admissible_at_typing(dex, move_id, attacker, defender)?;
+    for new_type in crate::conversion::reachable_types(dex, defender)? {
+        let mut converted = defender.clone();
+        converted.set_temporary_type(new_type);
+        ensure_admissible_at_typing(dex, move_id, attacker, &converted)?;
+    }
+    Ok(())
+}
+
+/// [`ensure_admissible`]'s screen against `defender`'s typing as it stands.
+fn ensure_admissible_at_typing(
     dex: &Dex,
     move_id: MoveId,
     attacker: &BattlePokemon,

@@ -54,6 +54,7 @@
 //! | `battle::execute::smellingsalt` | `BattleScript_EffectSmellingsalt` |
 //! | `battle::execute::snore` | `BattleScript_EffectSnore` |
 //! | `battle::execute::spite` | `BattleScript_EffectSpite` |
+//! | `battle::execute::conversion` | `BattleScript_EffectConversion` |
 //!
 //! The screen is guarded at a two-sided boundary. [`battle::Battle::new`]
 //! rejects a battle whose **opposing** mon knows anything else (its
@@ -271,8 +272,8 @@
 //! Tempo and Shield Dust — never a primary status — for a confusion
 //! landing, and Leech Seed's defender against Liquid Ooze, whose inverted
 //! drain is unmodelled) —
-//! and the move effects the twelve
-//! pipelines still do not cover — the secondary-effect trampolines
+//! and the move effects the pipelines above
+//! still do not cover — the secondary-effect trampolines
 //! ([`secondary::SECONDARY_TRAMPOLINES`] lists them all, of which
 //! [`secondary::EFFECT_POISON_HIT`], [`secondary::EFFECT_CONFUSE_HIT`],
 //! [`secondary::EFFECT_SPEED_DOWN_HIT`], [`secondary::EFFECT_ACCURACY_DOWN_HIT`],
@@ -301,6 +302,7 @@ pub mod attract;
 pub mod badge_boosts;
 pub mod battle;
 pub mod confuse;
+mod conversion;
 pub mod critical;
 pub mod damage;
 pub mod defense_curl;
