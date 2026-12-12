@@ -17,6 +17,10 @@ fn every_event() -> Vec<BattleEvent> {
     events.extend(ability_and_status_events());
     events.extend(party_events());
     events.extend(disobedience_events());
+    events.push(BattleEvent::BadlyPoisoned {
+        by_player: BY_PLAYER,
+        move_id: MOVE,
+    });
     events
 }
 
@@ -191,7 +195,6 @@ fn ability_and_status_events() -> Vec<BattleEvent> {
         BattleEvent::SynchronizeLimberProtected { by_player, move_id },
         BattleEvent::ParalyzedBySynchronize { by_player, move_id },
         BattleEvent::Poisoned { by_player, move_id },
-        BattleEvent::BadlyPoisoned { by_player, move_id },
         BattleEvent::PoisonedBySynchronize { by_player, move_id },
         BattleEvent::ParalyzedByStatic { by_player, move_id },
         BattleEvent::TargetParalysisCured { by_player, move_id },
