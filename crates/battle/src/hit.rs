@@ -490,7 +490,7 @@ fn damage_before_roll_scaled(
 ///
 /// It runs after accuracy and before the critical-hit draw, so an absorbed
 /// move consumes no further draws. The caller applies the heal or latch.
-fn absorbing_outcome(
+pub(crate) fn absorbing_outcome(
     dex: &Dex,
     move_id: MoveId,
     defender: &BattlePokemon,

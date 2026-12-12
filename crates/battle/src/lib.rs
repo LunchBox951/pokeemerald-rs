@@ -41,6 +41,7 @@
 //! | [`defense_curl`] | `_EffectDefenseCurl` ([`defense_curl::is_defense_curl_effect`]) |
 //! | [`paralyze`] | `BattleScript_EffectParalyze` ([`paralyze::is_paralyze_effect`]) |
 //! | [`poison_move`] | `BattleScript_EffectPoison` ([`poison_move::is_poison_effect`]) |
+//! | [`burn_move`] | `BattleScript_EffectWillOWisp` ([`burn_move::is_burn_move_effect`]) |
 //! | [`confuse`] | `BattleScript_EffectConfuse` ([`confuse::is_confuse_effect`]) |
 //! | [`leech_seed`] | `BattleScript_EffectLeechSeed` ([`leech_seed::is_leech_seed_effect`]) |
 //! | [`rollout`] | `BattleScript_EffectRollout` ([`rollout::is_rollout_effect`]) |
@@ -300,6 +301,7 @@ pub mod accuracy;
 pub mod attract;
 pub mod badge_boosts;
 pub mod battle;
+pub mod burn_move;
 pub mod confuse;
 pub mod critical;
 pub mod damage;
@@ -347,6 +349,7 @@ pub use battle::trainer::{
     shiny_value, trainer_data, trainer_money, TrainerContext, TrainerPartyMon, SHINY_ODDS,
 };
 pub use battle::{Battle, BattleEvent, BattleOutcome, PlayerAction, TurnError};
+pub use burn_move::{is_burn_move_effect, resolve_burn_move, BurnMoveOutcome, EFFECT_WILL_O_WISP};
 pub use confuse::{is_confuse_effect, resolve_confuse_move, ConfuseOutcome, EFFECT_CONFUSE};
 pub use damage::{
     apply_damage_roll, apply_dual_type_effectiveness, apply_stab, apply_type_effectiveness,
