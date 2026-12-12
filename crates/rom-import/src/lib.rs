@@ -141,6 +141,9 @@ pub use domains::sight_trainer_intro_speeches::{
 };
 pub use domains::song::decode_song_payload;
 pub use domains::sprites::palette_table as sprite_palette_table;
+pub use domains::start_menu_messages::{
+    decode_start_menu_message_payload, PACK_ID as START_MENU_MESSAGE_PACK_ID,
+};
 pub use domains::trainer_class_names::{
     decode_trainer_class_name_payload, PACK_ID as TRAINER_CLASS_NAME_PACK_ID,
     TABLE_BYTES as TRAINER_CLASS_NAME_TABLE_BYTES,
@@ -170,7 +173,7 @@ pub use roots::{
     TextWindowRoots, TileAnimRoot, TilesetRoot, TitleScreenRoots, TrainerDefeatSpeechRoot,
     VoicegroupRoot,
 };
-pub use roots::{MomFreshSaveMessageRoot, SightTrainerIntroSpeechRoot};
+pub use roots::{MomFreshSaveMessageRoot, SightTrainerIntroSpeechRoot, StartMenuMessageRoot};
 pub use roots::{TrainerBackRoot, TrainerBattlerRoots};
 pub use roots::{TrainerFrontRoot, TrainerFrontRoots};
 pub use sha1::{sha1, Digest, DigestParseError, Sha1};

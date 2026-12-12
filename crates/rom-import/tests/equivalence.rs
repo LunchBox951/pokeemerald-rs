@@ -48,12 +48,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use assets::audio::{CRY_TABLE_LEN, CRY_TABLE_PACK_ID};
+use assets::pack::{StartMenuMessage, StartMenuMessageTable};
 use assets::{
     AssetPack, CryTable, DoorSize, DoorSound, SampleId, Song, TrainerClass, TrainerClassNameTable,
     TrainerDefeatSpeechContext, TrainerDefeatSpeechTable, VoiceEntry, VoiceGroup,
 };
 use assets::{IntroSpeechTable, MomFreshSaveMessage, SightTrainerIntroSpeechTable};
 use pack_format::{parse_directory, DirectoryEntry, EntryKind, OUTPUT_RELATIVE_PATH};
+use rom_import::START_MENU_MESSAGE_PACK_ID;
 use rom_import::{
     FIELD_MESSAGE_PACK_ID, TRAINER_CLASS_NAME_PACK_ID, TRAINER_DEFEAT_SPEECH_PACK_ID,
 };
@@ -82,6 +84,7 @@ const COMPLETE_PREFIXES: &[&str] = &[
     "trainer/",
     "battle-message/",
     "field-message/",
+    "start-menu-message/",
     "intro-speech/",
     "trainer-defeat-speech/",
     "sight-trainer-intro-speech/",
@@ -1858,6 +1861,189 @@ fn field_message_differences(
     differences
 }
 
+/// The whole `start-menu-message/table` payload of the ROM backend against the
+/// checkout pack's, given as `(bytes, index)` pairs.
+///
+/// The checkout pack is the oracle: no payload is committed. Each side must
+/// hold the entry, raw, as a table `assets` itself decodes, so one both
+/// backends drop or corrupt together still fails; the two payloads must then
+/// be byte for byte equal, so a changed token, key or record order anywhere in
+/// the entry fails.
+fn start_menu_message_differences(
+    imported: (&[u8], &BTreeMap<String, DirectoryEntry>),
+    checkout: (&[u8], &BTreeMap<String, DirectoryEntry>),
+) -> Vec<String> {
+    let mut differences = Vec::new();
+    let mut payloads = Vec::new();
+    for (what, (bytes, entries)) in [
+        ("the ROM backend", imported),
+        ("the checkout pack", checkout),
+    ] {
+        let Some(entry) = entries.get(START_MENU_MESSAGE_PACK_ID) else {
+            differences.push(format!(
+                "{START_MENU_MESSAGE_PACK_ID}: {what} wrote no such entry"
+            ));
+            continue;
+        };
+        if entry.kind != EntryKind::Raw {
+            differences.push(format!(
+                "{START_MENU_MESSAGE_PACK_ID}: {what} wrote a {} entry, not raw",
+                describe(entry.kind)
+            ));
+            continue;
+        }
+        let payload = &bytes[entry.offset..entry.offset + entry.length];
+        match StartMenuMessageTable::decode(payload) {
+            Ok(table) => {
+                for message in StartMenuMessage::ALL {
+                    if table.tokens(message).is_empty() {
+                        differences.push(format!(
+                            "{START_MENU_MESSAGE_PACK_ID}: {what} holds an empty {}",
+                            message.symbol()
+                        ));
+                    }
+                }
+                payloads.push(payload);
+            }
+            Err(err) => differences.push(format!(
+                "{START_MENU_MESSAGE_PACK_ID}: {what} wrote a malformed table: {err}"
+            )),
+        }
+    }
+    if let [ours, theirs] = payloads.as_slice() {
+        if ours != theirs {
+            differences.push(format!(
+                "{START_MENU_MESSAGE_PACK_ID}: the ROM backend's payload differs from the \
+                 checkout pack's; lengths {} and {}",
+                ours.len(),
+                theirs.len()
+            ));
+        }
+    }
+    differences
+}
+
+/// [`start_menu_message_differences`], then a line saying the entry was
+/// checked, printed only after a real comparison so a skipped run cannot pass
+/// for one.
+fn report_start_menu_message_check(
+    imported: (&[u8], &BTreeMap<String, DirectoryEntry>),
+    checkout: (&[u8], &BTreeMap<String, DirectoryEntry>),
+) -> Vec<String> {
+    let differences = start_menu_message_differences(imported, checkout);
+    let verdict = if differences.is_empty() {
+        "identical whole entry from both backends"
+    } else {
+        "DIFFERS"
+    };
+    eprintln!("checked {START_MENU_MESSAGE_PACK_ID}: {verdict}");
+    differences
+}
+
+/// A valid invented start-menu table: each message a distinct short stream,
+/// `{PLAYER}` where the schema needs it.
+fn synthetic_start_menu_table(tweak: impl Fn(StartMenuMessage, &mut Vec<u8>)) -> Vec<u8> {
+    let streams: Vec<(&str, Vec<u8>)> = StartMenuMessage::ALL
+        .into_iter()
+        .map(|message| {
+            let letter = 0xBB + u8::try_from(message as usize).expect("a small position");
+            let mut stream = if message.needs_player_name() {
+                vec![0xFD, 0x01, letter]
+            } else {
+                vec![letter, 0xFC, 0x09, letter]
+            };
+            stream.push(0xFF);
+            tweak(message, &mut stream);
+            (message.symbol(), stream)
+        })
+        .collect();
+    let encode: Vec<(&str, &[u8])> = streams
+        .iter()
+        .map(|(symbol, stream)| (*symbol, stream.as_slice()))
+        .collect();
+    StartMenuMessageTable::from_entries(encode)
+        .expect("the invented streams are valid")
+        .encode()
+}
+
+#[test]
+fn the_start_menu_check_compares_the_whole_entry_and_refuses_any_difference() {
+    let good = synthetic_start_menu_table(|_, _| {});
+    let (good_pack, good_index) = single_entry_pack(START_MENU_MESSAGE_PACK_ID, Some(good));
+    let good_side = (good_pack.as_slice(), &good_index);
+    let same = start_menu_message_differences(good_side, good_side);
+    assert!(same.is_empty(), "{same:?}");
+
+    // Absent from either side or both.
+    let (none_pack, none_index) = single_entry_pack(START_MENU_MESSAGE_PACK_ID, None);
+    let none_side = (none_pack.as_slice(), &none_index);
+    for (ours, theirs, expected) in [
+        (none_side, good_side, 1),
+        (good_side, none_side, 1),
+        (none_side, none_side, 2),
+    ] {
+        let found = start_menu_message_differences(ours, theirs);
+        assert_eq!(found.len(), expected, "{found:?}");
+    }
+
+    // A valid table with one token changed in each message in turn, in the
+    // first, a middle, and the last record: both differ and say so.
+    for target in [0, 5, 11] {
+        let changed = synthetic_start_menu_table(|message, stream| {
+            if message as usize == target {
+                let last = stream.len() - 2;
+                stream[last] ^= 0x01;
+            }
+        });
+        let (bytes, entries) = single_entry_pack(START_MENU_MESSAGE_PACK_ID, Some(changed));
+        let found = start_menu_message_differences((bytes.as_slice(), &entries), good_side);
+        assert_eq!(found.len(), 1, "{target}: {found:?}");
+        assert!(found[0].contains("differs"), "{found:?}");
+    }
+
+    // A control token altered: the pause becomes a different valid control.
+    let control = synthetic_start_menu_table(|message, stream| {
+        if message == StartMenuMessage::SendMailToPc {
+            stream[2] = 0x0A;
+        }
+    });
+    let (bytes, entries) = single_entry_pack(START_MENU_MESSAGE_PACK_ID, Some(control));
+    let found = start_menu_message_differences((bytes.as_slice(), &entries), good_side);
+    assert_eq!(found.len(), 1, "{found:?}");
+}
+
+#[test]
+fn the_start_menu_check_refuses_a_wrong_kind_or_a_malformed_table_even_when_both_agree() {
+    let id = START_MENU_MESSAGE_PACK_ID;
+    let good = synthetic_start_menu_table(|_, _| {});
+
+    let mut truncated = good.clone();
+    truncated.truncate(truncated.len() - 3);
+    let mut no_player = good.clone();
+    // Corrupt the magic: not a table at all.
+    no_player[0] ^= 0x01;
+    for bad in [truncated, no_player] {
+        let (bytes, index) = single_entry_pack(id, Some(bad));
+        let found = start_menu_message_differences((&bytes, &index), (&bytes, &index));
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!(found.iter().all(|f| f.contains("malformed")), "{found:?}");
+    }
+
+    // An image entry under the id.
+    let mut writer = pack_format::PackWriter::new();
+    writer.push(pack_format::image_entry(id.to_owned(), 1, 1, 8, vec![0]).expect("an image"));
+    let bytes = writer.finish().expect("a valid pack");
+    let index = index(&bytes, "the image fixture");
+    let found = start_menu_message_differences((&bytes, &index), (&bytes, &index));
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found.iter().all(|f| f.contains("not raw")), "{found:?}");
+}
+
+#[test]
+fn the_start_menu_prefix_is_claimed_complete() {
+    assert!(is_claimed_complete(START_MENU_MESSAGE_PACK_ID));
+}
+
 /// The text-table payloads of both backends against strings read from the
 /// local checkout, so a record both backends drop or misencode together still
 /// fails.
@@ -1866,11 +2052,12 @@ fn reference_table_differences(
     checkout: (&[u8], &BTreeMap<String, DirectoryEntry>),
 ) -> Vec<String> {
     let reference = reference_checkout();
-    let mut differences = trainer_defeat_speech_differences(
+    let mut differences = report_start_menu_message_check(imported, checkout);
+    differences.extend(trainer_defeat_speech_differences(
         imported,
         checkout,
         &reference_trainer_defeat_speech_table(&reference),
-    );
+    ));
     differences.extend(sight_trainer_intro_speech_differences(
         imported,
         checkout,

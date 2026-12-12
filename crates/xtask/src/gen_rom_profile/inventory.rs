@@ -88,6 +88,11 @@ pub fn require_field_messages(pack: &PackSource) -> Result<(), GenRomProfileErro
     pack.get(rom_import::FIELD_MESSAGE_PACK_ID).map(|_| ())
 }
 
+/// Refuses with [`GenRomProfileError::MissingPackEntry`] unless the start-menu message token table is present.
+pub fn require_start_menu_messages(pack: &PackSource) -> Result<(), GenRomProfileError> {
+    pack.get(rom_import::START_MENU_MESSAGE_PACK_ID).map(|_| ())
+}
+
 /// Refuses with [`GenRomProfileError::MissingPackEntry`] unless the intro-speech token table is present.
 pub fn require_intro_speeches(pack: &PackSource) -> Result<(), GenRomProfileError> {
     pack.get(rom_import::INTRO_SPEECH_PACK_ID).map(|_| ())
@@ -404,6 +409,7 @@ pub fn preflight(pack: &PackSource, bag_ids: &[String]) -> Result<(), GenRomProf
     require_battlers(pack)?;
     require_battle_messages(pack)?;
     require_field_messages(pack)?;
+    require_start_menu_messages(pack)?;
     require_intro_speeches(pack)?;
     require_trainer_defeat_speeches(pack)?;
     require_sight_trainer_intro_speeches(pack)?;

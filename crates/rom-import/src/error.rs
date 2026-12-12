@@ -410,6 +410,15 @@ pub enum ImportError {
         /// What the schema objected to.
         source: assets::pack::FieldMessageError,
     },
+    /// The start-menu message schema refused what the ROM holds: a stream with
+    /// no well-formed terminator, a missing `{PLAYER}` placeholder, or roots
+    /// the inventory cannot be filled from.
+    StartMenuMessage {
+        /// The pack id being built.
+        id: &'static str,
+        /// What the schema objected to.
+        source: assets::pack::StartMenuMessageError,
+    },
     /// The intro-speech schema refused what the ROM holds: a stream with no
     /// well-formed terminator, a missing `{PLAYER}` placeholder, or roots the
     /// inventory cannot be filled from.
@@ -648,6 +657,7 @@ impl fmt::Display for ImportError {
             Self::Audio { id, source } => write!(f, "`{id}`: {source}"),
             Self::BattleMessage { id, source } => write!(f, "`{id}`: {source}"),
             Self::FieldMessage { id, source } => write!(f, "`{id}`: {source}"),
+            Self::StartMenuMessage { id, source } => write!(f, "`{id}`: {source}"),
             Self::IntroSpeech { id, source } => write!(f, "`{id}`: {source}"),
             Self::TrainerDefeatSpeech { id, source } => write!(f, "`{id}`: {source}"),
             Self::SightTrainerIntroSpeech { id, source } => write!(f, "`{id}`: {source}"),
@@ -718,6 +728,7 @@ impl std::error::Error for ImportError {
             Self::Audio { source, .. } => Some(source),
             Self::BattleMessage { source, .. } => Some(source),
             Self::FieldMessage { source, .. } => Some(source),
+            Self::StartMenuMessage { source, .. } => Some(source),
             Self::IntroSpeech { source, .. } => Some(source),
             Self::TrainerDefeatSpeech { source, .. } => Some(source),
             Self::SightTrainerIntroSpeech { source, .. } => Some(source),
@@ -943,6 +954,10 @@ mod tests {
             ImportError::FieldMessage {
                 id: "field-message/table",
                 source: assets::pack::FieldMessageError::Truncated,
+            },
+            ImportError::StartMenuMessage {
+                id: "start-menu-message/table",
+                source: assets::pack::StartMenuMessageError::Truncated,
             },
             ImportError::IntroSpeech {
                 id: "intro-speech/table",
