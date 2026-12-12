@@ -15,6 +15,7 @@ fn every_event() -> Vec<BattleEvent> {
     let mut events = move_events();
     events.extend(stat_change_events());
     events.extend(ability_and_status_events());
+    events.extend(rest_events());
     events.extend(party_events());
     events.extend(disobedience_events());
     events
@@ -150,15 +151,9 @@ fn stat_change_events() -> Vec<BattleEvent> {
     ]
 }
 
-fn ability_and_status_events() -> Vec<BattleEvent> {
+fn rest_events() -> Vec<BattleEvent> {
     let (by_player, move_id) = (BY_PLAYER, MOVE);
     vec![
-        BattleEvent::RegainedHealth {
-            by_player,
-            move_id,
-            healed: 4,
-        },
-        BattleEvent::HpAlreadyFull { by_player, move_id },
         BattleEvent::FellAsleepFromRest {
             by_player,
             move_id,
@@ -170,6 +165,18 @@ fn ability_and_status_events() -> Vec<BattleEvent> {
             move_id,
             ability: AbilityId::INSOMNIA,
         },
+    ]
+}
+
+fn ability_and_status_events() -> Vec<BattleEvent> {
+    let (by_player, move_id) = (BY_PLAYER, MOVE);
+    vec![
+        BattleEvent::RegainedHealth {
+            by_player,
+            move_id,
+            healed: 4,
+        },
+        BattleEvent::HpAlreadyFull { by_player, move_id },
         BattleEvent::MadeDrowsy { by_player, move_id },
         BattleEvent::StatusNormal { by_player, move_id },
         BattleEvent::CopiedStatChanges { by_player, move_id },
