@@ -238,9 +238,13 @@
 //! and [`status1`]; stat-drop guards in [`stat_change`];
 //! secondary-effect screens in [`secondary`]; Run eligibility in [`escape`];
 //! the Levitate and Wonder Guard blocks in [`hit::damage_before_roll`];
-//! and, inside [`battle`], `battle::admission` (which refuses a participant
-//! whose ability would need an unmodelled cure or interaction, surfacing
-//! [`error::BattleError::UnportedAbilityInteraction`]), `battle::execute`
+//! and, inside [`battle`], `battle::admission` (which screens only the
+//! specific abilities and ability-and-state pairs its docs list, such as
+//! Intimidate, the weather setters, and a status or volatile whose
+//! move-end cure is unmodelled, surfacing
+//! [`error::BattleError::UnportedAbilityInteraction`]; it is not a
+//! comprehensive guard, so a Serene Grace holder is admitted and its chance
+//! doubling is screened separately in [`secondary`]), `battle::execute`
 //! (contact and on-damage abilities, Rock Head's recoil gate), the end-turn
 //! stage in `Battle::residual_effects`, `battle::trace` and
 //! `battle::trainer_ai`. Two partial models are recorded only here:
