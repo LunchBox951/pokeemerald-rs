@@ -21,11 +21,13 @@ use crate::voice::{channel_volume, pan_terms, Voice};
 use crate::{Mixer, DEFAULT_MASTER_VOLUME, DEFAULT_MAX_VOICES};
 
 mod adsr_override;
+mod fade;
 mod multi;
 mod player;
 mod tempo;
 
 use adsr_override::{AdsrOverride, XCMD_ATTA, XCMD_RELE};
+pub use fade::FadeStep;
 pub use multi::{MultiSequencer, PlayerStatus};
 use player::Player;
 use tempo::TempoControl;
@@ -190,6 +192,9 @@ struct TrackState {
     /// This track's `volX` input to `TrkVolPitSet` (`m4a.c:772`).
     vol_x: u8,
     pan: i8,
+    /// This track's `panX` input to `TrkVolPitSet` (`m4a.c:775`), written by
+    /// [`MultiSequencer::pan_control`] and zero otherwise.
+    pan_x: i8,
     bend: i8,
     bend_range: u8,
     tune: i8,
@@ -240,6 +245,7 @@ impl TrackState {
             vol: DEFAULT_TRACK_VOLUME,
             vol_x: TRACK_VOLUME_SCALE,
             pan: 0,
+            pan_x: 0,
             bend: 0,
             bend_range: DEFAULT_BEND_RANGE,
             tune: 0,
@@ -576,7 +582,7 @@ impl Sequencer {
         let Self { player, mixer } = self;
         if player.holds_mix() {
             if fade_vol_x.is_some() {
-                player.pending_fade = fade_vol_x;
+                player.pending_fade = fade_vol_x.map(FadeStep::from);
             }
             player.advance_frame(mixer);
             self.render_completed_frame(out);
@@ -1250,7 +1256,7 @@ fn track_volume(track: &TrackState) -> (u8, u8) {
         volume = (volume * modulation_scale) >> 7;
     }
 
-    let mut pan = 2 * i32::from(track.pan);
+    let mut pan = 2 * i32::from(track.pan) + i32::from(track.pan_x);
     if track.modulation_target == ModulationTarget::PAN {
         pan += i32::from(track.modulation);
     }

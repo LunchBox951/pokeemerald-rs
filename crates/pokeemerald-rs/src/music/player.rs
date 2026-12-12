@@ -6,15 +6,19 @@
 //! Fade-out follows `m4aMPlayFadeOut`'s step schedule (`m4a.c:692`-`:756`),
 //! feeding each step's `volX` to [`Sequencer::render_frame_with_fade`].
 
-use audio::{Sequencer, Song, DEFAULT_MASTER_VOLUME, DEFAULT_MAX_VOICES};
+use audio::{FadeStep, Sequencer, Song, DEFAULT_MASTER_VOLUME, DEFAULT_MAX_VOICES};
 use platform::{AudioOutput, PlatformError};
 
 use super::output::OutputPump;
 use super::MusicError;
 
 const FADE_VOL_SHIFT: u32 = 2;
-const FADE_VOL_MAX: i32 = 64;
-const FADE_VOL_STEP: i32 = 4 << FADE_VOL_SHIFT;
+const FADE_VOL_MAX: u16 = 64;
+const FADE_VOL_STEP: u16 = 4 << FADE_VOL_SHIFT;
+/// `TEMPORARY_FADE` in the low bits of `fadeOV` (`m4a_internal.h:322`).
+const TEMPORARY_FADE: u16 = 0x0001;
+/// `FADE_IN` in the low bits of `fadeOV` (`m4a_internal.h:323`).
+const FADE_IN: u16 = 0x0002;
 
 /// Frames between title-music fade steps.
 pub const TITLE_FADE_OUT_SPEED: u16 = 4;
@@ -42,40 +46,112 @@ impl Default for MusicContext {
     }
 }
 
+/// One music player's fade schedule: `fadeOC`, `fadeOI` and `fadeOV`
+/// (`m4a_internal.h`), stepped once per game frame by `FadeOutBody`
+/// (`m4a.c:692`-`:765`).
+///
+/// `fadeOV` holds the volume in `0..=64` shifted left by two and keeps the
+/// [`TEMPORARY_FADE`] and [`FADE_IN`] kind bits below it, so a temporary
+/// fade-out's value never reaches zero at the same step an ordinary one
+/// does: it sits one unit above, takes a sixteenth step with `volX` zero,
+/// and only the seventeenth ends it.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct FadeOut {
     interval: u16,
     counter: u16,
-    volume: i32,
+    value: u16,
+    /// The schedule has run its course: an ordinary or temporary fade-out
+    /// took its terminal step, or a fade-in reached full volume
+    /// (`fadeOI = 0`, `m4a.c:748`, `:775`).
     pub(super) finished: bool,
+    ordinary_out: bool,
 }
 
 impl FadeOut {
+    /// `m4aMPlayFadeOut`'s schedule (`m4a.c:202`-`:205`, `:250`-`:259`).
+    /// A zero speed is treated as one.
     pub(super) fn new(speed: u16) -> Self {
+        Self::with_flags(speed, FADE_VOL_MAX << FADE_VOL_SHIFT)
+    }
+
+    /// `m4aMPlayFadeOutTemporarily`'s schedule (`m4a.c:207`-`:217`): the same
+    /// ramp as [`Self::new`], whose terminal step keeps the tracks.
+    pub(super) fn temporary(speed: u16) -> Self {
+        Self::with_flags(speed, (FADE_VOL_MAX << FADE_VOL_SHIFT) | TEMPORARY_FADE)
+    }
+
+    /// `m4aMPlayFadeIn`'s schedule (`m4a.c:219`-`:229`): a ramp up from zero.
+    pub(super) fn fade_in(speed: u16) -> Self {
+        Self::with_flags(speed, FADE_IN)
+    }
+
+    fn with_flags(speed: u16, value: u16) -> Self {
         let interval = speed.max(1);
         Self {
             interval,
             counter: interval,
-            volume: FADE_VOL_MAX << FADE_VOL_SHIFT,
+            value,
             finished: false,
+            ordinary_out: value == FADE_VOL_MAX << FADE_VOL_SHIFT,
         }
     }
 
-    /// Advances the schedule one step and returns the current `volX` input
-    /// to `TrkVolPitSet` (`m4a.c:756`, `:772`), in `0..=64`.
-    pub(super) fn step(&mut self) -> u8 {
-        if !self.finished {
-            self.counter -= 1;
-            if self.counter == 0 {
-                self.counter = self.interval;
-                self.volume -= FADE_VOL_STEP;
-                if self.volume <= 0 {
-                    self.volume = 0;
-                    self.finished = true;
-                }
+    /// Whether this is an ordinary fade-out, running or finished: the title's
+    /// idempotent request keeps it rather than restarting it.
+    pub(super) fn is_ordinary_out(self) -> bool {
+        self.ordinary_out
+    }
+
+    /// Advances the schedule one frame (`FadeOutBody`, `m4a.c:692`-`:776`).
+    ///
+    /// A frame whose counter has not run down, and every frame after the
+    /// schedule ended, is [`FadeStep::Idle`]: upstream writes `volX` only on
+    /// a step.
+    pub(super) fn step(&mut self) -> FadeStep {
+        if self.finished {
+            return FadeStep::Idle;
+        }
+        self.counter -= 1;
+        if self.counter != 0 {
+            return FadeStep::Idle;
+        }
+        self.counter = self.interval;
+        if self.value & FADE_IN != 0 {
+            self.value = self.value.wrapping_add(FADE_VOL_STEP);
+            if self.value >= FADE_VOL_MAX << FADE_VOL_SHIFT {
+                self.value = FADE_VOL_MAX << FADE_VOL_SHIFT;
+                self.finished = true;
+            }
+        } else {
+            self.value = self.value.wrapping_sub(FADE_VOL_STEP);
+            // `(s16)fadeOV <= 0` (`m4a.c:727`).
+            if !i16::try_from(self.value).is_ok_and(|value| value > 0) {
+                self.finished = true;
+                return if self.value & TEMPORARY_FADE != 0 {
+                    FadeStep::Suspend
+                } else {
+                    FadeStep::Finish
+                };
             }
         }
-        u8::try_from(self.volume >> FADE_VOL_SHIFT).unwrap_or(0)
+        FadeStep::Volume(self.vol_x())
+    }
+
+    /// The `volX` a step writes to each track (`fadeOV >> FADE_VOL_SHIFT`,
+    /// `m4a.c:769`).
+    fn vol_x(self) -> u8 {
+        u8::try_from(self.value >> FADE_VOL_SHIFT).unwrap_or(u8::MAX)
+    }
+
+    /// The single-player fade's `volX` input for this frame: the current
+    /// volume while stepping, zero from the terminal step on.
+    pub(super) fn step_vol_x(&mut self) -> u8 {
+        let _ = self.step();
+        if self.finished {
+            0
+        } else {
+            self.vol_x()
+        }
     }
 }
 
@@ -188,7 +264,7 @@ impl MusicPlayer {
             );
         }
         // MPlayMain advances FadeOutBody before this frame's tick.
-        let fade_vol_x = self.fade.as_mut().map(FadeOut::step);
+        let fade_vol_x = self.fade.as_mut().map(FadeOut::step_vol_x);
         let mut buffer = [0.0_f32; Sequencer::FRAME_SAMPLES];
         self.sequencer
             .render_frame_with_fade(&mut buffer, fade_vol_x);

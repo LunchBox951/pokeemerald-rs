@@ -16,9 +16,14 @@
 //! [`MusicSession::drained`], asked only once nothing is [`busy`](
 //! MusicSession::is_busy).
 //!
-//! Fade is the title's single step schedule on the background player
-//! ([`MusicSession::fade_out_bgm`]); general fade, pan, fanfare and cry
-//! controls belong to their own seams.
+//! The background player carries one fade schedule (`fadeOC`, `fadeOI` and
+//! `fadeOV`, `m4a.c:692`-`:776`): an ordinary fade-out
+//! ([`MusicSession::fade_out_bgm`]), a temporary fade-out that keeps the song
+//! for a later continue ([`MusicSession::fade_out_bgm_temporarily`]) and a
+//! fade-in ([`MusicSession::fade_in_bgm`], [`MusicSession::fade_in_new_bgm`]).
+//! The effect players take a per-player pan ([`EffectPlayers`],
+//! [`MusicSession::pan_effects`]) that the background player never sees.
+//! Fanfare and cry controls belong to their own seams.
 
 use assets::AssetPack;
 use audio::{MultiSequencer, PlayerStatus, DEFAULT_MASTER_VOLUME, DEFAULT_MAX_VOICES};
@@ -53,6 +58,29 @@ pub enum SlotActivity {
     Stopped,
 }
 
+/// The effect players a pan addresses (`sound.c:577`-`:604`). Pan never
+/// reaches the background player or the special effect player.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EffectPlayers {
+    /// `gMPlayInfo_SE1` alone (`PlaySE1WithPanning`).
+    Se1,
+    /// `gMPlayInfo_SE2` alone (`PlaySE2WithPanning`).
+    Se2,
+    /// Both ordinary effect players (`PlaySE12WithPanning`,
+    /// `SE12PanpotControl`).
+    Se1AndSe2,
+}
+
+impl EffectPlayers {
+    fn slots(self) -> &'static [SessionSlot] {
+        match self {
+            Self::Se1 => &[SessionSlot::Se1],
+            Self::Se2 => &[SessionSlot::Se2],
+            Self::Se1AndSe2 => &[SessionSlot::Se1, SessionSlot::Se2],
+        }
+    }
+}
+
 /// A packed sound effect a screen asks the session to play, by its song
 /// table name (`include/constants/songs.h`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,7 +110,7 @@ impl SoundEffectCue {
 pub struct MusicSession {
     mixer: MultiSequencer,
     pump: OutputPump,
-    /// The title's fade on the background player.
+    /// The fade schedule of the background player.
     bgm_fade: Option<FadeOut>,
 }
 
@@ -215,10 +243,14 @@ impl MusicSession {
     /// song the title fade's terminal step paused stays stopped, and the
     /// shared mixer keeps rendering its reverb tail.
     pub fn advance_frame(&mut self) {
-        // MPlayMain advances FadeOutBody before this frame's tick.
+        // MPlayMain advances FadeOutBody before this frame's tick, but only
+        // for a player that is not paused (`m4a_1.s:1154`-`:1167`), and a
+        // finished fade is disabled (`m4a.c:698`-`:701`, `:742`).
+        let bgm_paused = self.status(SessionSlot::Bgm).is_some_and(|s| s.paused);
         let fade = self
             .bgm_fade
             .as_mut()
+            .filter(|fade| !bgm_paused && !fade.finished)
             .map(|fade| (SessionSlot::Bgm.owner(), fade.step()));
         let mut buffer = [0.0_f32; MultiSequencer::FRAME_SAMPLES];
         self.mixer.render_frame_with_fade(&mut buffer, fade);
@@ -229,9 +261,136 @@ impl MusicSession {
     /// with `speed` frames per step (`m4a.c:692`-`:756`). A zero speed is
     /// treated as one; calling this during a fade does not restart it.
     pub fn fade_out_bgm(&mut self, speed: u16) {
-        if self.bgm_fade.is_none() {
+        if !self.bgm_fade.is_some_and(FadeOut::is_ordinary_out) {
             self.bgm_fade = Some(FadeOut::new(speed));
         }
+    }
+
+    /// `FadeOutBGMTemporarily` (`sound.c:271`-`:274`, `m4aMPlayFadeOutTemporarily`
+    /// `m4a.c:207`-`:217`): the same ramp as [`Self::fade_out_bgm`], but its
+    /// terminal step only stops the tracks and sets the pause bit, so the
+    /// song keeps its position and [`Self::fade_in_bgm`] carries on from it.
+    /// It takes one more step than an ordinary fade: `fadeOV` keeps a
+    /// kind bit, so the sixteenth step leaves `volX` at zero and the
+    /// seventeenth is the terminal one.
+    ///
+    /// Replaces any fade the background player is running, as upstream
+    /// overwrites `fadeOC`, `fadeOI` and `fadeOV`. A zero speed is treated as
+    /// one; no upstream caller passes zero.
+    pub fn fade_out_bgm_temporarily(&mut self, speed: u16) {
+        self.bgm_fade = Some(FadeOut::temporary(speed));
+    }
+
+    /// `FadeInBGM` (`sound.c:285`-`:288`, `m4aMPlayFadeIn` `m4a.c:219`-`:229`):
+    /// clears the background player's pause bit at once and ramps `volX` up
+    /// from zero to full in sixteen steps of `speed` frames. A song stopped by
+    /// a temporary fade carries on from where it stopped; a song an ordinary
+    /// fade ended has no track left to carry on. Until the first step the
+    /// tracks keep the `volX` they had.
+    ///
+    /// Replaces any fade the background player is running. A zero speed is
+    /// treated as one.
+    pub fn fade_in_bgm(&mut self, speed: u16) {
+        let _ = self.mixer.begin_fade_in(SessionSlot::Bgm.owner());
+        self.bgm_fade = Some(FadeOut::fade_in(speed));
+    }
+
+    /// `FadeInNewBGM` (`sound.c:258`-`:269`): starts `cue` through the same
+    /// routing and admission as every cue, initialises its tracks ahead of
+    /// their first tick, silences the background player's `volX`, stops the
+    /// song it just started and fades the background player in. The song
+    /// therefore begins at its first command, silent, and rises to full
+    /// volume over sixteen steps of `speed` frames.
+    ///
+    /// Renders nothing and opens no output. A zero speed is treated as one.
+    pub fn fade_in_new_bgm(
+        &mut self,
+        context: &mut MusicContext,
+        cue: ResolvedCue,
+        speed: u16,
+    ) -> StartOutcome {
+        let slot = cue.slot();
+        let outcome = self.start_cue(context, cue);
+        let bgm = SessionSlot::Bgm.owner();
+        self.mixer.init_immediately(bgm);
+        self.mixer.volume_control(bgm, 0);
+        if outcome == StartOutcome::Started {
+            // `m4aSongNumStop` stops a player only while it still holds
+            // that song.
+            let _ = self.mixer.stop(slot.owner());
+        }
+        self.fade_in_bgm(speed);
+        outcome
+    }
+
+    /// `IsBGMPausedOrStopped` (`sound.c:276`-`:283`): the background player's
+    /// pause bit is set, or it has no track status. What the `fadeoutbgm`
+    /// script command waits on after a temporary fade-out.
+    #[must_use]
+    pub fn is_bgm_paused_or_stopped(&self) -> bool {
+        self.pause_bit(SessionSlot::Bgm)
+            || !self
+                .status(SessionSlot::Bgm)
+                .is_some_and(PlayerStatus::reads_track_bit)
+    }
+
+    /// `SE12PanpotControl` and its single-player forms
+    /// (`m4aMPlayPanpotControl`, `m4a.c:1314`-`:1343`; `sound.c:600`-`:604`):
+    /// every live track of the addressed effect players takes `pan` as its
+    /// `panX`, added to the track's own pan before the left/right split
+    /// (`m4a.c:775`), and the sounding voices follow on the next
+    /// [`Self::advance_frame`]. The background player and the effect players
+    /// not addressed are untouched. The pan lasts as long as the addressed
+    /// song: the next song a player starts begins centred.
+    ///
+    /// A song that has not yet had its first tick is initialised by that
+    /// tick, which discards the pan; use [`Self::start_cue_with_pan`] for a
+    /// song started this frame.
+    pub fn pan_effects(&mut self, players: EffectPlayers, pan: i8) {
+        for slot in players.slots() {
+            self.mixer.pan_control(slot.owner(), pan);
+        }
+    }
+
+    /// `PlaySE12WithPanning`, `PlaySE1WithPanning` and `PlaySE2WithPanning`
+    /// (`sound.c:577`-`:598`) for an already resolved cue: starts it as
+    /// [`Self::start_cue`] does, then initialises and pans the addressed
+    /// effect players. Those players are the caller's choice and not the
+    /// cue's routing, and a refused start still pans whatever they hold, as
+    /// upstream does.
+    pub fn start_cue_with_pan(
+        &mut self,
+        context: &mut MusicContext,
+        cue: ResolvedCue,
+        players: EffectPlayers,
+        pan: i8,
+    ) -> StartOutcome {
+        let outcome = self.start_cue(context, cue);
+        for slot in players.slots() {
+            self.mixer.init_immediately(slot.owner());
+            self.mixer.pan_control(slot.owner(), pan);
+        }
+        outcome
+    }
+
+    /// [`Self::start_cue_with_pan`] for a packed sound effect, as
+    /// [`Self::play_sound_effect`] is for [`Self::start_cue`].
+    ///
+    /// # Errors
+    ///
+    /// [`MusicError::MissingCue`] when the pack has no such effect, and the
+    /// other [`MusicError`]s of [`load_cue_from_pack`]. The session is
+    /// unchanged on error.
+    pub fn play_sound_effect_with_pan(
+        &mut self,
+        context: &mut MusicContext,
+        pack: &AssetPack,
+        effect: SoundEffectCue,
+        players: EffectPlayers,
+        pan: i8,
+    ) -> Result<StartOutcome, MusicError> {
+        let cue = load_cue_from_pack(pack, effect.name())?;
+        Ok(self.start_cue_with_pan(context, cue, players, pan))
     }
 
     /// Cancels an in-progress background fade, so the next
@@ -243,7 +402,9 @@ impl MusicSession {
         }
     }
 
-    /// Whether the background fade has reached silence.
+    /// Whether the background fade has run its course: a fade-out took its
+    /// terminal step, which leaves the player paused and silent, or a fade-in
+    /// reached full volume. No fade, or a fade still stepping, is `false`.
     #[must_use]
     pub fn bgm_fade_finished(&self) -> bool {
         self.bgm_fade.is_some_and(|fade| fade.finished)
