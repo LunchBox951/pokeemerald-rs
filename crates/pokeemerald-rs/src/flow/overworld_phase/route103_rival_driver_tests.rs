@@ -15,6 +15,10 @@ use super::route103_rival_test_support::{
     route_103_phase_facing_the_rival, route_103_phase_facing_the_rival_repo,
     FLAG_HIDE_ROUTE_103_RIVAL, TRAINER_FLAGS_START, VAR_STARTER_MON,
 };
+use super::test_support::{
+    arm_the_walking_streak_and_forced_movement, assert_the_avatar_is_reset,
+    assert_the_npc_redraws_its_delay, object_event_stream_state, park_an_npc_mid_delay,
+};
 use super::OverworldPhase;
 
 // -- The headless driver and the win/loss decision (module docs) -----------
@@ -43,6 +47,43 @@ fn winning_the_rival_battle_reinitialises_the_tileset_animation_tick() {
         phase.tick, 0,
         "first composed field frame sees the initial tick"
     );
+}
+
+/// `CB2_EndTrainerBattle` returns through `CB2_ReturnToField` (`src/battle_setup.c:1320-1366`),
+/// whose `ReturnToFieldLocal` zeroes the player avatar (`src/event_object_movement.c:1719`).
+#[test]
+fn winning_the_rival_battle_resets_the_player_avatar() {
+    let mut phase = route_103_phase_facing_the_rival();
+    phase.set_fresh_lead_for_test(overwhelming_treecko_lead());
+    phase.step(pressed(Buttons::A));
+    assert!(phase.is_rival_battle_active(), "setup: the battle started");
+    arm_the_walking_streak_and_forced_movement(&mut phase);
+
+    let outcome = play_out_rival_battle(&mut phase, 32);
+    assert_eq!(outcome, Some(BattleOutcome::PlayerWon));
+    assert_the_avatar_is_reset(&mut phase);
+}
+
+/// `CB2_EndTrainerBattle` returns through `CB2_ReturnToField` (`src/battle_setup.c:1320-1366`),
+/// whose `ReturnToFieldLocal` gives every object event a new sprite (`src/overworld.c:1961-1971`).
+#[test]
+fn winning_the_rival_battle_redraws_a_pending_npc_delay() {
+    let mut phase = route_103_phase_facing_the_rival();
+    park_an_npc_mid_delay(&mut phase, &[2]);
+    phase.set_fresh_lead_for_test(overwhelming_treecko_lead());
+    phase.step(pressed(Buttons::A));
+    assert!(phase.is_rival_battle_active(), "setup: the battle started");
+    let stream_before = object_event_stream_state(&phase);
+
+    let outcome = play_out_rival_battle(&mut phase, 32);
+    assert_eq!(outcome, Some(BattleOutcome::PlayerWon));
+    assert!(!phase.is_rival_battle_active());
+    assert_eq!(
+        object_event_stream_state(&phase),
+        stream_before,
+        "setup: the NPC is frozen while the battle owns the frame"
+    );
+    assert_the_npc_redraws_its_delay(&mut phase);
 }
 
 /// Item (e) of the issue's own test list: a concluded [`BattleOutcome::PlayerWon`]
