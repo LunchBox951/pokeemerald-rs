@@ -47,6 +47,8 @@ impl ObjectEventCollection {
                 let Lifecycle::Active {
                     initial,
                     sequence_index,
+                    range_x,
+                    range_y,
                     ..
                 } = entry.lifecycle
                 else {
@@ -66,6 +68,7 @@ impl ObjectEventCollection {
                         movement_type: state.movement_type(),
                         initial,
                         direction_sequence_index: sequence_index,
+                        range: Some((range_x, range_y)),
                     },
                 })
             })
@@ -87,7 +90,9 @@ impl ObjectEventCollection {
     /// them in `gObjectEvents` order (`SpawnObjectEventsOnReturnToField`,
     /// `event_object_movement.c:1715-1726`). Its callback restarts at step 0 with no
     /// delay, as a recreated sprite's data is cleared (`event_object_movement.c:4895-4901`).
-    /// Its range is its template's, as admission leaves it. The player
+    /// Its range is the one it was saved with (`range.rangeX`/`rangeY` are part of the
+    /// `ObjectEvent` upstream copies whole), whatever its template now says; a save that did not
+    /// record one gets its template's, as admission leaves it. The player
     /// tile is taken as the one the spawn window was last reconciled at, so no map-load
     /// admission follows: an entry not restored stays unadmitted until the player moves.
     pub fn restore_saved(
@@ -103,16 +108,19 @@ impl ObjectEventCollection {
                 continue;
             }
             let sprite_slot = self.lowest_free_sprite_slot();
-            let lifecycle = |(range_x, range_y): (u8, u8)| Lifecycle::Active {
-                object_slot,
-                sprite_slot,
-                initial: object.state.initial,
-                type_func_id: 0,
-                delay: 0,
-                scheduled: object.state.movement_type,
-                sequence_index: object.state.direction_sequence_index,
-                range_x,
-                range_y,
+            let lifecycle = |admission_range: (u8, u8)| {
+                let (range_x, range_y) = object.state.range.unwrap_or(admission_range);
+                Lifecycle::Active {
+                    object_slot,
+                    sprite_slot,
+                    initial: object.state.initial,
+                    type_func_id: 0,
+                    delay: 0,
+                    scheduled: object.state.movement_type,
+                    sequence_index: object.state.direction_sequence_index,
+                    range_x,
+                    range_y,
+                }
             };
             let Some(origin) = object.origin else {
                 let Some(index) = self.entries.iter().position(|entry| {

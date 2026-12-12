@@ -4,6 +4,7 @@ use crate::save::block::SaveBlock1;
 const ROUTE_101: (u8, u8) = (0, 16);
 const WEST: u8 = 3;
 const LOOK_AROUND: u8 = 1;
+const SAVE_COUNTER: u32 = 9;
 
 fn youngster() -> SavedNpcObject {
     let tile = Coords16 { x: 16, y: 8 };
@@ -20,6 +21,7 @@ fn youngster() -> SavedNpcObject {
         current: tile,
         previous: tile,
         direction_sequence_index: 0,
+        range: Some((2, 3)),
     }
 }
 
@@ -37,6 +39,7 @@ fn snapshot(objects: Vec<SavedNpcObject>) -> SavedNpcObjects {
 fn patched(snapshot: &SavedNpcObjects) -> Vec<u8> {
     let mut bytes = vec![0u8; SaveBlock1::PAYLOAD_LEN];
     SavedNpcObjects::patch(Some(snapshot), &mut bytes);
+    SavedNpcObjects::stamp(Some(snapshot), &mut bytes, SAVE_COUNTER);
     bytes
 }
 
@@ -81,6 +84,120 @@ fn a_snapshot_round_trips_through_the_bytes() {
     let saved = snapshot(vec![youngster(), walked]);
     let bytes = patched(&saved);
     assert_eq!(SavedNpcObjects::from_bytes(&bytes), Some(saved));
+}
+
+#[test]
+fn a_records_range_sits_in_its_nibbles_and_is_flagged_and_sealed() {
+    // `rangeX:4` is the low nibble and `rangeY:4` the high one of the byte at 0x19
+    // (`include/global.fieldmap.h:239-243`); the record says it carries one in its padding, and
+    // the stamp seals the records with a digest in the `padding2` of slots 7 to 14.
+    let bytes = patched(&snapshot(vec![youngster()]));
+    let at = record(0);
+    assert_eq!(bytes[at + 0x19], 0x32);
+    assert_eq!(bytes[at + 0x03] & 0x40, 0x40);
+    assert_ne!(read_digest(&bytes), 0);
+    assert_eq!(
+        SavedNpcObjects::from_bytes(&bytes).unwrap().objects()[0].range,
+        Some((2, 3))
+    );
+}
+
+#[test]
+fn a_zero_range_is_a_recorded_range_only_when_the_record_says_so() {
+    // A save from before the range was recorded left byte 0x19 as the base held it -- zero
+    // here -- and no flag: it decodes with no range, not with a recorded (0, 0).
+    let legacy = SavedNpcObject {
+        range: None,
+        ..youngster()
+    };
+    let legacy_bytes = patched(&snapshot(vec![legacy]));
+    assert_eq!(legacy_bytes[record(0) + 0x03] & 0x40, 0);
+    let decoded = SavedNpcObjects::from_bytes(&legacy_bytes).unwrap();
+    assert_eq!(decoded.objects()[0].range, None);
+
+    let zero = SavedNpcObject {
+        range: Some((0, 0)),
+        ..youngster()
+    };
+    let zero_bytes = patched(&snapshot(vec![zero]));
+    let decoded = SavedNpcObjects::from_bytes(&zero_bytes).unwrap();
+    assert_eq!(decoded.objects()[0].range, Some((0, 0)));
+}
+
+#[test]
+fn an_unrecorded_range_leaves_the_base_bytes_and_clears_a_stale_flag() {
+    let mut bytes = vec![0xFFu8; SaveBlock1::PAYLOAD_LEN];
+    let legacy = SavedNpcObject {
+        range: None,
+        ..youngster()
+    };
+    let saved = snapshot(vec![legacy]);
+    SavedNpcObjects::patch(Some(&saved), &mut bytes);
+    SavedNpcObjects::stamp(Some(&saved), &mut bytes, SAVE_COUNTER);
+    assert_eq!(bytes[record(0) + 0x19], 0xFF, "range byte untouched");
+    assert_eq!(bytes[record(0) + 0x03], 0xBF, "range flag cleared");
+    assert_eq!(
+        SavedNpcObjects::from_bytes(&bytes).unwrap().objects()[0].range,
+        None
+    );
+}
+
+#[test]
+fn a_save_from_before_ranges_were_recorded_decodes_without_one() {
+    // An earlier writer left the records without a digest; whatever its base held in the range
+    // flag and byte, no range is trusted.
+    let mut bytes = patched(&snapshot(vec![youngster()]));
+    for index in 0..DIGEST_LEN {
+        bytes[record(DIGEST_RECORD + index) + PADDING2_OFFSET] = 0;
+    }
+    let decoded = SavedNpcObjects::from_bytes(&bytes).unwrap();
+    assert_eq!(decoded.objects().len(), 1);
+    assert_eq!(decoded.objects()[0].range, None);
+}
+
+#[test]
+fn a_range_an_older_writer_left_behind_is_not_trusted_after_it_restamps() {
+    // A build that predates the range preserves its flag and byte while it rewrites the records
+    // -- possibly of another object in the slot -- and stamps its own, later counter.
+    let mut bytes = patched(&snapshot(vec![youngster()]));
+    // Its `patch` rewrites the identity; its stamp is the one the digest lacks.
+    let at = slot_record(1);
+    bytes[at + LOCAL_ID_OFFSET] = 7;
+    for (index, byte) in (SAVE_COUNTER + 1).to_le_bytes().into_iter().enumerate() {
+        bytes[record(index) + PADDING2_OFFSET] = byte;
+    }
+    let decoded = SavedNpcObjects::from_bytes(&bytes).unwrap();
+    assert_eq!(decoded.objects()[0].local_id, 7);
+    assert_eq!(decoded.objects()[0].range, None);
+}
+
+#[test]
+fn a_range_left_behind_by_seven_prior_writer_saves_is_not_restored_for_another_npc() {
+    // The new writer saves NPC A (local id 1, range (2, 3)) in slot 1 at counter 9.
+    let mut bytes = patched(&snapshot(vec![youngster()]));
+    // The prior writer then reuses slot 1 for NPC B (local id 5) seven times, rewriting
+    // identity and the stamp but leaving the flag bit, the range byte and the digest.
+    let at = slot_record(1);
+    bytes[at + LOCAL_ID_OFFSET] = 5;
+    for (index, byte) in (SAVE_COUNTER + 7).to_le_bytes().into_iter().enumerate() {
+        bytes[record(index) + PADDING2_OFFSET] = byte;
+    }
+    let decoded = SavedNpcObjects::from_bytes(&bytes).unwrap();
+    let npc_b = decoded.objects()[0];
+    assert_eq!(npc_b.local_id, 5);
+    assert_eq!(npc_b.range, None, "NPC B must not inherit NPC A's range");
+}
+
+#[test]
+fn a_range_wider_than_its_nibble_refuses_the_snapshot() {
+    let wide = SavedNpcObject {
+        range: Some((16, 0)),
+        ..youngster()
+    };
+    assert_eq!(
+        SavedNpcObjects::new(ROUTE_101.0, ROUTE_101.1, vec![wide]),
+        None
+    );
 }
 
 #[test]
@@ -198,12 +315,19 @@ fn a_record_keeps_its_own_map_and_a_player_record_is_not_decoded() {
     bytes[record(1) + 0x09] = 7;
     bytes[record(2) + 0x02] |= OBJECT_EVENT_IS_PLAYER_BIT;
     let decoded = SavedNpcObjects::from_bytes(&bytes).unwrap();
+    // The edits above happen after the records were sealed, so the digest no longer matches and
+    // no range is trusted; every other field decodes as saved.
+    let unsealed = SavedNpcObject {
+        range: None,
+        ..youngster()
+    };
     let carried = SavedNpcObject {
         map_group: 3,
         map_num: 7,
+        range: None,
         ..in_slot(2)
     };
-    assert_eq!(decoded.objects(), [youngster(), carried]);
+    assert_eq!(decoded.objects(), [unsealed, carried]);
     assert_eq!(
         (decoded.map_group(), decoded.map_num()),
         ROUTE_101,
@@ -253,6 +377,22 @@ fn the_stamp_is_checked_against_the_slot_counter() {
 }
 
 #[test]
+fn the_block_round_trips_the_snapshot_through_its_public_serialization() {
+    assert_eq!(youngster().range, Some((2, 3)));
+    let block = SaveBlock1 {
+        npc_objects: Some(snapshot(vec![youngster()])),
+        ..SaveBlock1::default()
+    };
+    let decoded = SaveBlock1::from_bytes(&block.to_bytes(0), 0).unwrap();
+    assert_eq!(decoded.npc_objects, block.npc_objects);
+
+    let mut base = [0u8; SaveBlock1::PAYLOAD_LEN];
+    block.patch_bytes(&mut base, 0);
+    let patched = SaveBlock1::from_bytes(&base, 0).unwrap();
+    assert_eq!(patched.npc_objects, block.npc_objects);
+}
+
+#[test]
 fn the_block_round_trips_the_snapshot_and_a_legacy_block_has_none() {
     let mut block = SaveBlock1::default();
     assert!(SaveBlock1::from_bytes(&block.to_bytes(0), 0)
@@ -260,6 +400,8 @@ fn the_block_round_trips_the_snapshot_and_a_legacy_block_has_none() {
         .npc_objects
         .is_none());
     block.npc_objects = Some(snapshot(vec![youngster()]));
-    let decoded = SaveBlock1::from_bytes(&block.to_bytes(0), 0).unwrap();
+    let mut bytes = block.to_bytes(0);
+    block.stamp_generation(&mut bytes, 5);
+    let decoded = SaveBlock1::from_bytes(&bytes, 0).unwrap();
     assert_eq!(decoded.npc_objects, block.npc_objects);
 }

@@ -286,6 +286,11 @@ pub struct SavedLiveState {
     pub initial: TilePos,
     /// `directionSequenceIndex` (`include/global.fieldmap.h:251`).
     pub direction_sequence_index: u8,
+    /// `range.rangeX` and `range.rangeY` (`include/global.fieldmap.h:239-243`): the range the
+    /// object was admitted with, which a continue puts back unchanged. `None` for a save that
+    /// predates recording it; the restore then works the range out from the template it holds,
+    /// as admission does ([`LiveObjectEvent::admission_range`]).
+    pub range: Option<(u8, u8)>,
 }
 
 /// Mutable position, previous-position, elevation, facing, and movement state copied from an
