@@ -10,12 +10,15 @@ mod battle_effect;
 mod battle_interface;
 mod battle_message;
 mod battler;
+mod door_animation;
 mod error;
 mod event_scripts;
 mod evolution_scene;
 mod field_message;
 mod format;
 mod handles;
+mod intro_speech;
+mod mom_fresh_save_message;
 mod naming_screen;
 mod opening_scene;
 mod paletted_image;
@@ -24,6 +27,7 @@ mod pc_wallpaper;
 mod poke_ball;
 mod pokedex_graphics;
 mod sight_trainer_intro_speech;
+mod start_menu_message;
 mod starter_chooser;
 mod text_printer;
 mod text_tokens;
@@ -53,11 +57,21 @@ pub use battle_message::{
     TABLE_START as BATTLE_MESSAGE_TABLE_START,
 };
 pub use battler::{BattlerDirection, BattlerHandle, PaletteVariant};
+pub use door_animation::{
+    DoorAnimationHandle, DoorAnimationRecord, DoorAnimationTable, DoorSize, DoorSound,
+    DoorTableError, DOOR_PALETTE_SLOTS,
+};
 pub use error::PackError;
 pub use evolution_scene::EvolutionSceneHandle;
 pub use field_message::{FieldMessage, FieldMessageError, FieldMessageTable, FIELD_MESSAGE_COUNT};
 pub use format::{DirectoryEntry, EntryKind, FORMAT_VERSION, MAGIC};
 pub use handles::{ImageRef, PaletteRef, TilesetHandle, WindowFrameHandle};
+pub use intro_speech::{
+    IntroSpeechError, IntroSpeechTable, INTRO_SPEECH_COUNT, INTRO_SPEECH_LABELS,
+};
+pub use mom_fresh_save_message::{
+    MomFreshSaveMessage, MomFreshSaveMessageError, MOM_FRESH_SAVE_MESSAGE_LABEL,
+};
 pub use naming_screen::NamingScreenHandle;
 pub use opening_scene::{BirchSpeechHandle, WallClockHandle};
 pub use paletted_image::PalettedImage;
@@ -68,6 +82,9 @@ pub use pokedex_graphics::PokedexGraphicsHandle;
 pub use sight_trainer_intro_speech::{
     SightTrainerIntroSpeechError, SightTrainerIntroSpeechTable, SIGHT_TRAINER_INTRO_COUNT,
     SIGHT_TRAINER_INTRO_SCRIPTS,
+};
+pub use start_menu_message::{
+    StartMenuMessage, StartMenuMessageError, StartMenuMessageTable, START_MENU_MESSAGE_COUNT,
 };
 pub use starter_chooser::{StarterChooserHandle, StarterPreviewHandle, StarterSpecies};
 pub use text_printer::TextPrinterDownArrow;

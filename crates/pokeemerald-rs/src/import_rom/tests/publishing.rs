@@ -249,7 +249,7 @@ const NESTED_UMASK_CHILD: &str = "POKEEMERALD_IMPORT_NESTED_UMASK_CHILD";
 /// Set in that child, on Linux and Android, to import with the
 /// `/proc/self/fd` route unavailable.
 #[cfg(any(target_os = "linux", target_os = "android"))]
-const NESTED_NO_PROCFS_CHILD: &str = "POKEEMERALD_IMPORT_NESTED_NO_PROCFS_CHILD";
+use super::super::dest::PROCFS_WITHHELD_ENV as NESTED_NO_PROCFS_CHILD;
 
 /// Whether a level `mkdirat(0777)` leaves under `mask` is one no inode-bound
 /// route restores or pins on this target; the import then fails closed.
@@ -343,8 +343,6 @@ fn an_import_to_a_missing_nested_destination_keeps_owner_access_under_any_umask(
     // Only Linux and Android have a procfs route to withhold.
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
     let no_procfs = false;
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    let _no_procfs = no_procfs.then(super::super::dest::procfs_unavailable::make_unavailable);
     // Whether mode bits bind this process, asked of the outcome.
     let probe = dir.join("probe");
     fs::create_dir(&probe).unwrap();

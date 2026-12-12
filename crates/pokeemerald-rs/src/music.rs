@@ -20,13 +20,17 @@ use audio::{
     Adsr, CgbAdsr, Instrument, KeySplit, Rhythm, RhythmChild, ToneData, WaveData, KEY_SLOTS,
 };
 
+mod output;
 mod player;
+mod routing;
+mod session;
 #[cfg(test)]
 mod tests;
 
-pub use player::{
-    MusicContext, MusicPlayer, DEVICE_TAIL_FLOOR_FRAMES, RING_CAPACITY_FRAMES, TITLE_FADE_OUT_SPEED,
-};
+pub use output::{DEVICE_TAIL_FLOOR_FRAMES, RING_CAPACITY_FRAMES};
+pub use player::{MusicContext, MusicPlayer, TITLE_FADE_OUT_SPEED};
+pub use routing::{load_cue_from_pack, ResolvedCue, SessionSlot};
+pub use session::{MusicSession, SlotActivity, SoundEffectCue, StartOutcome};
 
 // `m4a_tables.c:252` and `:253` assign these XCMD subcommand IDs.
 const XCMD_PSEUDO_ECHO_VOLUME: u8 = 0x08;
@@ -58,6 +62,19 @@ pub enum MusicError {
     },
     /// The audio output could not be opened or prepared.
     Platform(platform::PlatformError),
+    /// The pack holds no song with this cue name.
+    MissingCue {
+        /// Requested cue name.
+        name: String,
+    },
+    /// A song's packed player assignment names no music player of the
+    /// session (`gMPlayTable` holds four, `m4a.c:107`-`:114`).
+    UnsupportedPlayer {
+        /// Requested cue name.
+        name: String,
+        /// The packed `gSongTable` player index.
+        player: u16,
+    },
 }
 
 impl std::fmt::Display for MusicError {
@@ -73,6 +90,12 @@ impl std::fmt::Display for MusicError {
                  engine does not yet support"
             ),
             Self::Platform(err) => write!(f, "music: {err}"),
+            Self::MissingCue { name } => write!(f, "music: no cue named `{name}` in the pack"),
+            Self::UnsupportedPlayer { name, player } => write!(
+                f,
+                "music: cue `{name}` is assigned to music player {player}, which the session \
+                 does not have"
+            ),
         }
     }
 }
@@ -98,11 +121,21 @@ impl From<platform::PlatformError> for MusicError {
 /// Returns [`MusicError`] when a required entry is missing, malformed, or
 /// unsupported by the runtime representation.
 pub fn load_song_from_pack(pack: &AssetPack, name: &str) -> Result<audio::Song, MusicError> {
-    let packed = pack.song(name)?;
+    convert_packed_song(pack, &pack.song(name)?, usize::MAX)
+}
+
+/// Resolves an already decoded song, keeping at most `track_capacity` tracks:
+/// `MPlayStart` initializes only as many as its player holds (`m4a.c:643`).
+fn convert_packed_song(
+    pack: &AssetPack,
+    packed: &assets::Song,
+    track_capacity: usize,
+) -> Result<audio::Song, MusicError> {
     let voices = convert_top_level_voicegroup(pack, packed.voicegroup())?;
     let tracks: Vec<Vec<Event>> = packed
         .tracks()
         .iter()
+        .take(track_capacity)
         .map(|track| track.iter().map(convert_event).collect())
         .collect();
     let song =
