@@ -627,6 +627,30 @@ fn psych_up_prints_one_copied_stat_changes_line_naming_user_then_target() {
     }
 }
 
+/// `BattleScript_EffectConversion` prints `STRINGID_PKMNCHANGEDTYPE` once
+/// (`data/battle_scripts_1.s:664`), naming the changed user as attacker and
+/// the new type through buffer one.
+#[test]
+fn conversion_prints_one_changed_type_line_naming_the_user_and_the_new_type() {
+    let changed = |by_player| BattleEvent::ConversionTypeChanged {
+        by_player,
+        move_id: MoveId::CONVERSION,
+        new_type: assets::Type::Water,
+    };
+
+    for (by_player, expected) in [
+        (true, "TORCHIC transformed\ninto the WATER type!"),
+        (false, "Wild RATTATA transformed\ninto the WATER type!"),
+    ] {
+        let mut narrator = narrator(BattleKind::Wild);
+        let requests = narrate(&mut narrator, &[changed(by_player)]);
+
+        assert_eq!(requests.len(), 1, "player={by_player}");
+        assert_eq!(requests[0].template, TemplateId::Table(73));
+        assert_eq!(lines(&requests), [expected], "player={by_player}");
+    }
+}
+
 /// `BattleScript_EffectSpite` prints `STRINGID_PKMNREDUCEDPP` once
 /// (`data/battle_scripts_1.s:1356`): the defender placeholder names the target
 /// that lost PP, buffer one holds the reduced move and buffer two the PP

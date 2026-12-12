@@ -87,6 +87,9 @@ pub(super) const PKMNCHARGINGPOWER: u16 = 165;
 /// `STRINGID_PKMNCOPIEDSTATCHANGES`: the user copied the target's stat
 /// changes (`include/constants/battle_string_ids.h:156`).
 pub(super) const PKMNCOPIEDSTATCHANGES: u16 = 156;
+/// `STRINGID_PKMNCHANGEDTYPE`: the user took a new type (Conversion), with no
+/// ability (`include/constants/battle_string_ids.h:73`).
+pub(super) const PKMNCHANGEDTYPE: u16 = 73;
 /// `STRINGID_PKMNREDUCEDPP`: the target's move lost PP
 /// (`include/constants/battle_string_ids.h:141`).
 pub(super) const PKMNREDUCEDPP: u16 = 141;

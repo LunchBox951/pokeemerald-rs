@@ -1240,3 +1240,76 @@ fn a_serene_grace_attacker_is_refused_for_a_flinch_move_only_where_it_could_land
         );
     }
 }
+
+/// A mon that knows Conversion and Tackle, so every type it could become is
+/// Normal.
+fn conversion_knower(dex: &Dex, species: u16) -> BattlePokemon {
+    BattlePokemon::new(
+        dex,
+        SpeciesId(species),
+        10,
+        MAX_IVS,
+        PRIMARY_ABILITY_PERSONALITY,
+        vec![MoveId::CONVERSION, TACKLE],
+    )
+    .unwrap()
+}
+
+/// A defender that knows Conversion can retype itself on its own earlier
+/// action, so a verdict resting on its current typing is refused too.
+#[test]
+fn a_poison_type_that_can_convert_no_longer_blocks_serene_grace_poison() {
+    let dex = Dex::new();
+    let attacker = mon(&dex, DUNSPARCE);
+    let defender = conversion_knower(&dex, EKANS);
+    assert_eq!(
+        ensure_admissible(&dex, POISON_STING, &attacker, &defender),
+        Err(BattleError::UnportedAbilityInteraction(
+            AbilityId::SERENE_GRACE
+        ))
+    );
+}
+
+#[test]
+fn a_fire_type_synchronize_holder_that_can_convert_is_refused_for_a_burn() {
+    let dex = Dex::new();
+    let attacker = mon(&dex, ZIGZAGOON);
+    let mut holder = conversion_knower(&dex, RALTS);
+    assert_eq!(holder.ability(), AbilityId::SYNCHRONIZE);
+    holder.set_temporary_type(assets::Type::Fire);
+    assert_eq!(
+        ensure_admissible(&dex, MoveId::FLAME_WHEEL, &attacker, &holder),
+        Err(BattleError::UnportedAbilityInteraction(
+            AbilityId::SYNCHRONIZE
+        ))
+    );
+
+    let mut without_conversion = mon(&dex, RALTS);
+    without_conversion.set_temporary_type(assets::Type::Fire);
+    assert_eq!(
+        ensure_admissible(&dex, MoveId::FLAME_WHEEL, &attacker, &without_conversion),
+        Ok(())
+    );
+}
+
+#[test]
+fn a_grass_type_liquid_ooze_holder_that_can_convert_is_refused_for_leech_seed() {
+    let dex = Dex::new();
+    let attacker = mon(&dex, ZIGZAGOON);
+    let mut holder = conversion_knower(&dex, SpeciesId::GULPIN.0);
+    assert_eq!(holder.ability(), AbilityId::LIQUID_OOZE);
+    holder.set_temporary_type(assets::Type::Grass);
+    assert_eq!(
+        ensure_admissible(&dex, MoveId::LEECH_SEED, &attacker, &holder),
+        Err(BattleError::UnportedAbilityInteraction(
+            AbilityId::LIQUID_OOZE
+        ))
+    );
+
+    let mut without_conversion = mon(&dex, SpeciesId::GULPIN.0);
+    without_conversion.set_temporary_type(assets::Type::Grass);
+    assert_eq!(
+        ensure_admissible(&dex, MoveId::LEECH_SEED, &attacker, &without_conversion),
+        Ok(())
+    );
+}

@@ -28,6 +28,8 @@ mod color_change;
 mod confusion;
 #[path = "turn_engine/confusion_explosion.rs"]
 mod confusion_explosion;
+#[path = "turn_engine/conversion.rs"]
+mod conversion;
 #[path = "turn_engine/cute_charm_contact/mod.rs"]
 mod cute_charm_contact;
 #[path = "turn_engine/defense_down_hit.rs"]

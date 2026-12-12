@@ -42,6 +42,7 @@ use super::{Battle, BattleEvent, BattlerSide, BattlerState, LastLandedMove};
 mod attract;
 mod burn;
 mod color_change;
+mod conversion;
 mod cute_charm;
 mod effect_spore;
 mod fake_out;
@@ -125,6 +126,7 @@ pub(super) enum MovePipeline {
     Smellingsalt,
     Snore,
     Spite,
+    Conversion,
     OrdinaryHit,
 }
 
@@ -203,6 +205,8 @@ impl MovePipeline {
             (Self::Snore, snore::ensure_resolvable)
         } else if spite::is_spite_effect(effect) {
             (Self::Spite, spite::ensure_resolvable)
+        } else if crate::conversion::is_conversion_effect(effect) {
+            (Self::Conversion, conversion::ensure_resolvable)
         } else {
             (Self::OrdinaryHit, crate::hit::ensure_resolvable)
         }
@@ -642,6 +646,9 @@ impl Battle {
             }
             MovePipeline::Spite => {
                 self.execute_spite_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::Conversion => {
+                self.execute_conversion_move(attacker_is_player, move_id, rng, events)
             }
             MovePipeline::OrdinaryHit => {
                 self.execute_hit_move(attacker_is_player, move_id, rng, events)
@@ -1661,6 +1668,7 @@ mod pipeline_agreement_tests {
         (&[171], MovePipeline::Smellingsalt),
         (&[92], MovePipeline::Snore),
         (&[100], MovePipeline::Spite),
+        (&[30], MovePipeline::Conversion),
         (
             &[
                 0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 69, 70, 71, 73,
@@ -1713,7 +1721,8 @@ mod pipeline_agreement_tests {
                     || move_id == MoveId::PAIN_SPLIT
                     || move_id == MoveId::SMELLING_SALT
                     || move_id == MoveId::SNORE
-                    || move_id == MoveId::SPITE;
+                    || move_id == MoveId::SPITE
+                    || move_id == MoveId::CONVERSION;
                 if accepted {
                     Ok(())
                 } else {

@@ -398,8 +398,10 @@ pub struct BattlePokemon {
     /// switch-in reload sees (`gBaseStats[species].type1`/`type2`).
     types: [Type; 2],
     /// A battle-only typing laid over [`Self::types`] while the mon is on the
-    /// field: Color Change's `SET_BATTLER_TYPE` writes `gBattleMons[].type1`
-    /// and `.type2`, never the party record (`src/battle_util.c:2749`-`:2766`).
+    /// field: Color Change's and Conversion's `SET_BATTLER_TYPE` write
+    /// `gBattleMons[].type1` and `.type2`, never the party record
+    /// (`src/battle_util.c:2749`-`:2766`, `src/battle_script_commands.c:7389`-
+    /// `:7448`).
     /// Cleared with the rest of the battle scratch.
     temporary_types: Option<[Type; 2]>,
     base_stats: BaseStats,
@@ -846,8 +848,8 @@ impl BattlePokemon {
         self.held_item = ItemId::NONE;
     }
 
-    /// The typing this Pokémon fights with: a battle-only change such as
-    /// Color Change's if it holds one, otherwise [`BattlePokemon::species_types`].
+    /// The typing this Pokémon fights with: a battle-only change from Color
+    /// Change or Conversion if it holds one, otherwise [`BattlePokemon::species_types`].
     /// Every damage, STAB and type-immunity read goes through here
     /// (`IS_BATTLER_OF_TYPE` reads `gBattleMons[].type1`/`.type2`).
     #[must_use]
@@ -866,7 +868,8 @@ impl BattlePokemon {
     }
 
     /// `SET_BATTLER_TYPE`: both of this battler's type slots become
-    /// `new_type` until it leaves the field (`src/battle_util.c:2757`).
+    /// `new_type` until it leaves the field (`src/battle_util.c:2757`), as
+    /// Color Change and Conversion write it.
     pub(crate) const fn set_temporary_type(&mut self, new_type: Type) {
         self.temporary_types = Some([new_type, new_type]);
     }
