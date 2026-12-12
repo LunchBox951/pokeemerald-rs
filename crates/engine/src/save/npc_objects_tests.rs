@@ -314,15 +314,20 @@ fn a_record_keeps_its_own_map_and_a_player_record_is_not_decoded() {
     bytes[record(1) + 0x0A] = 3;
     bytes[record(1) + 0x09] = 7;
     bytes[record(2) + 0x02] |= OBJECT_EVENT_IS_PLAYER_BIT;
-    // The hand edits are this writer's own: seal the records again as its stamp does.
-    SavedNpcObjects::stamp(Some(&snapshot(Vec::new())), &mut bytes, SAVE_COUNTER);
     let decoded = SavedNpcObjects::from_bytes(&bytes).unwrap();
+    // The edits above happen after the records were sealed, so the digest no longer matches and
+    // no range is trusted; every other field decodes as saved.
+    let unsealed = SavedNpcObject {
+        range: None,
+        ..youngster()
+    };
     let carried = SavedNpcObject {
         map_group: 3,
         map_num: 7,
+        range: None,
         ..in_slot(2)
     };
-    assert_eq!(decoded.objects(), [youngster(), carried]);
+    assert_eq!(decoded.objects(), [unsealed, carried]);
     assert_eq!(
         (decoded.map_group(), decoded.map_num()),
         ROUTE_101,
@@ -369,6 +374,22 @@ fn the_stamp_is_checked_against_the_slot_counter() {
     let mut stale = SaveBlock1::from_bytes(&bytes, 0).unwrap();
     stale.require_generation(&bytes, 0x0102_0305);
     assert_eq!(stale.npc_objects, None);
+}
+
+#[test]
+fn the_block_round_trips_the_snapshot_through_its_public_serialization() {
+    assert_eq!(youngster().range, Some((2, 3)));
+    let block = SaveBlock1 {
+        npc_objects: Some(snapshot(vec![youngster()])),
+        ..SaveBlock1::default()
+    };
+    let decoded = SaveBlock1::from_bytes(&block.to_bytes(0), 0).unwrap();
+    assert_eq!(decoded.npc_objects, block.npc_objects);
+
+    let mut base = [0u8; SaveBlock1::PAYLOAD_LEN];
+    block.patch_bytes(&mut base, 0);
+    let patched = SaveBlock1::from_bytes(&base, 0).unwrap();
+    assert_eq!(patched.npc_objects, block.npc_objects);
 }
 
 #[test]

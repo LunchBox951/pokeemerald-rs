@@ -183,7 +183,8 @@ impl SavedNpcObjects {
     }
 
     /// Writes `snapshot` over slots 1 to 15 of `base`, touching only the modeled bits and
-    /// bytes. `None` withdraws any snapshot `base` held by clearing its marker, leaving the
+    /// bytes, and seals the records with their digest so the public block serialization
+    /// round-trips a recorded range without the save store's stamp. `None` withdraws any snapshot `base` held by clearing its marker, leaving the
     /// stale records unrecognized rather than rewritten.
     pub(super) fn patch(snapshot: Option<&Self>, base: &mut [u8]) {
         base[record(0) + MARKER_OFFSET] &= !OBJECT_EVENT_MARKER_BIT;
@@ -226,19 +227,18 @@ impl SavedNpcObjects {
             *directions = (*directions & !DIRECTION_NIBBLE_MASK)
                 | (object.facing_direction & DIRECTION_NIBBLE_MASK);
         }
+        seal(base);
     }
 
     /// Stamps `counter` into `bytes` when `snapshot` is recorded there, then seals the records
-    /// with their digest, so a range is trusted on load only while nothing has rewritten them.
+    /// again, as the stamp is one of the bytes the digest covers, so a range is trusted on load
+    /// only while nothing has rewritten them.
     pub(super) fn stamp(snapshot: Option<&Self>, bytes: &mut [u8], counter: u32) {
         if snapshot.is_some() {
             for (index, byte) in counter.to_le_bytes().into_iter().enumerate() {
                 bytes[record(index) + PADDING2_OFFSET] = byte;
             }
-            let digest = records_digest(bytes).to_le_bytes();
-            for (index, byte) in digest.into_iter().enumerate() {
-                bytes[record(DIGEST_RECORD + index) + PADDING2_OFFSET] = byte;
-            }
+            seal(bytes);
         }
     }
 
@@ -298,6 +298,14 @@ impl SavedNpcObjects {
 
 fn is_marked(bytes: &[u8]) -> bool {
     bytes[record(0) + MARKER_OFFSET] & OBJECT_EVENT_MARKER_BIT != 0
+}
+
+/// Writes the digest of the 15 records into the `padding2` bytes that hold it.
+fn seal(bytes: &mut [u8]) {
+    let digest = records_digest(bytes).to_le_bytes();
+    for (index, byte) in digest.into_iter().enumerate() {
+        bytes[record(DIGEST_RECORD + index) + PADDING2_OFFSET] = byte;
+    }
 }
 
 fn read_digest(bytes: &[u8]) -> u64 {
