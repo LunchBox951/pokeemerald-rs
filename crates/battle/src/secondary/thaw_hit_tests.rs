@@ -154,6 +154,38 @@ fn a_burn_that_could_land_on_a_synchronize_holder_is_refused() {
 }
 
 #[test]
+fn a_permanent_status_blocks_the_burn_only_while_the_holder_cannot_refresh() {
+    let dex = Dex::new();
+    let attacker = mon(&dex, ZIGZAGOON);
+    let mut holder = BattlePokemon::new(
+        &dex,
+        SpeciesId(RALTS),
+        10,
+        Ivs {
+            hp: 31,
+            attack: 31,
+            defense: 31,
+            speed: 31,
+            sp_attack: 31,
+            sp_defense: 31,
+        },
+        0,
+        vec![MoveId::TACKLE, MoveId::REFRESH],
+    )
+    .unwrap();
+    for status in [Status1::Paralysed, Status1::Poisoned, Status1::Burned] {
+        holder.set_status1(status);
+        assert_eq!(
+            ensure_admissible(&dex, FLAME_WHEEL, &attacker, &holder),
+            Err(BattleError::UnportedAbilityInteraction(
+                AbilityId::SYNCHRONIZE
+            )),
+            "{status:?}"
+        );
+    }
+}
+
+#[test]
 fn serene_grace_is_refused_only_where_its_doubled_chance_is_observable() {
     let dex = Dex::new();
     let attacker = mon(&dex, DUNSPARCE);

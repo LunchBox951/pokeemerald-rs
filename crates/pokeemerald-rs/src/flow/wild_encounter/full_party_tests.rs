@@ -580,3 +580,187 @@ fn later_grass_steps_after_an_undecodable_reserve_loss_draw_nothing() {
         "the saved party keeps its bytes"
     );
 }
+
+/// Mirage Tower 1F's Trapinch (Arena Trap) holds a grounded runner without Run Away. The
+/// party's make-up does not decide whether the trap map rolls: the battle answers a refused
+/// Run itself ([`super::super::take_run_turn`]), including for a reserve sent out after a
+/// faint.
+mod trapped_party {
+    use super::*;
+    use crate::flow::wild_encounter::test_support::player_mon;
+    use engine::overworld::metatile_behavior::MB_TALL_GRASS;
+
+    /// `VAR_POISON_STEP_COUNTER` (`pokeemerald/include/constants/vars.h:61`).
+    const VAR_POISON_STEP_COUNTER: u16 = 0x402B;
+    const PIDGEY: u16 = 16;
+    const RATTATA: u16 = 19;
+    const ZIGZAGOON: u16 = assets::SpeciesId::ZIGZAGOON.0;
+    /// A seed whose fifth-step roll on Mirage Tower 1F is Trapinch.
+    const TRAPINCH_ROLL_SEED: u32 = 54;
+
+    fn party_of(lead: BattlePokemon, reserves: &[BattlePokemon]) -> OverworldPhase {
+        party_on("MAP_MIRAGE_TOWER_1F", lead, reserves)
+    }
+
+    fn party_on(
+        map: &'static str,
+        lead: BattlePokemon,
+        reserves: &[BattlePokemon],
+    ) -> OverworldPhase {
+        let mut phase = OverworldPhase::for_test(
+            crate::overworld::test_support::synthetic_scene_with_special_tiles(
+                10,
+                10,
+                &[((7, 5), MB_TALL_GRASS)],
+            ),
+            assets::MapId(map),
+            PlayerState::new((2, 5), 3, Direction::East),
+            None,
+        )
+        .with_private_object_event_rng();
+        phase.save1.player_party[0] = saved(&lead);
+        for (index, reserve) in reserves.iter().enumerate() {
+            phase.save1.player_party[index + 1] = saved(reserve);
+        }
+        phase.save1.player_party_count = u8::try_from(reserves.len()).unwrap() + 1;
+        phase.set_backed_lead_for_test(0, phase.save1.player_party[0], lead);
+        phase.rng = Rng::new(ENCOUNTER_SEED);
+        phase
+    }
+
+    fn mon(species: u16) -> BattlePokemon {
+        player_mon(species, 50, vec![MoveId::POUND])
+    }
+
+    fn rolls_an_encounter(mut phase: OverworldPhase) -> bool {
+        walk_east_and_land(&mut phase, 5);
+        assert_eq!(phase.player.position(), (7, 5));
+        phase.is_wild_battle_active()
+    }
+
+    /// The party shapes the old screen refused or approved on, every one of which now rolls:
+    /// a held lead, a held reserve behind a flying lead, a Run Away reserve with a held
+    /// member behind it or ahead of it, and status-doomed or berried Run Away reserves.
+    #[test]
+    fn a_trap_withholds_no_party_shape_from_its_maps_encounters() {
+        let mut berried = player_mon(RATTATA, 5, vec![MoveId::POUND])
+            .with_held_item(assets::items::ItemId::ORAN_BERRY);
+        berried.apply_damage(berried.stats().max_hp - 1);
+        berried.set_status1(battle::Status1::Burned);
+        let mut doomed = mon(RATTATA);
+        doomed.apply_damage(doomed.stats().max_hp - 1);
+        doomed.set_status1(battle::Status1::Burned);
+
+        let parties: [(&str, BattlePokemon, Vec<BattlePokemon>); 7] = [
+            ("held lead", mon(ZIGZAGOON), vec![]),
+            (
+                "held reserve behind a flyer",
+                mon(PIDGEY),
+                vec![mon(ZIGZAGOON)],
+            ),
+            (
+                "Run Away reserve",
+                mon(PIDGEY),
+                vec![mon(RATTATA), mon(ZIGZAGOON)],
+            ),
+            (
+                "held member ahead of Run Away",
+                mon(PIDGEY),
+                vec![mon(ZIGZAGOON), mon(RATTATA)],
+            ),
+            (
+                "doomed Run Away reserve",
+                mon(PIDGEY),
+                vec![doomed, mon(ZIGZAGOON)],
+            ),
+            (
+                "berried Run Away reserve",
+                mon(PIDGEY),
+                vec![berried, mon(ZIGZAGOON)],
+            ),
+            ("Run Away lead", mon(RATTATA), vec![mon(ZIGZAGOON)]),
+        ];
+        for (name, lead, reserves) in parties {
+            assert!(rolls_an_encounter(party_of(lead, &reserves)), "{name}");
+        }
+    }
+
+    /// A reserve whose only move with PP is one the engine cannot execute would have no
+    /// action when the trap refuses its Run, so it is left out of the roster like any member
+    /// the engine cannot play yet, and the rest of the party fights as before.
+    #[test]
+    fn a_reserve_without_a_fallback_action_is_left_out_of_the_roster() {
+        let unable = player_mon(ZIGZAGOON, 50, vec![MoveId::BIDE]);
+        let mut phase = party_of(mon(PIDGEY), &[unable, mon(ZIGZAGOON)]);
+        // A seed whose roll is one of the table's Trapinch (Arena Trap); the reserve is
+        // judged against the rolled opponent, so a Sandshrew roll would keep it.
+        phase.rng = Rng::new(TRAPINCH_ROLL_SEED);
+        walk_east_and_land(&mut phase, 5);
+
+        let Some(ActiveBattle::Wild(wild)) = phase.active_battle.as_ref() else {
+            panic!("the encounter starts");
+        };
+        assert_eq!(wild.battle.enemy().species(), assets::SpeciesId(332));
+        assert_eq!(
+            wild.battle.player_members().count(),
+            2,
+            "the lead and the reserve with a move, not the one without"
+        );
+    }
+
+    /// Where no trap can roll, a reserve needs no fallback move: Route 101's table has no
+    /// trapping opponent, so the reserve whose only move is one the engine cannot execute
+    /// stays in the roster.
+    #[test]
+    fn a_reserve_without_a_fallback_action_stays_where_no_trap_can_roll() {
+        let unable = player_mon(ZIGZAGOON, 50, vec![MoveId::BIDE]);
+        let mut phase = party_on("MAP_ROUTE101", mon(PIDGEY), &[unable, mon(ZIGZAGOON)]);
+        walk_east_and_land(&mut phase, 5);
+
+        let Some(ActiveBattle::Wild(wild)) = phase.active_battle.as_ref() else {
+            panic!("the encounter starts");
+        };
+        assert_eq!(
+            wild.battle.player_members().count(),
+            3,
+            "the Bide reserve is not left out"
+        );
+    }
+
+    /// The fifth step, the first the encounter immunity lets roll, is also a field poison
+    /// tick (`DoPoisonFieldEffect`, `pokeemerald/src/field_poison.c:120-154`), which a
+    /// faint-free tick leaves to the roll (`UpdatePoisonStepCounter`,
+    /// `pokeemerald/src/field_control_avatar.c:637-659`). The tick still drains the poisoned
+    /// reserve before the roll, and the roll no longer depends on what is left of it: a
+    /// reserve the poison leaves one hit point above or exactly at the damage of an end of
+    /// turn rolls alike.
+    #[test]
+    fn the_field_poison_tick_of_the_landing_still_precedes_a_roll_that_ignores_it() {
+        for hp_above_damage in [3, 2] {
+            let mut reserve = mon(RATTATA);
+            let max_hp = reserve.stats().max_hp;
+            let damage = battle::status1::poison_residual_damage(max_hp);
+            reserve.apply_damage(max_hp - (damage + hp_above_damage));
+            reserve.set_status1(battle::Status1::Poisoned);
+            let mut phase = party_of(mon(PIDGEY), &[reserve, mon(ZIGZAGOON)]);
+            phase
+                .save1
+                .event_data
+                .var_set(VAR_POISON_STEP_COUNTER, 3)
+                .unwrap();
+            let hp_before = phase.save1.player_party[1].hp;
+
+            assert!(rolls_an_encounter_from(&mut phase), "{hp_above_damage}");
+            assert!(
+                phase.save1.player_party[1].hp < hp_before,
+                "the tick drained the poisoned reserve"
+            );
+        }
+    }
+
+    fn rolls_an_encounter_from(phase: &mut OverworldPhase) -> bool {
+        walk_east_and_land(phase, 5);
+        assert_eq!(phase.player.position(), (7, 5));
+        phase.is_wild_battle_active()
+    }
+}

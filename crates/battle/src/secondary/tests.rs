@@ -1,9 +1,9 @@
 use super::{
-    ensure_admissible, is_confuse_hit_effect, is_flinch_hit_effect, is_poison_hit_effect,
-    is_secondary_effect, is_speed_down_hit_effect, resolve_synchronize_poison_reflection,
-    spend_effect_chance_draw, trampoline_for_effect, SecondaryApplication,
-    SynchronizePoisonReflectionOutcome, EFFECT_CONFUSE_HIT, EFFECT_POISON_HIT,
-    SECONDARY_TRAMPOLINES,
+    ensure_admissible, is_confuse_hit_effect, is_fake_out_effect, is_flinch_hit_effect,
+    is_poison_hit_effect, is_recoil_effect, is_secondary_effect, is_speed_down_hit_effect,
+    resolve_synchronize_poison_reflection, spend_effect_chance_draw, trampoline_for_effect,
+    SecondaryApplication, SynchronizePoisonReflectionOutcome, EFFECT_CONFUSE_HIT,
+    EFFECT_POISON_HIT, SECONDARY_TRAMPOLINES,
 };
 use crate::damage::STRUGGLE;
 use crate::dex::Dex;
@@ -33,6 +33,8 @@ const DYNAMIC_PUNCH: MoveId = MoveId::DYNAMIC_PUNCH;
 const DRAW_WRAPPING_BELOW_THUNDER_SHOCK_CHANCE: u16 = 109;
 const DRAW_WRAPPING_ONTO_THUNDER_SHOCK_CHANCE: u16 = 110;
 const FAKE_OUT: MoveId = MoveId::FAKE_OUT;
+const TAKE_DOWN: MoveId = MoveId::TAKE_DOWN;
+const SUBMISSION: MoveId = MoveId::SUBMISSION;
 const UNKNOWN_EFFECT: MoveEffect = MoveEffect(u8::MAX);
 
 /// `SPECIES_ZIGZAGOON`, Normal-type: eligible for poison, no interfering
@@ -87,7 +89,7 @@ fn trampoline_effects_are_sorted_and_free_of_duplicates() {
         ids, sorted,
         "SECONDARY_TRAMPOLINES must be sorted and unique"
     );
-    assert_eq!(SECONDARY_TRAMPOLINES.len(), 31);
+    assert_eq!(SECONDARY_TRAMPOLINES.len(), 33);
 }
 
 #[test]
@@ -106,6 +108,7 @@ fn certain_trampolines_have_the_expected_effects_and_target_sides() {
     assert_eq!(
         certain,
         [
+            (MoveEffect::RECOIL, "MOVE_EFFECT_RECOIL_25", true),
             (MoveEffect::RAPID_SPIN, "MOVE_EFFECT_RAPIDSPIN", true),
             (MoveEffect::FAKE_OUT, "MOVE_EFFECT_FLINCH", false),
             (MoveEffect::SUPERPOWER, "MOVE_EFFECT_ATK_DEF_DOWN", true),
@@ -189,6 +192,7 @@ fn every_trampoline_row_matches_its_upstream_script() {
             ExpectedRow::chance_on_target(36, "MOVE_EFFECT_TRI_ATTACK"), // battle_scripts_1.s:731-733
             // Whirlpool's setup falls into the unflagged Wrap handler.
             ExpectedRow::chance_on_target(42, "MOVE_EFFECT_WRAP"), // battle_scripts_1.s:830-837
+            ExpectedRow::certain_on_user(48, "MOVE_EFFECT_RECOIL_25"), // battle_scripts_1.s:897-899
             ExpectedRow::chance_on_target(68, "MOVE_EFFECT_ATK_MINUS_1"), // battle_scripts_1.s:1040-1042
             ExpectedRow::chance_on_target(69, "MOVE_EFFECT_DEF_MINUS_1"), // battle_scripts_1.s:1044-1046
             ExpectedRow::chance_on_target(70, "MOVE_EFFECT_SPD_MINUS_1"), // battle_scripts_1.s:1048-1050
@@ -196,6 +200,9 @@ fn every_trampoline_row_matches_its_upstream_script() {
             ExpectedRow::chance_on_target(72, "MOVE_EFFECT_SP_DEF_MINUS_1"), // battle_scripts_1.s:1056-1058
             ExpectedRow::chance_on_target(73, "MOVE_EFFECT_ACC_MINUS_1"), // battle_scripts_1.s:1060-1062
             ExpectedRow::chance_on_target(76, "MOVE_EFFECT_CONFUSION"), // battle_scripts_1.s:1071-1073
+            // Snore's asleep branch prepares the flinch before joining the
+            // shared hit tail (battle_scripts_1.s:1270-1272).
+            ExpectedRow::chance_on_target(92, "MOVE_EFFECT_FLINCH"),
             ExpectedRow::chance_on_target(105, "MOVE_EFFECT_STEAL_ITEM"), // battle_scripts_1.s:1440-1442
             // Thaw Hit prepares Burn, not a Thaw-named effect.
             ExpectedRow::chance_on_target(125, "MOVE_EFFECT_BURN"), // battle_scripts_1.s:1679-1681
@@ -243,7 +250,7 @@ fn lookup_returns_metadata_for_table_members() {
 }
 
 #[test]
-fn only_effect_poison_hit_is_the_modelled_poison_trampoline() {
+fn both_poison_wrappers_are_modelled_with_distinct_effect_identities() {
     let dex = Dex::new();
     assert!(is_poison_hit_effect(EFFECT_POISON_HIT));
     assert_eq!(
@@ -251,18 +258,20 @@ fn only_effect_poison_hit_is_the_modelled_poison_trampoline() {
         EFFECT_POISON_HIT
     );
 
-    assert!(!is_poison_hit_effect(MoveEffect::POISON_TAIL));
+    assert!(is_poison_hit_effect(MoveEffect::POISON_TAIL));
     assert_eq!(
         dex.move_data(POISON_TAIL).unwrap().effect,
         MoveEffect::POISON_TAIL
     );
-    assert_eq!(
-        trampoline_for_effect(MoveEffect::POISON_TAIL)
-            .unwrap()
-            .move_effect,
-        "MOVE_EFFECT_POISON",
-        "fixture sanity: Poison Tail really does share the symbolic effect name"
-    );
+    assert_ne!(EFFECT_POISON_HIT, MoveEffect::POISON_TAIL);
+    for effect in [EFFECT_POISON_HIT, MoveEffect::POISON_TAIL] {
+        let row = trampoline_for_effect(effect).unwrap();
+        assert_eq!(row.move_effect, "MOVE_EFFECT_POISON");
+        assert!(!row.certain && !row.affects_user);
+    }
+
+    assert!(!is_poison_hit_effect(MoveEffect::POISON_FANG));
+    assert!(!is_poison_hit_effect(dex.move_data(TACKLE).unwrap().effect));
 }
 
 #[test]
@@ -328,19 +337,62 @@ fn a_successful_unported_effect_chance_fails_closed_after_drawing() {
 }
 
 #[test]
-fn poison_tail_stays_unported_like_every_other_trampoline() {
+fn poison_tail_poisons_on_roll_nine_and_not_on_roll_ten() {
     let dex = Dex::new();
     let defender = mon(&dex, ZIGZAGOON);
+    let tail = dex.move_data(POISON_TAIL).unwrap();
+    assert_eq!(tail.secondary_effect_chance, 10);
+    assert_eq!(tail.power, 50);
+    assert_eq!(tail.accuracy, 100);
+    assert_eq!(tail.pp, 25);
+    assert!(tail.flags.makes_contact());
+
+    for (roll, expected) in [
+        (9, SecondaryApplication::Poison),
+        (10, SecondaryApplication::None),
+        (109, SecondaryApplication::Poison),
+        (110, SecondaryApplication::None),
+    ] {
+        let mut rng = SequenceRng::new([roll]);
+        assert_eq!(
+            spend_effect_chance_draw(&dex, POISON_TAIL, true, &defender, &mut rng),
+            Ok(expected),
+            "roll {roll}"
+        );
+        assert_eq!(rng.draws(), 1, "roll {roll}");
+    }
+
+    let mut ineffective_hit = SequenceRng::new([9]);
     assert_eq!(
-        dex.move_data(POISON_TAIL).unwrap().secondary_effect_chance,
-        10
+        spend_effect_chance_draw(&dex, POISON_TAIL, false, &defender, &mut ineffective_hit),
+        Ok(SecondaryApplication::None)
     );
+    assert_eq!(ineffective_hit.draws(), 1);
+}
+
+#[test]
+fn poison_tail_keeps_every_poison_guard_but_still_draws() {
+    let dex = Dex::new();
+    for species in [EKANS, MAGNEMITE, ZANGOOSE, WURMPLE] {
+        let defender = mon(&dex, species);
+        let mut rng = SequenceRng::new([9]);
+        assert_eq!(
+            spend_effect_chance_draw(&dex, POISON_TAIL, true, &defender, &mut rng),
+            Ok(SecondaryApplication::None),
+            "species {species}"
+        );
+        assert_eq!(rng.draws(), 1, "species {species}");
+    }
+
+    let mut statused = mon(&dex, ZIGZAGOON);
+    statused.set_status1(Status1::Paralysed);
     let mut rng = SequenceRng::new([9]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, POISON_TAIL, true, &defender, &mut rng),
-        Err(BattleError::UnportedSecondaryEffect(POISON_TAIL)),
-        "Poison Tail prepares MOVE_EFFECT_POISON too, but only EFFECT_POISON_HIT resolves"
+        spend_effect_chance_draw(&dex, POISON_TAIL, true, &statused, &mut rng),
+        Ok(SecondaryApplication::None)
     );
+    assert_eq!(rng.draws(), 1);
+    assert_eq!(statused.status1(), Status1::Paralysed);
 }
 
 #[test]
@@ -360,6 +412,67 @@ fn a_successful_struggle_fails_closed_without_drawing() {
         Ok(SecondaryApplication::None)
     );
     assert_eq!(ineffective_hit_rng.draws(), 1);
+}
+
+#[test]
+fn take_down_and_submission_are_the_certain_recoil_trampoline() {
+    let dex = Dex::new();
+    for move_id in [TAKE_DOWN, SUBMISSION] {
+        let data = dex.move_data(move_id).unwrap();
+        assert_eq!(data.secondary_effect_chance, 0, "{move_id:?}");
+        assert!(is_recoil_effect(data.effect), "{move_id:?}");
+        let row = trampoline_for_effect(data.effect).unwrap();
+        assert_eq!(row.move_effect, "MOVE_EFFECT_RECOIL_25");
+        assert!(row.certain && row.affects_user);
+    }
+    assert!(!is_recoil_effect(MoveEffect::DOUBLE_EDGE));
+    assert!(!is_recoil_effect(MoveEffect::RECOIL_IF_MISS));
+}
+
+#[test]
+fn an_effective_recoil_hit_signals_recoil_without_drawing() {
+    let dex = Dex::new();
+    let defender = mon(&dex, ZIGZAGOON);
+    for move_id in [TAKE_DOWN, SUBMISSION] {
+        let mut rng = SequenceRng::new([]);
+        assert_eq!(
+            spend_effect_chance_draw(&dex, move_id, true, &defender, &mut rng),
+            Ok(SecondaryApplication::Recoil),
+            "{move_id:?}"
+        );
+        assert_eq!(rng.draws(), 0, "{move_id:?}");
+    }
+}
+
+#[test]
+fn an_ineffective_recoil_hit_spends_one_discarded_draw_and_signals_nothing() {
+    let dex = Dex::new();
+    let defender = mon(&dex, ZIGZAGOON);
+    for move_id in [TAKE_DOWN, SUBMISSION] {
+        for roll in [0, 99, u16::MAX] {
+            let mut rng = SequenceRng::new([roll]);
+            assert_eq!(
+                spend_effect_chance_draw(&dex, move_id, false, &defender, &mut rng),
+                Ok(SecondaryApplication::None),
+                "{move_id:?} {roll}"
+            );
+            assert_eq!(rng.draws(), 1, "{move_id:?} {roll}");
+        }
+    }
+}
+
+#[test]
+fn serene_grace_does_not_refuse_a_certain_recoil_move() {
+    let dex = Dex::new();
+    let attacker = mon(&dex, DUNSPARCE);
+    assert_eq!(attacker.ability(), AbilityId::SERENE_GRACE);
+    let defender = mon(&dex, ZIGZAGOON);
+    for move_id in [TAKE_DOWN, SUBMISSION] {
+        assert_eq!(
+            ensure_admissible(&dex, move_id, &attacker, &defender),
+            Ok(())
+        );
+    }
 }
 
 #[test]
@@ -409,19 +522,70 @@ fn a_certain_effect_draws_only_when_the_hit_has_no_effect() {
     let dex = Dex::new();
     let defender = mon(&dex, ZIGZAGOON);
 
+    // A successful Fake Out hit applies its certain flinch without a draw.
     let mut rng = SequenceRng::new([]);
     assert_eq!(
         spend_effect_chance_draw(&dex, FAKE_OUT, true, &defender, &mut rng),
-        Err(BattleError::UnportedSecondaryEffect(FAKE_OUT))
+        Ok(SecondaryApplication::CertainFlinch)
     );
     assert_eq!(rng.draws(), 0);
 
+    // An ineffective hit falls through to the discarded chance draw.
     let mut rng = SequenceRng::new([9999]);
     assert_eq!(
         spend_effect_chance_draw(&dex, FAKE_OUT, false, &defender, &mut rng),
         Ok(SecondaryApplication::None)
     );
     assert_eq!(rng.draws(), 1);
+    rng.assert_exhausted();
+
+    // A certain effect this module has not ported still fails closed,
+    // before any draw.
+    let mut rng = SequenceRng::new([]);
+    assert_eq!(
+        spend_effect_chance_draw(&dex, MoveId::DOUBLE_EDGE, true, &defender, &mut rng),
+        Err(BattleError::UnportedSecondaryEffect(MoveId::DOUBLE_EDGE))
+    );
+    assert_eq!(rng.draws(), 0);
+}
+
+#[test]
+fn fake_out_flinches_through_every_defender_but_shield_dust_without_a_draw() {
+    let dex = Dex::new();
+    // Inner Focus is refused later, where the engine reports it.
+    for (species, expected) in [
+        (ZIGZAGOON, SecondaryApplication::CertainFlinch),
+        (ZUBAT, SecondaryApplication::CertainFlinch),
+        (WURMPLE, SecondaryApplication::None),
+    ] {
+        let defender = mon(&dex, species);
+        let mut rng = SequenceRng::new([]);
+        assert_eq!(
+            spend_effect_chance_draw(&dex, FAKE_OUT, true, &defender, &mut rng),
+            Ok(expected),
+            "species {species}"
+        );
+        assert_eq!(rng.draws(), 0, "species {species}");
+    }
+}
+
+#[test]
+fn fake_out_is_not_a_chance_flinch_wrapper_and_serene_grace_does_not_refuse_it() {
+    let dex = Dex::new();
+    assert!(is_fake_out_effect(dex.move_data(FAKE_OUT).unwrap().effect));
+    assert!(!is_flinch_hit_effect(
+        dex.move_data(FAKE_OUT).unwrap().effect
+    ));
+    let attacker = mon(&dex, DUNSPARCE);
+    assert_eq!(attacker.ability(), AbilityId::SERENE_GRACE);
+    for species in [ZIGZAGOON, ZUBAT, WURMPLE] {
+        let defender = mon(&dex, species);
+        assert_eq!(
+            ensure_admissible(&dex, FAKE_OUT, &attacker, &defender),
+            Ok(()),
+            "species {species}"
+        );
+    }
 }
 
 #[test]
@@ -682,7 +846,7 @@ fn a_marvel_scale_defender_is_admitted() {
 }
 
 #[test]
-fn ensure_admissible_is_a_no_op_for_every_non_poison_hit_move() {
+fn ensure_admissible_is_a_no_op_for_a_move_without_a_poison_secondary() {
     let dex = Dex::new();
     let attacker = mon(&dex, DUNSPARCE);
     let defender = mon(&dex, RALTS);
@@ -690,11 +854,37 @@ fn ensure_admissible_is_a_no_op_for_every_non_poison_hit_move() {
         ensure_admissible(&dex, TACKLE, &attacker, &defender),
         Ok(())
     );
-    assert_eq!(
-        ensure_admissible(&dex, POISON_TAIL, &attacker, &defender),
-        Ok(()),
-        "Poison Tail is not EFFECT_POISON_HIT, so it never reaches these guards"
-    );
+}
+
+#[test]
+fn poison_tail_admission_matches_poison_sting() {
+    let dex = Dex::new();
+    let serene_grace = mon(&dex, DUNSPARCE);
+    let healthy = mon(&dex, ZIGZAGOON);
+    let cases: [(&BattlePokemon, &BattlePokemon, Result<(), BattleError>); 6] = [
+        (
+            &serene_grace,
+            &healthy,
+            Err(BattleError::UnportedAbilityInteraction(
+                AbilityId::SERENE_GRACE,
+            )),
+        ),
+        (&serene_grace, &mon(&dex, EKANS), Ok(())),
+        (&healthy, &mon(&dex, RALTS), Ok(())),
+        (&healthy, &mon(&dex, DRATINI), Ok(())),
+        (&healthy, &mon(&dex, MACHOP), Ok(())),
+        (&healthy, &mon(&dex, MILOTIC), Ok(())),
+    ];
+    for (attacker, defender, expected) in cases {
+        for move_id in [POISON_STING, POISON_TAIL] {
+            assert_eq!(
+                ensure_admissible(&dex, move_id, attacker, defender),
+                expected,
+                "move {move_id:?}, defender {:?}",
+                defender.ability()
+            );
+        }
+    }
 }
 
 #[test]
@@ -961,6 +1151,7 @@ fn only_the_two_non_minimized_flinch_wrappers_are_the_modelled_flinch_trampoline
             "{move_id:?}"
         );
     }
+    // Fake Out's certain flinch has its own path ([`is_fake_out_effect`]).
     for move_id in [FAKE_OUT, MoveId::TWISTER, TACKLE] {
         assert!(
             !is_flinch_hit_effect(dex.move_data(move_id).unwrap().effect),
