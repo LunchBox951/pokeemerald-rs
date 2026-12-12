@@ -339,6 +339,37 @@ fn a_users_own_stat_fall_names_the_user_not_the_target() {
     );
 }
 
+/// SUPERPOWER drops Attack then Defense (`BattleScript_AtkDefDown`).
+#[test]
+fn two_consecutive_user_stat_falls_narrate_two_lines_naming_the_user() {
+    let fell = |by_player, stat| BattleEvent::UserStatFell {
+        by_player,
+        move_id: MoveId::SUPERPOWER,
+        stat,
+        new_stage: StatStage::new(-1).unwrap(),
+        magnitude: 1,
+    };
+
+    for (by_player, user) in [(true, "TORCHIC"), (false, "Wild RATTATA")] {
+        let mut narrator = narrator(BattleKind::Wild);
+
+        assert_eq!(
+            lines(&narrate(
+                &mut narrator,
+                &[
+                    fell(by_player, ChangedStat::Attack),
+                    fell(by_player, ChangedStat::Defense),
+                ]
+            )),
+            [
+                format!("{user}'s ATTACK\nfell!"),
+                format!("{user}'s DEFENSE\nfell!"),
+            ],
+            "player={by_player}"
+        );
+    }
+}
+
 #[test]
 fn tickles_failure_names_the_target_while_every_other_failure_stays_generic() {
     let failed = |by_player, move_id| BattleEvent::ButItFailed { by_player, move_id };
@@ -630,6 +661,40 @@ fn spite_names_the_target_the_reduced_move_and_the_pp_removed() {
             expected,
             "player={by_player}"
         );
+    }
+}
+
+/// `BattleScript_EffectPainSplit` prints `STRINGID_SHAREDPAIN` once, after the
+/// target's HP update (`data/battle_scripts_1.s:1252`-`:1253`): the user's
+/// record is silent, whichever side used the move, and a record that changed
+/// nothing prints the same line.
+#[test]
+fn pain_split_prints_one_shared_pain_line_after_the_target_record() {
+    let record =
+        |by_player, battler_is_player, hp_before, hp_after| BattleEvent::PainSplitHpChanged {
+            by_player,
+            move_id: MoveId::PAIN_SPLIT,
+            battler_is_player,
+            hp_before,
+            hp_after,
+        };
+
+    for by_player in [true, false] {
+        for (user_after, target_after) in [(50, 50), (20, 20)] {
+            let mut narrator = narrator(BattleKind::Wild);
+            let user = narrate(
+                &mut narrator,
+                &[record(by_player, by_player, 10, user_after)],
+            );
+            let target = narrate(
+                &mut narrator,
+                &[record(by_player, !by_player, 90, target_after)],
+            );
+
+            assert!(user.is_empty(), "player={by_player}");
+            assert_eq!(target.len(), 1, "player={by_player}");
+            assert_eq!(target[0].template, TemplateId::Table(252));
+        }
     }
 }
 

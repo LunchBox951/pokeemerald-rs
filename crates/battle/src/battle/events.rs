@@ -430,6 +430,24 @@ pub enum BattleEvent {
         /// The PP actually removed, after the cap by what the slot held.
         amount: u8,
     },
+    /// One battler's HP after Pain Split (`BattleScript_EffectPainSplit`,
+    /// `data/battle_scripts_1.s:1239`-`:1255`; `Cmd_painsplitdmgcalc`,
+    /// `src/battle_script_commands.c:8049`-`:8071`). The move reports two of
+    /// these in script order, the user's first, even when an HP is unchanged;
+    /// `STRINGID_SHAREDPAIN` follows the second. The change is not move
+    /// damage, so no hit, contact-ability or Color Change event accompanies it.
+    PainSplitHpChanged {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that split the HP.
+        move_id: MoveId,
+        /// Whether the player's battler is the one whose HP this reports.
+        battler_is_player: bool,
+        /// That battler's HP before the exchange.
+        hp_before: u32,
+        /// That battler's HP after its own maximum capped the shared value.
+        hp_after: u32,
+    },
     /// The target's Insomnia or Vital Spirit made Yawn ineffective
     /// (`STRINGID_PKMNSXMADEITINEFFECTIVE`,
     /// `BattleScript_PrintBankAbilityMadeIneffective`,

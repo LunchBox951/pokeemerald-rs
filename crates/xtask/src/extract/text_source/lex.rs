@@ -398,6 +398,19 @@ mod tests {
     use super::{tokenize, Tok};
 
     #[test]
+    fn an_initializer_with_tokens_after_its_call_is_refused() {
+        let tokens = tokenize("const u8 gText_A[] = _(\"fa\") + 1;\n").expect("tokenizes");
+        let fault = parse_definitions(&tokens).expect_err("the suffix is not dropped");
+        assert_eq!(fault.line, 1);
+        assert!(fault.detail.contains("gText_A"), "{}", fault.detail);
+        let tokens = tokenize("const u8 gText_A[] = _(\"f\" \"a\");\n").expect("tokenizes");
+        assert_eq!(
+            parse_definitions(&tokens).expect("parses")["gText_A"].0,
+            "fa"
+        );
+    }
+
+    #[test]
     fn a_spliced_line_comment_hides_the_next_definition() {
         let src = "// disabled \\\nconst u8 gText_PkmnFainted_FldPsn[] = _(\"a\");\nconst u8 gText_PkmnFainted_FldPsn[] = _(\"b\");\n";
         let tokens = tokenize(src).expect("tokenizes");

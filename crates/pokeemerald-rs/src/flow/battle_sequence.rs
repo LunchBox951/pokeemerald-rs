@@ -280,6 +280,14 @@ fn opponent_hp_change(event: &BattleEvent) -> i64 {
             healed,
             ..
         } => i64::from(healed),
+        // Both records name the battler whose HP they report; the user's own
+        // record can describe the opponent when the opponent used the move.
+        BattleEvent::PainSplitHpChanged {
+            battler_is_player: false,
+            hp_before,
+            hp_after,
+            ..
+        } => i64::from(hp_after) - i64::from(hp_before),
         _ => 0,
     }
 }

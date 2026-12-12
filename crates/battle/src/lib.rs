@@ -50,6 +50,7 @@
 //! | `battle::execute::restore_hp` | `BattleScript_EffectRestoreHp` |
 //! | `battle::execute::refresh` | `BattleScript_EffectRefresh` |
 //! | `battle::execute::psych_up` | `BattleScript_EffectPsychUp` |
+//! | `battle::execute::pain_split` | `BattleScript_EffectPainSplit` |
 //! | `battle::execute::smellingsalt` | `BattleScript_EffectSmellingsalt` |
 //! | `battle::execute::snore` | `BattleScript_EffectSnore` |
 //! | `battle::execute::spite` | `BattleScript_EffectSpite` |
