@@ -62,6 +62,7 @@ pub fn locate(
         .filter(|id| id != DUPLICATED_PALETTE)
         .collect();
     let mut palettes = locate_unique(ctx, &ids, &palette_symbol, report)?;
+    require_full_frame_palettes(ctx, &palettes)?;
 
     let message_box_gfx = images
         .iter()
@@ -154,6 +155,29 @@ fn require_full_bank(
              ({BANK_BYTES} bytes), found {color_count} colours ({payload_bytes} bytes)"
         ),
     })
+}
+
+/// Requires every numbered frame palette (`text-window/palette/1`..) to be one
+/// full 16-colour, 32-byte bank.
+///
+/// A shorter palette still matches the ROM by prefix and locates uniquely, but
+/// the run-time `text_window_palette` refuses anything but 16 colours.
+fn require_full_frame_palettes(
+    ctx: &Context<'_>,
+    palettes: &[PalettePlan],
+) -> Result<(), GenRomProfileError> {
+    for plan in palettes {
+        let numbered = plan
+            .id
+            .strip_prefix("text-window/palette/")
+            .is_some_and(|stem| !stem.is_empty() && stem.bytes().all(|b| b.is_ascii_digit()));
+        if !numbered {
+            continue;
+        }
+        let asset = ctx.pack.get(&plan.id)?;
+        require_full_bank(&plan.id, plan.color_count, len32(&asset.payload))?;
+    }
+    Ok(())
 }
 
 /// Derives `sTextWindowPalettes` from the bank before `text_pal1`, then
