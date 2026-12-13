@@ -24,13 +24,15 @@
 
 use std::fmt;
 
+use super::keyed_records::{
+    decode_records, encode_records, first_out_of_order, impl_from_codec_error,
+};
 use super::text_tokens::validate_string;
 use super::{AssetPack, PackError};
 
 const TABLE_PACK_ID: &str = "sight-trainer-intro-speech/table";
 const MAGIC: [u8; 4] = *b"STIS";
 const SCHEMA_VERSION: u16 = 1;
-const HEADER_BYTES: usize = 8;
 
 /// The number of sight-trainer intro speeches.
 pub const SIGHT_TRAINER_INTRO_COUNT: usize = SIGHT_TRAINER_INTRO_SCRIPTS.len();
@@ -134,6 +136,8 @@ impl fmt::Display for SightTrainerIntroSpeechError {
 
 impl std::error::Error for SightTrainerIntroSpeechError {}
 
+impl_from_codec_error!(SightTrainerIntroSpeechError);
+
 /// The intro speech of each sight-trainer script, as charmap token streams.
 ///
 /// Each stream ends in `EOS`; controls are tokens, not text.
@@ -198,34 +202,12 @@ impl<'a> SightTrainerIntroSpeechTable<'a> {
     /// Any [`SightTrainerIntroSpeechError`]; nothing is repaired, and records
     /// out of canonical order are refused.
     pub fn decode(bytes: &'a [u8]) -> Result<Self, SightTrainerIntroSpeechError> {
-        let mut reader = Reader { bytes, pos: 0 };
-        if reader.take(MAGIC.len())? != MAGIC {
-            return Err(SightTrainerIntroSpeechError::BadMagic);
-        }
-        let version = reader.u16()?;
-        if version != SCHEMA_VERSION {
-            return Err(SightTrainerIntroSpeechError::UnsupportedVersion(version));
-        }
-        let count = reader.u16()?;
-        if usize::from(count) != SIGHT_TRAINER_INTRO_COUNT {
-            return Err(SightTrainerIntroSpeechError::HeaderMismatch { found: count });
-        }
-        let mut records = Vec::with_capacity(SIGHT_TRAINER_INTRO_COUNT);
-        for _ in 0..SIGHT_TRAINER_INTRO_COUNT {
-            let key_len = usize::from(reader.u16()?);
-            let key = reader.take(key_len)?;
-            let len = usize::try_from(reader.u32()?)
-                .map_err(|_| SightTrainerIntroSpeechError::Truncated)?;
-            records.push((key, reader.take(len)?));
-        }
-        if reader.pos != bytes.len() {
-            return Err(SightTrainerIntroSpeechError::TrailingBytes);
-        }
+        let records = decode_records(bytes, MAGIC, SCHEMA_VERSION, SIGHT_TRAINER_INTRO_COUNT)?;
         let table = Self::build(records.iter().copied())?;
-        for (at, (key, _)) in records.iter().enumerate() {
-            if *key != SIGHT_TRAINER_INTRO_SCRIPTS[at].as_bytes() {
-                return Err(SightTrainerIntroSpeechError::OutOfOrder { position: at });
-            }
+        if let Some(position) =
+            first_out_of_order(&records, SIGHT_TRAINER_INTRO_SCRIPTS.map(str::as_bytes))
+        {
+            return Err(SightTrainerIntroSpeechError::OutOfOrder { position });
         }
         Ok(table)
     }
@@ -233,29 +215,14 @@ impl<'a> SightTrainerIntroSpeechTable<'a> {
     /// The canonical encoding, independent of construction order.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(HEADER_BYTES);
-        out.extend_from_slice(&MAGIC);
-        out.extend_from_slice(&SCHEMA_VERSION.to_le_bytes());
-        out.extend_from_slice(
-            &u16::try_from(SIGHT_TRAINER_INTRO_COUNT)
-                .unwrap_or(u16::MAX)
-                .to_le_bytes(),
-        );
-        for (script, stream) in SIGHT_TRAINER_INTRO_SCRIPTS.into_iter().zip(self.streams) {
-            out.extend_from_slice(
-                &u16::try_from(script.len())
-                    .unwrap_or(u16::MAX)
-                    .to_le_bytes(),
-            );
-            out.extend_from_slice(script.as_bytes());
-            out.extend_from_slice(
-                &u32::try_from(stream.len())
-                    .unwrap_or(u32::MAX)
-                    .to_le_bytes(),
-            );
-            out.extend_from_slice(stream);
-        }
-        out
+        encode_records(
+            MAGIC,
+            SCHEMA_VERSION,
+            SIGHT_TRAINER_INTRO_SCRIPTS
+                .into_iter()
+                .zip(self.streams)
+                .map(|(script, stream)| (script.as_bytes(), stream)),
+        )
     }
 }
 
@@ -284,35 +251,5 @@ impl AssetPack {
                 source,
             }
         })
-    }
-}
-
-struct Reader<'a> {
-    bytes: &'a [u8],
-    pos: usize,
-}
-
-impl<'a> Reader<'a> {
-    fn take(&mut self, len: usize) -> Result<&'a [u8], SightTrainerIntroSpeechError> {
-        let end = self
-            .pos
-            .checked_add(len)
-            .ok_or(SightTrainerIntroSpeechError::Truncated)?;
-        let slice = self
-            .bytes
-            .get(self.pos..end)
-            .ok_or(SightTrainerIntroSpeechError::Truncated)?;
-        self.pos = end;
-        Ok(slice)
-    }
-
-    fn u16(&mut self) -> Result<u16, SightTrainerIntroSpeechError> {
-        let b = self.take(2)?;
-        Ok(u16::from_le_bytes([b[0], b[1]]))
-    }
-
-    fn u32(&mut self) -> Result<u32, SightTrainerIntroSpeechError> {
-        let b = self.take(4)?;
-        Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
 }

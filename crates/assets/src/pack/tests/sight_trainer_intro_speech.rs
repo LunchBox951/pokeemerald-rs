@@ -347,3 +347,27 @@ fn accessor_valid_missing_wrong_kind_and_malformed() {
         })
     ));
 }
+
+/// Framing faults outrank record faults, and record faults outrank order.
+#[test]
+fn faults_are_reported_in_a_fixed_precedence() {
+    let mut streams = streams();
+    streams[0] = vec![0xA1];
+    let mut bytes = canonical(&streams);
+    assert!(matches!(
+        SightTrainerIntroSpeechTable::decode(&bytes),
+        Err(SightTrainerIntroSpeechError::MalformedString { position: 0, .. })
+    ));
+    bytes.push(0);
+    assert_eq!(
+        SightTrainerIntroSpeechTable::decode(&bytes),
+        Err(SightTrainerIntroSpeechError::TrailingBytes)
+    );
+
+    let mut swapped = records(&streams);
+    swapped.swap(0, 1);
+    assert!(matches!(
+        SightTrainerIntroSpeechTable::decode(&wire(&swapped)),
+        Err(SightTrainerIntroSpeechError::MalformedString { position: 0, .. })
+    ));
+}

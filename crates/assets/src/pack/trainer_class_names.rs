@@ -21,6 +21,7 @@
 
 use std::fmt;
 
+use super::keyed_records::{impl_from_codec_error, Reader};
 use super::text_tokens::{string_len, validate_string};
 use super::{AssetPack, PackError};
 use crate::trainers::{
@@ -124,6 +125,8 @@ impl fmt::Display for TrainerClassNameError {
 
 impl std::error::Error for TrainerClassNameError {}
 
+impl_from_codec_error!(TrainerClassNameError);
+
 impl<'a> TrainerClassNameTable<'a> {
     /// Build a table from `(class index, stream)` items in any order.
     ///
@@ -211,7 +214,7 @@ impl<'a> TrainerClassNameTable<'a> {
     ///
     /// Any [`TrainerClassNameError`]; nothing is repaired.
     pub fn decode(bytes: &'a [u8]) -> Result<Self, TrainerClassNameError> {
-        let mut reader = Reader { bytes, pos: 0 };
+        let mut reader = Reader::new(bytes);
         if reader.take(MAGIC.len())? != MAGIC {
             return Err(TrainerClassNameError::BadMagic);
         }
@@ -230,7 +233,7 @@ impl<'a> TrainerClassNameTable<'a> {
                 usize::try_from(reader.u32()?).map_err(|_| TrainerClassNameError::Truncated)?;
             records.push((id, reader.take(len)?));
         }
-        if reader.pos != bytes.len() {
+        if !reader.is_finished() {
             return Err(TrainerClassNameError::TrailingBytes);
         }
         // IDs are validated first so a duplicate or out-of-range ID keeps its
@@ -286,35 +289,5 @@ impl AssetPack {
             id: TABLE_PACK_ID.to_owned(),
             source,
         })
-    }
-}
-
-struct Reader<'a> {
-    bytes: &'a [u8],
-    pos: usize,
-}
-
-impl<'a> Reader<'a> {
-    fn take(&mut self, len: usize) -> Result<&'a [u8], TrainerClassNameError> {
-        let end = self
-            .pos
-            .checked_add(len)
-            .ok_or(TrainerClassNameError::Truncated)?;
-        let slice = self
-            .bytes
-            .get(self.pos..end)
-            .ok_or(TrainerClassNameError::Truncated)?;
-        self.pos = end;
-        Ok(slice)
-    }
-
-    fn u16(&mut self) -> Result<u16, TrainerClassNameError> {
-        let b = self.take(2)?;
-        Ok(u16::from_le_bytes([b[0], b[1]]))
-    }
-
-    fn u32(&mut self) -> Result<u32, TrainerClassNameError> {
-        let b = self.take(4)?;
-        Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
 }

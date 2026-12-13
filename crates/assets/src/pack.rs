@@ -18,6 +18,7 @@ mod field_message;
 mod format;
 mod handles;
 mod intro_speech;
+mod keyed_records;
 mod mom_fresh_save_message;
 mod naming_screen;
 mod opening_scene;

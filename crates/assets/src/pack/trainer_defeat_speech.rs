@@ -20,6 +20,7 @@
 
 use std::fmt;
 
+use super::keyed_records::{impl_from_codec_error, Reader};
 use super::text_tokens::validate_string;
 use super::{AssetPack, PackError};
 use crate::trainers::{
@@ -91,6 +92,8 @@ impl fmt::Display for TrainerDefeatSpeechError {
 
 impl std::error::Error for TrainerDefeatSpeechError {}
 
+impl_from_codec_error!(TrainerDefeatSpeechError);
+
 impl<'a> TrainerDefeatSpeechTable<'a> {
     /// Build a table from `(record ID, stream)` items in any order.
     ///
@@ -128,7 +131,7 @@ impl<'a> TrainerDefeatSpeechTable<'a> {
     ///
     /// Any [`TrainerDefeatSpeechError`]; nothing is repaired.
     pub fn decode(bytes: &'a [u8]) -> Result<Self, TrainerDefeatSpeechError> {
-        let mut reader = Reader { bytes, pos: 0 };
+        let mut reader = Reader::new(bytes);
         if reader.take(MAGIC.len())? != MAGIC {
             return Err(TrainerDefeatSpeechError::BadMagic);
         }
@@ -147,7 +150,7 @@ impl<'a> TrainerDefeatSpeechTable<'a> {
                 usize::try_from(reader.u32()?).map_err(|_| TrainerDefeatSpeechError::Truncated)?;
             records.push((id, reader.take(len)?));
         }
-        if reader.pos != bytes.len() {
+        if !reader.is_finished() {
             return Err(TrainerDefeatSpeechError::TrailingBytes);
         }
         Self::from_entries(records)
@@ -195,35 +198,5 @@ impl AssetPack {
                 source,
             }
         })
-    }
-}
-
-struct Reader<'a> {
-    bytes: &'a [u8],
-    pos: usize,
-}
-
-impl<'a> Reader<'a> {
-    fn take(&mut self, len: usize) -> Result<&'a [u8], TrainerDefeatSpeechError> {
-        let end = self
-            .pos
-            .checked_add(len)
-            .ok_or(TrainerDefeatSpeechError::Truncated)?;
-        let slice = self
-            .bytes
-            .get(self.pos..end)
-            .ok_or(TrainerDefeatSpeechError::Truncated)?;
-        self.pos = end;
-        Ok(slice)
-    }
-
-    fn u16(&mut self) -> Result<u16, TrainerDefeatSpeechError> {
-        let b = self.take(2)?;
-        Ok(u16::from_le_bytes([b[0], b[1]]))
-    }
-
-    fn u32(&mut self) -> Result<u32, TrainerDefeatSpeechError> {
-        let b = self.take(4)?;
-        Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
 }
