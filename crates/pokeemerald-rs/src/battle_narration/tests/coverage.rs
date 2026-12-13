@@ -17,6 +17,7 @@ fn every_event() -> Vec<BattleEvent> {
     events.extend(ability_and_status_events());
     events.extend(party_events());
     events.extend(sleep_events());
+    events.extend(identified_events());
     events.extend(disobedience_events());
     events
 }
@@ -267,6 +268,13 @@ fn sleep_events() -> Vec<BattleEvent> {
     ]
 }
 
+fn identified_events() -> Vec<BattleEvent> {
+    vec![BattleEvent::Identified {
+        by_player: BY_PLAYER,
+        move_id: MOVE,
+    }]
+}
+
 fn party_events() -> Vec<BattleEvent> {
     let (by_player, move_id) = (BY_PLAYER, MOVE);
     vec![
@@ -319,7 +327,7 @@ fn party_events() -> Vec<BattleEvent> {
 }
 
 /// How many variants `BattleEvent` has.
-const VARIANTS: usize = 112;
+const VARIANTS: usize = 113;
 
 /// A variant's position in `BattleEvent`. The match has no wildcard, so a new
 /// variant stops this file compiling until it is listed here and in the
@@ -439,6 +447,7 @@ const fn variant(event: &BattleEvent) -> usize {
         BattleEvent::SleepInflicted { .. } => 109,
         BattleEvent::AlreadyAsleep { .. } => 110,
         BattleEvent::SleepAbilityProtected { .. } => 111,
+        BattleEvent::Identified { .. } => 112,
     }
 }
 

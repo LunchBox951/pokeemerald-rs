@@ -8,7 +8,7 @@ use crate::ability::{
     burn_halves_damage, pinch_boosts_power, plus_minus_special_attack, thick_fat_special_attack,
 };
 use crate::damage::{
-    apply_dual_type_effectiveness, apply_stab, apply_type_effectiveness, base_damage, has_stab,
+    apply_dual_type_effectiveness_for, apply_stab, apply_type_effectiveness, base_damage, has_stab,
     DamageInput, MoveCategory, Weather,
 };
 use crate::dex::Dex;
@@ -99,7 +99,7 @@ impl TrainerContext {
 /// Scores `candidate`'s typing against `player`'s. Both of `player`'s type
 /// slots apply even when equal, squaring the effect for a single-typed
 /// `player` (`pokeemerald/src/battle_ai_switch_items.c:709`-`:710`). Unlike
-/// [`apply_dual_type_effectiveness`], no minimum-one floor applies (`:605`-`:623`).
+/// [`apply_dual_type_effectiveness_for`], no minimum-one floor applies (`:605`-`:623`).
 fn typing_suitability_score(player: &BattlePokemon, candidate: &BattlePokemon) -> u32 {
     let candidate_types = candidate.species_types();
     let player_types = player.types();
@@ -159,8 +159,12 @@ fn has_super_effective_move(
         if levitate_refuses(player, move_type) {
             continue;
         }
-        let effectiveness =
-            apply_dual_type_effectiveness(NEUTRAL_TYPE_SCORE, move_type, player.types());
+        let effectiveness = apply_dual_type_effectiveness_for(
+            NEUTRAL_TYPE_SCORE,
+            move_type,
+            player.types(),
+            player.volatiles().foresight,
+        );
         if effectiveness > NEUTRAL_TYPE_SCORE {
             return Ok(true);
         }
@@ -245,21 +249,30 @@ fn candidate_move_damage(
         damage,
         move_type,
         defender.types(),
+        defender.volatiles().foresight,
     )))
 }
 
 /// Applies each matching chart row to the running `damage`. Unlike
-/// [`apply_dual_type_effectiveness`], an immune row is not terminal: a later
+/// [`apply_dual_type_effectiveness_for`], an immune row is not terminal: a later
 /// effective row floors the zeroed damage back to one
-/// (`battle_script_commands.c:1504`-`:1506`, `:1570`-`:1580`).
+/// (`battle_script_commands.c:1504`-`:1506`, `:1570`-`:1580`). A defender
+/// carrying Foresight (`foresight`) is folded over the chart prefix that
+/// omits the Normal and Fighting Ghost immunities (`:1562`-`:1567`).
 fn most_suitable_type_effectiveness(
     damage: u32,
     attacking_type: Type,
     defender_types: [Type; 2],
+    foresight: bool,
 ) -> u32 {
     let mut damage = damage;
     let distinct = defender_types[1] != defender_types[0];
-    for &(atk, def, effectiveness) in TypeChart::rows() {
+    let rows = if foresight {
+        TypeChart::rows_with_foresight()
+    } else {
+        TypeChart::rows()
+    };
+    for &(atk, def, effectiveness) in rows {
         if atk != attacking_type {
             continue;
         }

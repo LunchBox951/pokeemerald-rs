@@ -567,11 +567,24 @@ fn random_roll_is_at_least(rng: &mut impl BattleRng, threshold: u16) -> bool {
 /// Preserves Emerald's dual non-immunity glitch: its AI type command folds
 /// rows without carrying an immunity flag, so a later non-immune row can lift
 /// zero damage back to one (`src/battle_ai_script_commands.c:1515`-`:1556`).
-fn fold_ai_type_effectiveness(damage: u32, move_type: Type, defender_types: [Type; 2]) -> u32 {
+/// A defender carrying Foresight (`foresight`) is folded over the chart prefix
+/// that omits the Normal and Fighting Ghost immunities (`TypeCalc`,
+/// `src/battle_script_commands.c:1562`-`:1567`).
+fn fold_ai_type_effectiveness(
+    damage: u32,
+    move_type: Type,
+    defender_types: [Type; 2],
+    foresight: bool,
+) -> u32 {
     let defender_has_two_types = defender_types[1] != defender_types[0];
     let mut damage = damage;
+    let rows = if foresight {
+        TypeChart::rows_with_foresight()
+    } else {
+        TypeChart::rows()
+    };
 
-    for &(attacker_type, defender_type, effectiveness) in TypeChart::rows() {
+    for &(attacker_type, defender_type, effectiveness) in rows {
         if attacker_type != move_type {
             continue;
         }
@@ -602,6 +615,7 @@ fn ai_type_effectiveness(
         neutral_with_stab,
         move_type,
         defender.types(),
+        defender.volatiles().foresight,
     )))
 }
 
@@ -875,7 +889,12 @@ fn estimated_damage(
     let damage = if defender_levitate_blocked(move_type, defender.ability()) {
         damage
     } else {
-        fold_ai_type_effectiveness(damage, move_type, defender.types())
+        fold_ai_type_effectiveness(
+            damage,
+            move_type,
+            defender.types(),
+            defender.volatiles().foresight,
+        )
     };
     Ok(scale_by_simulated_percent(damage, simulated_damage_percent).max(MINIMUM_DAMAGE))
 }

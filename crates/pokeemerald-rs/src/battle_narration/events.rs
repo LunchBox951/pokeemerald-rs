@@ -297,6 +297,10 @@ fn announcements(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narrati
         BattleEvent::Missed { by_player, .. } => {
             table(id::ATTACKMISSED, base.user_vs_target(Side::user(by_player)))
         }
+        BattleEvent::Identified { by_player, .. } => table(
+            id::PKMNIDENTIFIED,
+            base.user_vs_target(Side::user(by_player)),
+        ),
         BattleEvent::FailedNoPp { .. } => table(id::BUTNOPPLEFT, base),
         BattleEvent::SnappedOutOfConfusion { by_player } => table(
             id::PKMNHEALEDCONFUSION,

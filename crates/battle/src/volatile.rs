@@ -79,6 +79,12 @@ pub struct Volatiles {
     /// The remaining end-of-turn ticks before Yawn puts this battler to
     /// sleep. Zero means not drowsy.
     pub yawn_turns: u8,
+    /// Whether this battler has been identified by Foresight or Odor Sleuth
+    /// (`STATUS2_FORESIGHT`). Accuracy checks against it ignore its Evasion
+    /// stage and type calculations drop the Normal and Fighting Ghost
+    /// immunities. It has no timer and is not tied to the battler that set
+    /// it.
+    pub foresight: bool,
 }
 
 impl Volatiles {
@@ -97,6 +103,13 @@ impl Volatiles {
     /// Activates Focus Energy.
     pub const fn set_focus_energy(&mut self) {
         self.focus_energy = true;
+    }
+
+    /// Marks this battler as identified. `Cmd_setforesight`
+    /// (`src/battle_script_commands.c:8502`-`:8505`) unconditionally ORs in
+    /// `STATUS2_FORESIGHT`, with no already-set guard and no `Random()`.
+    pub const fn set_foresight(&mut self) {
+        self.foresight = true;
     }
 
     /// Activates Defense Curl. `Cmd_setdefensecurlbit`

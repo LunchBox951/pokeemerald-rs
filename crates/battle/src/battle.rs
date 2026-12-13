@@ -2436,6 +2436,8 @@ impl Battle {
 
     fn finish(&mut self, events: &mut Vec<BattleEvent>, outcome: BattleOutcome) {
         self.outcome = Some(outcome);
+        self.player.volatiles_mut().foresight = false;
+        self.enemy.volatiles_mut().foresight = false;
         events.push(BattleEvent::Ended(outcome));
     }
 }

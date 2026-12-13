@@ -243,9 +243,9 @@
 //! Arena Trap immunity), Wonder Guard's block of any powered hit other than
 //! Struggle that is not strictly super effective
 //! ([`hit::damage_before_roll`], propagated
-//! through drain, multi-hit, and fixed damage — Foresight and the
-//! two-turn-move distinction upstream's `AttacksThisTurn` check makes are not
-//! modelled, so the block is unconditional wherever it applies), and the four
+//! through drain, multi-hit, and fixed damage — the two-turn-move distinction
+//! upstream's `AttacksThisTurn` check makes is not modelled, so the block is
+//! unconditional wherever it applies; Foresight does not lift it), and the four
 //! stat-drop guards — Clear Body, White Smoke, Keen Eye,
 //! Hyper Cutter ([`stat_change`]'s module docs; Shield Dust is the one
 //! guard left unmodelled there; [`secondary`] models it for poison, confusion

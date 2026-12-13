@@ -91,6 +91,7 @@ pub(super) const PKMNCOPIEDSTATCHANGES: u16 = 156;
 /// `STRINGID_PKMNREDUCEDPP`: the target's move lost PP
 /// (`include/constants/battle_string_ids.h:141`).
 pub(super) const PKMNREDUCEDPP: u16 = 141;
+pub(super) const PKMNIDENTIFIED: u16 = 150;
 /// `STRINGID_PKMNSTATUSNORMAL`: the user's status returned to normal.
 pub(super) const PKMNSTATUSNORMAL: u16 = 167;
 /// `STRINGID_SHAREDPAIN`: Pain Split's closing line, with no placeholder

@@ -17,8 +17,9 @@ use crate::ability::{
 use crate::accuracy::accuracy_check;
 use crate::critical::{crit_adjusted_stages, crit_roll, crit_stage};
 use crate::damage::{
-    aggregate_type_effectiveness, apply_damage_roll, apply_dual_type_effectiveness, apply_stab,
-    base_damage_with_flash_fire, has_stab, BattleRng, DamageInput, MoveCategory, Weather, STRUGGLE,
+    aggregate_type_effectiveness_for, apply_damage_roll, apply_dual_type_effectiveness_for,
+    apply_stab, base_damage_with_flash_fire, has_stab, BattleRng, DamageInput, MoveCategory,
+    Weather, STRUGGLE,
 };
 use crate::dex::Dex;
 use crate::error::BattleError;
@@ -30,6 +31,7 @@ use crate::secondary::{
     is_special_attack_down_hit_effect, is_speed_down_hit_effect, is_superpower_effect,
     is_thaw_hit_effect, spend_effect_chance_draw, SecondaryApplication,
 };
+use crate::stat_stage::StatStage;
 
 const ORDINARY_HIT_EFFECTS: [MoveEffect; 22] = [
     MoveEffect::HIT,
@@ -165,9 +167,13 @@ pub fn ensure_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> 
     Ok(())
 }
 
-/// Runs the accuracy stage of a damaging move.
+/// Runs the accuracy stage of a move against a battler.
 ///
-/// Always-hit effects consume no RNG value. Other effects consume one.
+/// Always-hit effects consume no RNG value. Other effects consume one. A
+/// defender carrying Foresight contributes a neutral Evasion stage, so its
+/// raised or lowered Evasion is ignored while the attacker's Accuracy stage
+/// and ability modifier still apply (`Cmd_accuracycheck`,
+/// `src/battle_script_commands.c:1128`-`:1142`).
 ///
 /// # Errors
 ///
@@ -187,9 +193,19 @@ pub fn accuracy_roll(
         move_data.move_type,
         attacker.ability(),
         attacker.stages().accuracy,
-        defender.stages().evasion,
+        defender_evasion_stage(defender),
         rng,
     ))
+}
+
+/// The Evasion stage an accuracy check reads from `defender`.
+#[must_use]
+pub(crate) fn defender_evasion_stage(defender: &BattlePokemon) -> StatStage {
+    if defender.volatiles().foresight {
+        StatStage::NEUTRAL
+    } else {
+        defender.stages().evasion
+    }
 }
 
 /// Whether `defender`'s typing gives `move_type` no effect at all.
@@ -200,7 +216,8 @@ pub fn accuracy_roll(
 /// immunity row.
 #[must_use]
 pub(crate) fn defender_is_immune(move_type: Type, defender: &BattlePokemon) -> bool {
-    aggregate_type_effectiveness(move_type, defender.types()) == Effectiveness::NoEffect
+    aggregate_type_effectiveness_for(move_type, defender.types(), defender.volatiles().foresight)
+        == Effectiveness::NoEffect
 }
 
 /// Whether a Ground `move_type` is blocked by Levitate on `ability` -- the
@@ -227,8 +244,11 @@ pub(crate) fn defender_levitate_blocked(move_type: Type, ability: AbilityId) -> 
 #[must_use]
 pub(crate) fn defender_wonder_guard_blocked(move_type: Type, defender: &BattlePokemon) -> bool {
     defender.ability() == AbilityId::WONDER_GUARD
-        && aggregate_type_effectiveness(move_type, defender.types())
-            != Effectiveness::SuperEffective
+        && aggregate_type_effectiveness_for(
+            move_type,
+            defender.types(),
+            defender.volatiles().foresight,
+        ) != Effectiveness::SuperEffective
 }
 
 /// Classifies a failed accuracy roll without consuming an RNG draw.
@@ -474,7 +494,12 @@ fn damage_before_roll_scaled(
             damage_after_charge,
             has_stab(attacker.types(), move_id, move_type),
         );
-        apply_dual_type_effectiveness(damage_after_stab, move_type, defender.types())
+        apply_dual_type_effectiveness_for(
+            damage_after_stab,
+            move_type,
+            defender.types(),
+            defender.volatiles().foresight,
+        )
     };
 
     Ok(RawDamage {
