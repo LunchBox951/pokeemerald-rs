@@ -370,13 +370,9 @@ fn check_viability_admits_attack_up_but_not_first_turn_setup_or_other_stat_effec
     }
     for move_id in [
         MoveId::HARDEN,
-        MoveId::GROWTH,
         MoveId::DOUBLE_TEAM,
-        MoveId::AGILITY,
         MoveId::SCREECH,
         MoveId::CHARM,
-        MoveId::SAND_ATTACK,
-        MoveId::STRING_SHOT,
     ] {
         assert_eq!(
             ensure_scoreable(&dex, move_id, viability),

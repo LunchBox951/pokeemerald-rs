@@ -1,4 +1,4 @@
-//! The palette indices a printer draws with, and whether glyph backgrounds paint.
+//! The palette indices a printer draws with.
 
 /// The palette indices a printer draws with: upstream's `fgColor`, `bgColor`,
 /// and `shadowColor` (`pokeemerald/src/text.c:980-1003`), each an index into
@@ -27,29 +27,26 @@ impl TextColors {
         background: 1,
         shadow: 3,
     };
+
+    /// These colours with each index kept to its low four bits, as upstream's
+    /// `u8:4` bitfields store them (`pokeemerald/include/text.h:76-78`).
+    #[must_use]
+    pub const fn narrowed(self) -> Self {
+        Self {
+            foreground: narrow(self.foreground),
+            background: narrow(self.background),
+            shadow: narrow(self.shadow),
+        }
+    }
+}
+
+/// Keeps the low four bits of one palette index.
+pub(super) const fn narrow(index: u8) -> u8 {
+    index & 0x0F
 }
 
 impl Default for TextColors {
     fn default() -> Self {
         Self::MESSAGE_BOX
-    }
-}
-
-/// Whether glyph background pixels paint `TextColors::background`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum BackgroundPaint {
-    /// The window's own background shows: the unmodified message-box default.
-    Window,
-    /// A `HIGHLIGHT`, or a configured non-default background, selected one.
-    Painted,
-}
-
-impl BackgroundPaint {
-    pub(super) const fn for_initial(colors: TextColors) -> Self {
-        if colors.background == TextColors::MESSAGE_BOX.background {
-            Self::Window
-        } else {
-            Self::Painted
-        }
     }
 }
