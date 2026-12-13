@@ -15,7 +15,7 @@ use crate::secondary::SecondaryApplication;
 use crate::stat_stage::StatStage;
 use crate::status1::Status1;
 use assets::species::AbilityId;
-use assets::{MoveId, SpeciesId, Type};
+use assets::{MoveEffect, MoveId, SpeciesId, Type};
 
 const BULBASAUR: SpeciesId = SpeciesId(1);
 const SQUIRTLE: SpeciesId = SpeciesId(7);
@@ -604,7 +604,7 @@ const SMOG: MoveId = MoveId::SMOG;
 const SLUDGE: MoveId = MoveId::SLUDGE;
 /// `MOVE_SLUDGE_BOMB`: `EFFECT_POISON_HIT`.
 const SLUDGE_BOMB: MoveId = MoveId::SLUDGE_BOMB;
-/// `MOVE_POISON_TAIL`: `EFFECT_POISON_TAIL`, an unported trampoline.
+/// `MOVE_POISON_TAIL`: `EFFECT_POISON_TAIL`, a high-critical poison trampoline.
 const POISON_TAIL: MoveId = MoveId::POISON_TAIL;
 /// `SPECIES_EKANS`: mono Poison-type.
 const EKANS: SpeciesId = SpeciesId(23);
@@ -627,12 +627,132 @@ fn every_effect_poison_hit_move_is_admitted_though_not_ordinary() {
 }
 
 #[test]
-fn poison_tail_is_still_rejected_like_every_other_unported_trampoline() {
+fn poison_tail_is_admitted_with_its_own_effect_identity() {
     let dex = Dex::new();
-    assert_eq!(
-        ensure_resolvable(&dex, POISON_TAIL),
-        Err(BattleError::UnsupportedMoveEffect(POISON_TAIL))
+    let effect = dex.move_data(POISON_TAIL).unwrap().effect;
+    assert_eq!(effect, MoveEffect::POISON_TAIL);
+    assert!(!is_ordinary_hit_effect(effect));
+    assert_eq!(ensure_resolvable(&dex, POISON_TAIL), Ok(()));
+}
+
+#[test]
+fn poison_tail_crits_at_stage_one_and_poisons_in_the_same_resolution() {
+    let dex = Dex::new();
+    let attacker = mon(&dex, BULBASAUR, 10, vec![POISON_TAIL]);
+    let defender = mon(&dex, SQUIRTLE, 10, vec![TACKLE]);
+
+    for (crit_draw, expect_critical) in [(0, true), (8, true), (1, false), (7, false)] {
+        for (chance_draw, expected) in [
+            (9, SecondaryApplication::Poison),
+            (10, SecondaryApplication::None),
+        ] {
+            let mut rng =
+                SequenceRng::new([ACCURACY_HIT_DRAW, crit_draw, BEST_DAMAGE_DRAW, chance_draw]);
+            let resolution =
+                resolve_hit(&dex, POISON_TAIL, &attacker, &defender, false, &mut rng).unwrap();
+            assert!(
+                matches!(
+                    resolution.outcome,
+                    HitOutcome::Hit { is_critical, .. } if is_critical == expect_critical
+                ),
+                "crit draw {crit_draw}: {:?}",
+                resolution.outcome
+            );
+            assert_eq!(
+                resolution.secondary_effect, expected,
+                "chance draw {chance_draw}"
+            );
+            assert_eq!(rng.draws(), 4);
+        }
+    }
+}
+
+#[test]
+fn poison_tail_draws_accuracy_critical_variance_chance_in_that_order() {
+    let dex = Dex::new();
+    let attacker = mon(&dex, BULBASAUR, 10, vec![POISON_TAIL]);
+    let defender = mon(&dex, SQUIRTLE, 10, vec![TACKLE]);
+    let best = |crit: u16| {
+        let mut rng = SequenceRng::new([ACCURACY_HIT_DRAW, crit, BEST_DAMAGE_DRAW, 9]);
+        resolve_hit(&dex, POISON_TAIL, &attacker, &defender, false, &mut rng).unwrap()
+    };
+    let worst = {
+        let mut rng = SequenceRng::new([ACCURACY_HIT_DRAW, 1, 15, 9]);
+        resolve_hit(&dex, POISON_TAIL, &attacker, &defender, false, &mut rng).unwrap()
+    };
+    let (
+        HitOutcome::Hit {
+            damage: best_damage,
+            ..
+        },
+        HitOutcome::Hit {
+            damage: worst_damage,
+            ..
+        },
+    ) = (best(1).outcome, worst.outcome)
+    else {
+        panic!("both resolutions must land");
+    };
+    assert!(
+        worst_damage < best_damage,
+        "the third draw is the damage variance"
     );
+    assert_eq!(worst.secondary_effect, SecondaryApplication::Poison);
+}
+
+#[test]
+fn battle_armor_poison_tail_skips_only_the_critical_draw() {
+    let dex = Dex::new();
+    let attacker = mon(&dex, BULBASAUR, 10, vec![POISON_TAIL]);
+    let defender = mon(&dex, ANORITH, 10, vec![TACKLE]);
+    assert_eq!(defender.ability(), AbilityId::BATTLE_ARMOR);
+    let mut rng = SequenceRng::new([ACCURACY_HIT_DRAW, BEST_DAMAGE_DRAW, 9]);
+
+    let resolution = resolve_hit(&dex, POISON_TAIL, &attacker, &defender, false, &mut rng).unwrap();
+
+    assert!(matches!(
+        resolution.outcome,
+        HitOutcome::Hit {
+            is_critical: false,
+            ..
+        }
+    ));
+    assert_eq!(resolution.secondary_effect, SecondaryApplication::Poison);
+    assert_eq!(rng.draws(), 3);
+}
+
+#[test]
+fn a_missed_poison_tail_draws_only_for_accuracy() {
+    let dex = Dex::new();
+    let mut attacker = mon(&dex, BULBASAUR, 10, vec![POISON_TAIL]);
+    attacker.stages_mut().accuracy = StatStage::new(-1).unwrap();
+    let defender = mon(&dex, SQUIRTLE, 10, vec![TACKLE]);
+    let mut rng = SequenceRng::new([75]);
+
+    let resolution = resolve_hit(&dex, POISON_TAIL, &attacker, &defender, false, &mut rng).unwrap();
+
+    assert_eq!(resolution.outcome, HitOutcome::Miss);
+    assert_eq!(resolution.secondary_effect, SecondaryApplication::None);
+    assert_eq!(rng.draws(), 1);
+}
+
+#[test]
+fn poison_tail_guards_hold_and_wonder_guard_suppresses_its_secondary() {
+    let dex = Dex::new();
+    let attacker = mon(&dex, BULBASAUR, 10, vec![POISON_TAIL]);
+    let poison_type = mon(&dex, EKANS, 10, vec![TACKLE]);
+    let mut rng = SequenceRng::new([ACCURACY_HIT_DRAW, 1, BEST_DAMAGE_DRAW, 9]);
+    let resolution =
+        resolve_hit(&dex, POISON_TAIL, &attacker, &poison_type, false, &mut rng).unwrap();
+    assert!(matches!(resolution.outcome, HitOutcome::Hit { .. }));
+    assert_eq!(resolution.secondary_effect, SecondaryApplication::None);
+    assert_eq!(rng.draws(), 4);
+
+    let shedinja = mon(&dex, SHEDINJA, 10, vec![TACKLE]);
+    let mut rng = SequenceRng::new([ACCURACY_HIT_DRAW, 1, BEST_DAMAGE_DRAW, 9]);
+    let resolution = resolve_hit(&dex, POISON_TAIL, &attacker, &shedinja, false, &mut rng).unwrap();
+    assert_eq!(resolution.outcome, HitOutcome::WonderGuardBlocked);
+    assert_eq!(resolution.secondary_effect, SecondaryApplication::None);
 }
 
 #[test]
@@ -1704,7 +1824,10 @@ fn the_flinch_wrappers_are_admitted_though_not_ordinary() {
 }
 
 #[test]
-fn fake_out_and_twister_stay_rejected_despite_sharing_the_flinch_byte() {
+fn the_ordinary_resolver_rejects_fake_out_and_twister_despite_sharing_the_flinch_byte() {
+    // Fake Out executes through its own stateful pipeline, which gates it on
+    // the attacker's first turn; the raw ordinary resolver cannot, so it
+    // still refuses it. Twister stays refused everywhere.
     let dex = Dex::new();
     for move_id in [MoveId::FAKE_OUT, MoveId::TWISTER] {
         assert!(dex.move_data(move_id).unwrap().power > 0, "{move_id:?}");

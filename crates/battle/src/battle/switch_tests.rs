@@ -910,6 +910,33 @@ fn switching_a_boosted_holder_back_in_restores_the_first_turn_suppression() {
 }
 
 #[test]
+fn the_first_turn_test_is_the_nonzero_counter_not_the_speed_boost_test() {
+    let mut battle = ninjask_bench_battle();
+    let enemy = BattlerSide::Enemy.index();
+    let player = BattlerSide::Player.index();
+    // An initial lead starts at 1: Speed Boost already acts, Fake Out still may.
+    for side in [player, enemy] {
+        assert_eq!(battle.battler_states[side].first_turn(), 1);
+        assert!(!battle.battler_states[side].suppresses_speed_boost());
+        assert!(battle.battler_states[side].is_on_first_turn());
+    }
+    // A replacement starts at 2: both tests hold.
+    let mut events = Vec::new();
+    battle.switch_enemy_to(1, &mut events).unwrap();
+    assert_eq!(battle.battler_states[enemy].first_turn(), 2);
+    assert!(battle.battler_states[enemy].suppresses_speed_boost());
+    assert!(battle.battler_states[enemy].is_on_first_turn());
+    // Each cleanup ticks it down; only the last tick closes the window.
+    battle.battler_states[enemy].tick_first_turn();
+    assert!(battle.battler_states[enemy].is_on_first_turn());
+    battle.battler_states[enemy].tick_first_turn();
+    assert!(!battle.battler_states[enemy].is_on_first_turn());
+    battle.battler_states[enemy].tick_first_turn();
+    assert!(!battle.battler_states[enemy].is_on_first_turn());
+    assert!(battle.battler_states[player].is_on_first_turn());
+}
+
+#[test]
 fn a_fainted_holder_neither_boosts_nor_announces() {
     for is_player in [true, false] {
         let dex = Dex::new();
@@ -967,4 +994,155 @@ fn a_residual_faint_that_decides_the_battle_still_runs_the_end_turn_cleanup() {
         0,
         "BattleTurnPassed's TurnValuesCleanUp(FALSE) runs behind a decided outcome"
     );
+}
+
+fn chosen_move(battle: &Battle, side: BattlerSide) -> Option<MoveId> {
+    battle.battler_state(side).last_chosen_move()
+}
+
+#[test]
+fn an_obeyed_move_records_its_chosen_move_on_its_user_even_when_it_missed() {
+    let mut battle = history_battle(&[MoveId::TACKLE]);
+    let mut events = Vec::new();
+
+    // A draw of 99 rolls 100, above Tackle's 95 accuracy.
+    battle
+        .run_action(
+            true,
+            MoveId::TACKLE,
+            Some(0),
+            &mut ScriptedRng::new(&[99]),
+            &mut events,
+        )
+        .expect("resolves");
+
+    assert!(events.contains(&BattleEvent::Missed {
+        by_player: true,
+        move_id: MoveId::TACKLE,
+    }));
+    assert_eq!(
+        chosen_move(&battle, BattlerSide::Player),
+        Some(MoveId::TACKLE)
+    );
+    assert_eq!(
+        enemy_state(&battle).0,
+        LastLandedMove::Unavailable,
+        "the landed record is a separate history"
+    );
+    assert_eq!(chosen_move(&battle, BattlerSide::Enemy), None);
+}
+
+#[test]
+fn a_cancelled_action_replaces_the_chosen_move_with_none() {
+    let mut battle = history_battle(&[MoveId::TACKLE]);
+    battle.battler_states[BattlerSide::Player.index()].record_chosen_move(Some(MoveId::GROWL));
+    battle.player.set_status1(Status1::Paralysed);
+
+    battle
+        .run_action(
+            true,
+            MoveId::TACKLE,
+            Some(0),
+            &mut ScriptedRng::new(&[]),
+            &mut Vec::new(),
+        )
+        .expect("resolves");
+
+    assert_eq!(chosen_move(&battle, BattlerSide::Player), None);
+}
+
+#[test]
+fn a_confusion_self_hit_replaces_the_chosen_move_with_none() {
+    let mut battle = history_battle(&[MoveId::TACKLE]);
+    battle.battler_states[BattlerSide::Player.index()].record_chosen_move(Some(MoveId::GROWL));
+
+    battle.record_self_hit(true, MoveId::TACKLE, false);
+
+    assert_eq!(chosen_move(&battle, BattlerSide::Player), None);
+}
+
+#[test]
+fn a_disobedient_self_hit_records_the_chosen_move_of_a_survivor_only() {
+    let mut battle = history_battle(&[MoveId::TACKLE]);
+    battle.battler_states[BattlerSide::Player.index()].record_chosen_move(Some(MoveId::GROWL));
+
+    battle.record_self_hit(true, MoveId::TACKLE, true);
+
+    assert_eq!(
+        chosen_move(&battle, BattlerSide::Player),
+        Some(MoveId::TACKLE)
+    );
+
+    battle.player.apply_damage(battle.player.stats().max_hp);
+    battle.record_self_hit(true, MoveId::TACKLE, true);
+
+    assert_eq!(chosen_move(&battle, BattlerSide::Player), None);
+}
+
+#[test]
+fn a_fainted_attacker_keeps_no_chosen_move() {
+    let mut battle = history_battle(&[MoveId::TACKLE]);
+    battle.player.apply_damage(battle.player.stats().max_hp);
+
+    battle
+        .record_move_end(true, MoveId::TACKLE, true, LastLandedMove::Unavailable)
+        .expect("a table move");
+
+    assert_eq!(chosen_move(&battle, BattlerSide::Player), None);
+}
+
+#[test]
+fn a_switch_and_a_faint_leave_no_chosen_move_from_the_previous_occupant() {
+    let mut rng = ScriptedRng::new(&[]);
+    let mut battle = four_mon_battle(&mut rng);
+    let enemy = BattlerSide::Enemy.index();
+    let player = BattlerSide::Player.index();
+    battle.battler_states[player].record_chosen_move(Some(MoveId::GROWL));
+    battle.battler_states[enemy].record_chosen_move(Some(MoveId::TACKLE));
+
+    battle
+        .switch_enemy_to(1, &mut Vec::new())
+        .expect("a healthy non-active slot");
+
+    assert_eq!(chosen_move(&battle, BattlerSide::Enemy), None);
+    assert_eq!(
+        chosen_move(&battle, BattlerSide::Player),
+        Some(MoveId::GROWL),
+        "the other battler keeps its history"
+    );
+
+    battle.battler_states[enemy].record_chosen_move(Some(MoveId::TACKLE));
+    battle.enemy.apply_damage(battle.enemy.stats().max_hp);
+    battle.clear_fainted_battler_state(false);
+    assert_eq!(chosen_move(&battle, BattlerSide::Enemy), None);
+
+    battle.battler_states[enemy].record_chosen_move(Some(MoveId::TACKLE));
+    battle
+        .settle_fainted_enemy(&mut Vec::new())
+        .expect("replaced");
+    assert_eq!(chosen_move(&battle, BattlerSide::Enemy), None);
+}
+
+#[test]
+fn a_player_reserve_enters_with_no_chosen_move() {
+    let dex = Dex::new();
+    let player = mon(&dex, MEOWTH, 5, &[MoveId::TACKLE]);
+    let reserve = mon(&dex, PICHU, 5, &[MoveId::TACKLE]);
+    let party = vec![mon(&dex, TREECKO, 50, &[MoveId::TACKLE])];
+    let mut rng = ScriptedRng::new(&[]);
+    let mut battle = Battle::new_trainer_with_player_reserves(
+        dex,
+        player,
+        vec![reserve],
+        MAY_ROUTE_103_MUDKIP,
+        party,
+        &mut rng,
+    )
+    .expect("a valid battle");
+    battle.battler_states[BattlerSide::Player.index()].record_chosen_move(Some(MoveId::TACKLE));
+    battle.player.apply_damage(battle.player.stats().max_hp);
+
+    assert!(battle.send_out_next_player_reserve(&mut Vec::new()));
+
+    assert_eq!(chosen_move(&battle, BattlerSide::Player), None);
 }
