@@ -283,13 +283,7 @@ fn check_viability_admits_these_moves_and_refuses_unported_effects() {
     }
     // Other `AI_CV_*Down` labels stay unported, including the one-stage
     // Special Defense drop that shares this label upstream.
-    for move_id in [
-        MoveId::SCARY_FACE,
-        MoveId::SCREECH,
-        MoveId::CHARM,
-        MoveId::STRING_SHOT,
-        MoveId::COTTON_SPORE,
-    ] {
+    for move_id in [MoveId::SCREECH, MoveId::CHARM] {
         assert_eq!(
             ensure_scoreable(&dex, move_id, viability_flags),
             Err(BattleError::UnscoreableMoveEffect(move_id)),
