@@ -33926,7 +33926,7 @@
       "artifacts": {
         "BufferVarsForIVRater": {
           "reason": "field_specials.c:1969-2006, a field-script special (data/specials.inc:450) that BattleFrontier_Lounge1 runs at scripts.inc:35. engine::field_specials::rate_ivs: the selection inside BufferVarsForIVRater. Given the six IVs in STAT_* order (HP, Attack, Defense, Speed, Special Attack, Special Defense, pokemon.h:75-80) and a RandomSource, returns the IV total, the chosen stat as IvStat (discriminants are the STAT_* ids) and its IV. The scan starts at HP and visits the rest in order: a strictly higher IV than the current pick's replaces it with no draw; an equal IV spends one Random() draw (next_u16) and replaces the pick only when the draw's low bit is set; a lower IV is skipped with no draw. Draw counts are pinned: [1,2,3,4,5,6] gives total 21, Special Defense, IV 6 with no draw; [31,0,0,0,0,0] gives total 31, HP, IV 31 with no draw; six 31s give total 186 and exactly five draws (all even keep HP, all odd end on Special Defense); [31,0,31,0,31,0] spends exactly two draws. Not modelled, left to callers: the GetMonData reads of gPlayerParty[gSpecialVar_0x8004]'s six IVs, the writes of the total, stat id and IV to gSpecialVar_0x8005, 0x8006 and 0x8007, the specialvar dispatch (crate::script::specials lists BufferVarsForIVRater by name only), and the Lounge script's branching on those variables and its dialogue bands and text.",
-          "rust_target": "crates/engine/src/field_specials.rs",
+          "rust_target": "crates/engine/src/field_specials/iv_rater.rs",
           "spec": "S-5",
           "status": "stubbed"
         },
