@@ -424,8 +424,8 @@ impl OverworldPhase {
         let rolled_trapper = wild_encounter::rolled_trapper(
             &lead,
             &encounter,
-            synchronize_nature,
-            cute_charm_gender,
+            lead_effects.synchronize_nature,
+            lead_effects.cute_charm_gender,
             &self.rng,
         );
         let (mut reserves, unplayable_member_remains) =

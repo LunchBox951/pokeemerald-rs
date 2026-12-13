@@ -449,8 +449,8 @@ pub(super) fn start_wild_battle_with_lead_effects(
     let rolled = rolled_trapper(
         &player_lead,
         &encounter,
-        synchronize_nature,
-        cute_charm_gender,
+        lead_effects.synchronize_nature,
+        lead_effects.cute_charm_gender,
         rng,
     );
     ensure_wild_action_available(&player_lead, &rolled)?;
