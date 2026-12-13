@@ -12,7 +12,9 @@
 //! box palette agrees with it, and the four banks after it are checked to
 //! be where the profile says the `text_pal*` entries are. Either
 //! disagreement is [`ImportError::StructMismatch`], as is a palette root whose
-//! colour count is not the table's sixteen.
+//! colour count is not the table's sixteen. The numbered frame palettes
+//! (`text-window/palette/<digits>`) are full banks too, and a root of any other
+//! width is refused the same way.
 
 use pack_format::PackWriter;
 
@@ -33,6 +35,7 @@ const WINDOW_BANKS: [&str; 4] = [
     "text-window/palette/text_pal3",
     "text-window/palette/text_pal4",
 ];
+const FRAME_PALETTE_PREFIX: &str = "text-window/palette/";
 /// The table's name in an error.
 const TABLE: &str = "sTextWindowPalettes";
 
@@ -68,6 +71,16 @@ fn corroborate(reader: &RomReader<'_>, text_window: &TextWindowRoots) -> Result<
     }
     let table = text_window.window_palettes;
 
+    // A numbered frame palette is a whole bank, whatever the table says.
+    for root in text_window.palettes {
+        if is_numbered_frame(root.id) && usize::from(root.color_count) * 2 != BANK_BYTES {
+            return Err(ImportError::StructMismatch {
+                root: TABLE,
+                field: root.id,
+            });
+        }
+    }
+
     // Every bank is `u16[16]` (`text_window.c:51-58`), so a root of any
     // other shape cannot be one of the five banks.
     for id in std::iter::once(&MESSAGE_BOX).chain(WINDOW_BANKS.iter()) {
@@ -101,6 +114,12 @@ fn corroborate(reader: &RomReader<'_>, text_window: &TextWindowRoots) -> Result<
         }
     }
     Ok(())
+}
+
+/// Whether `id` is `text-window/palette/<digits>`.
+fn is_numbered_frame(id: &str) -> bool {
+    id.strip_prefix(FRAME_PALETTE_PREFIX)
+        .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The address of bank `index` of a table at `table`.
