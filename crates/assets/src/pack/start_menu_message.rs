@@ -23,13 +23,15 @@
 
 use std::fmt;
 
+use super::keyed_records::{
+    decode_records, encode_records, first_out_of_order, impl_from_codec_error,
+};
 use super::text_tokens::{has_player_placeholder, validate_string};
 use super::{AssetPack, PackError};
 
 const TABLE_PACK_ID: &str = "start-menu-message/table";
 const MAGIC: [u8; 4] = *b"SMMT";
 const SCHEMA_VERSION: u16 = 1;
-const HEADER_BYTES: usize = 8;
 
 /// The number of start-menu messages.
 pub const START_MENU_MESSAGE_COUNT: usize = StartMenuMessage::ALL.len();
@@ -215,6 +217,8 @@ impl fmt::Display for StartMenuMessageError {
 
 impl std::error::Error for StartMenuMessageError {}
 
+impl_from_codec_error!(StartMenuMessageError);
+
 /// The twelve start-menu messages as charmap token streams.
 ///
 /// Each stream ends in `EOS`; controls are tokens, not text.
@@ -281,34 +285,13 @@ impl<'a> StartMenuMessageTable<'a> {
     /// Any [`StartMenuMessageError`]; nothing is repaired, and records out of
     /// canonical order are refused.
     pub fn decode(bytes: &'a [u8]) -> Result<Self, StartMenuMessageError> {
-        let mut reader = Reader { bytes, pos: 0 };
-        if reader.take(MAGIC.len())? != MAGIC {
-            return Err(StartMenuMessageError::BadMagic);
-        }
-        let version = reader.u16()?;
-        if version != SCHEMA_VERSION {
-            return Err(StartMenuMessageError::UnsupportedVersion(version));
-        }
-        let count = reader.u16()?;
-        if usize::from(count) != START_MENU_MESSAGE_COUNT {
-            return Err(StartMenuMessageError::HeaderMismatch { found: count });
-        }
-        let mut records = Vec::with_capacity(START_MENU_MESSAGE_COUNT);
-        for _ in 0..START_MENU_MESSAGE_COUNT {
-            let key_len = usize::from(reader.u16()?);
-            let key = reader.take(key_len)?;
-            let len =
-                usize::try_from(reader.u32()?).map_err(|_| StartMenuMessageError::Truncated)?;
-            records.push((key, reader.take(len)?));
-        }
-        if reader.pos != bytes.len() {
-            return Err(StartMenuMessageError::TrailingBytes);
-        }
+        let records = decode_records(bytes, MAGIC, SCHEMA_VERSION, START_MENU_MESSAGE_COUNT)?;
         let table = Self::build(records.iter().copied())?;
-        for (at, (key, _)) in records.iter().enumerate() {
-            if *key != StartMenuMessage::ALL[at].symbol().as_bytes() {
-                return Err(StartMenuMessageError::OutOfOrder { position: at });
-            }
+        if let Some(position) = first_out_of_order(
+            &records,
+            StartMenuMessage::ALL.map(|message| message.symbol().as_bytes()),
+        ) {
+            return Err(StartMenuMessageError::OutOfOrder { position });
         }
         Ok(table)
     }
@@ -316,30 +299,14 @@ impl<'a> StartMenuMessageTable<'a> {
     /// The canonical encoding, independent of construction order.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(HEADER_BYTES);
-        out.extend_from_slice(&MAGIC);
-        out.extend_from_slice(&SCHEMA_VERSION.to_le_bytes());
-        out.extend_from_slice(
-            &u16::try_from(START_MENU_MESSAGE_COUNT)
-                .unwrap_or(u16::MAX)
-                .to_le_bytes(),
-        );
-        for (message, stream) in StartMenuMessage::ALL.into_iter().zip(self.streams) {
-            let symbol = message.symbol();
-            out.extend_from_slice(
-                &u16::try_from(symbol.len())
-                    .unwrap_or(u16::MAX)
-                    .to_le_bytes(),
-            );
-            out.extend_from_slice(symbol.as_bytes());
-            out.extend_from_slice(
-                &u32::try_from(stream.len())
-                    .unwrap_or(u32::MAX)
-                    .to_le_bytes(),
-            );
-            out.extend_from_slice(stream);
-        }
-        out
+        encode_records(
+            MAGIC,
+            SCHEMA_VERSION,
+            StartMenuMessage::ALL
+                .into_iter()
+                .zip(self.streams)
+                .map(|(message, stream)| (message.symbol().as_bytes(), stream)),
+        )
     }
 }
 
@@ -359,35 +326,5 @@ impl AssetPack {
             id: TABLE_PACK_ID.to_owned(),
             source,
         })
-    }
-}
-
-struct Reader<'a> {
-    bytes: &'a [u8],
-    pos: usize,
-}
-
-impl<'a> Reader<'a> {
-    fn take(&mut self, len: usize) -> Result<&'a [u8], StartMenuMessageError> {
-        let end = self
-            .pos
-            .checked_add(len)
-            .ok_or(StartMenuMessageError::Truncated)?;
-        let slice = self
-            .bytes
-            .get(self.pos..end)
-            .ok_or(StartMenuMessageError::Truncated)?;
-        self.pos = end;
-        Ok(slice)
-    }
-
-    fn u16(&mut self) -> Result<u16, StartMenuMessageError> {
-        let b = self.take(2)?;
-        Ok(u16::from_le_bytes([b[0], b[1]]))
-    }
-
-    fn u32(&mut self) -> Result<u32, StartMenuMessageError> {
-        let b = self.take(4)?;
-        Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
 }

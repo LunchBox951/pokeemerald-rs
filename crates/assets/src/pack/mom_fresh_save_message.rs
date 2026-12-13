@@ -23,6 +23,7 @@
 
 use std::fmt;
 
+use super::keyed_records::{impl_from_codec_error, Reader};
 use super::text_tokens::{has_player_placeholder, validate_string};
 use super::{AssetPack, PackError};
 
@@ -83,6 +84,8 @@ impl fmt::Display for MomFreshSaveMessageError {
 
 impl std::error::Error for MomFreshSaveMessageError {}
 
+impl_from_codec_error!(MomFreshSaveMessageError);
+
 /// Mom's fresh-save message as a charmap token stream.
 ///
 /// The stream ends in `EOS` and keeps the player placeholder as a token.
@@ -122,7 +125,7 @@ impl<'a> MomFreshSaveMessage<'a> {
     ///
     /// Any [`MomFreshSaveMessageError`]; nothing is repaired.
     pub fn decode(bytes: &'a [u8]) -> Result<Self, MomFreshSaveMessageError> {
-        let mut reader = Reader { bytes, pos: 0 };
+        let mut reader = Reader::new(bytes);
         if reader.take(MAGIC.len())? != MAGIC {
             return Err(MomFreshSaveMessageError::BadMagic);
         }
@@ -139,7 +142,7 @@ impl<'a> MomFreshSaveMessage<'a> {
         let len =
             usize::try_from(reader.u32()?).map_err(|_| MomFreshSaveMessageError::Truncated)?;
         let stream = reader.take(len)?;
-        if reader.pos != bytes.len() {
+        if !reader.is_finished() {
             return Err(MomFreshSaveMessageError::TrailingBytes);
         }
         if key != MOM_FRESH_SAVE_MESSAGE_LABEL.as_bytes() {
@@ -186,35 +189,5 @@ impl AssetPack {
             id: TABLE_PACK_ID.to_owned(),
             source,
         })
-    }
-}
-
-struct Reader<'a> {
-    bytes: &'a [u8],
-    pos: usize,
-}
-
-impl<'a> Reader<'a> {
-    fn take(&mut self, len: usize) -> Result<&'a [u8], MomFreshSaveMessageError> {
-        let end = self
-            .pos
-            .checked_add(len)
-            .ok_or(MomFreshSaveMessageError::Truncated)?;
-        let slice = self
-            .bytes
-            .get(self.pos..end)
-            .ok_or(MomFreshSaveMessageError::Truncated)?;
-        self.pos = end;
-        Ok(slice)
-    }
-
-    fn u16(&mut self) -> Result<u16, MomFreshSaveMessageError> {
-        let b = self.take(2)?;
-        Ok(u16::from_le_bytes([b[0], b[1]]))
-    }
-
-    fn u32(&mut self) -> Result<u32, MomFreshSaveMessageError> {
-        let b = self.take(4)?;
-        Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
 }
