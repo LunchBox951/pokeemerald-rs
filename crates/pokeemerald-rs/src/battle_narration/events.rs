@@ -112,6 +112,9 @@ pub(super) fn requests(
     if let Some(requests) = yawn_protection_results(narrator, event) {
         return Ok(requests);
     }
+    if let Some(requests) = direct_sleep_results(narrator, event) {
+        return Ok(requests);
+    }
     if let Some(requests) = restore_hp_results(narrator, event) {
         return Ok(requests);
     }
@@ -520,6 +523,36 @@ fn yawn_protection_results(
         .with_ability(holder, ability);
     context.scripting = Some(holder);
     Some(vec![table(id::PKMNSXMADEITINEFFECTIVE, context)])
+}
+
+/// `BattleScript_EffectSleep`'s three named outcomes
+/// (`data/battle_scripts_1.s:284`-`:317`), all naming the target: the new
+/// sleep prints `STRINGID_PKMNFELLASLEEP` with the target as the effect
+/// battler, `BattleScript_AlreadyAsleep` prints `STRINGID_PKMNALREADYASLEEP`,
+/// and `BattleScript_CantMakeAsleep` prints `STRINGID_PKMNSTAYEDAWAKEUSING`
+/// with the target's ability.
+fn direct_sleep_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
+    let base = narrator.context();
+    let request = match *event {
+        BattleEvent::SleepInflicted { by_player, .. } => {
+            let mut context = base.user_vs_target(Side::user(by_player));
+            context.effect = Some(Side::user(by_player).other());
+            table(id::PKMNFELLASLEEP, context)
+        }
+        BattleEvent::AlreadyAsleep { by_player, .. } => table(
+            id::PKMNALREADYASLEEP,
+            base.user_vs_target(Side::user(by_player)),
+        ),
+        BattleEvent::SleepAbilityProtected {
+            by_player, ability, ..
+        } => table(
+            id::PKMNSTAYEDAWAKEUSING,
+            base.user_vs_target(Side::user(by_player))
+                .with_ability(Side::user(by_player).other(), ability),
+        ),
+        _ => return None,
+    };
+    Some(vec![request])
 }
 
 /// `BattleScript_EffectRestoreHp`'s heal and `BattleScript_AlreadyAtFullHp`

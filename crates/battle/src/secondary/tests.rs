@@ -11,7 +11,7 @@ use crate::error::BattleError;
 use crate::pokemon::{BattlePokemon, Ivs};
 use crate::script_rng::SequenceRng;
 use crate::status1::Status1;
-use assets::{AbilityId, MoveEffect, MoveId, SpeciesId};
+use assets::{AbilityId, MoveEffect, MoveId, SpeciesId, Type};
 
 const MAX_IVS: Ivs = Ivs {
     hp: 31,
@@ -23,6 +23,7 @@ const MAX_IVS: Ivs = Ivs {
 };
 
 const TACKLE: MoveId = MoveId::TACKLE;
+const TWINEEDLE: MoveId = MoveId::TWINEEDLE;
 const POISON_STING: MoveId = MoveId::POISON_STING;
 const POISON_TAIL: MoveId = MoveId::POISON_TAIL;
 const THUNDER_SHOCK: MoveId = MoveId::THUNDER_SHOCK;
@@ -49,6 +50,8 @@ const ZANGOOSE: u16 = 380;
 /// `SPECIES_WURMPLE`: Shield Dust in its only ability slot.
 const WURMPLE: u16 = 290;
 /// `SPECIES_DUNSPARCE`: Serene Grace in its primary ability slot.
+/// `SPECIES_KECLEON`: Color Change in its only ability slot.
+const KECLEON: u16 = SpeciesId::KECLEON.0;
 const DUNSPARCE: u16 = 206;
 /// `SPECIES_RALTS`: Synchronize in its primary ability slot.
 const RALTS: u16 = 392;
@@ -1237,6 +1240,36 @@ fn a_serene_grace_attacker_is_refused_for_a_flinch_move_only_where_it_could_land
             ensure_admissible(&dex, move_id, &mon(&dex, ZIGZAGOON), &mon(&dex, ZIGZAGOON)),
             Ok(()),
             "{move_id:?}"
+        );
+    }
+}
+
+/// A Color Change holder takes Twineedle's Bug type on the first strike, before
+/// the post-loop poison chance reads its typing, so a current Poison or Steel
+/// typing is not a permanent guard against a Serene Grace user's unmodelled
+/// chance doubling (`battle_script_commands.c:2912`-`:2915`).
+#[test]
+fn a_serene_grace_twineedle_is_refused_against_a_color_change_holder_with_a_poison_guard_typing() {
+    let dex = Dex::new();
+    let attacker = mon(&dex, DUNSPARCE);
+    assert_eq!(attacker.ability(), AbilityId::SERENE_GRACE);
+    for guard_type in [Type::Poison, Type::Steel] {
+        let mut defender = mon(&dex, KECLEON);
+        assert_eq!(defender.ability(), AbilityId::COLOR_CHANGE);
+        defender.set_temporary_type(guard_type);
+        assert_eq!(
+            ensure_admissible(&dex, TWINEEDLE, &attacker, &defender),
+            Err(BattleError::UnportedAbilityInteraction(
+                AbilityId::SERENE_GRACE
+            )),
+            "{guard_type:?}"
+        );
+        // Poison Sting resolves its chance before any Color Change, so the
+        // same typing still guards it.
+        assert_eq!(
+            ensure_admissible(&dex, POISON_STING, &attacker, &defender),
+            Ok(()),
+            "{guard_type:?}"
         );
     }
 }

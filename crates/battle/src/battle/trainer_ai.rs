@@ -78,6 +78,8 @@ const SPEED_UP_BONUS: i8 = 3;
 const SPEED_UP_SLOWER_TARGET_PENALTY: i8 = -3;
 /// The one- and two-stage Speed raises, both routed to `AI_CV_SpeedUp`.
 const SPEED_RAISE_EFFECTS: [MoveEffect; 2] = [MoveEffect::SPEED_UP, MoveEffect::SPEED_UP_2];
+/// The one- and two-stage Speed drops, both routed to `AI_CV_SpeedDown`.
+const SPEED_DROP_EFFECTS: [MoveEffect; 2] = [MoveEffect::SPEED_DOWN, MoveEffect::SPEED_DOWN_2];
 /// Cutoffs and rolls of `AI_CV_VitalThrow` (`data/battle_ai_scripts.s:1536`-`:1545`).
 const VITAL_THROW_USER_HP_CEILING: u32 = 60;
 const VITAL_THROW_USER_HP_FLOOR: u32 = 40;
@@ -127,6 +129,16 @@ const SP_ATK_UP_BOOSTED_PENALTY_THRESHOLD: u16 = 100;
 const SP_ATK_UP_HEALTHY_HP_PERCENT: u32 = 70;
 const SP_ATK_UP_LOW_HP_PERCENT: u32 = 40;
 const SP_ATK_UP_LOW_HP_PENALTY_THRESHOLD: u16 = 70;
+
+/// `AI_CV_AttackUp` compares the user's raw Attack stage with 9
+/// (`data/battle_ai_scripts.s:896`-`:913`); as a signed offset that is 3.
+const ATTACK_UP_BOOSTED_STAGE: i8 = 3;
+const ATTACK_UP_FULL_HP_PERCENT: u32 = 100;
+const ATTACK_UP_FULL_HP_BONUS_THRESHOLD: u16 = 128;
+const ATTACK_UP_BOOSTED_PENALTY_THRESHOLD: u16 = 100;
+const ATTACK_UP_HEALTHY_HP_PERCENT: u32 = 70;
+const ATTACK_UP_LOW_HP_PERCENT: u32 = 40;
+const ATTACK_UP_LOW_HP_PENALTY_THRESHOLD: u16 = 40;
 
 const AI_EFFECTIVENESS_QUARTER: u32 = 10;
 const AI_EFFECTIVENESS_QUARTER_WITH_STAB: u32 = 15;
@@ -259,9 +271,10 @@ enum ScoreableEffect {
     UnchangedAfterPrologue(MoveEffect),
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
     /// `AI_CheckViability` and `AI_SetupFirstTurn` branches are not ported,
-    /// except that Defense Curl has no viability branch, Evasion-down has
-    /// `AI_CV_EvasionDown`, Accuracy-down has `AI_CV_AccuracyDown`, the
-    /// Speed raises have `AI_CV_SpeedUp`, the Special Attack raises have
+    /// except that Defense Curl has no viability branch, Attack-up has
+    /// `AI_CV_AttackUp`, Evasion-down has `AI_CV_EvasionDown`, Accuracy-down
+    /// has `AI_CV_AccuracyDown`, the Speed raises and drops have
+    /// `AI_CV_SpeedUp` and `AI_CV_SpeedDown`, the Special Attack raises have
     /// `AI_CV_SpAtkUp` and Special Defense Down 2 has `AI_CV_SpDefDown`.
     StatLabel(MoveEffect, StatChangeEffect),
 }
@@ -320,6 +333,8 @@ impl ScoreableEffect {
                     && (matches!(
                         effect,
                         MoveEffect::DEFENSE_CURL
+                            | MoveEffect::ATTACK_UP
+                            | MoveEffect::ATTACK_UP_2
                             | MoveEffect::EVASION_DOWN
                             | MoveEffect::EVASION_DOWN_2
                             | MoveEffect::ACCURACY_DOWN
@@ -328,6 +343,7 @@ impl ScoreableEffect {
                             | MoveEffect::SPECIAL_ATTACK_UP_2
                             | MoveEffect::SPECIAL_DEFENSE_DOWN_2
                     ) || SPEED_RAISE_EFFECTS.contains(&effect)
+                        || SPEED_DROP_EFFECTS.contains(&effect)
                         || !flags.contains(AiFlags::CHECK_VIABILITY))
             }
             Self::HighRiskForDamage => flags == AiFlags::CHECK_BAD_MOVE,
@@ -1165,6 +1181,9 @@ fn score_viability(
         ScoreableEffect::HighRiskForDamage => {
             return Err(BattleError::UnscoreableMoveEffect(move_id))
         }
+        ScoreableEffect::StatLabel(MoveEffect::ATTACK_UP | MoveEffect::ATTACK_UP_2, _) => {
+            score_attack_up_viability(scores, slot, user, rng);
+        }
         ScoreableEffect::StatLabel(MoveEffect::EVASION_DOWN | MoveEffect::EVASION_DOWN_2, _) => {
             score_evasion_drop_viability(scores, slot, user, target, rng);
         }
@@ -1173,6 +1192,9 @@ fn score_viability(
         }
         ScoreableEffect::StatLabel(effect, _) if SPEED_RAISE_EFFECTS.contains(&effect) => {
             score_speed_up_viability(scores, slot, user, target, rng);
+        }
+        ScoreableEffect::StatLabel(effect, _) if SPEED_DROP_EFFECTS.contains(&effect) => {
+            score_speed_drop_viability(scores, slot, user, target, rng);
         }
         ScoreableEffect::StatLabel(MoveEffect::SPECIAL_DEFENSE_DOWN_2, _) => {
             score_sp_def_drop_viability(scores, slot, user, target, rng);
@@ -1245,6 +1267,34 @@ fn score_always_hit_viability(
     };
     if rolls && random_roll_is_at_least(rng, ALWAYS_HIT_BONUS_THRESHOLD) {
         scores.adjust(slot, SLIGHTLY_ENCOURAGE);
+    }
+}
+
+/// `AI_CV_AttackUp` (`data/battle_ai_scripts.s:896`-`:913`).
+fn score_attack_up_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    let hp_percent = current_hp_percent(user);
+    if user.stages().attack.offset() < ATTACK_UP_BOOSTED_STAGE {
+        if hp_percent == ATTACK_UP_FULL_HP_PERCENT
+            && random_roll_is_at_least(rng, ATTACK_UP_FULL_HP_BONUS_THRESHOLD)
+        {
+            scores.adjust(slot, ENCOURAGE);
+        }
+    } else if random_roll_is_at_least(rng, ATTACK_UP_BOOSTED_PENALTY_THRESHOLD) {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+
+    if hp_percent > ATTACK_UP_HEALTHY_HP_PERCENT {
+        return;
+    }
+    if hp_percent < ATTACK_UP_LOW_HP_PERCENT
+        || random_roll_is_at_least(rng, ATTACK_UP_LOW_HP_PENALTY_THRESHOLD)
+    {
+        scores.adjust(slot, DISCOURAGE);
     }
 }
 
@@ -1330,6 +1380,22 @@ fn score_vital_throw_viability(
     }
 }
 
+/// `AI_CV_SpeedDown` (`data/battle_ai_scripts.s:669`, `:697`, `:1142`-`:1151`),
+/// shared by the one- and two-stage drops and the whitelisted damaging moves.
+fn score_speed_drop_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    if !target_is_faster(user, target, rng) {
+        scores.adjust(slot, SPEED_DROP_NOT_FASTER_PENALTY);
+    } else if random_roll_is_at_least(rng, SPEED_DROP_FASTER_BONUS_THRESHOLD) {
+        scores.adjust(slot, ENCOURAGE);
+    }
+}
+
 /// `AI_CV_SpeedDownFromChance` (`data/battle_ai_scripts.s:1136`-`:1140`): only
 /// Icy Wind, Rock Tomb and Mud Shot reach `AI_CV_SpeedDown`
 /// (`:1142`-`:1151`); any other move with the effect ends at once, with no
@@ -1348,11 +1414,7 @@ fn score_speed_down_hit_viability(
     ) {
         return;
     }
-    if !target_is_faster(user, target, rng) {
-        scores.adjust(slot, SPEED_DROP_NOT_FASTER_PENALTY);
-    } else if random_roll_is_at_least(rng, SPEED_DROP_FASTER_BONUS_THRESHOLD) {
-        scores.adjust(slot, ENCOURAGE);
-    }
+    score_speed_drop_viability(scores, slot, user, target, rng);
 }
 
 /// `AI_CV_SpAtkUp` (`data/battle_ai_scripts.s:967`-`:984`).
@@ -2881,6 +2943,8 @@ mod accuracy_down_viability_tests;
 #[cfg(test)]
 mod always_hit_viability_tests;
 #[cfg(test)]
+mod attack_up_viability_tests;
+#[cfg(test)]
 mod attract_tests;
 #[cfg(test)]
 mod charge_tests;
@@ -2904,6 +2968,8 @@ mod quick_attack_tests;
 mod sp_def_down_viability_tests;
 #[cfg(test)]
 mod special_attack_up_viability_tests;
+#[cfg(test)]
+mod speed_down_status_viability_tests;
 #[cfg(test)]
 mod speed_drop_viability_tests;
 #[cfg(test)]
