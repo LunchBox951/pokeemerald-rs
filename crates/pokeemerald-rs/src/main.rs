@@ -25,15 +25,16 @@
 //! crate's own), per `AGENTS.md`; this entry-point overview deliberately
 //! does not restate it.
 //!
-//! **Manual-run only**: CI is headless, so this binary never runs in a
-//! test -- only the library crate's headless glue is unit-tested, plus
-//! `xtask`'s `e2e --suite smoke` run, which drives `App::new_headless`
-//! in-process (F-3, V-1) --
+//! **The window is manual-run only**: CI is headless, so no test opens it.
+//! The library crate's headless glue is unit-tested, and `xtask`'s
+//! `e2e --suite smoke` run drives `App::new_headless` in-process (F-3, V-1);
 //! that constructor always uses the I-1 synthetic scene, never the real
-//! title screen (see `pokeemerald_rs::app`'s module docs). [`cli`]'s own
-//! parse tests do run under `cargo test --workspace`, as this target's
-//! unit tests. Verify the real
-//! windowed shell locally with:
+//! title screen (see `pokeemerald_rs::app`'s module docs). Two test groups run
+//! under `cargo test --workspace` without a window: [`cli`]'s parse tests,
+//! as this target's unit tests, and `tests/play_pack_diagnostic.rs`, which
+//! runs this binary against a missing pack, where the title load fails
+//! before any window opens, and checks that the printed diagnostic is one
+//! escaped row. Verify the real windowed shell locally with:
 //!
 //! ```sh
 //! cargo xtask extract   # once, after ./init.sh
