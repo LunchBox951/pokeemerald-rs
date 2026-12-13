@@ -29,8 +29,10 @@
 
 use crate::reader::GbaPtr;
 
+mod door_animation;
 mod poke_ball;
 
+pub use door_animation::{DoorAnimationRoots, DoorAnimationRow};
 pub use poke_ball::{PokeBallRoot, PokeBallRoots};
 
 /// How a root's bytes sit in the ROM.
@@ -423,6 +425,20 @@ pub struct FieldMessageRoot {
     pub addr: GbaPtr,
 }
 
+/// One intro-speech message and the upstream symbol it is.
+///
+/// The ROM string is `EOS`-terminated, so no length is recorded: the reader
+/// finds its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IntroSpeechRoot {
+    /// The upstream symbol, which must be the matching entry of
+    /// `assets::INTRO_SPEECH_LABELS`. Recorded so a profile whose roots
+    /// drifted out of inventory order is refused rather than mislabelled.
+    pub symbol: &'static str,
+    /// Where the message's `EOS`-terminated token stream starts.
+    pub addr: GbaPtr,
+}
+
 /// One trainer defeat speech and the context it is.
 ///
 /// The ROM string is `EOS`-terminated, so no length is recorded: the reader
@@ -456,6 +472,20 @@ pub struct SightTrainerIntroSpeechRoot {
     /// Where the script's `trainerbattle` command sits. Amy and Liv share a
     /// trainer and a rematch can repeat a speech, so only this command ties
     /// the text to its script.
+    pub script: GbaPtr,
+}
+
+/// Mom's fresh-save message and the script that shows it.
+///
+/// The ROM string is `EOS`-terminated, so no length is recorded: the reader
+/// finds its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MomFreshSaveMessageRoot {
+    /// Where the message's `EOS`-terminated token stream starts.
+    pub addr: GbaPtr,
+    /// Where Mom's script (`PlayersHouse_1F_EventScript_Mom`) starts. The
+    /// moving-in script opens with a `msgbox` naming the same text, so only
+    /// this script's own `msgbox` ties the text to Mom.
     pub script: GbaPtr,
 }
 
@@ -775,10 +805,14 @@ pub struct Roots {
     pub battle_messages: BattleMessageRoots,
     /// The field-message token table.
     pub field_messages: &'static [FieldMessageRoot],
+    /// The intro-speech token table.
+    pub intro_speeches: &'static [IntroSpeechRoot],
     /// The trainer defeat-speech table.
     pub trainer_defeat_speeches: &'static [TrainerDefeatSpeechRoot],
     /// The sight-trainer intro-speech table.
     pub sight_trainer_intro_speeches: &'static [SightTrainerIntroSpeechRoot],
+    /// Mom's fresh-save message. `None` when the profile records none.
+    pub mom_fresh_save_message: Option<MomFreshSaveMessageRoot>,
     /// Where `gTrainerClassNames` starts: 66 fixed-width rows of 13 bytes, each
     /// a charmap name, `EOS`, and zero padding. `None` when the profile
     /// records no class-name table.
@@ -803,6 +837,8 @@ pub struct Roots {
     pub battlers: BattlerRoots,
     /// The Poké Ball's sheet, palette, and opened-ball sheet.
     pub poke_ball: PokeBallRoots,
+    /// The door animations' table and sheets.
+    pub door_animation: DoorAnimationRoots,
     /// The Birch-speech trainer front pictures.
     pub trainer_front: TrainerFrontRoots,
     /// The Brendan and May trainer battlers.
@@ -852,8 +888,10 @@ impl Roots {
         },
         battle_messages: BattleMessageRoots::NONE,
         field_messages: &[],
+        intro_speeches: &[],
         trainer_defeat_speeches: &[],
         sight_trainer_intro_speeches: &[],
+        mom_fresh_save_message: None,
         trainer_class_names: None,
         battle_anims: BattleAnimationRoots::NONE,
         bag: BagRoots::NONE,
@@ -865,6 +903,7 @@ impl Roots {
         party_menu: PartyMenuRoots::NONE,
         battlers: BattlerRoots::NONE,
         poke_ball: PokeBallRoots::NONE,
+        door_animation: DoorAnimationRoots::NONE,
         trainer_front: TrainerFrontRoots::NONE,
         trainer_battlers: TrainerBattlerRoots::NONE,
     };
@@ -905,6 +944,7 @@ impl Roots {
                     .iter()
                     .flat_map(|ball| [&ball.sheet, &ball.open_sheet]),
             )
+            .chain(self.door_animation.images.iter())
             .chain(self.trainer_front.trainers.iter().map(|pic| &pic.front))
             .chain(
                 self.trainer_battlers

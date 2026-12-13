@@ -67,6 +67,7 @@ use rendering::{
 /// Selects the player avatar assets used to build an overworld scene.
 pub use avatar::PlayerCharacter;
 pub(crate) use dialog::{DialogOutcome, NpcDialog};
+pub use door::DoorRequest;
 /// Holds the event flags and variables that decide which map objects are
 /// visible and which sprite a variable-graphics object uses.
 pub use engine::event_data::EventData;
@@ -79,6 +80,7 @@ pub use engine::overworld::WALK_FRAMES_PER_TILE;
 
 mod avatar;
 pub(crate) mod dialog;
+mod door;
 mod grass;
 mod npc;
 pub(crate) mod npc_scripts;
@@ -227,6 +229,14 @@ pub enum OverworldSceneError {
         /// The map that owns the events the scene was given.
         events: assets::MapId,
     },
+    /// A door-animation sheet holds fewer packed tile bytes than the open and
+    /// close frames read.
+    DoorSheetTooShort {
+        /// The packed tile bytes the sheet provides.
+        sheet_bytes: usize,
+        /// The packed tile bytes the door's frames need.
+        needed_bytes: usize,
+    },
     /// A packed tileset-animation frame has the wrong byte length.
     AnimFrameSizeMismatch {
         /// The animation region name.
@@ -295,6 +305,14 @@ impl std::fmt::Display for OverworldSceneError {
                 "overworld scene: map `{}` takes its events from `{}` but was given the \
                  events of `{}`",
                 map.0, owner.0, events.0
+            ),
+            Self::DoorSheetTooShort {
+                sheet_bytes,
+                needed_bytes,
+            } => write!(
+                f,
+                "overworld scene: a door animation sheet packs to {sheet_bytes} tile bytes, \
+                 but its frames read {needed_bytes}"
             ),
             Self::AnimFrameSizeMismatch {
                 anim_name,
@@ -438,6 +456,10 @@ pub struct OverworldScene {
     /// The player's and object events' tall-grass effects, simulated by
     /// [`Self::advance_tall_grass`] and only read by composition.
     grass: grass::TallGrassEffects,
+    /// The door shown open or closing, replacing map metatiles at its
+    /// position; stepped by [`Self::update_door_animation`] and only read by
+    /// composition.
+    door: Option<door::DoorEffect>,
     /// The events `from_pack` received, fixed for the visit. Their owner is
     /// the one [`MapEventsTable::resolve`] reports for `map_id`; their
     /// contents may differ from the generated table's, as Oldale Town's
@@ -568,6 +590,7 @@ impl OverworldScene {
             tile_anims,
             sprites,
             grass: grass::TallGrassEffects::new(),
+            door: None,
             events: *events,
         })
     }
@@ -723,20 +746,24 @@ impl OverworldScene {
         sprite_entries: &[SheetSprite],
         palette: PaletteStage<'_>,
     ) -> Framebuffer {
+        let door = self.door_frame();
         let viewport::FrameViewport {
             bottom,
             middle,
             top,
             scroll_x,
             scroll_y,
-        } = self.frame_viewport(player);
+        } = self.frame_viewport(player, door.as_ref());
 
         let animated_world_tiles;
-        let world_tiles = if let Some(tiles) = &self.unanimated_world_tiles {
+        let world_tiles = if let (None, Some(tiles)) = (&door, &self.unanimated_world_tiles) {
             tiles
         } else {
             let mut world_tile_bytes = self.world_tile_bytes.clone();
             self.tile_anims.patch(&mut world_tile_bytes, tick);
+            if let Some(door) = &door {
+                door.stage_tiles(&mut world_tile_bytes);
+            }
             animated_world_tiles = Tileset::decode(BitDepth::Bpp4, &world_tile_bytes)
                 .expect("world_tile_bytes' length is unchanged from from_pack's validated build");
             &animated_world_tiles
@@ -799,7 +826,11 @@ impl OverworldScene {
         compose_frame_with_effects(&sprites, &background_slots, &effects)
     }
 
-    fn frame_viewport(&self, player: &PlayerState) -> viewport::FrameViewport {
+    fn frame_viewport(
+        &self,
+        player: &PlayerState,
+        door: Option<&door::DoorFrameView<'_>>,
+    ) -> viewport::FrameViewport {
         let grid = self
             .layout
             .grid(&self.grid_bytes)
@@ -830,7 +861,10 @@ impl OverworldScene {
             &self.secondary_metatiles,
             &primary_attrs,
             &secondary_attrs,
-            self.blank_tile_index,
+            door.map_or(self.blank_tile_index, |door| {
+                door.blank_tile_index(self.blank_tile_index)
+            }),
+            door.map(|door| &door.overlay),
         )
     }
 
@@ -840,7 +874,7 @@ impl OverworldScene {
         player: &PlayerState,
         event_data: &EventData,
     ) -> (Vec<SheetSprite>, (u16, u16)) {
-        let viewport = self.frame_viewport(player);
+        let viewport = self.frame_viewport(player, None);
         let player_first_oam_entries = self.sprite_entries(player, event_data);
         let background_scroll = (viewport.scroll_x, viewport.scroll_y);
         (player_first_oam_entries, background_scroll)

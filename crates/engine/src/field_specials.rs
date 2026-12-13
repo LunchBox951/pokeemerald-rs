@@ -1,19 +1,49 @@
 //! Field-script specials, as pure functions of the values they read.
 //!
-//! Five pure functions are modelled here: the friendship classifier, the
-//! starter-in-party membership check, the effort-value maxed-out predicate,
-//! the contest-condition threshold and the week count ([`week_count()`]).
-//! Choosing the lead Pokemon, resolving the starter, decoding and counting the
-//! party, reading the clock, dispatching the special and branching on its
-//! result belong to callers.
+//! Thirteen pure functions and one read model are modelled here: the friendship
+//! classifier, the
+//! starter-in-party membership check, the current-map Pokemon Center check
+//! ([`in_pokemon_center`]), the one-shot box-was-full message
+//! decision, the effort-value maxed-out predicate, the contest-condition
+//! threshold, the week count ([`week_count()`]), the Grass-type party check in
+//! `party_types`, the Name Rater's original-trainer check in
+//! `original_trainer`, the Day Care withdrawal fee ([`daycare_fee`]), the
+//! capped Frontier Battle Point award and charge in `frontier_battle_points`,
+//! the lead party slot selection ([`lead_mon_index()`]) and, in `fan_club`,
+//! the read side of the Trainer Fan Club word.
+//! Choosing the party
+//! Pokemon, resolving the starter, decoding and counting the party, reading
+//! the clock, dispatching the special and branching on its result belong to
+//! callers.
+//!
+//! The Pokemon Center check is not a field-script special. Upstream calls
+//! `InPokemonCenter` directly from `DoTimeBasedEvents` (`src/clock.c:28`).
+//! Reading the current map from the save and acting on the answer belong to
+//! that caller.
 
 mod contest_condition;
+mod daycare_cost;
 mod effort;
+mod fan_club;
+mod frontier_battle_points;
+mod lead_mon_index;
+mod original_trainer;
+mod party_types;
 mod week_count;
 
 pub use contest_condition::is_condition_maxed;
+pub use daycare_cost::daycare_fee;
 pub use effort::evs_are_maxed_out;
+pub use fan_club::{
+    did_player_get_first_fans, fan_counter, is_fan_of_player, num_fans_of_player, FanClubMember,
+};
+pub use frontier_battle_points::{give_frontier_battle_points, take_frontier_battle_points};
+pub use lead_mon_index::lead_mon_index;
+pub use original_trainer::{mon_ot_name_not_player, GAME_LANGUAGE};
+pub use party_types::{party_has_grass_type, PartySlot};
 pub use week_count::{week_count, MAX_WEEK_COUNT};
+
+use assets::MapId;
 
 /// Friendship category returned by upstream's `GetLeadMonFriendshipScore`
 /// (`src/field_specials.c:949-966`).
@@ -67,9 +97,176 @@ pub fn is_starter_in_party(starter: u16, party_species_or_egg: &[u16]) -> bool {
     party_species_or_egg.contains(&starter)
 }
 
+/// Whether `map` is one of the maps upstream's `InPokemonCenter`
+/// (`src/field_specials.c:3887-3924`) accepts for the player's current
+/// location: the fifteen town and city Pokemon Centers, the Ever Grande
+/// Pokemon League lobby, the Battle Frontier Pokemon Center, and the four
+/// link rooms (two-player and four-player Colosseum, Trade Center, Record
+/// Corner). The link-room entries are only list members; no link play is
+/// modelled.
+///
+/// This is not the list behind `UsedPokemonCenterWarp`
+/// (`src/field_specials.c:2008-2043`). That one tests the last-used warp and
+/// holds the Union Room instead of the four link rooms, so the Trade Center
+/// is a member here and the Union Room is not.
+///
+/// Upstream stops its scan at a `MAP_UNDEFINED` terminator; the terminator is
+/// not a member, so `MAP_UNDEFINED` and every other map are `false`. The
+/// caller supplies the current map, which upstream reads from the save block.
+#[must_use]
+pub fn in_pokemon_center(map: MapId) -> bool {
+    matches!(
+        map.name(),
+        "MAP_OLDALE_TOWN_POKEMON_CENTER_1F"
+            | "MAP_DEWFORD_TOWN_POKEMON_CENTER_1F"
+            | "MAP_LAVARIDGE_TOWN_POKEMON_CENTER_1F"
+            | "MAP_FALLARBOR_TOWN_POKEMON_CENTER_1F"
+            | "MAP_VERDANTURF_TOWN_POKEMON_CENTER_1F"
+            | "MAP_PACIFIDLOG_TOWN_POKEMON_CENTER_1F"
+            | "MAP_PETALBURG_CITY_POKEMON_CENTER_1F"
+            | "MAP_SLATEPORT_CITY_POKEMON_CENTER_1F"
+            | "MAP_MAUVILLE_CITY_POKEMON_CENTER_1F"
+            | "MAP_RUSTBORO_CITY_POKEMON_CENTER_1F"
+            | "MAP_FORTREE_CITY_POKEMON_CENTER_1F"
+            | "MAP_LILYCOVE_CITY_POKEMON_CENTER_1F"
+            | "MAP_MOSSDEEP_CITY_POKEMON_CENTER_1F"
+            | "MAP_SOOTOPOLIS_CITY_POKEMON_CENTER_1F"
+            | "MAP_EVER_GRANDE_CITY_POKEMON_CENTER_1F"
+            | "MAP_EVER_GRANDE_CITY_POKEMON_LEAGUE_1F"
+            | "MAP_BATTLE_FRONTIER_POKEMON_CENTER_1F"
+            | "MAP_BATTLE_COLOSSEUM_2P"
+            | "MAP_TRADE_CENTER"
+            | "MAP_RECORD_CORNER"
+            | "MAP_BATTLE_COLOSSEUM_4P"
+    )
+}
+
+/// Result of [`should_show_box_was_full_message`]: the decision and the
+/// `FLAG_SHOWN_BOX_WAS_FULL_MESSAGE` value the caller must store afterwards.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BoxWasFullMessage {
+    /// What upstream returns: `true` when the message should be shown now.
+    pub show: bool,
+    /// The flag after the call. Set whenever `show` is `true`, and otherwise
+    /// the flag as it came in.
+    pub flag_set: bool,
+}
+
+/// The one-shot decision inside upstream's `ShouldShowBoxWasFullMessage`
+/// (`src/field_specials.c:3405-3416`).
+///
+/// The message is due only while `FLAG_SHOWN_BOX_WAS_FULL_MESSAGE` is clear
+/// and the current storage box differs from the box in
+/// `VAR_PC_BOX_TO_SEND_MON`; the call then sets the flag, so later calls
+/// return `false`. Any other input changes nothing. The caller reads the flag,
+/// the current box (`StorageGetCurrentBox`) and the variable, and writes back
+/// [`BoxWasFullMessage::flag_set`]. Searching boxes, `IsDestinationBoxFull`,
+/// the special dispatch and showing the message are not modelled.
+#[must_use]
+pub const fn should_show_box_was_full_message(
+    flag_set: bool,
+    current_box: u8,
+    box_to_send_mon: u16,
+) -> BoxWasFullMessage {
+    // The upstream comparison is `u8 != u16`, both promoted, so widen.
+    let show = !flag_set && current_box as u16 != box_to_send_mon;
+    BoxWasFullMessage {
+        show,
+        flag_set: flag_set || show,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use assets::MapHeaderTable;
+
+    /// `(MAP_GROUP, MAP_NUM)` of each map in upstream's `sPokemonCenters`
+    /// list inside `InPokemonCenter`, in list order and without the
+    /// `MAP_UNDEFINED` terminator. The positions come from
+    /// `data/maps/map_groups.json`, not from the predicate's own names.
+    const LISTED_POSITIONS: [(u8, u8); 21] = [
+        (2, 2),   // MAP_OLDALE_TOWN_POKEMON_CENTER_1F
+        (3, 1),   // MAP_DEWFORD_TOWN_POKEMON_CENTER_1F
+        (4, 5),   // MAP_LAVARIDGE_TOWN_POKEMON_CENTER_1F
+        (5, 4),   // MAP_FALLARBOR_TOWN_POKEMON_CENTER_1F
+        (6, 4),   // MAP_VERDANTURF_TOWN_POKEMON_CENTER_1F
+        (7, 0),   // MAP_PACIFIDLOG_TOWN_POKEMON_CENTER_1F
+        (8, 4),   // MAP_PETALBURG_CITY_POKEMON_CENTER_1F
+        (9, 11),  // MAP_SLATEPORT_CITY_POKEMON_CENTER_1F
+        (10, 5),  // MAP_MAUVILLE_CITY_POKEMON_CENTER_1F
+        (11, 5),  // MAP_RUSTBORO_CITY_POKEMON_CENTER_1F
+        (12, 2),  // MAP_FORTREE_CITY_POKEMON_CENTER_1F
+        (13, 6),  // MAP_LILYCOVE_CITY_POKEMON_CENTER_1F
+        (14, 3),  // MAP_MOSSDEEP_CITY_POKEMON_CENTER_1F
+        (15, 2),  // MAP_SOOTOPOLIS_CITY_POKEMON_CENTER_1F
+        (16, 12), // MAP_EVER_GRANDE_CITY_POKEMON_CENTER_1F
+        (16, 10), // MAP_EVER_GRANDE_CITY_POKEMON_LEAGUE_1F
+        (26, 53), // MAP_BATTLE_FRONTIER_POKEMON_CENTER_1F
+        (25, 24), // MAP_BATTLE_COLOSSEUM_2P
+        (25, 25), // MAP_TRADE_CENTER
+        (25, 26), // MAP_RECORD_CORNER
+        (25, 27), // MAP_BATTLE_COLOSSEUM_4P
+    ];
+
+    #[test]
+    fn every_listed_map_is_a_pokemon_center() {
+        let table = MapHeaderTable::new();
+        for (group, num) in LISTED_POSITIONS {
+            let header = table
+                .get_by_position(group, num)
+                .unwrap_or_else(|| panic!("no map at ({group}, {num})"));
+            assert!(in_pokemon_center(header.id), "{}", header.id.name());
+        }
+    }
+
+    #[test]
+    fn exactly_the_listed_maps_are_pokemon_centers() {
+        let table = MapHeaderTable::new();
+        let mut members = 0;
+        for header in table.iter() {
+            let listed = LISTED_POSITIONS.contains(&(header.group, header.num));
+            assert_eq!(in_pokemon_center(header.id), listed, "{}", header.id.name());
+            members += usize::from(listed);
+        }
+        assert_eq!(members, LISTED_POSITIONS.len());
+    }
+
+    #[test]
+    fn oldale_towns_pokemon_center_is_one_and_oldale_town_is_not() {
+        assert!(in_pokemon_center(MapId(
+            "MAP_OLDALE_TOWN_POKEMON_CENTER_1F"
+        )));
+        assert!(!in_pokemon_center(MapId("MAP_OLDALE_TOWN")));
+    }
+
+    #[test]
+    fn the_upper_floor_of_a_center_is_not_listed() {
+        assert!(!in_pokemon_center(MapId(
+            "MAP_OLDALE_TOWN_POKEMON_CENTER_2F"
+        )));
+        assert!(!in_pokemon_center(MapId(
+            "MAP_BATTLE_FRONTIER_POKEMON_CENTER_2F"
+        )));
+    }
+
+    #[test]
+    fn the_undefined_terminator_is_not_a_member() {
+        assert!(!in_pokemon_center(MapId("MAP_UNDEFINED")));
+    }
+
+    #[test]
+    fn the_list_differs_from_the_used_pokemon_center_warp_list() {
+        // UsedPokemonCenterWarp's list (field_specials.c:2010-2031) ends in
+        // MAP_UNION_ROOM and has none of the four link rooms, so the two
+        // lists disagree on both sides.
+        let table = MapHeaderTable::new();
+        for name in ["MAP_TRADE_CENTER", "MAP_UNION_ROOM"] {
+            assert!(table.get(MapId(name)).is_some(), "{name} is a real map");
+        }
+        assert!(in_pokemon_center(MapId("MAP_TRADE_CENTER")));
+        assert!(!in_pokemon_center(MapId("MAP_UNION_ROOM")));
+    }
 
     const TREECKO: u16 = 277;
     const GROVYLE: u16 = 278;
@@ -200,5 +397,56 @@ mod tests {
                 "friendship {friendship}"
             );
         }
+    }
+
+    #[test]
+    fn message_is_due_only_for_a_clear_flag_and_different_boxes() {
+        for flag_set in [false, true] {
+            for boxes_differ in [false, true] {
+                let current = 4;
+                let target = if boxes_differ { 9 } else { 4 };
+                let due = !flag_set && boxes_differ;
+                assert_eq!(
+                    should_show_box_was_full_message(flag_set, current, target),
+                    BoxWasFullMessage {
+                        show: due,
+                        flag_set: flag_set || due,
+                    },
+                    "flag {flag_set}, boxes differ {boxes_differ}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn pinned_box_pairs_with_a_clear_flag() {
+        // (current box, VAR_PC_BOX_TO_SEND_MON, show)
+        for (current, target, show) in [(0, 0, false), (0, 1, true), (13, 0, true)] {
+            let got = should_show_box_was_full_message(false, current, target);
+            assert_eq!(got.show, show, "boxes ({current}, {target})");
+            assert_eq!(got.flag_set, show, "boxes ({current}, {target})");
+        }
+    }
+
+    #[test]
+    fn a_second_call_after_a_show_stays_quiet_and_keeps_the_flag() {
+        let first = should_show_box_was_full_message(false, 13, 0);
+        assert!(first.show && first.flag_set);
+        let second = should_show_box_was_full_message(first.flag_set, 13, 0);
+        assert_eq!(
+            second,
+            BoxWasFullMessage {
+                show: false,
+                flag_set: true,
+            }
+        );
+    }
+
+    #[test]
+    fn a_target_beyond_the_box_range_still_differs() {
+        // The variable is a u16 and the current box a u8, so 256 never wraps
+        // onto box 0.
+        let got = should_show_box_was_full_message(false, 0, 256);
+        assert!(got.show && got.flag_set);
     }
 }

@@ -858,7 +858,9 @@ impl OverworldPhase {
                 Some(InteractionOutcome::Dialog(script)) => {
                     let tokens = self.start_script_dialog(script);
                     let text_speed = self.field_dialog_text_speed();
-                    match NpcDialog::open_at_speed(&self.pack_source, tokens, text_speed) {
+                    match tokens.and_then(|tokens| {
+                        NpcDialog::open_at_speed(&self.pack_source, tokens, text_speed)
+                    }) {
                         Ok(dialog) => self.dialog = Some(dialog),
                         Err(err) => eprintln!("npc dialog: {err} -- staying in the overworld"),
                     }
