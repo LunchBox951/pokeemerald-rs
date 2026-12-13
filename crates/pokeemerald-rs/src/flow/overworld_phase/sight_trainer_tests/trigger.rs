@@ -300,9 +300,9 @@ fn taking_a_refused_item_lets_the_sight_trainer_approach_start() {
 
 // -- Honest cuts: Miguel's item screen, Amy & Liv's double battle ----------
 
-/// Miguel's real party (a Skitty whose Sing `AI_CBM_Sleep` now scores)
+/// Miguel's real party (a Skitty whose Sing `AI_CBM_Sleep` scores)
 /// constructs for an ordinary lead, so his cone starts the approach; a lead
-/// holding a loaded Sitrus Berry is still refused, leaving the lead untouched
+/// holding a loaded Sitrus Berry is refused, leaving the lead untouched
 /// and drawing nothing (the pre-flight runs before any RNG draw,
 /// `crate::flow::npc_trainer_battle`'s own docs).
 #[test]

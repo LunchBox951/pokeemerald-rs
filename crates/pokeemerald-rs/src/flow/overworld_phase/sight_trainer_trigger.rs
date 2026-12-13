@@ -443,7 +443,7 @@ impl OverworldPhase {
     /// `refused_sight_trainers_real_parties_fail_to_construct_for_exactly_these_reasons`:
     ///
     /// - **Seven trainers fight**: Daisy, Andrew, Rhett, Marcos, Pete,
-    ///   Isabelle and Miguel carry `NoItemDefaultMoves` parties -- real level-up movesets
+    ///   Isabelle and Miguel carry default-moves parties -- real level-up movesets
     ///   ([`battle::initial_moveset`]) whose every move the engine executes
     ///   and the trainer AI scores.
     /// - **Held items are carried, not dropped**:

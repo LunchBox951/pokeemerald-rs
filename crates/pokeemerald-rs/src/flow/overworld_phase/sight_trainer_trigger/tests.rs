@@ -250,9 +250,9 @@ fn refused_sight_trainers_real_parties_fail_to_construct_for_exactly_these_reaso
     // Every distinct id in `SIGHT_TRAINERS` that does not fight, with the
     // refusal its real extracted party currently produces. The move ids
     // are the first move in that trainer's own level-up-derived moveset
-    // that some screen refuses. Miguel's Skitty now constructs: Cute Charm
-    // and Sing's execution are modelled, and `AI_CBM_Sleep` scores Sing for
-    // his CHECK_BAD_MOVE-only trainer.
+    // that some screen refuses. Miguel's Skitty constructs: Cute Charm and
+    // Sing's execution are modelled, and `AI_CBM_Sleep` scores Sing for his
+    // CHECK_BAD_MOVE-only trainer, so he is not in this table.
     let expected = [(
         "Amy & Liv",
         TrainerId(481),

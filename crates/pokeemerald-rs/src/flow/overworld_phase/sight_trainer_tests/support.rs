@@ -52,8 +52,8 @@ pub(super) const ANDREW_TILE: (i32, i32) = (50, 8);
 
 /// `TRAINER_MIGUEL_1` (`include/constants/opponents.h`): a real
 /// `TrainerParty::ItemDefaultMoves` Skitty holding an Oran Berry
-/// ([`crate::flow::npc_trainer_battle`] constructs it now that `AI_CBM_Sleep`
-/// scores its Sing). His object
+/// ([`crate::flow::npc_trainer_battle`] constructs it; `AI_CBM_Sleep` scores
+/// its Sing). His object
 /// event stands at `(56, 13)`, elevation 3, facing east, sight range 5.
 pub(super) const MIGUEL_TILE: (i32, i32) = (56, 13);
 
