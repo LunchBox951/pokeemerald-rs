@@ -44,6 +44,7 @@ pub(crate) mod poke_ball;
 pub(crate) mod sight_trainer_intro_speeches;
 pub(crate) mod song;
 pub(crate) mod sprites;
+pub(crate) mod start_menu_messages;
 pub(crate) mod starter_choose;
 pub(crate) mod text_window;
 pub(crate) mod tilesets;
@@ -80,6 +81,7 @@ pub(crate) const DOMAINS: &[Domain] = &[
     song::write,
     battle_messages::write,
     field_messages::write,
+    start_menu_messages::write,
     intro_speeches::write,
     trainer_defeat_speeches::write,
     sight_trainer_intro_speeches::write,
