@@ -599,6 +599,29 @@ impl Sequencer {
         self.render_completed_frame(out);
     }
 
+    /// [`Self::render_frame_with_fade`] with the caller's fade schedule:
+    /// `schedule` is its `FadeOutBody` counter and runs once, only when this
+    /// frame begins a new `MPlayMain`: not paused, with no suspended tick to
+    /// resume (`m4a_1.s:1154`..`:1169`). Its step applies before the tick. A
+    /// frame that resumes a yielded tick does not run it, so the schedule
+    /// counts game frames in which the player took its turn.
+    pub fn render_frame_with_schedule(
+        &mut self,
+        out: &mut [f32],
+        mut schedule: impl FnMut() -> FadeStep,
+    ) {
+        let Self { player, mixer } = self;
+        if player.takes_new_turn() {
+            let step = schedule();
+            if step != FadeStep::Idle {
+                player.turn_fade = Some(step);
+            }
+            player.apply_turn_fade(mixer);
+        }
+        player.advance_frame(mixer);
+        self.render_completed_frame(out);
+    }
+
     /// Returns every live track's `volX` to full scale, so a fade the caller
     /// abandoned before its terminal step stops attenuating the song. The
     /// change raises the same dirty flag a fade step does, so the next

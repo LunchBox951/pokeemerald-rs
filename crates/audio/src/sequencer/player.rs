@@ -275,8 +275,25 @@ impl Player {
     /// replaces and is dropped with it.
     pub(super) fn begin_fade_in(&mut self) {
         self.paused = false;
+        self.discard_fade_steps();
+    }
+
+    /// Drops the fade steps this player has not yet taken: the one waiting on
+    /// a suspended tick and the one waiting for its turn. A caller replacing
+    /// its fade schedule calls this, because upstream's replacement
+    /// overwrites the counter, interval and volume the next `FadeOutBody`
+    /// reads (`m4a.c:58`..`:68`, `:207`..`:229`) and keeps no queue of older
+    /// steps. A step already applied stays applied.
+    pub(super) fn discard_fade_steps(&mut self) {
         self.pending_fade = None;
         self.turn_fade = None;
+    }
+
+    /// Whether this player is about to begin a new `MPlayMain`: it is not
+    /// paused and holds no suspended tick to resume, so its `FadeOutBody`
+    /// runs now (`m4a_1.s:1154`..`:1169`).
+    pub(super) fn takes_new_turn(&self) -> bool {
+        !self.paused && self.suspended_tick.is_none()
     }
 
     /// `m4aMPlayPanpotControl` over every track (`m4a.c:1314`..`:1343`): each
@@ -287,6 +304,8 @@ impl Player {
             self.pending_pan = Some(pan);
             return;
         }
+        // The newest write wins over one still waiting on a tick.
+        self.pending_pan = None;
         for track in self.tracks.iter_mut().filter(|track| !track.ended) {
             track.pan_x = pan;
             track.vol_dirty = true;
@@ -300,6 +319,7 @@ impl Player {
             self.pending_volume = Some(volume);
             return;
         }
+        self.pending_volume = None;
         let vol_x = u8::try_from((volume / 4) & u16::from(u8::MAX)).unwrap_or(0);
         for track in self.tracks.iter_mut().filter(|track| !track.ended) {
             track.vol_x = vol_x;

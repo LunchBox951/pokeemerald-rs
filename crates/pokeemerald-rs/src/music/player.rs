@@ -4,7 +4,8 @@
 //! with [`MusicSession`](super::MusicSession).
 //!
 //! Fade-out follows `m4aMPlayFadeOut`'s step schedule (`m4a.c:692`-`:756`),
-//! feeding each step's `volX` to [`Sequencer::render_frame_with_fade`].
+//! handing the schedule to [`Sequencer::render_frame_with_schedule`], which runs it once
+//! per `MPlayMain` the player takes.
 
 use audio::{FadeStep, Sequencer, Song, DEFAULT_MASTER_VOLUME, DEFAULT_MAX_VOICES};
 use platform::{AudioOutput, PlatformError};
@@ -68,8 +69,10 @@ pub(super) struct FadeOut {
 }
 
 impl FadeOut {
-    /// `m4aMPlayFadeOut`'s schedule (`m4a.c:202`-`:205`, `:250`-`:259`).
-    /// A zero speed is treated as one.
+    /// `m4aMPlayFadeOut`'s schedule (`m4a.c:202`-`:205`, `:58`-`:68`). A zero
+    /// speed stores a zero interval, which `FadeOutBody` returns on before it
+    /// counts (`m4a.c:698`-`:701`): the schedule is disabled, and neither
+    /// finished nor stepping.
     pub(super) fn new(speed: u16) -> Self {
         Self::with_flags(speed, FADE_VOL_MAX << FADE_VOL_SHIFT)
     }
@@ -81,34 +84,38 @@ impl FadeOut {
     }
 
     /// `m4aMPlayFadeIn`'s schedule (`m4a.c:219`-`:229`): a ramp up from zero.
+    /// A zero speed disables it, as for [`Self::new`].
     pub(super) fn fade_in(speed: u16) -> Self {
         Self::with_flags(speed, FADE_IN)
     }
 
     fn with_flags(speed: u16, value: u16) -> Self {
-        let interval = speed.max(1);
         Self {
-            interval,
-            counter: interval,
+            interval: speed,
+            counter: speed,
             value,
             finished: false,
             ordinary_out: value == FADE_VOL_MAX << FADE_VOL_SHIFT,
         }
     }
 
-    /// Whether this is an ordinary fade-out, running or finished: the title's
-    /// idempotent request keeps it rather than restarting it.
+    /// Whether this is an ordinary fade-out that is stepping or has finished:
+    /// the title's idempotent request keeps it rather than restarting it. A
+    /// zero-speed one is disabled, so a later request replaces it.
     pub(super) fn is_ordinary_out(self) -> bool {
-        self.ordinary_out
+        self.ordinary_out && self.interval != 0
     }
 
     /// Advances the schedule one frame (`FadeOutBody`, `m4a.c:692`-`:776`).
     ///
-    /// A frame whose counter has not run down, and every frame after the
-    /// schedule ended, is [`FadeStep::Idle`]: upstream writes `volX` only on
-    /// a step.
+    /// A frame whose counter has not run down, every frame after the
+    /// schedule ended, and every frame of a disabled (zero-interval) schedule
+    /// is [`FadeStep::Idle`]: upstream writes `volX` only on a step.
+    ///
+    /// The caller runs this once per `MPlayMain` the player takes, not once
+    /// per host call (`m4a_1.s:1154`..`:1169`).
     pub(super) fn step(&mut self) -> FadeStep {
-        if self.finished {
+        if self.finished || self.interval == 0 {
             return FadeStep::Idle;
         }
         self.counter -= 1;
@@ -141,17 +148,6 @@ impl FadeOut {
     /// `m4a.c:769`).
     fn vol_x(self) -> u8 {
         u8::try_from(self.value >> FADE_VOL_SHIFT).unwrap_or(u8::MAX)
-    }
-
-    /// The single-player fade's `volX` input for this frame: the current
-    /// volume while stepping, zero from the terminal step on.
-    pub(super) fn step_vol_x(&mut self) -> u8 {
-        let _ = self.step();
-        if self.finished {
-            0
-        } else {
-            self.vol_x()
-        }
     }
 }
 
@@ -255,7 +251,8 @@ impl MusicPlayer {
     /// leaves it stopped in `MUSICPLAYER_STATUS_PAUSE` (`m4a.c:740`) and
     /// only keeps mixing, which is what the frames after that step render.
     pub fn advance_frame(&mut self) {
-        if self.sequencer.is_finished() && !self.sequencer.is_paused() {
+        let restarted = self.sequencer.is_finished() && !self.sequencer.is_paused();
+        if restarted {
             self.sequencer = Sequencer::with_resolved_reverb(
                 self.song.clone(),
                 DEFAULT_MASTER_VOLUME,
@@ -263,20 +260,33 @@ impl MusicPlayer {
                 self.resolved_reverb,
             );
         }
-        // MPlayMain advances FadeOutBody before this frame's tick.
-        let fade_vol_x = self.fade.as_mut().map(FadeOut::step_vol_x);
+        // MPlayMain advances FadeOutBody before this frame's tick, in a
+        // frame that begins a new `MPlayMain` and not one that resumes a
+        // yielded tick.
         let mut buffer = [0.0_f32; Sequencer::FRAME_SAMPLES];
-        self.sequencer
-            .render_frame_with_fade(&mut buffer, fade_vol_x);
+        match self.fade.as_mut() {
+            Some(fade) => self.sequencer.render_frame_with_schedule(&mut buffer, || {
+                let step = fade.step();
+                // The new sequencer's tracks start at full `volX`, while
+                // upstream never restarts a song: a restart between two
+                // steps keeps the volume the fade had reached.
+                if restarted && step == FadeStep::Idle {
+                    FadeStep::Volume(fade.vol_x())
+                } else {
+                    step
+                }
+            }),
+            None => self.sequencer.render_frame(&mut buffer),
+        }
         self.pump.push(&buffer);
     }
 
     /// Starts an `m4aMPlayFadeOut`-scheduled fade with `speed` frames per step.
     ///
-    /// A zero speed is treated as one. Calling this during a fade does not
-    /// restart the fade.
+    /// A zero speed disables the fade, replacing one that is stepping. A
+    /// nonzero speed during a fade that is stepping does not restart it.
     pub fn fade_out(&mut self, speed: u16) {
-        if self.fade.is_none() {
+        if speed == 0 || !self.fade.is_some_and(FadeOut::is_ordinary_out) {
             self.fade = Some(FadeOut::new(speed));
         }
     }

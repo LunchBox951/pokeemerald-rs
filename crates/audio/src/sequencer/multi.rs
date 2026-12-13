@@ -225,6 +225,19 @@ impl MultiSequencer {
         }
     }
 
+    /// Drops `owner`'s fade steps that have not yet been taken: the one
+    /// waiting on a suspended tick and the one waiting for the player's turn.
+    /// A caller that replaces `owner`'s fade schedule calls this, since the
+    /// replacement overwrites what the next `FadeOutBody` reads
+    /// (`m4a.c:58`..`:68`, `:207`..`:229`) and upstream keeps no queue of
+    /// older steps. A step already applied stays applied. An unknown `owner`
+    /// is ignored.
+    pub fn discard_fade_steps(&mut self, owner: TrackOwner) {
+        if let Some(player) = self.players.get_mut(&owner) {
+            player.discard_fade_steps();
+        }
+    }
+
     /// `m4aMPlayFadeIn`'s effect on the player itself: clears `owner`'s pause
     /// bit so its song carries on from where a stop or temporary fade left
     /// it (`m4a.c:219`..`:229`). The caller then steps the ramp from silence
@@ -361,6 +374,36 @@ impl MultiSequencer {
                 }
             }
         }
+        self.render_group_frame(out, None);
+    }
+
+    /// [`Self::render_frame`] with `owner`'s fade schedule: `schedule` is the
+    /// caller's `FadeOutBody` counter, and it runs once, only when `owner`
+    /// begins a new `MPlayMain` this frame: not paused, no suspended tick to
+    /// resume, and not already run in the frame being resumed
+    /// (`m4a_1.s:1154`..`:1169`). It runs at the player's turn, after the
+    /// players ahead of it, and its step applies there before the tick. A
+    /// call that resumes an earlier player's yielded tick, or `owner`'s own,
+    /// does not run it, so the schedule counts game frames in which the player
+    /// took its turn and never host calls.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `out.len() != Self::FRAME_SAMPLES`.
+    pub fn render_frame_with_schedule(
+        &mut self,
+        out: &mut [f32],
+        owner: TrackOwner,
+        mut schedule: impl FnMut() -> FadeStep,
+    ) {
+        self.render_group_frame(out, Some((owner, &mut schedule)));
+    }
+
+    fn render_group_frame(
+        &mut self,
+        out: &mut [f32],
+        mut schedule: Option<(TrackOwner, &mut dyn FnMut() -> FadeStep)>,
+    ) {
         assert_eq!(
             out.len(),
             Self::FRAME_SAMPLES,
@@ -369,6 +412,14 @@ impl MultiSequencer {
         for (&owner, player) in &mut self.players {
             if self.ran_this_frame.contains(&owner) {
                 continue;
+            }
+            if let Some((scheduled, step)) = schedule.as_mut() {
+                if *scheduled == owner && player.takes_new_turn() {
+                    let step = step();
+                    if step != FadeStep::Idle {
+                        player.turn_fade = Some(step);
+                    }
+                }
             }
             player.apply_turn_fade(&mut self.mixer);
             player.advance_frame(&mut self.mixer);
@@ -414,3 +465,7 @@ mod status_tests;
 #[cfg(test)]
 #[path = "fade_tests.rs"]
 mod fade_tests;
+
+#[cfg(test)]
+#[path = "fade_turn_tests.rs"]
+mod fade_turn_tests;

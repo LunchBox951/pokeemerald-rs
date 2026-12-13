@@ -18,10 +18,10 @@ use super::super::{
 };
 use super::shared::RING_CAPACITY_SAMPLES;
 
-const FRAME: usize = MultiSequencer::FRAME_SAMPLES;
-const BGM: TrackOwner = TrackOwner::new(0);
-const SE1: TrackOwner = TrackOwner::new(1);
-const SE2: TrackOwner = TrackOwner::new(2);
+pub(super) const FRAME: usize = MultiSequencer::FRAME_SAMPLES;
+pub(super) const BGM: TrackOwner = TrackOwner::new(0);
+pub(super) const SE1: TrackOwner = TrackOwner::new(1);
+pub(super) const SE2: TrackOwner = TrackOwner::new(2);
 
 /// `volX` after each of an ordinary fade-out's steps 1..=15: `fadeOV` falls
 /// 16 a step from `64 << 2` and `volX = fadeOV >> 2`.
@@ -32,7 +32,7 @@ const IN_VOLUMES: [u8; 16] = [4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 
 
 /// An ordinary fade-out: fifteen volumes, then the terminal step on the
 /// sixteenth (`fadeOV` reaches zero).
-fn ordinary_steps() -> Vec<FadeStep> {
+pub(super) fn ordinary_steps() -> Vec<FadeStep> {
     let mut steps: Vec<_> = OUT_VOLUMES.map(FadeStep::Volume).into();
     steps.push(FadeStep::Finish);
     steps
@@ -40,18 +40,18 @@ fn ordinary_steps() -> Vec<FadeStep> {
 
 /// A temporary fade-out carries `TEMPORARY_FADE` in `fadeOV`, so the
 /// sixteenth step leaves `volX` at zero and only the seventeenth is terminal.
-fn temporary_steps() -> Vec<FadeStep> {
+pub(super) fn temporary_steps() -> Vec<FadeStep> {
     let mut steps: Vec<_> = OUT_VOLUMES.map(FadeStep::Volume).into();
     steps.push(FadeStep::Volume(0));
     steps.push(FadeStep::Suspend);
     steps
 }
 
-fn fade_in_steps() -> Vec<FadeStep> {
+pub(super) fn fade_in_steps() -> Vec<FadeStep> {
     IN_VOLUMES.map(FadeStep::Volume).into()
 }
 
-fn pcm(sample: i8) -> Instrument {
+pub(super) fn pcm(sample: i8) -> Instrument {
     Instrument::DirectSound(ToneData::new(
         Arc::new(WaveData::looping(1 << 20, 0, vec![sample; 16])),
         Adsr::flat(),
@@ -59,7 +59,7 @@ fn pcm(sample: i8) -> Instrument {
 }
 
 /// A tied note of `sample` held for `ticks` frames, then `Fine`.
-fn held(sample: i8, key: u8, ticks: usize) -> Song {
+pub(super) fn held(sample: i8, key: u8, ticks: usize) -> Song {
     let mut track = vec![
         Event::Voice(0),
         Event::Volume(127),
@@ -96,31 +96,31 @@ fn two_notes(a_ticks: u8) -> Song {
     Song::new(vec![pcm(30), pcm(90)], vec![track], 150)
 }
 
-fn cue(slot: SessionSlot, song: Song) -> ResolvedCue {
+pub(super) fn cue(slot: SessionSlot, song: Song) -> ResolvedCue {
     ResolvedCue::new(slot, song)
 }
 
-fn silent(frame: &[f32]) -> bool {
+pub(super) fn silent(frame: &[f32]) -> bool {
     frame.iter().all(|&sample| sample == 0.0)
 }
 
-fn peak(frame: &[f32]) -> f32 {
+pub(super) fn peak(frame: &[f32]) -> f32 {
     frame.iter().fold(0.0, |peak: f32, &s| peak.max(s.abs()))
 }
 
 /// A session and a bare group fed the same songs, advanced one frame at a
 /// time and compared frame by frame.
-struct Twin {
-    session: MusicSession,
-    context: MusicContext,
-    reference: MultiSequencer,
-    frames: usize,
+pub(super) struct Twin {
+    pub(super) session: MusicSession,
+    pub(super) context: MusicContext,
+    pub(super) reference: MultiSequencer,
+    pub(super) frames: usize,
     /// Game frames the session's prefill already ran, each a song tick.
     prefill: usize,
 }
 
 impl Twin {
-    fn new(bgm: Song) -> Self {
+    pub(super) fn new(bgm: Song) -> Self {
         let mut context = MusicContext::new();
         let output = AudioOutput::null(super::super::RING_CAPACITY_FRAMES);
         let mut session = MusicSession::start_with_context(
@@ -151,7 +151,7 @@ impl Twin {
     }
 
     /// Starts `song` on `slot` in both, through `start_cue` and `start`.
-    fn start(&mut self, slot: SessionSlot, owner: TrackOwner, song: Song) {
+    pub(super) fn start(&mut self, slot: SessionSlot, owner: TrackOwner, song: Song) {
         assert_eq!(
             self.session
                 .start_cue(&mut self.context, cue(slot, song.clone())),
@@ -162,7 +162,7 @@ impl Twin {
 
     /// One session frame against one reference frame stepped by `step`;
     /// returns the frame.
-    fn frame(&mut self, step: Option<(TrackOwner, FadeStep)>) -> Vec<f32> {
+    pub(super) fn frame(&mut self, step: Option<(TrackOwner, FadeStep)>) -> Vec<f32> {
         self.frames += 1;
         self.session.advance_frame();
         let mut live = vec![0.0; FRAME];
@@ -180,7 +180,12 @@ impl Twin {
     /// `count` frames of a schedule begun on this frame boundary: step `k`
     /// of `steps` lands on frame `k * speed`, and the frames between and after
     /// carry no step.
-    fn run_schedule(&mut self, speed: usize, steps: &[FadeStep], count: usize) -> Vec<Vec<f32>> {
+    pub(super) fn run_schedule(
+        &mut self,
+        speed: usize,
+        steps: &[FadeStep],
+        count: usize,
+    ) -> Vec<Vec<f32>> {
         (1..=count)
             .map(|frame| {
                 let step = (frame % speed == 0)
@@ -192,7 +197,7 @@ impl Twin {
             .collect()
     }
 
-    fn bgm(&self) -> SlotActivity {
+    pub(super) fn bgm(&self) -> SlotActivity {
         self.session.slot_activity(SessionSlot::Bgm)
     }
 }
@@ -527,11 +532,15 @@ fn each_schedule_steps_on_its_own_frames_and_then_goes_idle() {
             "fade-in, speed {speed}"
         );
     }
-    assert_eq!(
-        run(FadeOut::new(0), 3),
-        run(FadeOut::new(1), 3),
-        "a zero speed is a one"
-    );
+    // A zero speed stores a zero interval, which `FadeOutBody` returns on
+    // before it counts (`m4a.c:58`-`:65`, `:698`-`:701`): disabled, neither
+    // stepping nor finished.
+    for mut fade in [FadeOut::new(0), FadeOut::temporary(0), FadeOut::fade_in(0)] {
+        for _ in 0..100 {
+            assert_eq!(fade.step(), FadeStep::Idle);
+            assert!(!fade.finished);
+        }
+    }
 }
 
 /// `MPlayMain` returns on the pause bit before `FadeOutBody` runs

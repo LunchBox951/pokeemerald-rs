@@ -244,25 +244,33 @@ impl MusicSession {
     /// shared mixer keeps rendering its reverb tail.
     pub fn advance_frame(&mut self) {
         // MPlayMain advances FadeOutBody before this frame's tick, but only
-        // for a player that is not paused (`m4a_1.s:1154`-`:1167`), and a
-        // finished fade is disabled (`m4a.c:698`-`:701`, `:742`).
-        let bgm_paused = self.status(SessionSlot::Bgm).is_some_and(|s| s.paused);
-        let fade = self
-            .bgm_fade
-            .as_mut()
-            .filter(|fade| !bgm_paused && !fade.finished)
-            .map(|fade| (SessionSlot::Bgm.owner(), fade.step()));
+        // for a player that is not paused and is not resuming a yielded
+        // tick (`m4a_1.s:1154`-`:1169`): the group runs the schedule at that
+        // turn, so a frame spent finishing an earlier tick takes no step.
         let mut buffer = [0.0_f32; MultiSequencer::FRAME_SAMPLES];
-        self.mixer.render_frame_with_fade(&mut buffer, fade);
+        match self.bgm_fade.as_mut() {
+            Some(fade) => {
+                self.mixer.render_frame_with_schedule(
+                    &mut buffer,
+                    SessionSlot::Bgm.owner(),
+                    || fade.step(),
+                );
+            }
+            None => self.mixer.render_frame(&mut buffer),
+        }
         self.pump.push(&buffer);
     }
 
     /// Starts an `m4aMPlayFadeOut`-scheduled fade of the background player
     /// with `speed` frames per step (`m4a.c:692`-`:756`). A zero speed is
-    /// treated as one; calling this during a fade does not restart it.
+    /// disabled: `FadeOutBody` returns on a zero interval (`m4a.c:698`-`:701`),
+    /// so nothing steps and nothing finishes, and a later request starts a
+    /// fade normally, and a zero request replaces a stepping one. Calling this
+    /// with a nonzero speed during an ordinary fade that is stepping does not
+    /// restart it.
     pub fn fade_out_bgm(&mut self, speed: u16) {
-        if !self.bgm_fade.is_some_and(FadeOut::is_ordinary_out) {
-            self.bgm_fade = Some(FadeOut::new(speed));
+        if speed == 0 || !self.bgm_fade.is_some_and(FadeOut::is_ordinary_out) {
+            self.replace_bgm_fade(FadeOut::new(speed));
         }
     }
 
@@ -275,10 +283,20 @@ impl MusicSession {
     /// seventeenth is the terminal one.
     ///
     /// Replaces any fade the background player is running, as upstream
-    /// overwrites `fadeOC`, `fadeOI` and `fadeOV`. A zero speed is treated as
-    /// one; no upstream caller passes zero.
+    /// overwrites `fadeOC`, `fadeOI` and `fadeOV`. A zero speed disables the
+    /// fade (`m4a.c:698`-`:701`).
     pub fn fade_out_bgm_temporarily(&mut self, speed: u16) {
-        self.bgm_fade = Some(FadeOut::temporary(speed));
+        self.replace_bgm_fade(FadeOut::temporary(speed));
+    }
+
+    /// Installs `fade` in place of the background player's schedule. The old
+    /// schedule's steps the player has not yet taken go with it: upstream's
+    /// replacement overwrites the counter, interval and volume the next
+    /// `FadeOutBody` reads (`m4a.c:58`-`:68`, `:207`-`:229`) and keeps no queue
+    /// of older steps. A step already applied stays applied.
+    fn replace_bgm_fade(&mut self, fade: FadeOut) {
+        self.mixer.discard_fade_steps(SessionSlot::Bgm.owner());
+        self.bgm_fade = Some(fade);
     }
 
     /// `FadeInBGM` (`sound.c:285`-`:288`, `m4aMPlayFadeIn` `m4a.c:219`-`:229`):
@@ -288,8 +306,9 @@ impl MusicSession {
     /// fade ended has no track left to carry on. Until the first step the
     /// tracks keep the `volX` they had.
     ///
-    /// Replaces any fade the background player is running. A zero speed is
-    /// treated as one.
+    /// Replaces any fade the background player is running. A zero speed still
+    /// clears the pause bit but leaves the ramp disabled, so the tracks keep
+    /// their `volX` (`m4a.c:224`-`:227`, `:698`-`:701`).
     pub fn fade_in_bgm(&mut self, speed: u16) {
         let _ = self.mixer.begin_fade_in(SessionSlot::Bgm.owner());
         self.bgm_fade = Some(FadeOut::fade_in(speed));
@@ -302,7 +321,8 @@ impl MusicSession {
     /// therefore begins at its first command, silent, and rises to full
     /// volume over sixteen steps of `speed` frames.
     ///
-    /// Renders nothing and opens no output. A zero speed is treated as one.
+    /// Renders nothing and opens no output. A zero speed leaves the song
+    /// running silent with no ramp.
     pub fn fade_in_new_bgm(
         &mut self,
         context: &mut MusicContext,
