@@ -7,6 +7,10 @@
 //! callback must stay allocation-free: pre-sizing off the thread covers
 //! every realistic advertised size, and anything past it is chunked, so an
 //! in-callback grow would only ever fire when the deadline is least forgiving.
+//!
+//! This file measures `Resampler::fill` through the public API. The device
+//! callbacks `build_stream` builds around it (both sample formats) are private,
+//! so `src/audio/tests/callback_alloc.rs` runs those under the same counter.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;

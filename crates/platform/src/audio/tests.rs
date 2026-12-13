@@ -10,6 +10,8 @@ use super::stream::{
 use super::*;
 use std::sync::atomic::AtomicU64;
 
+mod callback_alloc;
+
 /// A device whose every `cpal` call fails with one chosen kind.
 ///
 /// Only the failure arms are needed: both boundary tests below drive a
