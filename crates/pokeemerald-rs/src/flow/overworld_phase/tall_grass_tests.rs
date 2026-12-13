@@ -285,7 +285,7 @@ fn returning_to_the_field_after_a_battle_replaces_the_effects_with_one_settled_e
     assert_eq!(phase.scene.tall_grass_effect_count(), 2);
     assert_eq!(phase.player.position(), (6, 4));
 
-    // Every battle driver calls this when its slot empties.
+    // The bag's return and every battle driver call this.
     phase.reinit_field_tileset_animations();
     assert_eq!(phase.scene.tall_grass_effect_count(), 0);
     idle(&mut phase, 1);
