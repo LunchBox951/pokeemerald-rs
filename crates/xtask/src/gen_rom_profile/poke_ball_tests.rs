@@ -1,6 +1,7 @@
 //! Poké Ball locator tests over a synthetic ROM and pack.
 
-use pack_format::{image_entry_from_tiles, palette_entry, raw_entry, PackEntry};
+use assets::pack::AssetPack;
+use pack_format::{image_entry_from_tiles, palette_entry, raw_entry, PackEntry, PackWriter};
 use rom_import::fixture::RomFixture;
 use rom_import::Encoding;
 
@@ -8,7 +9,7 @@ use super::{locate, POKE_BALL_TAG, SHEET_BYTES};
 use crate::extract::scope::poke_ball_ids;
 use crate::gen_rom_profile::error::GenRomProfileError;
 use crate::gen_rom_profile::plan::Resolution;
-use crate::gen_rom_profile::tests::{distinctive_tiles, lz77_literals, with_context};
+use crate::gen_rom_profile::tests::{distinctive_tiles, lz77_literals, scratch, with_context};
 
 const SHEET: usize = 0x10_0000;
 const PALETTE: usize = 0x11_0000;
@@ -348,4 +349,117 @@ fn a_palette_named_by_its_table_after_sixteen_lower_copies_is_still_found() {
             .expect("a report line");
         assert_eq!(line.resolution, Resolution::StructDerived);
     });
+}
+
+const CLOSED_ID: &str = "poke-ball/image/poke";
+const OPEN_ID: &str = "poke-ball/image/open";
+
+/// `entries()` with `id` rebuilt from `tiles` at `size` and `depth`.
+fn entries_with(id: &str, tiles: &[u8], depth: u8, size: (u32, u32)) -> Vec<PackEntry> {
+    let mut reshaped = entries();
+    reshaped.retain(|entry| entry.id != id);
+    reshaped.push(
+        image_entry_from_tiles(id.to_owned(), tiles, depth, size.0, size.1, None)
+            .expect("reshaped sheet"),
+    );
+    reshaped
+}
+
+/// Whether the runtime's `AssetPack::poke_ball` accepts a pack of `entries`.
+fn runtime_accepts(name: &str, entries: Vec<PackEntry>) -> bool {
+    let mut writer = PackWriter::new();
+    for entry in entries {
+        writer.push(entry);
+    }
+    let dir = scratch(name);
+    let path = dir.join("runtime.pack");
+    std::fs::write(&path, writer.finish().expect("pack")).expect("write pack");
+    let accepted = AssetPack::load(&path)
+        .expect("load pack")
+        .poke_ball()
+        .is_ok();
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_dir(&dir);
+    accepted
+}
+
+/// Refuse the pack that holds `tiles` at `depth` and `size` as `id`, which the
+/// runtime refuses too.
+fn assert_refused(rom: &[u8], name: &str, id: &str, tiles: &[u8], depth: u8, size: (u32, u32)) {
+    let what = format!("{size:?} at {depth} bits");
+    assert!(
+        !runtime_accepts(name, entries_with(id, tiles, depth, size)),
+        "{id} {what}: the runtime accepts it"
+    );
+    with_context(name, rom, entries_with(id, tiles, depth, size), |ctx| {
+        let result = locate(ctx, &mut Vec::new());
+        assert!(
+            matches!(&result, Err(GenRomProfileError::EntryShape { id: bad, .. }) if bad == id),
+            "{id} {what}: {:?}",
+            result.map(|plan| (
+                (plan.sheet.width, plan.sheet.height),
+                (plan.open_sheet.width, plan.open_sheet.height)
+            ))
+        );
+    });
+}
+
+#[test]
+fn the_runtime_shape_is_accepted_by_the_runtime_and_located() {
+    assert!(runtime_accepts("poke-ball-runtime-shape", entries()));
+    let rom = fixture().finish();
+    with_context("poke-ball-runtime-located", &rom, entries(), |ctx| {
+        let plan = locate(ctx, &mut Vec::new()).expect("located");
+        assert_eq!((plan.sheet.width, plan.sheet.height), (16, 48));
+        assert_eq!((plan.open_sheet.width, plan.open_sheet.height), (16, 16));
+    });
+}
+
+#[test]
+fn a_closed_sheet_of_other_dimensions_is_refused() {
+    let rom = fixture().finish();
+    for size in [(8u32, 96u32), (32, 24), (48, 16), (96, 8)] {
+        assert_refused(
+            &rom,
+            "poke-ball-closed-reshaped",
+            CLOSED_ID,
+            &sheet_tiles(),
+            4,
+            size,
+        );
+    }
+}
+
+#[test]
+fn an_opened_sheet_of_other_dimensions_is_refused() {
+    let rom = fixture().finish();
+    for size in [(8u32, 32u32), (32, 8)] {
+        assert_refused(
+            &rom,
+            "poke-ball-open-reshaped",
+            OPEN_ID,
+            &open_tiles(),
+            4,
+            size,
+        );
+    }
+}
+
+/// The 4bpp `tiles` as 8bpp tiles holding the same pixel indices.
+fn widened(tiles: &[u8]) -> Vec<u8> {
+    tiles
+        .iter()
+        .flat_map(|byte| [byte & 0x0F, byte >> 4])
+        .collect()
+}
+
+#[test]
+fn a_sheet_declared_at_eight_bits_is_refused() {
+    let rom = fixture().finish();
+    for (id, tiles, size) in [
+        (CLOSED_ID, sheet_tiles(), (16u32, 48u32)),
+        (OPEN_ID, open_tiles(), (16, 16)),
+    ] {
+        assert_refused(&rom, "poke-ball-eight-bit", id, &widened(&tiles), 8, size);
+    }
 }
