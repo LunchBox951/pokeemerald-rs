@@ -165,9 +165,7 @@ fn sight_line_clear(
     if elevation_mismatch(trainer_elevation, cell.elevation) {
         return false;
     }
-    // `COLLISION_OBJECT_EVENT` is `DoesObjectCollideWithObjectAt` over every active object but
-    // the trainer, so the player's object or any other compatible live object holding the tile
-    // by its current or previous coordinates supplies it
+    // Any compatible object but the trainer supplies the collision, not only the player
     // (`event_object_movement.c:4724-4739`, `trainer_see.c:397-404`).
     elevations_compatible(trainer_elevation, player.elevation())
         || objects
