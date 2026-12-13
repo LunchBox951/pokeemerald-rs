@@ -30158,6 +30158,20 @@
       "status": "pending"
     },
     "src/battle_palace.c": {
+      "artifacts": {
+        "sBattlePalaceEarlyPrizes": {
+          "reason": "src/battle_palace.c:43-51 sBattlePalaceEarlyPrizes, transcribed as the six ItemId values (HP Up 63, Protein 64, Iron 65, Calcium 67, Carbos 66, Zinc 70, in upstream order, not id order) as BATTLE_PALACE_EARLY_PRIZES. Pinned slot by slot against raw ITEM_* values by unit tests, which also check every id resolves through the item table. Data only: the streak test that picks the pool (SetRandomPalacePrize, :189-197), the random draw, streak and save state, the bag award and Palace battles are NOT modelled.",
+          "rust_target": "crates/assets/src/palace_prizes.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sBattlePalaceLatePrizes": {
+          "reason": "src/battle_palace.c:53-64 sBattlePalaceLatePrizes, transcribed as the nine ItemId values (Bright Powder 179, White Herb 180, Quick Claw 183, Leftovers 200, Mental Herb 185, King's Rock 187, Focus Band 196, Scope Lens 198, Choice Band 186, in upstream order, not id order) as BATTLE_PALACE_LATE_PRIZES. Pinned slot by slot against raw ITEM_* values by unit tests, which also check every id resolves through the item table. Data only: the above-41-streak test that selects this pool (SetRandomPalacePrize, :189-197), the random draw, streak and save state, the bag award and Palace battles are NOT modelled.",
+          "rust_target": "crates/assets/src/palace_prizes.rs",
+          "spec": "S-4",
+          "status": "ported"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
