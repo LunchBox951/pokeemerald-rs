@@ -236,10 +236,16 @@ fn roots_outside_the_inventory_are_refused() {
 
 #[test]
 fn an_address_off_the_image_or_an_unterminated_tail_is_refused() {
-    let rom = rom_of(fixture());
+    // The command's stored pointer moves with the root, so the witness agrees
+    // and the stream reader is the one to meet the off-image address.
+    let rom = rom_of(fixture().write(command_at(0), &command(0, at(ROM_SIZE))));
     let mut off_image = roots();
     off_image[0].addr = at(ROM_SIZE);
-    assert!(written(&rom, leak(off_image)).is_err());
+    let err = written(&rom, leak(off_image)).unwrap_err();
+    assert!(
+        matches!(err, ImportError::Truncated { at, .. } if at == ROM_SIZE),
+        "{err}"
+    );
 
     // The last bytes of the image hold a string with no terminator.
     let rom = rom_of(
