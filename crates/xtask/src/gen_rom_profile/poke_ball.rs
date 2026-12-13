@@ -18,6 +18,9 @@
 //!    table rows hold, which settles art the ROM stores more than once.
 //!
 //! The opened-ball sheet has no table row; its tiles alone locate it.
+//!
+//! The image search matches whole tiles at any dimensions, so both sheets'
+//! shapes must be the runtime's before either is located ([`check_sheet_shapes`]).
 
 use std::collections::BTreeSet;
 
@@ -47,6 +50,14 @@ const SHEET_TAG_FIELD: u32 = 6;
 /// Offset of a palette row's `tag` field.
 const PALETTE_TAG_FIELD: u32 = 4;
 
+/// The bit depth the runtime takes both sheets at.
+const SHEET_BIT_DEPTH: u8 = 4;
+
+/// Each sheet's one shape the runtime takes, in pixels
+/// (`crates/assets/src/pack/poke_ball.rs`): the closed ball at 16x48 and the
+/// opened ball at 16x16. The tests check these against `AssetPack::poke_ball`.
+const SHEET_SHAPES: [(&str, (u32, u32)); 2] = [(SHEET_ID, (16, 48)), (OPEN_SHEET_ID, (16, 16))];
+
 /// What a table's `BALL_POKE` row must carry besides the pointer.
 #[derive(Clone, Copy)]
 enum Row {
@@ -68,6 +79,25 @@ impl Row {
     }
 }
 
+/// Refuse a pack sheet whose dimensions or depth the runtime rejects, before
+/// it is located: the search would otherwise plan the entry's own width and
+/// height for a ROM that holds the right tiles.
+fn check_sheet_shapes(ctx: &Context<'_>) -> Result<(), GenRomProfileError> {
+    for (id, (want_width, want_height)) in SHEET_SHAPES {
+        let (width, height, depth) = ctx.pack.get(id)?.image_shape(id)?;
+        if (width, height, depth) != (want_width, want_height, SHEET_BIT_DEPTH) {
+            return Err(GenRomProfileError::EntryShape {
+                id: id.to_owned(),
+                reason: format!(
+                    "is {width}x{height} at {depth} bits: the runtime takes \
+                     {want_width}x{want_height} at {SHEET_BIT_DEPTH} bits"
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Locate the Poké Ball's sheets, palette, and the two tables.
 ///
 /// # Errors
@@ -75,6 +105,9 @@ impl Row {
 /// [`GenRomProfileError::MissingPackEntry`] for an absent pack entry,
 /// [`GenRomProfileError::StructMismatch`] for a surplus `poke-ball/` pack
 /// entry or a table that cannot be pinned to exactly one base;
+/// [`GenRomProfileError::WrongPackEntryKind`] or
+/// [`GenRomProfileError::EntryShape`] for a sheet that is not an image or whose
+/// dimensions or depth the runtime rejects;
 /// [`GenRomProfileError::NotFound`] or [`GenRomProfileError::Ambiguous`]
 /// for art the ROM does not hold as expected.
 pub fn locate(
@@ -82,6 +115,7 @@ pub fn locate(
     report: &mut Vec<ReportLine>,
 ) -> Result<PokeBallPlan, GenRomProfileError> {
     inventory::require_poke_ball(ctx.pack)?;
+    check_sheet_shapes(ctx)?;
 
     // The closed sheet's table row decides which copy it is; only the
     // open sheet, with no row, takes an arbitrary copy.
