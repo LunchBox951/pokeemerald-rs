@@ -119,6 +119,7 @@ pub(super) const PKMNSTAYEDAWAKEUSING: u16 = 119;
 pub(super) const PKMNSXMADEYINEFFECTIVE: u16 = 311;
 pub(super) const PKMNSXCUREDYPROBLEM: u16 = 312;
 pub(super) const ITSUCKEDLIQUIDOOZE: u16 = 313;
+pub(super) const ELECTRICITYWEAKENED: u16 = 315;
 pub(super) const PLAYERDEFEATEDTRAINER1: u16 = 321;
 pub(super) const PKMNSXINFATUATEDY: u16 = 310;
 pub(super) const PKMNSXMADEYUSELESS: u16 = 327;

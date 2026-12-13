@@ -30,6 +30,7 @@ use crate::secondary::{
     is_special_attack_down_hit_effect, is_speed_down_hit_effect, is_superpower_effect,
     is_thaw_hit_effect, spend_effect_chance_draw, SecondaryApplication,
 };
+use crate::volatile::field_sport_halves_power;
 
 const ORDINARY_HIT_EFFECTS: [MoveEffect; 22] = [
     MoveEffect::HIT,
@@ -348,6 +349,11 @@ fn damage_input(
             move_type,
             attacker.current_hp(),
             attacker.stats().max_hp,
+        ),
+        type_power_halved: field_sport_halves_power(
+            move_type,
+            attacker.volatiles(),
+            defender.volatiles(),
         ),
     }
 }
@@ -822,6 +828,9 @@ fn resolve_admitted_hit(
     })
 }
 
+#[cfg(test)]
+#[path = "hit/mud_sport_tests.rs"]
+mod mud_sport_tests;
 #[cfg(test)]
 #[path = "hit/tests.rs"]
 mod tests;

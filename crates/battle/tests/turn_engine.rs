@@ -66,6 +66,8 @@ mod lifecycle;
 mod move_resolution;
 #[path = "turn_engine/move_selection.rs"]
 mod move_selection;
+#[path = "turn_engine/mud_sport.rs"]
+mod mud_sport;
 #[path = "turn_engine/obedience.rs"]
 mod obedience;
 #[path = "turn_engine/oran_berry.rs"]

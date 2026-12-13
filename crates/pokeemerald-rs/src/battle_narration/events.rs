@@ -343,6 +343,10 @@ fn announcements(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narrati
             id::PKMNCHARGINGPOWER,
             base.user_vs_target(Side::user(by_player)),
         ),
+        // `gSportsUsedStringIds[B_MSG_WEAKEN_ELECTRIC]`
+        // (`src/battle_message.c:1126`-`:1128`) prints a field line that names
+        // no battler.
+        BattleEvent::ElectricityWeakened { .. } => table(id::ELECTRICITYWEAKENED, base),
         BattleEvent::Hit {
             is_critical: true, ..
         } => table(id::CRITICALHIT, base),

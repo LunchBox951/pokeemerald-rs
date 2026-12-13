@@ -1,5 +1,5 @@
 //! Focus Energy, Charge, Defense Curl, Confusion, Flash Fire, Leech Seed,
-//! infatuation and Yawn state carried by one battler.
+//! infatuation, Yawn and Mud Sport state carried by one battler.
 //!
 //! Ordinary switches clear every one of them. Baton Pass preserves Focus Energy but
 //! clears Charge's timer and Defense Curl's flag: its `status2` mask keeps
@@ -37,6 +37,8 @@
 //! [`Volatiles::tick_confusion`] reports only the terminal zero transition;
 //! [`draws_confusion_self_hit`] is the coin draw for a duration that is
 //! still active after that decrement.
+
+use assets::Type;
 
 use crate::battle::BattlerSide;
 use crate::damage::BattleRng;
@@ -79,6 +81,27 @@ pub struct Volatiles {
     /// The remaining end-of-turn ticks before Yawn puts this battler to
     /// sleep. Zero means not drowsy.
     pub yawn_turns: u8,
+    /// Whether this battler carries Mud Sport (`STATUS3_MUDSPORT`, set by
+    /// `Cmd_settypebasedhalvers`, `src/battle_script_commands.c:9764`-
+    /// `:9769`). The flag has no timer; an ordinary switch or a faint clears
+    /// it with the rest of the battle scratch (`src/battle_main.c:3173`-
+    /// `:3192`), and it is never part of saved data.
+    pub mud_sport: bool,
+}
+
+/// Whether a field sport on either active battler halves a move of
+/// `move_type` once. `AbilityBattleEffects(ABILITYEFFECT_FIELD_SPORT)` scans
+/// every battler for the status bit and reports one hit however many carry
+/// it (`src/battle_util.c:3111`-`:3120`), with no HP or attacker/defender
+/// distinction, so two flags never halve twice. Callers pass the two active
+/// occupants' volatiles.
+#[must_use]
+pub const fn field_sport_halves_power(
+    move_type: Type,
+    attacker: Volatiles,
+    defender: Volatiles,
+) -> bool {
+    attacker.sport_halves_power(move_type) || defender.sport_halves_power(move_type)
 }
 
 impl Volatiles {
@@ -112,6 +135,26 @@ impl Volatiles {
         let first = !self.flash_fire;
         self.flash_fire = true;
         first
+    }
+
+    /// Latches Mud Sport on this battler, reporting whether this activation
+    /// was the first. An already-flagged user fails the move
+    /// (`Cmd_settypebasedhalvers`, `src/battle_script_commands.c:9764`-
+    /// `:9769`); the other battler's flag is not consulted.
+    pub const fn activate_mud_sport(&mut self) -> bool {
+        let first = !self.mud_sport;
+        self.mud_sport = true;
+        first
+    }
+
+    /// Whether the field sport this battler carries halves a move of
+    /// `move_type`: Mud Sport halves Electric moves
+    /// (`CalculateBaseDamage`, `src/pokemon.c:3215`-`:3216`). Water Sport's
+    /// matching Fire branch (`:3217`-`:3218`) is a separate move and is not
+    /// modelled yet.
+    #[must_use]
+    pub const fn sport_halves_power(self, move_type: Type) -> bool {
+        self.mud_sport && matches!(move_type, Type::Electric)
     }
 
     /// Latches the flinch flag.
