@@ -152,7 +152,10 @@ fn the_handler_has_no_type_immunity_guard() {
     let umbreon = mon(UMBREON, &[MoveId::POUND]);
     assert_eq!(bad_move_score(MoveId::HYPNOSIS, &umbreon), UNCHANGED_SCORE);
     let shedinja = mon(SHEDINJA, &[MoveId::POUND]);
-    assert_eq!(bad_move_score(MoveId::SLEEP_POWDER, &shedinja), UNCHANGED_SCORE);
+    assert_eq!(
+        bad_move_score(MoveId::SLEEP_POWDER, &shedinja),
+        UNCHANGED_SCORE
+    );
 }
 
 #[test]
@@ -189,7 +192,11 @@ fn admission_follows_the_ported_scripts() {
                 .union(AiFlags::SETUP_FIRST_TURN),
             AiFlags::NONE,
         ] {
-            assert_eq!(ensure_scoreable(&dex, move_id, flags), Ok(()), "{move_id:?}");
+            assert_eq!(
+                ensure_scoreable(&dex, move_id, flags),
+                Ok(()),
+                "{move_id:?}"
+            );
         }
         // `AI_CV_Sleep` reads the target's observed move history, which the
         // port does not track.

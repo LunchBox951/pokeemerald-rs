@@ -253,13 +253,11 @@ fn refused_sight_trainers_real_parties_fail_to_construct_for_exactly_these_reaso
     // that some screen refuses. Miguel's Skitty now constructs: Cute Charm
     // and Sing's execution are modelled, and `AI_CBM_Sleep` scores Sing for
     // his CHECK_BAD_MOVE-only trainer.
-    let expected = [
-        (
-            "Amy & Liv",
-            TrainerId(481),
-            Battle(BattleError::NonDamagingMove(assets::MoveId::HELPING_HAND)),
-        ),
-    ];
+    let expected = [(
+        "Amy & Liv",
+        TrainerId(481),
+        Battle(BattleError::NonDamagingMove(assets::MoveId::HELPING_HAND)),
+    )];
 
     let distinct: std::collections::HashSet<u16> =
         SIGHT_TRAINERS.iter().map(|entry| entry.id.0).collect();
@@ -309,8 +307,7 @@ const PETE: TrainerId = TrainerId(735);
 const ISABELLE: TrainerId = TrainerId(736);
 const MIGUEL: TrainerId = TrainerId(293);
 /// The seven sight trainers whose real parties construct and fight.
-const FIGHTING_TRAINERS: [TrainerId; 7] =
-    [DAISY, ANDREW, RHETT, MARCOS, PETE, ISABELLE, MIGUEL];
+const FIGHTING_TRAINERS: [TrainerId; 7] = [DAISY, ANDREW, RHETT, MARCOS, PETE, ISABELLE, MIGUEL];
 
 /// Plays `trainer`'s real party against a strong lead and returns the
 /// outcome.
