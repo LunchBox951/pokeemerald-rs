@@ -38,7 +38,9 @@ use crate::dex::Dex;
 use crate::error::BattleError;
 use crate::leech_seed::is_leech_seed_effect;
 use crate::pokemon::BattlePokemon;
-use crate::stat_change::{ChangedStat, StatChangeDirection, StatChangeEffect, StatChangeMagnitude};
+use crate::stat_change::{
+    ChangedStat, StatChangeDirection, StatChangeEffect, StatChangeMagnitude, StatChangeTarget,
+};
 
 /// Move effect shared by Poison Sting, Smog, Sludge, and Sludge Bomb.
 pub const EFFECT_POISON_HIT: MoveEffect = MoveEffect::POISON_HIT;
@@ -256,6 +258,7 @@ pub(crate) const USER_STAT_HITS: [UserStatHit; 1] = [UserStatHit {
         stat: ChangedStat::Defense,
         magnitude: StatChangeMagnitude::One,
         direction: StatChangeDirection::Raise,
+        target: StatChangeTarget::User,
     },
 }];
 
@@ -265,6 +268,7 @@ pub(crate) const OVERHEAT_DROP: StatChangeEffect = StatChangeEffect {
     stat: ChangedStat::SpAttack,
     magnitude: StatChangeMagnitude::Two,
     direction: StatChangeDirection::Lower,
+    target: StatChangeTarget::User,
 };
 
 /// `MOVE_EFFECT_ATK_DEF_DOWN | MOVE_EFFECT_AFFECTS_USER | MOVE_EFFECT_CERTAIN`
@@ -275,11 +279,13 @@ pub(crate) const SUPERPOWER_DROPS: [StatChangeEffect; 2] = [
         stat: ChangedStat::Attack,
         magnitude: StatChangeMagnitude::One,
         direction: StatChangeDirection::Lower,
+        target: StatChangeTarget::User,
     },
     StatChangeEffect {
         stat: ChangedStat::Defense,
         magnitude: StatChangeMagnitude::One,
         direction: StatChangeDirection::Lower,
+        target: StatChangeTarget::User,
     },
 ];
 

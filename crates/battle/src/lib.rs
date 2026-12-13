@@ -397,8 +397,8 @@ pub use secondary::{
 };
 pub use stat_change::{
     is_stat_change_effect, stat_change_for_effect, ChangedStat, StatChangeDirection,
-    StatChangeEffect, StatChangeMagnitude, StatChangeOutcome, CLEAR_BODY, HYPER_CUTTER, KEEN_EYE,
-    WHITE_SMOKE,
+    StatChangeEffect, StatChangeMagnitude, StatChangeOutcome, StatChangeTarget, CLEAR_BODY,
+    HYPER_CUTTER, KEEN_EYE, WHITE_SMOKE,
 };
 pub use stat_stage::StatStage;
 pub use status1::Status1;

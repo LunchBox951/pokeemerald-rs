@@ -702,6 +702,7 @@ fn stat_change_magnitude_names_exactly_the_two_upstream_values() {
         stat: ChangedStat::Attack,
         magnitude: StatChangeMagnitude::Two,
         direction: StatChangeDirection::Raise,
+        target: crate::stat_change::StatChangeTarget::User,
     };
     assert_eq!(raise_two.delta(), 2);
 
@@ -709,6 +710,7 @@ fn stat_change_magnitude_names_exactly_the_two_upstream_values() {
         stat: ChangedStat::Attack,
         magnitude: StatChangeMagnitude::Two,
         direction: StatChangeDirection::Lower,
+        target: crate::stat_change::StatChangeTarget::Defender,
     };
     assert_eq!(lower_two.delta(), -2);
 }
@@ -759,7 +761,11 @@ fn every_table_row_maps_its_canonical_move_to_the_exact_stat_and_magnitude() {
             Some(StatChangeEffect {
                 stat,
                 magnitude,
-                direction
+                direction,
+                target: match direction {
+                    StatChangeDirection::Raise => crate::stat_change::StatChangeTarget::User,
+                    StatChangeDirection::Lower => crate::stat_change::StatChangeTarget::Defender,
+                },
             }),
             "{name} ({move_id:?}, effect {}) must map to its canonical stat and magnitude",
             effect.0
@@ -794,4 +800,33 @@ fn soundproof_does_not_resolve_to_a_stat_scoped_ability_block() {
         "Soundproof's move-wide block must not resolve to the stat-scoped \
          ability-protection outcome, got {outcome:?}"
     );
+}
+
+#[test]
+fn user_side_drops_report_the_user_as_their_target() {
+    let overheat = crate::secondary::OVERHEAT_DROP;
+    assert_eq!(overheat.direction, StatChangeDirection::Lower);
+    assert!(
+        overheat.affects_user(),
+        "Overheat lowers the user's Sp. Attack (MOVE_EFFECT_AFFECTS_USER)"
+    );
+    for drop in crate::secondary::SUPERPOWER_DROPS {
+        assert_eq!(drop.direction, StatChangeDirection::Lower);
+        assert!(
+            drop.affects_user(),
+            "Superpower lowers the user's {:?} (MOVE_EFFECT_AFFECTS_USER)",
+            drop.stat
+        );
+    }
+}
+
+#[test]
+fn target_is_independent_of_direction() {
+    let user_drop = crate::secondary::OVERHEAT_DROP;
+    let defender_drop = stat_change_for_effect(EFFECT_ATTACK_DOWN).unwrap();
+    let user_raise = stat_change_for_effect(MoveEffect::ATTACK_UP).unwrap();
+    assert_eq!(user_drop.direction, defender_drop.direction);
+    assert_ne!(user_drop.affects_user(), defender_drop.affects_user());
+    assert!(user_raise.affects_user());
+    assert!(!defender_drop.affects_user());
 }

@@ -31,6 +31,7 @@ const fn one_stage_drop(stat: ChangedStat) -> StatChangeEffect {
         stat,
         magnitude: StatChangeMagnitude::One,
         direction: StatChangeDirection::Lower,
+        target: crate::stat_change::StatChangeTarget::User,
     }
 }
 

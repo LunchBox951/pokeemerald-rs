@@ -31,7 +31,8 @@ use crate::hit::defender_levitate_blocked;
 use crate::pokemon::{BattlePokemon, MAX_MON_MOVES};
 use crate::stat_change::{
     stage_of, stat_change_for_effect, ChangedStat, StatChangeDirection, StatChangeEffect,
-    StatChangeMagnitude, CLEAR_BODY, HYPER_CUTTER, KEEN_EYE, SOUNDPROOF, WHITE_SMOKE,
+    StatChangeMagnitude, StatChangeTarget, CLEAR_BODY, HYPER_CUTTER, KEEN_EYE, SOUNDPROOF,
+    WHITE_SMOKE,
 };
 use crate::stat_stage::StatStage;
 use crate::status1::Status1;
@@ -232,6 +233,10 @@ fn ai_stat_label(effect: MoveEffect) -> Option<StatChangeEffect> {
                 stat,
                 magnitude,
                 direction,
+                target: match direction {
+                    StatChangeDirection::Raise => StatChangeTarget::User,
+                    StatChangeDirection::Lower => StatChangeTarget::Defender,
+                },
             })
     })
 }
@@ -960,6 +965,7 @@ fn score_bad_move(
                 stat: ChangedStat::Attack,
                 magnitude: StatChangeMagnitude::One,
                 direction: StatChangeDirection::Lower,
+                target: StatChangeTarget::Defender,
             },
         )?,
         ScoreableEffect::DefenseDown => stat_label_penalty(
@@ -969,6 +975,7 @@ fn score_bad_move(
                 stat: ChangedStat::Defense,
                 magnitude: StatChangeMagnitude::One,
                 direction: StatChangeDirection::Lower,
+                target: StatChangeTarget::Defender,
             },
         )?,
         ScoreableEffect::StatLabel(_, label) => stat_label_penalty(user, target, label)?,

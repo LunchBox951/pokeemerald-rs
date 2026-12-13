@@ -33,6 +33,7 @@ use crate::secondary::{
 use crate::stat_change::{
     is_stat_change_effect, resolve_stat_change_move, set_stage, stage_of, ChangedStat,
     StatChangeDirection, StatChangeEffect, StatChangeMagnitude, StatChangeOutcome,
+    StatChangeTarget,
 };
 use crate::stat_stage::StatStage;
 use crate::status1::Status1;
@@ -1015,6 +1016,7 @@ impl Battle {
                     stat,
                     magnitude: StatChangeMagnitude::One,
                     direction: StatChangeDirection::Raise,
+                    target: StatChangeTarget::User,
                 };
                 self.apply_secondary_user_stat_change(attacker_is_player, move_id, rise, events);
             }

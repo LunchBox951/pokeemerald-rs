@@ -31,6 +31,7 @@ const SPECIAL_ATTACK_DROP: SecondaryApplication =
         stat: ChangedStat::SpAttack,
         magnitude: StatChangeMagnitude::Two,
         direction: StatChangeDirection::Lower,
+        target: crate::stat_change::StatChangeTarget::User,
     });
 
 fn mon(dex: &Dex, species: u16) -> BattlePokemon {

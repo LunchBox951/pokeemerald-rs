@@ -35,6 +35,7 @@ const DEFENSE_RISE: SecondaryApplication = SecondaryApplication::UserStatChange(
     stat: ChangedStat::Defense,
     magnitude: StatChangeMagnitude::One,
     direction: StatChangeDirection::Raise,
+    target: crate::stat_change::StatChangeTarget::User,
 });
 
 fn mon(dex: &Dex, species: SpeciesId) -> BattlePokemon {

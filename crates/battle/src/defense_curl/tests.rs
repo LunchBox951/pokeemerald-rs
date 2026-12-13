@@ -84,6 +84,7 @@ fn an_unraised_defense_climbs_by_one_stage_and_is_not_capped() {
                 stat: ChangedStat::Defense,
                 magnitude: StatChangeMagnitude::One,
                 direction: StatChangeDirection::Raise,
+                target: crate::stat_change::StatChangeTarget::User,
             },
             new_stage: StatStage::new(1).unwrap(),
             capped: false,
