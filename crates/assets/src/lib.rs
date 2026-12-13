@@ -97,6 +97,7 @@ pub mod battle_pyramid_prizes;
 pub mod battle_pyramid_wild_mons;
 pub mod battle_tent_rewards;
 pub mod berries;
+pub mod blender_npc_berries;
 pub mod bundled_overworld;
 pub mod credits;
 pub mod decorations;
