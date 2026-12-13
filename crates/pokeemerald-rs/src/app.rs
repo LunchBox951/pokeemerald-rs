@@ -144,6 +144,7 @@ use crate::scene::BootScene;
 use crate::title::{self, TitleSceneError};
 use battle::BattleOutcome;
 use engine::save::SaveFileError;
+use rom_import::OneLineText;
 
 /// Compose a fresh [`BootScene`] into a `platform`-ready frame.
 ///
@@ -188,6 +189,22 @@ impl std::fmt::Display for AppError {
 }
 
 impl std::error::Error for AppError {}
+
+impl AppError {
+    /// This error rendered for the terminal, as one printable row.
+    ///
+    /// A failed Play start quotes `$POKEEMERALD_PACK` (a missing or
+    /// unreadable pack names its path) and the platform's own messages, so
+    /// the text is player-controlled. It renders through [`OneLineText`], the
+    /// rule `--import-rom` and the CLI diagnosis already follow, so a newline
+    /// or ESC cannot forge a row or drive the terminal. The error itself and
+    /// its [`Display`](std::fmt::Display) stay untouched; `main` prints this
+    /// at the terminal boundary.
+    #[must_use]
+    pub fn terminal_row(&self) -> impl std::fmt::Display + '_ {
+        OneLineText(self)
+    }
+}
 
 impl From<PlatformError> for AppError {
     fn from(err: PlatformError) -> Self {
