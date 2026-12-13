@@ -1,6 +1,6 @@
 use super::{
-    ensure_admissible, is_confuse_hit_effect, is_flinch_hit_effect, is_poison_hit_effect,
-    is_recoil_effect, is_secondary_effect, is_speed_down_hit_effect,
+    ensure_admissible, is_confuse_hit_effect, is_fake_out_effect, is_flinch_hit_effect,
+    is_poison_hit_effect, is_recoil_effect, is_secondary_effect, is_speed_down_hit_effect,
     resolve_synchronize_poison_reflection, spend_effect_chance_draw, trampoline_for_effect,
     SecondaryApplication, SynchronizePoisonReflectionOutcome, EFFECT_CONFUSE_HIT,
     EFFECT_POISON_HIT, SECONDARY_TRAMPOLINES,
@@ -11,7 +11,7 @@ use crate::error::BattleError;
 use crate::pokemon::{BattlePokemon, Ivs};
 use crate::script_rng::SequenceRng;
 use crate::status1::Status1;
-use assets::{AbilityId, MoveEffect, MoveId, SpeciesId};
+use assets::{AbilityId, MoveEffect, MoveId, SpeciesId, Type};
 
 const MAX_IVS: Ivs = Ivs {
     hp: 31,
@@ -23,6 +23,7 @@ const MAX_IVS: Ivs = Ivs {
 };
 
 const TACKLE: MoveId = MoveId::TACKLE;
+const TWINEEDLE: MoveId = MoveId::TWINEEDLE;
 const POISON_STING: MoveId = MoveId::POISON_STING;
 const POISON_TAIL: MoveId = MoveId::POISON_TAIL;
 const THUNDER_SHOCK: MoveId = MoveId::THUNDER_SHOCK;
@@ -49,6 +50,8 @@ const ZANGOOSE: u16 = 380;
 /// `SPECIES_WURMPLE`: Shield Dust in its only ability slot.
 const WURMPLE: u16 = 290;
 /// `SPECIES_DUNSPARCE`: Serene Grace in its primary ability slot.
+/// `SPECIES_KECLEON`: Color Change in its only ability slot.
+const KECLEON: u16 = SpeciesId::KECLEON.0;
 const DUNSPARCE: u16 = 206;
 /// `SPECIES_RALTS`: Synchronize in its primary ability slot.
 const RALTS: u16 = 392;
@@ -89,7 +92,7 @@ fn trampoline_effects_are_sorted_and_free_of_duplicates() {
         ids, sorted,
         "SECONDARY_TRAMPOLINES must be sorted and unique"
     );
-    assert_eq!(SECONDARY_TRAMPOLINES.len(), 32);
+    assert_eq!(SECONDARY_TRAMPOLINES.len(), 33);
 }
 
 #[test]
@@ -200,6 +203,9 @@ fn every_trampoline_row_matches_its_upstream_script() {
             ExpectedRow::chance_on_target(72, "MOVE_EFFECT_SP_DEF_MINUS_1"), // battle_scripts_1.s:1056-1058
             ExpectedRow::chance_on_target(73, "MOVE_EFFECT_ACC_MINUS_1"), // battle_scripts_1.s:1060-1062
             ExpectedRow::chance_on_target(76, "MOVE_EFFECT_CONFUSION"), // battle_scripts_1.s:1071-1073
+            // Snore's asleep branch prepares the flinch before joining the
+            // shared hit tail (battle_scripts_1.s:1270-1272).
+            ExpectedRow::chance_on_target(92, "MOVE_EFFECT_FLINCH"),
             ExpectedRow::chance_on_target(105, "MOVE_EFFECT_STEAL_ITEM"), // battle_scripts_1.s:1440-1442
             // Thaw Hit prepares Burn, not a Thaw-named effect.
             ExpectedRow::chance_on_target(125, "MOVE_EFFECT_BURN"), // battle_scripts_1.s:1679-1681
@@ -519,19 +525,70 @@ fn a_certain_effect_draws_only_when_the_hit_has_no_effect() {
     let dex = Dex::new();
     let defender = mon(&dex, ZIGZAGOON);
 
+    // A successful Fake Out hit applies its certain flinch without a draw.
     let mut rng = SequenceRng::new([]);
     assert_eq!(
         spend_effect_chance_draw(&dex, FAKE_OUT, true, &defender, &mut rng),
-        Err(BattleError::UnportedSecondaryEffect(FAKE_OUT))
+        Ok(SecondaryApplication::CertainFlinch)
     );
     assert_eq!(rng.draws(), 0);
 
+    // An ineffective hit falls through to the discarded chance draw.
     let mut rng = SequenceRng::new([9999]);
     assert_eq!(
         spend_effect_chance_draw(&dex, FAKE_OUT, false, &defender, &mut rng),
         Ok(SecondaryApplication::None)
     );
     assert_eq!(rng.draws(), 1);
+    rng.assert_exhausted();
+
+    // A certain effect this module has not ported still fails closed,
+    // before any draw.
+    let mut rng = SequenceRng::new([]);
+    assert_eq!(
+        spend_effect_chance_draw(&dex, MoveId::DOUBLE_EDGE, true, &defender, &mut rng),
+        Err(BattleError::UnportedSecondaryEffect(MoveId::DOUBLE_EDGE))
+    );
+    assert_eq!(rng.draws(), 0);
+}
+
+#[test]
+fn fake_out_flinches_through_every_defender_but_shield_dust_without_a_draw() {
+    let dex = Dex::new();
+    // Inner Focus is refused later, where the engine reports it.
+    for (species, expected) in [
+        (ZIGZAGOON, SecondaryApplication::CertainFlinch),
+        (ZUBAT, SecondaryApplication::CertainFlinch),
+        (WURMPLE, SecondaryApplication::None),
+    ] {
+        let defender = mon(&dex, species);
+        let mut rng = SequenceRng::new([]);
+        assert_eq!(
+            spend_effect_chance_draw(&dex, FAKE_OUT, true, &defender, &mut rng),
+            Ok(expected),
+            "species {species}"
+        );
+        assert_eq!(rng.draws(), 0, "species {species}");
+    }
+}
+
+#[test]
+fn fake_out_is_not_a_chance_flinch_wrapper_and_serene_grace_does_not_refuse_it() {
+    let dex = Dex::new();
+    assert!(is_fake_out_effect(dex.move_data(FAKE_OUT).unwrap().effect));
+    assert!(!is_flinch_hit_effect(
+        dex.move_data(FAKE_OUT).unwrap().effect
+    ));
+    let attacker = mon(&dex, DUNSPARCE);
+    assert_eq!(attacker.ability(), AbilityId::SERENE_GRACE);
+    for species in [ZIGZAGOON, ZUBAT, WURMPLE] {
+        let defender = mon(&dex, species);
+        assert_eq!(
+            ensure_admissible(&dex, FAKE_OUT, &attacker, &defender),
+            Ok(()),
+            "species {species}"
+        );
+    }
 }
 
 #[test]
@@ -1097,6 +1154,7 @@ fn only_the_two_non_minimized_flinch_wrappers_are_the_modelled_flinch_trampoline
             "{move_id:?}"
         );
     }
+    // Fake Out's certain flinch has its own path ([`is_fake_out_effect`]).
     for move_id in [FAKE_OUT, MoveId::TWISTER, TACKLE] {
         assert!(
             !is_flinch_hit_effect(dex.move_data(move_id).unwrap().effect),
@@ -1182,6 +1240,36 @@ fn a_serene_grace_attacker_is_refused_for_a_flinch_move_only_where_it_could_land
             ensure_admissible(&dex, move_id, &mon(&dex, ZIGZAGOON), &mon(&dex, ZIGZAGOON)),
             Ok(()),
             "{move_id:?}"
+        );
+    }
+}
+
+/// A Color Change holder takes Twineedle's Bug type on the first strike, before
+/// the post-loop poison chance reads its typing, so a current Poison or Steel
+/// typing is not a permanent guard against a Serene Grace user's unmodelled
+/// chance doubling (`battle_script_commands.c:2912`-`:2915`).
+#[test]
+fn a_serene_grace_twineedle_is_refused_against_a_color_change_holder_with_a_poison_guard_typing() {
+    let dex = Dex::new();
+    let attacker = mon(&dex, DUNSPARCE);
+    assert_eq!(attacker.ability(), AbilityId::SERENE_GRACE);
+    for guard_type in [Type::Poison, Type::Steel] {
+        let mut defender = mon(&dex, KECLEON);
+        assert_eq!(defender.ability(), AbilityId::COLOR_CHANGE);
+        defender.set_temporary_type(guard_type);
+        assert_eq!(
+            ensure_admissible(&dex, TWINEEDLE, &attacker, &defender),
+            Err(BattleError::UnportedAbilityInteraction(
+                AbilityId::SERENE_GRACE
+            )),
+            "{guard_type:?}"
+        );
+        // Poison Sting resolves its chance before any Color Change, so the
+        // same typing still guards it.
+        assert_eq!(
+            ensure_admissible(&dex, POISON_STING, &attacker, &defender),
+            Ok(()),
+            "{guard_type:?}"
         );
     }
 }
