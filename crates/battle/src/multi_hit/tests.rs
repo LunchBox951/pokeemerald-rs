@@ -1,6 +1,7 @@
 use super::{
     ensure_resolvable, is_multi_hit_effect, resolve_multi_hit, roll_hit_count,
-    spend_multi_hit_effect_chance_draw, MultiHitAdmission, EFFECT_MULTI_HIT, MAX_HITS, MIN_HITS,
+    spend_multi_hit_effect_chance_draw, MultiHitAdmission, EFFECT_DOUBLE_HIT, EFFECT_MULTI_HIT,
+    EFFECT_TWINEEDLE, FIXED_DOUBLE_HIT_COUNT, MAX_HITS, MIN_HITS,
 };
 use crate::ability::suppresses_critical_hits;
 use crate::dex::Dex;
@@ -8,12 +9,18 @@ use crate::error::BattleError;
 use crate::hit::{damage_core, HitOutcome};
 use crate::pokemon::{BattlePokemon, Ivs};
 use crate::script_rng::SequenceRng;
+use crate::secondary::SecondaryApplication;
 use assets::species::AbilityId;
 use assets::{MoveId, SpeciesId};
 
 const DOUBLE_SLAP: MoveId = MoveId::DOUBLE_SLAP;
 const FURY_ATTACK: MoveId = MoveId::FURY_ATTACK;
 const TACKLE: MoveId = MoveId::TACKLE;
+const DOUBLE_KICK: MoveId = MoveId::DOUBLE_KICK;
+const BONEMERANG: MoveId = MoveId::BONEMERANG;
+const TWINEEDLE: MoveId = MoveId::TWINEEDLE;
+const TRIPLE_KICK: MoveId = MoveId::TRIPLE_KICK;
+const BONEMERANG_MISS_DRAW: u16 = 90;
 /// `MOVE_BONE_RUSH`: `EFFECT_MULTI_HIT`, Ground, 80 accuracy.
 const BONE_RUSH: MoveId = MoveId::BONE_RUSH;
 const BULBASAUR: SpeciesId = SpeciesId(1);
@@ -152,7 +159,7 @@ fn admission_draws_accuracy_once_then_draws_the_hit_count() {
 }
 
 #[test]
-fn epilogue_discards_exactly_one_effect_chance_draw_per_move() {
+fn epilogue_spends_exactly_one_effect_chance_draw_per_move_and_selects_nothing() {
     let dex = Dex::new();
     let defender = mon(&dex, SQUIRTLE, vec![TACKLE]);
     assert_eq!(
@@ -170,7 +177,7 @@ fn epilogue_discards_exactly_one_effect_chance_draw_per_move() {
                     &defender,
                     &mut rng
                 ),
-                Ok(())
+                Ok(SecondaryApplication::None)
             );
             assert_eq!(rng.draws(), 1);
         }
@@ -300,4 +307,176 @@ fn a_missed_multi_hit_move_against_levitate_reports_levitate_without_a_count_dra
         MultiHitAdmission::Failed(HitOutcome::LevitateBlocked)
     );
     assert_eq!(rng.draws(), 1, "a failed roll never rolls the hit count");
+}
+
+#[test]
+fn both_double_hit_moves_are_accepted() {
+    let dex = Dex::new();
+    for move_id in [DOUBLE_KICK, BONEMERANG] {
+        assert_eq!(dex.move_data(move_id).unwrap().effect, EFFECT_DOUBLE_HIT);
+        assert!(is_multi_hit_effect(dex.move_data(move_id).unwrap().effect));
+        assert_eq!(ensure_resolvable(&dex, move_id), Ok(()));
+    }
+}
+
+/// `setmultihitcounter 2` sets the limit with no `Random()` call, so a landed
+/// fixed move spends exactly its accuracy draw.
+#[test]
+fn a_fixed_two_hit_move_is_admitted_on_one_draw_with_no_hit_count_roll() {
+    let dex = Dex::new();
+    let attacker = mon(&dex, BULBASAUR, vec![DOUBLE_KICK, BONEMERANG]);
+    let defender = mon(&dex, SQUIRTLE, vec![TACKLE]);
+    for move_id in [DOUBLE_KICK, BONEMERANG] {
+        // A single scripted draw: a second draw would exhaust the sequence.
+        let mut rng = SequenceRng::new([ACCURACY_HIT_DRAW]);
+        assert_eq!(
+            resolve_multi_hit(&dex, move_id, &attacker, &defender, &mut rng).unwrap(),
+            MultiHitAdmission::Admitted {
+                hit_limit: FIXED_DOUBLE_HIT_COUNT
+            }
+        );
+        assert_eq!(rng.draws(), 1, "{move_id:?}");
+    }
+    assert_eq!(FIXED_DOUBLE_HIT_COUNT, 2);
+}
+
+/// The hit limit is a constant even when the draw that would have been a
+/// count roll is a value that selects five hits for a variable-count move.
+#[test]
+fn a_fixed_two_hit_limit_ignores_any_following_draws() {
+    let dex = Dex::new();
+    let attacker = mon(&dex, BULBASAUR, vec![DOUBLE_KICK]);
+    let defender = mon(&dex, SQUIRTLE, vec![TACKLE]);
+    let mut rng = SequenceRng::new([ACCURACY_HIT_DRAW, 3, 3]);
+    assert_eq!(
+        resolve_multi_hit(&dex, DOUBLE_KICK, &attacker, &defender, &mut rng).unwrap(),
+        MultiHitAdmission::Admitted { hit_limit: 2 }
+    );
+    assert_eq!(rng.draws(), 1);
+}
+
+#[test]
+fn a_missed_fixed_two_hit_move_draws_only_accuracy() {
+    let dex = Dex::new();
+    let attacker = mon(&dex, BULBASAUR, vec![BONEMERANG]);
+    let defender = mon(&dex, SQUIRTLE, vec![TACKLE]);
+    let mut rng = SequenceRng::new([BONEMERANG_MISS_DRAW]);
+    assert_eq!(
+        resolve_multi_hit(&dex, BONEMERANG, &attacker, &defender, &mut rng).unwrap(),
+        MultiHitAdmission::Failed(HitOutcome::Miss)
+    );
+    assert_eq!(rng.draws(), 1);
+}
+
+/// A missed Bonemerang into Levitate keeps the classified Levitate verdict,
+/// still on the single accuracy draw.
+#[test]
+fn a_missed_bonemerang_against_levitate_reports_levitate_on_one_draw() {
+    let dex = Dex::new();
+    let attacker = mon(&dex, BULBASAUR, vec![BONEMERANG]);
+    let levitate_defender = mon(&dex, GASTLY, vec![TACKLE]);
+    let mut rng = SequenceRng::new([BONEMERANG_MISS_DRAW]);
+    assert_eq!(
+        resolve_multi_hit(&dex, BONEMERANG, &attacker, &levitate_defender, &mut rng).unwrap(),
+        MultiHitAdmission::Failed(HitOutcome::LevitateBlocked)
+    );
+    assert_eq!(rng.draws(), 1);
+}
+
+#[test]
+fn the_epilogue_spends_one_effect_chance_draw_for_a_fixed_two_hit_move() {
+    let dex = Dex::new();
+    let defender = mon(&dex, SQUIRTLE, vec![TACKLE]);
+    for move_id in [DOUBLE_KICK, BONEMERANG] {
+        let mut rng = SequenceRng::new([0]);
+        assert_eq!(
+            spend_multi_hit_effect_chance_draw(&dex, move_id, true, &defender, &mut rng),
+            Ok(SecondaryApplication::None)
+        );
+        assert_eq!(rng.draws(), 1, "{move_id:?}");
+    }
+}
+
+/// Twineedle's `setmultihitcounter 2` is a literal: it admits after the one
+/// accuracy draw with a limit of two and no hit-count draw
+/// (`data/battle_scripts_1.s:1075`-`:1083`, `src/battle_script_commands.c:7139`-`:7143`).
+#[test]
+fn twineedle_admits_with_a_fixed_limit_of_two_and_no_count_draw() {
+    let dex = Dex::new();
+    let attacker = mon(&dex, BULBASAUR, vec![TWINEEDLE]);
+    let defender = mon(&dex, SQUIRTLE, vec![TACKLE]);
+    assert_eq!(dex.move_data(TWINEEDLE).unwrap().effect, EFFECT_TWINEEDLE);
+    assert!(is_multi_hit_effect(EFFECT_TWINEEDLE));
+    assert_eq!(ensure_resolvable(&dex, TWINEEDLE), Ok(()));
+
+    let mut rng = SequenceRng::new([ACCURACY_HIT_DRAW]);
+    assert_eq!(
+        resolve_multi_hit(&dex, TWINEEDLE, &attacker, &defender, &mut rng).unwrap(),
+        MultiHitAdmission::Admitted {
+            hit_limit: FIXED_DOUBLE_HIT_COUNT
+        }
+    );
+    assert_eq!(rng.draws(), 1);
+}
+
+/// The ordinary-hit resolver cannot run Twineedle as a single strike: its
+/// script is the multi-hit loop, not `BattleScript_EffectHit`.
+#[test]
+fn twineedle_is_not_admitted_by_the_ordinary_hit_resolver() {
+    let dex = Dex::new();
+    assert_eq!(
+        crate::hit::ensure_resolvable(&dex, TWINEEDLE),
+        Err(BattleError::UnsupportedMoveEffect(TWINEEDLE))
+    );
+}
+
+#[test]
+fn triple_kick_is_not_a_multi_hit_effect() {
+    let dex = Dex::new();
+    assert!(!is_multi_hit_effect(
+        dex.move_data(TRIPLE_KICK).unwrap().effect
+    ));
+    assert_eq!(
+        ensure_resolvable(&dex, TRIPLE_KICK),
+        Err(BattleError::UnsupportedMoveEffect(TRIPLE_KICK))
+    );
+}
+
+/// `Cmd_seteffectwithchance` compares `Random() % 100` with the move's 20%
+/// chance (`src/battle_script_commands.c:2923`-`:2930`).
+#[test]
+fn the_twineedle_epilogue_poisons_on_a_passing_draw_and_a_landed_strike() {
+    let dex = Dex::new();
+    let defender = mon(&dex, SQUIRTLE, vec![TACKLE]);
+    for (draw, had_effect, expected) in [
+        (19, true, SecondaryApplication::Poison),
+        (119, true, SecondaryApplication::Poison),
+        (20, true, SecondaryApplication::None),
+        (120, true, SecondaryApplication::None),
+        (19, false, SecondaryApplication::None),
+    ] {
+        let mut rng = SequenceRng::new([draw]);
+        assert_eq!(
+            spend_multi_hit_effect_chance_draw(&dex, TWINEEDLE, had_effect, &defender, &mut rng),
+            Ok(expected),
+            "draw {draw}, had_effect {had_effect}"
+        );
+        assert_eq!(rng.draws(), 1);
+    }
+}
+
+#[test]
+fn the_twineedle_epilogue_reports_no_poison_for_a_guarded_target() {
+    let dex = Dex::new();
+    let ekans = mon(&dex, SpeciesId(23), vec![TACKLE]);
+    let mut poisoned = mon(&dex, SQUIRTLE, vec![TACKLE]);
+    poisoned.set_status1(crate::status1::Status1::Burned);
+    for defender in [ekans, poisoned] {
+        let mut rng = SequenceRng::new([0]);
+        assert_eq!(
+            spend_multi_hit_effect_chance_draw(&dex, TWINEEDLE, true, &defender, &mut rng),
+            Ok(SecondaryApplication::None)
+        );
+        assert_eq!(rng.draws(), 1);
+    }
 }
