@@ -129,6 +129,22 @@ mod tests {
     }
 
     #[test]
+    fn the_shipped_profile_records_exactly_the_intro_speech_inventory() {
+        use assets::INTRO_SPEECH_LABELS;
+
+        let roots = EMERALD_US_REV0.roots.intro_speeches;
+        assert_eq!(roots.len(), INTRO_SPEECH_LABELS.len());
+        for (root, label) in roots.iter().zip(INTRO_SPEECH_LABELS) {
+            assert_eq!(root.symbol, label);
+            assert_ne!(root.addr, crate::reader::GbaPtr::AT_BASE, "{label}");
+        }
+        let mut addrs: Vec<_> = roots.iter().map(|root| root.addr).collect();
+        addrs.sort_by_key(|addr| addr.offset());
+        addrs.dedup();
+        assert_eq!(addrs.len(), INTRO_SPEECH_LABELS.len(), "roots must differ");
+    }
+
+    #[test]
     fn the_shipped_profile_records_exactly_the_trainer_defeat_speech_inventory() {
         use assets::TrainerDefeatSpeechContext;
 
@@ -158,6 +174,15 @@ mod tests {
             assert_ne!(root.script, crate::reader::GbaPtr::AT_BASE, "{script}");
             assert_ne!(root.script, root.addr, "{script}");
         }
+    }
+
+    #[test]
+    fn the_shipped_profile_records_mom_fresh_save_message() {
+        let root = EMERALD_US_REV0.roots.mom_fresh_save_message;
+        let root = root.expect("the shipped profile locates Mom's message");
+        assert_ne!(root.addr, crate::reader::GbaPtr::AT_BASE);
+        assert_ne!(root.script, crate::reader::GbaPtr::AT_BASE);
+        assert_ne!(root.script, root.addr);
     }
 
     #[test]

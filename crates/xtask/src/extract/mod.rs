@@ -98,9 +98,13 @@
 //! - `field-message/table`
 //! - `trainer-defeat-speech/table`
 //! - `sight-trainer-intro-speech/table`
+//! - `intro-speech/table`
+//! - `mom-fresh-save-message/table`
+//! - `start-menu-message/table`
 //! - `trainer-class-name/table`
 //! - `naming-screen/{image,palette,raw}/<stem>`
 //! - `party-menu/{image,palette,raw}/<name>`
+//! - `door-animation/image/<sheet>` and `door-animation/table`
 //! - `battle-anim/catalog`
 //! - `battle-effect/<NNN>/{image,palette}`, `NNN` the three-digit effect sprite index
 //!
@@ -119,17 +123,21 @@ mod bundled_inventory_tests;
 #[cfg(test)]
 mod checkpoint_maps_tests;
 pub(crate) mod cry;
+pub(crate) mod door_animation;
 mod error;
 mod evolution_scene;
 mod field_effect;
 mod field_message;
 mod fonts;
 pub mod inflate;
+
 mod interface;
+mod intro_speech;
 pub mod jasc_pal;
 mod layouts;
 mod layouts_json;
 pub(crate) mod midi;
+mod mom_fresh_save_message;
 mod naming_screen;
 mod opening_scene;
 #[cfg(test)]
@@ -144,6 +152,7 @@ mod publish;
 pub(crate) mod scope;
 mod sight_trainer_intro_speech;
 mod sprites;
+mod start_menu_message;
 mod starter_chooser;
 mod text_source;
 mod text_window;
@@ -207,7 +216,13 @@ pub fn run() -> Result<ExtractReport, ExtractError> {
 }
 
 fn extract_to(output_path: &Path) -> Result<ExtractReport, ExtractError> {
-    let upstream = repo_root().join("pokeemerald");
+    extract_from(&repo_root().join("pokeemerald"), output_path)
+}
+
+/// Extracts the pack from the checkout at `upstream` and publishes it to
+/// `output_path`; any refusal returns before the existing pack is replaced.
+fn extract_from(upstream: &Path, output_path: &Path) -> Result<ExtractReport, ExtractError> {
+    let upstream = upstream.to_path_buf();
     if !upstream.join("graphics").is_dir() {
         return Err(ExtractError::MissingUpstreamCheckout(upstream));
     }
@@ -243,6 +258,9 @@ fn extract_to(output_path: &Path) -> Result<ExtractReport, ExtractError> {
     field_message::extract_field_message(&upstream, &mut writer)?;
     trainer_defeat_speech::extract_trainer_defeat_speech(&upstream, &mut writer)?;
     sight_trainer_intro_speech::extract_sight_trainer_intro_speech(&upstream, &mut writer)?;
+    intro_speech::extract_intro_speech(&upstream, &mut writer)?;
+    mom_fresh_save_message::extract_mom_fresh_save_message(&upstream, &mut writer)?;
+    start_menu_message::extract_start_menu_message(&upstream, &mut writer)?;
     trainer_class_names::extract_trainer_class_names(&upstream, &mut writer)?;
     let catalog = battle_anim::extract_battle_anim(&upstream, &mut writer)?;
     battle_effect::extract_battle_effects(&upstream, &catalog, &mut writer)?;
@@ -250,6 +268,7 @@ fn extract_to(output_path: &Path) -> Result<ExtractReport, ExtractError> {
     naming_screen::extract_naming_screen(&upstream, &mut writer)?;
     party_menu::extract_party_menu(&upstream, &mut writer)?;
     poke_ball::extract_poke_ball(&upstream, &mut writer)?;
+    door_animation::extract_door_animation(&upstream, &mut writer)?;
     pc_wallpaper::extract_pc_wallpapers(&upstream, &mut writer)?;
 
     let entry_count = writer.len();
@@ -300,6 +319,40 @@ fn push_palette_entry(
     writer: &mut PackWriter,
 ) -> Result<(), ExtractError> {
     push_palette_entry_with_limit(path, id, None, writer)
+}
+
+/// Colours in one 4bpp palette bank, the size the overworld composes sprite
+/// and tileset palettes into.
+const PALETTE_BANK_COLORS: usize = 16;
+
+/// Pushes a palette that fills one whole bank, refusing any other colour count
+/// rather than leaving the runtime to zero-fill or drop colours.
+fn push_palette_bank_entry(
+    path: &Path,
+    id: String,
+    writer: &mut PackWriter,
+) -> Result<(), ExtractError> {
+    let text = read_text(path)?;
+    let colors = jasc_pal::parse(&text).map_err(|e| ExtractError::Pal(path.to_path_buf(), e))?;
+    if colors.len() != PALETTE_BANK_COLORS {
+        return Err(ExtractError::PaletteBankWrongColorCount {
+            path: path.to_path_buf(),
+            expected: PALETTE_BANK_COLORS,
+            actual: colors.len(),
+        });
+    }
+    writer.push(build_palette_entry(path, &colors, id)?);
+    Ok(())
+}
+
+/// A valid JASC palette declaring `count` colours.
+#[cfg(test)]
+fn jasc_palette_text(count: usize) -> String {
+    let mut text = format!("JASC-PAL\r\n0100\r\n{count}\r\n");
+    for _ in 0..count {
+        text.push_str("0 0 0\r\n");
+    }
+    text
 }
 
 fn push_palette_entry_with_limit(
