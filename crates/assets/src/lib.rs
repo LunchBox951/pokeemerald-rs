@@ -42,13 +42,6 @@
 //! trainer-index ranges (see [`frontier_trainer_ranges`]), the four NPC trade
 //! offers with their mail messages (see [`ingame_trades`]), and the Lilycove
 //! Lady quiz, favor, and contest data (see [`lilycove_lady`]), the Frontier
-<<<<<<< HEAD
-//! Brain appearance thresholds (see [`frontier_brain_thresholds`]), and the
-//! Battle Pyramid wild Pokémon rosters (see [`battle_pyramid_wild_mons`]), and the Petalburg Gym
-//! sliding-door frame metatiles and delays (see [`petalburg_gym_door_frames`]), and the
-//! Low Kick weight-to-power rows (see [`low_kick_power`]);
-//! more data follows as the crate fills out.
-=======
 //! Brain appearance thresholds (see [`frontier_brain_thresholds`]), the
 //! Frontier Maniac streak thresholds (see [`frontier_maniac`]), the
 //! Battle Frontier banned-species list (see [`frontier_banned_species`]), the
@@ -63,10 +56,10 @@
 //! Route 123 weather cycles (see [`weather_cycles`]), the Secret Base
 //! entrance positions (see [`secret_base_entrances`]),
 //! the Mauville Gym floor-switch grid coordinates (see
-//! [`mauville_gym_switches`]), and the
-//! Roulette per-table motion settings (see [`roulette_tables`]); more data follows as
+//! [`mauville_gym_switches`]), the
+//! Roulette per-table motion settings (see [`roulette_tables`]), and the
+//! Low Kick weight-to-power rows (see [`low_kick_power`]); more data follows as
 //! the crate fills out.
->>>>>>> origin/dev
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
 //! audio-extraction backends emit into (S-4) live in [`audio`].
@@ -134,11 +127,8 @@ pub mod items;
 pub mod keypad_icons;
 pub mod level_up_learnsets;
 pub mod lilycove_lady;
-<<<<<<< HEAD
-pub mod low_kick_power;
-=======
 pub mod lottery_prizes;
->>>>>>> origin/dev
+pub mod low_kick_power;
 pub mod map_events;
 pub mod map_headers;
 pub mod map_layouts;
@@ -275,13 +265,10 @@ pub use lilycove_lady::{
     LilycoveLadyKind, QuizLadyQuiz, CONTEST_CATEGORY_COUNT, EC_EMPTY_WORD, FAVOR_REQUEST_COUNT,
     LILYCOVE_LADY_COUNT, QUIZ_COUNT, QUIZ_QUESTION_LEN,
 };
-<<<<<<< HEAD
+pub use lottery_prizes::{lottery_prize, LotteryPrizeError, LOTTERY_PRIZE_TIER_COUNT};
 pub use low_kick_power::{
     low_kick_row, low_kick_rows, LowKickError, LowKickRow, LOW_KICK_ROW_COUNT,
 };
-=======
-pub use lottery_prizes::{lottery_prize, LotteryPrizeError, LOTTERY_PRIZE_TIER_COUNT};
->>>>>>> origin/dev
 pub use map_events::{
     BgEvent, BgEventKind, CoordEvent, CoordEventKind, CoordWeather, FacingDirection, MapEvents,
     MapEventsTable, MovementType, ObjectEvent, SecretBaseId, TrainerType, WarpDestination,
