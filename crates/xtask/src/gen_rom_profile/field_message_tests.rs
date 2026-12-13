@@ -22,8 +22,7 @@ const PACK_ID: &str = rom_import::FIELD_MESSAGE_PACK_ID;
 const STRING: usize = 0x2000;
 /// Bytes between consecutive message slots.
 const SLOT: usize = 0x40;
-/// Where the extra copies a test plants begin: past every message slot, with
-/// room for sixty-four messages.
+/// Where the extra copies a test plants begin, past every message slot.
 const SPARE: usize = STRING + 0x1000;
 /// Charmap byte of the letter `A`; the invented streams count up from it.
 const LETTER_A: u8 = 0xBB;
@@ -36,11 +35,9 @@ const TAIL: [u8; 9] = [0xFD, 0x02, 0xD5, 0xD6, 0xD7, 0xD8, 0xD9, 0xFB, 0xFE];
 /// The raw search returns nothing for a needle shorter than this.
 const MIN_STREAM: usize = 8;
 
-/// The invented stream of `message`: two letters naming its inventory index,
-/// a common tail, then `EOS`. No stream is a suffix of, or contained in,
-/// another, so a message's stream matches the ROM only where that message was
-/// planted. The tail makes it at least [`MIN_STREAM`] bytes, which the raw
-/// search needs to find it at all.
+/// The invented stream of `message`. No stream is a suffix of, or contained
+/// in, another, so it matches the ROM only where that message was planted. It
+/// is at least [`MIN_STREAM`] bytes, which the raw search needs to find it.
 fn stream(message: FieldMessage) -> Vec<u8> {
     let index = usize::from(message.id());
     let letter = |n: usize| LETTER_A + u8::try_from(n % LETTERS).expect("a letter index");
@@ -252,8 +249,7 @@ fn a_pack_entry_the_domain_does_not_cover_is_refused() {
     );
 }
 
-/// Plant `count` suffix-only copies of `message`'s stream (each preceded by a
-/// non-`EOS` byte) from `base`, `0x20` bytes apart.
+/// Copies of `message`'s stream that match as a suffix but start no string.
 fn with_suffix_matches(
     mut rom: RomFixture,
     message: FieldMessage,
