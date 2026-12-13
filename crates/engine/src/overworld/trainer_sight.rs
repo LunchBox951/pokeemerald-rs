@@ -735,25 +735,26 @@ mod tests {
         set_cell(&mut bytes, 10, 5, 6, cell(0, 0, ELEVATION_MULTI_LEVEL));
         let runtime = runtime_with_grid(&hdr, &events, 10, 10, bytes, &[]);
         let player = player_at(5, 6, 4);
-        let sees = |other_elevation: u8,
-                    edit: &dyn Fn(&mut crate::overworld::object_event::ObjectEventState)| {
-            let templates: &'static [ObjectEvent] = Box::leak(
-                vec![
-                    trainer(5, 5, 3, MovementType::FaceDown, "3"),
-                    ObjectEvent {
-                        local_id: 2,
-                        trainer_type: TrainerType::None,
-                        trainer_sight_or_berry_tree_id: "0",
-                        ..trainer(5, 6, other_elevation, MovementType::FaceDown, "0")
-                    },
-                ]
-                .into_boxed_slice(),
-            );
-            let mut objects = admitted(templates, (5, 5));
-            edit(objects.get_mut(2).unwrap().state_mut());
-            let live = *objects.get(1).unwrap();
-            trainer_can_see_player(&live, &objects, &runtime, &NoConnectedMaps, &player)
-        };
+        let sees =
+            |other_elevation: u8,
+             edit: &dyn Fn(&mut crate::overworld::object_event::ObjectEventState)| {
+                let templates: &'static [ObjectEvent] = Box::leak(
+                    vec![
+                        trainer(5, 5, 3, MovementType::FaceDown, "3"),
+                        ObjectEvent {
+                            local_id: 2,
+                            trainer_type: TrainerType::None,
+                            trainer_sight_or_berry_tree_id: "0",
+                            ..trainer(5, 6, other_elevation, MovementType::FaceDown, "0")
+                        },
+                    ]
+                    .into_boxed_slice(),
+                );
+                let mut objects = admitted(templates, (5, 5));
+                edit(objects.get_mut(2).unwrap().state_mut());
+                let live = *objects.get(1).unwrap();
+                trainer_can_see_player(&live, &objects, &runtime, &NoConnectedMaps, &player)
+            };
 
         // Mid-step east out of (5, 6): its current tile is (6, 6), its previous tile the final one.
         assert!(sees(3, &|s| s.begin_normal_walk(Direction::East)));
