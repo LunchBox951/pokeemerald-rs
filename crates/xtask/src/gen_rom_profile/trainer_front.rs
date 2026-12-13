@@ -45,6 +45,12 @@ const PICTURE_SIZE_FIELD: u32 = 4;
 const PICTURE_TAG_FIELD: u32 = 6;
 /// Offset of a palette row's `tag` field.
 const PALETTE_TAG_FIELD: u32 = 4;
+/// The width and height the runtime takes a front picture at, in pixels
+/// (`crates/assets/src/pack/trainer_pic.rs`). The tests check this against
+/// `AssetPack::trainer_pic`.
+const PICTURE_SIDE: u32 = 64;
+/// The bit depth the runtime takes a front picture at.
+const PICTURE_BIT_DEPTH: u8 = 4;
 
 /// What a table's row for one trainer picture must carry besides the pointer.
 #[derive(Clone, Copy)]
@@ -73,11 +79,33 @@ impl Row {
     }
 }
 
+/// Refuse a pack picture whose dimensions or depth the runtime rejects, before
+/// it is located: the search would otherwise plan the entry's own width and
+/// height for a ROM that holds the right tiles.
+fn check_picture_shapes(ctx: &Context<'_>) -> Result<(), GenRomProfileError> {
+    for pic in &TRAINER_FRONT_PICS {
+        let (width, height, depth) = ctx.pack.get(pic.image_id)?.image_shape(pic.image_id)?;
+        if (width, height, depth) != (PICTURE_SIDE, PICTURE_SIDE, PICTURE_BIT_DEPTH) {
+            return Err(GenRomProfileError::EntryShape {
+                id: pic.image_id.to_owned(),
+                reason: format!(
+                    "is {width}x{height} at {depth} bits: the runtime takes \
+                     {PICTURE_SIDE}x{PICTURE_SIDE} at {PICTURE_BIT_DEPTH} bits"
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Locate both trainer pictures' images, palettes, and the two tables.
 ///
 /// # Errors
 ///
 /// [`GenRomProfileError::MissingPackEntry`] for an absent pack entry;
+/// [`GenRomProfileError::WrongPackEntryKind`] or
+/// [`GenRomProfileError::EntryShape`] for a picture that is not an image or
+/// whose dimensions or depth the runtime rejects;
 /// [`GenRomProfileError::NotFound`] for art the ROM does not hold;
 /// [`GenRomProfileError::StructMismatch`] if a table cannot be pinned to
 /// exactly one base.
@@ -86,6 +114,7 @@ pub fn locate(
     report: &mut Vec<ReportLine>,
 ) -> Result<TrainerFrontPlan, GenRomProfileError> {
     inventory::require_trainer_front(ctx.pack)?;
+    check_picture_shapes(ctx)?;
 
     let queries: Vec<ImageQuery> = TRAINER_FRONT_PICS
         .iter()

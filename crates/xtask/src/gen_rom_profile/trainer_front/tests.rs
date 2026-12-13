@@ -1,7 +1,9 @@
 //! Locator tests over a synthetic ROM: both trainer pictures, both tables,
 //! and every way the art or a table can fail to corroborate.
 
-use pack_format::{image_entry_from_tiles, palette_entry, raw_entry, PackEntry};
+use assets::pack::AssetPack;
+use assets::TrainerPicId;
+use pack_format::{image_entry_from_tiles, palette_entry, raw_entry, PackEntry, PackWriter};
 use rom_import::fixture::RomFixture;
 use rom_import::Encoding;
 
@@ -11,7 +13,7 @@ use crate::extract::scope::{trainer_front_ids, TRAINER_FRONT_PICS};
 use crate::gen_rom_profile::error::GenRomProfileError;
 use crate::gen_rom_profile::inventory::require_trainer_front;
 use crate::gen_rom_profile::plan::{ReportLine, Resolution, SymbolExpectation};
-use crate::gen_rom_profile::tests::with_context;
+use crate::gen_rom_profile::tests::{scratch, with_context};
 
 const BUS: u32 = 0x0800_0000;
 const FRONT_TABLE: u32 = 0x10_0000;
@@ -414,4 +416,110 @@ fn the_inventory_is_each_trainers_image_then_palette() {
             "trainer-pic/may/palette",
         ]
     );
+}
+
+fn entries_with(id: &str, tiles: &[u8], depth: u8, size: (u32, u32)) -> Vec<PackEntry> {
+    let mut reshaped = entries();
+    reshaped.retain(|entry| entry.id != id);
+    reshaped.push(
+        image_entry_from_tiles(id.to_owned(), tiles, depth, size.0, size.1, None)
+            .expect("reshaped portrait"),
+    );
+    reshaped
+}
+
+/// Whether the runtime's `AssetPack::trainer_pic` accepts `trainer_pic` from a
+/// pack of `entries`.
+fn runtime_accepts(name: &str, entries: Vec<PackEntry>, trainer_pic: TrainerPicId) -> bool {
+    let mut writer = PackWriter::new();
+    for entry in entries {
+        writer.push(entry);
+    }
+    let dir = scratch(name);
+    let path = dir.join("runtime.pack");
+    std::fs::write(&path, writer.finish().expect("pack")).expect("write pack");
+    let accepted = AssetPack::load(&path)
+        .expect("load pack")
+        .trainer_pic(trainer_pic)
+        .is_ok();
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_dir(&dir);
+    accepted
+}
+
+/// Refuse the pack that holds portrait `index` as `tiles` at `depth` and
+/// `size`, which the runtime refuses too.
+fn assert_refused(name: &str, index: usize, tiles: &[u8], depth: u8, size: (u32, u32)) {
+    let pic = TRAINER_FRONT_PICS[index];
+    let what = format!("{size:?} at {depth} bits");
+    assert!(
+        !runtime_accepts(
+            name,
+            entries_with(pic.image_id, tiles, depth, size),
+            pic.trainer_pic
+        ),
+        "{} {what}: the runtime accepts it",
+        pic.image_id
+    );
+    let result = located(name, &rom(), entries_with(pic.image_id, tiles, depth, size));
+    assert!(
+        matches!(&result, Err(GenRomProfileError::EntryShape { id, .. }) if id == pic.image_id),
+        "{} {what}: {result:?}",
+        pic.image_id
+    );
+}
+
+#[test]
+fn the_runtime_shape_is_accepted_by_the_runtime_and_located() {
+    for pic in &TRAINER_FRONT_PICS {
+        assert!(runtime_accepts(
+            "trainer-front-runtime-shape",
+            entries(),
+            pic.trainer_pic
+        ));
+    }
+    let rom = rom();
+    with_context("trainer-front-runtime-located", &rom, entries(), |ctx| {
+        let plan = locate(ctx, &mut Vec::new()).expect("located");
+        for trainer in &plan.trainers {
+            assert_eq!(
+                (
+                    trainer.front.width,
+                    trainer.front.height,
+                    trainer.front.rom_bit_depth
+                ),
+                (64, 64, 4)
+            );
+        }
+    });
+}
+
+#[test]
+fn a_portrait_of_other_dimensions_is_refused() {
+    for index in 0..TRAINER_FRONT_PICS.len() {
+        for size in [(32u32, 128u32), (128, 32), (8, 512), (512, 8)] {
+            assert_refused("trainer-front-reshaped", index, &tiles(index), 4, size);
+        }
+    }
+}
+
+/// The 4bpp `tiles` as 8bpp tiles holding the same pixel indices.
+fn widened(tiles: &[u8]) -> Vec<u8> {
+    tiles
+        .iter()
+        .flat_map(|byte| [byte & 0x0F, byte >> 4])
+        .collect()
+}
+
+#[test]
+fn a_portrait_declared_at_eight_bits_is_refused() {
+    for index in 0..TRAINER_FRONT_PICS.len() {
+        assert_refused(
+            "trainer-front-eight-bit",
+            index,
+            &widened(&tiles(index)),
+            8,
+            (64, 64),
+        );
+    }
 }
