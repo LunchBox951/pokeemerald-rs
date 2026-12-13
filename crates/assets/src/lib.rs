@@ -141,6 +141,7 @@ pub mod pack;
 pub mod palace_prizes;
 pub mod petalburg_gym_door_frames;
 pub mod pickup;
+pub mod pokeblock_feed_natures;
 pub mod pokeblock_flavors;
 pub mod pokedex;
 pub mod pokenav_city_maps;
