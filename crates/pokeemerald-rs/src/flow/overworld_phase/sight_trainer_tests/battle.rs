@@ -8,6 +8,7 @@ use platform::{ButtonState, Buttons};
 use crate::flow::tests::held;
 
 use super::super::test_support::{
+    arm_the_walking_streak_and_forced_movement, assert_the_avatar_is_reset,
     assert_the_npc_redraws_its_delay, object_event_stream_state, park_an_npc_mid_delay,
 };
 use super::super::OverworldPhase;
@@ -74,6 +75,19 @@ fn winning_reinitialises_the_tileset_animation_tick() {
         phase.tick, 0,
         "first composed field frame sees the initial tick"
     );
+}
+
+/// `CB2_EndTrainerBattle` returns through `CB2_ReturnToField` (`src/battle_setup.c:1320-1366`),
+/// whose `ReturnToFieldLocal` zeroes the player avatar (`src/event_object_movement.c:1719`).
+#[test]
+fn winning_resets_the_player_avatar() {
+    let mut phase = route_103_phase(PlayerState::new((0, 0), 3, Direction::South));
+    seed_battle(&mut phase, TRAINER_RHETT, overwhelming_lead(), 1);
+    arm_the_walking_streak_and_forced_movement(&mut phase);
+
+    let outcome = play_out_sight_battle(&mut phase, 32);
+    assert_eq!(outcome, Some(BattleOutcome::PlayerWon));
+    assert_the_avatar_is_reset(&mut phase);
 }
 
 /// `CB2_EndTrainerBattle` returns through `CB2_ReturnToField` (`src/battle_setup.c:1320-1366`),

@@ -27,6 +27,7 @@ mod battle_anims;
 mod battle_interface;
 mod battle_messages;
 mod battlers;
+mod door_animation;
 mod emit;
 mod error;
 mod evolution_scene;
@@ -34,11 +35,13 @@ mod field_messages;
 mod fonts;
 mod images;
 mod interface;
+mod intro_speeches;
 mod inventory;
 mod layouts;
 mod locate;
 mod lz77_blobs;
 mod map_file;
+mod mom_fresh_save_message;
 mod naming_screen;
 mod opening_scene;
 mod pack_source;
@@ -183,8 +186,10 @@ fn locate_profile(
         audio: audio::locate(ctx, lines)?,
         battle_messages: battle_messages::locate(ctx, lines)?,
         field_messages: field_messages::locate(ctx, lines)?,
+        intro_speeches: intro_speeches::locate(ctx, lines)?,
         trainer_defeat_speeches: trainer_defeat_speeches::locate(ctx, lines)?,
         sight_trainer_intro_speeches: sight_trainer_intro_speeches::locate(ctx, lines)?,
+        mom_fresh_save_message: mom_fresh_save_message::locate(ctx, lines)?,
         trainer_class_names: trainer_class_names::locate(ctx, lines)?,
         battle_anims: battle_anims::locate(ctx, lines)?,
         bag: bag::locate(ctx, lines)?,
@@ -196,6 +201,7 @@ fn locate_profile(
         party_menu: party_menu::locate(ctx, lines)?,
         battlers: battlers::locate(ctx, lines)?,
         poke_ball: poke_ball::locate(ctx, lines)?,
+        door_animation: door_animation::locate(ctx, lines)?,
         trainer_front,
         trainer_battlers,
     })
@@ -547,6 +553,8 @@ mod battle_anim_tests;
 mod battle_message_tests;
 #[cfg(test)]
 mod field_message_tests;
+#[cfg(test)]
+mod intro_speech_tests;
 #[cfg(test)]
 mod inventory_tests;
 #[cfg(test)]

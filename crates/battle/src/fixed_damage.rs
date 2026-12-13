@@ -21,8 +21,11 @@
 //! command at that same point (`data/battle_scripts_1.s:1206-1215`), so its
 //! sample draws follow the accuracy draw and precede the trailing draw even
 //! when the target turns out to be immune.
+//!
+//! Endeavor shares the ordinary-hit tail but checks HP before accuracy
+//! (`data/battle_scripts_1.s:2479-2491`); see [`resolve_endeavor_move`].
 
-use assets::{MoveEffect, MoveId};
+use assets::{MoveEffect, MoveId, Type};
 
 use crate::damage::BattleRng;
 use crate::dex::Dex;
@@ -49,6 +52,9 @@ pub const EFFECT_SONICBOOM: MoveEffect = MoveEffect::SONICBOOM;
 
 /// Psywave's move effect.
 pub const EFFECT_PSYWAVE: MoveEffect = MoveEffect::PSYWAVE;
+
+/// Endeavor's move effect, which sets the target's HP down to the user's.
+pub const EFFECT_ENDEAVOR: MoveEffect = MoveEffect::ENDEAVOR;
 
 const DRAGON_RAGE_DAMAGE: u32 = 40;
 const SONIC_BOOM_DAMAGE: u32 = 20;
@@ -173,7 +179,95 @@ pub fn resolve_fixed_damage_move(
     }
 
     let damage = damage_source.amount(attacker.level(), defender.current_hp(), rng);
+    resolve_landed_fixed_damage(dex, move_id, move_type, damage, defender, rng)
+}
 
+/// The result of one Endeavor attempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndeavorOutcome {
+    /// The target held no more HP than the user, so the script jumped to its
+    /// failure result before accuracy and spent no draw.
+    FailedHpCheck,
+    /// The HP check passed; the accuracy and type verdict follow the other
+    /// fixed-damage moves.
+    Resolved(HitOutcome),
+}
+
+/// Returns whether `effect` is Endeavor's.
+#[must_use]
+pub fn is_endeavor_effect(effect: MoveEffect) -> bool {
+    effect == EFFECT_ENDEAVOR
+}
+
+/// Validates that `move_id` can use [`resolve_endeavor_move`].
+///
+/// Validation completes before any state or RNG is touched.
+///
+/// # Errors
+///
+/// Returns [`BattleError::UnknownMove`],
+/// [`BattleError::UnsupportedMoveEffect`], or
+/// [`BattleError::UnsupportedMoveType`] for the corresponding unsupported
+/// move property.
+pub fn ensure_endeavor_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> {
+    ensure_resolvable_effect(dex, move_id, is_endeavor_effect)
+}
+
+/// Resolves one Endeavor against `defender`.
+///
+/// Upstream's script runs `Cmd_setdamagetohealthdifference` before its
+/// accuracy check (`data/battle_scripts_1.s:2479-2491`,
+/// `battle_script_commands.c:9366-9377`): a target holding no more current HP
+/// than the user fails with [`EndeavorOutcome::FailedHpCheck`] and no draw.
+/// Otherwise the damage is the HP difference, and the rest matches
+/// [`resolve_fixed_damage_move`]: one accuracy draw, then, after a landed
+/// move, the trailing effect-chance draw even when the defender is immune.
+/// Neither a critical-hit nor a damage-variance draw is made, and no
+/// multiplier scales the difference.
+///
+/// # Errors
+///
+/// Returns the errors from [`ensure_endeavor_resolvable`], [`accuracy_roll`],
+/// [`classify_accuracy_failure`], or [`spend_effect_chance_draw`]. Admission
+/// completes before any draw.
+pub fn resolve_endeavor_move(
+    dex: &Dex,
+    move_id: MoveId,
+    attacker: &BattlePokemon,
+    defender: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) -> Result<EndeavorOutcome, BattleError> {
+    ensure_endeavor_resolvable(dex, move_id)?;
+
+    let move_type = dex
+        .move_data(move_id)?
+        .move_type
+        .battle_type()
+        .ok_or(BattleError::UnsupportedMoveType(move_id))?;
+
+    if defender.current_hp() <= attacker.current_hp() {
+        return Ok(EndeavorOutcome::FailedHpCheck);
+    }
+    let damage = defender.current_hp() - attacker.current_hp();
+
+    if !accuracy_roll(dex, move_id, attacker, defender, rng)? {
+        return classify_accuracy_failure(dex, move_id, defender).map(EndeavorOutcome::Resolved);
+    }
+
+    resolve_landed_fixed_damage(dex, move_id, move_type, damage, defender, rng)
+        .map(EndeavorOutcome::Resolved)
+}
+
+/// The tail every fixed-damage script shares once accuracy has passed: the
+/// type verdict, the trailing effect-chance draw, then the assigned damage.
+fn resolve_landed_fixed_damage(
+    dex: &Dex,
+    move_id: MoveId,
+    move_type: Type,
+    damage: u32,
+    defender: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) -> Result<HitOutcome, BattleError> {
     // Every [`FIXED_DAMAGE_EFFECTS`] move carries nonzero power (`power: 1` in
     // each case, pinned by `five_moves_map_to_the_four_supported_effects`), so
     // upstream's `gBattleMoves[gCurrentMove].power` gate on the Wonder Guard

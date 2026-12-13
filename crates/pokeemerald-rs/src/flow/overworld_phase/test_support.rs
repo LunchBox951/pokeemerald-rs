@@ -116,6 +116,48 @@ pub(super) fn assert_the_npc_redraws_its_delay(phase: &mut OverworldPhase) {
     );
 }
 
+/// Replaces `phase`'s player, in place, with one that has just pushed into a wall from an east
+/// slide tile, which leaves its walking streak running and the tile's forced movement armed
+/// (`field_player_avatar.c:401-405`).
+pub(super) fn arm_the_walking_streak_and_forced_movement(phase: &mut OverworldPhase) {
+    let (x, y) = phase.player.position();
+    let tile = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
+    let mut staging = OverworldPhase::for_test(
+        crate::overworld::test_support::synthetic_scene_with_special_tile(
+            tile.0 + 1,
+            tile.1 + 2,
+            tile,
+            engine::overworld::metatile_behavior::MB_SLIDE_EAST,
+        ),
+        MapId("MAP_LITTLEROOT_TOWN"),
+        PlayerState::new((x, y), phase.player.elevation(), Direction::East),
+        None,
+    );
+    staging.step(held(Buttons::RIGHT));
+    assert!(
+        staging.player.forced_movement_armed(),
+        "setup: the blocked step arms the slide tile"
+    );
+    phase.player = staging.player;
+}
+
+/// Checks that a battle's return to the field undid
+/// [`arm_the_walking_streak_and_forced_movement`]: the arming is gone, and the first direction
+/// that differs from the facing turns before it steps (`field_player_avatar.c:587-595,1337-1340`).
+pub(super) fn assert_the_avatar_is_reset(phase: &mut OverworldPhase) {
+    assert!(
+        !phase.player.forced_movement_armed(),
+        "the return must disarm the standing tile's forced movement"
+    );
+    phase.step(held(Buttons::UP));
+    assert!(
+        !phase.player.in_transit(),
+        "the first UP turns, it does not step"
+    );
+    assert_eq!(phase.player.facing(), Direction::North);
+    assert!(phase.player.turn_frames_remaining() > 0);
+}
+
 /// A map resolver under which no map is connected.
 pub(super) fn no_connections(_: MapId) -> Option<(u16, u16)> {
     None

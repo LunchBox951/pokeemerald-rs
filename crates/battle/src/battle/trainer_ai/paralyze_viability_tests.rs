@@ -242,11 +242,16 @@ fn admission_widens_for_paralysis_only() {
             "{move_id:?}"
         );
     }
-    // The other status handlers' viability branches stay unported.
+    // `AI_CV_Confuse` is ported as well.
+    for move_id in [MoveId::CONFUSE_RAY, MoveId::SUPERSONIC, MoveId::SWEET_KISS] {
+        assert_eq!(
+            ensure_scoreable(&dex, move_id, combined),
+            Ok(()),
+            "{move_id:?}"
+        );
+    }
+    // The remaining status handlers stay refused.
     for move_id in [
-        MoveId::CONFUSE_RAY,
-        MoveId::SUPERSONIC,
-        MoveId::SWEET_KISS,
         MoveId::LEECH_SEED,
         MoveId::TOXIC,
         MoveId::SWAGGER,
