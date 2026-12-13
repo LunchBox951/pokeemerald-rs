@@ -80,7 +80,7 @@ fn main() -> ExitCode {
         Command::Play => match App::new("pokeemerald-rs").and_then(|mut app| app.run()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
-                eprintln!("pokeemerald-rs: {err}");
+                eprintln!("pokeemerald-rs: {}", err.terminal_row());
                 ExitCode::FAILURE
             }
         },

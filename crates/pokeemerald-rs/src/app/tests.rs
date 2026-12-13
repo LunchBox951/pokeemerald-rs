@@ -472,3 +472,31 @@ fn a_failed_explicit_media_boot_releases_the_pack_path() {
         "the failed boot retained the path"
     );
 }
+
+/// `$POKEEMERALD_PACK` is player-supplied, and `main` prints a failed Play
+/// start as one terminal row. A configured path holding a newline, ESC, and a
+/// bidi override must come out escaped, not steer the terminal.
+#[test]
+fn a_missing_pack_path_with_control_bytes_prints_as_one_escaped_row() {
+    let path = std::path::Path::new("/definitely/not\nforged: ok\u{1b}[2J\u{202e}/exist.pack");
+    let pack_err = assets::AssetPack::load(path).unwrap_err();
+    assert!(matches!(pack_err, assets::PackError::NotFound(_)));
+    let err = AppError::from(crate::title::TitleSceneError::from(pack_err));
+
+    let row = err.terminal_row().to_string();
+
+    assert!(
+        !row.chars().any(char::is_control) && !row.contains('\u{202e}'),
+        "the diagnostic must stay one printable row: {row:?}"
+    );
+    assert!(
+        row.contains(r"/definitely/not\nforged: ok\u{1b}[2J\u{202e}/exist.pack"),
+        "the path must survive, escaped: {row}"
+    );
+    assert!(
+        row.contains("--import-rom"),
+        "the remedy must still print: {row}"
+    );
+    // The typed error is untouched: the raw path is still in the variant.
+    assert!(matches!(&err, AppError::Title(title) if title.is_pack_missing()));
+}
