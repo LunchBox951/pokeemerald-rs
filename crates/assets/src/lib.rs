@@ -56,8 +56,9 @@
 //! Route 123 weather cycles (see [`weather_cycles`]), the Secret Base
 //! entrance positions (see [`secret_base_entrances`]),
 //! the Mauville Gym floor-switch grid coordinates (see
-//! [`mauville_gym_switches`]), and the
-//! Roulette per-table motion settings (see [`roulette_tables`]); more data follows as
+//! [`mauville_gym_switches`]), the
+//! Roulette per-table motion settings (see [`roulette_tables`]), and the
+//! Low Kick weight-to-power rows (see [`low_kick_power`]); more data follows as
 //! the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
@@ -127,6 +128,7 @@ pub mod keypad_icons;
 pub mod level_up_learnsets;
 pub mod lilycove_lady;
 pub mod lottery_prizes;
+pub mod low_kick_power;
 pub mod map_events;
 pub mod map_headers;
 pub mod map_layouts;
@@ -264,6 +266,9 @@ pub use lilycove_lady::{
     LILYCOVE_LADY_COUNT, QUIZ_COUNT, QUIZ_QUESTION_LEN,
 };
 pub use lottery_prizes::{lottery_prize, LotteryPrizeError, LOTTERY_PRIZE_TIER_COUNT};
+pub use low_kick_power::{
+    low_kick_row, low_kick_rows, LowKickError, LowKickRow, LOW_KICK_ROW_COUNT,
+};
 pub use map_events::{
     BgEvent, BgEventKind, CoordEvent, CoordEventKind, CoordWeather, FacingDirection, MapEvents,
     MapEventsTable, MovementType, ObjectEvent, SecretBaseId, TrainerType, WarpDestination,
