@@ -7,6 +7,7 @@ use crate::error::BattleError;
 use crate::pokemon::BattlePokemon;
 use crate::stat_change::{
     stage_of, ChangedStat, StatChangeDirection, StatChangeEffect, StatChangeMagnitude,
+    StatChangeTarget,
 };
 use crate::stat_stage::StatStage;
 
@@ -66,6 +67,7 @@ pub fn resolve_defense_curl_move(
         stat: ChangedStat::Defense,
         magnitude: StatChangeMagnitude::One,
         direction: StatChangeDirection::Raise,
+        target: StatChangeTarget::User,
     };
     let current_stage = stage_of(attacker, change.stat);
     let capped = current_stage == change.cap();

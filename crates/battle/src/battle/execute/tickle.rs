@@ -27,7 +27,7 @@ use crate::error::BattleError;
 use crate::move_gate::ensure_resolvable_effect;
 use crate::stat_change::{
     resolve_stage_change, set_stage, stage_of, ChangedStat, StatChangeDirection, StatChangeEffect,
-    StatChangeMagnitude, StatChangeOutcome, CLEAR_BODY, WHITE_SMOKE,
+    StatChangeMagnitude, StatChangeOutcome, StatChangeTarget, CLEAR_BODY, WHITE_SMOKE,
 };
 use crate::stat_stage::StatStage;
 
@@ -50,6 +50,7 @@ fn one_stage_drop(stat: ChangedStat) -> StatChangeEffect {
         stat,
         magnitude: StatChangeMagnitude::One,
         direction: StatChangeDirection::Lower,
+        target: StatChangeTarget::Defender,
     }
 }
 

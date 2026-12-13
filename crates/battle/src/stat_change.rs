@@ -94,13 +94,22 @@ pub enum ChangedStat {
     Evasion,
 }
 
-/// Whether an effect raises the user or lowers the defender.
+/// Whether an effect raises or lowers a stage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StatChangeDirection {
-    /// Raise the user's stage without an accuracy check.
+    /// Raise the stage.
     Raise,
-    /// Lower the defender's stage after an accuracy check.
+    /// Lower the stage.
     Lower,
+}
+
+/// The battler whose stage an effect changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum StatChangeTarget {
+    /// The move user (`MOVE_EFFECT_AFFECTS_USER` for secondary effects).
+    User,
+    /// The move's defender.
+    Defender,
 }
 
 /// The number of stages changed by an effect.
@@ -130,7 +139,7 @@ impl StatChangeMagnitude {
     }
 }
 
-/// The stat, magnitude, and direction encoded by a move effect.
+/// The stat, magnitude, direction, and target encoded by a move effect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct StatChangeEffect {
     /// The stat to change.
@@ -139,6 +148,8 @@ pub struct StatChangeEffect {
     pub magnitude: StatChangeMagnitude,
     /// Whether to raise or lower the stat.
     pub direction: StatChangeDirection,
+    /// The battler whose stage changes.
+    pub target: StatChangeTarget,
 }
 
 impl StatChangeEffect {
@@ -164,7 +175,7 @@ impl StatChangeEffect {
     /// Returns whether the effect changes the move user rather than the defender.
     #[must_use]
     pub const fn affects_user(self) -> bool {
-        matches!(self.direction, StatChangeDirection::Raise)
+        matches!(self.target, StatChangeTarget::User)
     }
 }
 
@@ -173,6 +184,7 @@ const fn raise(stat: ChangedStat, magnitude: StatChangeMagnitude) -> StatChangeE
         stat,
         magnitude,
         direction: StatChangeDirection::Raise,
+        target: StatChangeTarget::User,
     }
 }
 
@@ -181,6 +193,7 @@ const fn lower(stat: ChangedStat, magnitude: StatChangeMagnitude) -> StatChangeE
         stat,
         magnitude,
         direction: StatChangeDirection::Lower,
+        target: StatChangeTarget::Defender,
     }
 }
 
