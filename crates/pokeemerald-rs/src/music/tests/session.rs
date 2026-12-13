@@ -278,8 +278,9 @@ fn a_finished_effect_stays_complete_and_never_restarts() {
     advance(&mut live, 3);
     assert_eq!(live.slot_activity(SessionSlot::Se1), SlotActivity::Complete);
 
-    // Once the effect's release has sounded, the mix is the background music
-    // alone: a restarted effect would differ from a session that never had it.
+    // `instant` starts no voice, so both mixes are the background music alone;
+    // `a_finished_audible_effect_stays_silent_and_never_restarts` covers the
+    // audible case.
     let (mut control, _control_context) = session(held(20, 60, 4000));
     advance(&mut control, 3);
     drop(take_ring(&mut live));
@@ -301,6 +302,45 @@ fn a_finished_effect_stays_complete_and_never_restarts() {
         StartOutcome::Started
     );
     assert_eq!(live.slot_activity(SessionSlot::Se1), SlotActivity::Playing);
+}
+
+#[test]
+fn a_finished_audible_effect_stays_silent_and_never_restarts() {
+    let (mut live, mut context) = session(held(20, 60, 4000));
+    let (mut control, _control_context) = session(held(20, 60, 4000));
+    drop(take_ring(&mut live));
+    drop(take_ring(&mut control));
+    let _ = live.start_cue(&mut context, cue(SessionSlot::Se1, held(6, 64, 2)));
+    advance(&mut live, 1);
+    advance(&mut control, 1);
+    assert_ne!(
+        take_ring(&mut live),
+        take_ring(&mut control),
+        "the effect sounds"
+    );
+    advance(&mut live, 5);
+    advance(&mut control, 5);
+    assert_eq!(live.slot_activity(SessionSlot::Se1), SlotActivity::Complete);
+    drop(take_ring(&mut live));
+    drop(take_ring(&mut control));
+    for frame in 0..150 {
+        advance(&mut live, 1);
+        advance(&mut control, 1);
+        assert_eq!(
+            take_ring(&mut live),
+            take_ring(&mut control),
+            "frame {frame}"
+        );
+    }
+    assert_eq!(live.slot_activity(SessionSlot::Se1), SlotActivity::Complete);
+    let _ = live.start_cue(&mut context, cue(SessionSlot::Se1, held(6, 64, 2)));
+    advance(&mut live, 1);
+    advance(&mut control, 1);
+    assert_ne!(
+        take_ring(&mut live),
+        take_ring(&mut control),
+        "a restart is audible"
+    );
 }
 
 /// Completion is the song's own status. A ring nobody drains neither
