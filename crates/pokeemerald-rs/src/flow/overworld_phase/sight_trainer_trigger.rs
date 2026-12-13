@@ -358,7 +358,7 @@ pub(super) enum SightTrainerOutcome {
     ///
     /// Refusals deliberately do *not* preempt: this check reruns every
     /// single frame with no button gate at all, so freezing movement on a
-    /// refusal that can never resolve itself (Miguel's cone, forever) would
+    /// refusal that can never resolve itself (Amy & Liv's cone, forever) would
     /// be a real soft lock, not the cosmetic one-frame stall a discarded
     /// A-press is elsewhere in this crate.
     Refused,
@@ -442,8 +442,8 @@ impl OverworldPhase {
     /// by this module's
     /// `refused_sight_trainers_real_parties_fail_to_construct_for_exactly_these_reasons`:
     ///
-    /// - **Six trainers fight**: Daisy, Andrew, Rhett, Marcos, Pete and
-    ///   Isabelle carry `NoItemDefaultMoves` parties -- real level-up movesets
+    /// - **Seven trainers fight**: Daisy, Andrew, Rhett, Marcos, Pete,
+    ///   Isabelle and Miguel carry `NoItemDefaultMoves` parties -- real level-up movesets
     ///   ([`battle::initial_moveset`]) whose every move the engine executes
     ///   and the trainer AI scores.
     /// - **Held items are carried, not dropped**:
@@ -451,10 +451,8 @@ impl OverworldPhase {
     ///   its `BattlePokemon`, and the battle crate refuses only an item whose
     ///   effect it does not model ([`battle::ensure_held_item_playable`]).
     ///   Miguel's Skitty holds an Oran Berry, which the battle crate admits,
-    ///   and its selected Cute Charm is modelled; a move screen refuses it.
-    /// - **Miguel and Amy & Liv** stop on a move the engine does not execute
-    ///   (Miguel's Sing) or (for Amy & Liv) a double battle this port does not
-    ///   field.
+    ///   and its selected Cute Charm and Sing are modelled, so it constructs.
+    /// - **Amy & Liv** stop on a double battle this port does not field.
     pub(super) fn begin_sight_trainer_approach_if_seen(&mut self) -> SightTrainerOutcome {
         let runtime = self.scene.runtime();
         let maps = MapConnections::terrain_only(

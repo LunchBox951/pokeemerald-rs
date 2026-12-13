@@ -224,8 +224,8 @@ fn only_a_refusal_leaves_the_frame_alone() {
 }
 
 /// The construction wall that remains, pinned rather than left as prose:
-/// every one of [`SIGHT_TRAINERS`]' distinct trainer ids except the six
-/// that fight (Daisy, Andrew, Rhett, Marcos, Pete, Isabelle: `real_party_outcome` below)
+/// every one of [`SIGHT_TRAINERS`]' distinct trainer ids except the seven
+/// that fight (Daisy, Andrew, Rhett, Marcos, Pete, Isabelle, Miguel: `real_party_outcome` below)
 /// fails to construct through
 /// [`npc_trainer_battle::start_npc_trainer_battle`], each for the first
 /// move this battle engine does not yet implement or score, or for the
@@ -250,21 +250,14 @@ fn refused_sight_trainers_real_parties_fail_to_construct_for_exactly_these_reaso
     // Every distinct id in `SIGHT_TRAINERS` that does not fight, with the
     // refusal its real extracted party currently produces. The move ids
     // are the first move in that trainer's own level-up-derived moveset
-    // that some screen refuses. Miguel's Skitty no longer stops at its
-    // selected Cute Charm, which the battle crate now models, nor at Sing's
-    // execution admission, which the direct sleep pipeline now passes; it
-    // stops at Sing's trainer-AI scoring screen instead, because the CHECK_BAD_MOVE
-    // scorer has no row for the sleep effect.
+    // that some screen refuses. Miguel's Skitty now constructs: Cute Charm
+    // and Sing's execution are modelled, and `AI_CBM_Sleep` scores Sing for
+    // his CHECK_BAD_MOVE-only trainer.
     let expected = [
         (
             "Amy & Liv",
             TrainerId(481),
             Battle(BattleError::NonDamagingMove(assets::MoveId::HELPING_HAND)),
-        ),
-        (
-            "Miguel",
-            TrainerId(293),
-            Battle(BattleError::UnscoreableMoveEffect(assets::MoveId::SING)),
         ),
     ];
 
@@ -314,8 +307,10 @@ const RHETT: TrainerId = TrainerId(703);
 const MARCOS: TrainerId = TrainerId(702);
 const PETE: TrainerId = TrainerId(735);
 const ISABELLE: TrainerId = TrainerId(736);
-/// The six sight trainers whose real parties construct and fight.
-const FIGHTING_TRAINERS: [TrainerId; 6] = [DAISY, ANDREW, RHETT, MARCOS, PETE, ISABELLE];
+const MIGUEL: TrainerId = TrainerId(293);
+/// The seven sight trainers whose real parties construct and fight.
+const FIGHTING_TRAINERS: [TrainerId; 7] =
+    [DAISY, ANDREW, RHETT, MARCOS, PETE, ISABELLE, MIGUEL];
 
 /// Plays `trainer`'s real party against a strong lead and returns the
 /// outcome.
@@ -349,6 +344,17 @@ fn real_party_outcome(trainer: TrainerId) -> Option<battle::BattleOutcome> {
         }
     }
     outcome
+}
+
+/// Miguel (`CheckBadMove` only) has Sing on his Skitty, which the direct sleep
+/// pipeline executes and `AI_CBM_Sleep` scores, so his party constructs and
+/// plays out.
+#[test]
+fn miguels_real_party_constructs_and_plays_to_a_win() {
+    assert_eq!(
+        real_party_outcome(MIGUEL),
+        Some(battle::BattleOutcome::PlayerWon)
+    );
 }
 
 /// Daisy (`CheckBadMove` only) has Leech Seed on her Shroomish, which the

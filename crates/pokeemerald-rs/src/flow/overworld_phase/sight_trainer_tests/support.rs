@@ -52,8 +52,8 @@ pub(super) const ANDREW_TILE: (i32, i32) = (50, 8);
 
 /// `TRAINER_MIGUEL_1` (`include/constants/opponents.h`): a real
 /// `TrainerParty::ItemDefaultMoves` Skitty holding an Oran Berry
-/// (`begin_sight_trainer_approach_if_seen`'s own "Refusals cost nothing,
-/// forever") -- [`crate::flow::npc_trainer_battle`] refuses to construct it. His object
+/// ([`crate::flow::npc_trainer_battle`] constructs it now that `AI_CBM_Sleep`
+/// scores its Sing). His object
 /// event stands at `(56, 13)`, elevation 3, facing east, sight range 5.
 pub(super) const MIGUEL_TILE: (i32, i32) = (56, 13);
 
