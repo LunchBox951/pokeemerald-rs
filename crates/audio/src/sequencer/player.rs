@@ -75,6 +75,9 @@ pub struct Player {
     pending_pan: Option<i8>,
     /// [`Self::pending_pan`]'s counterpart for `m4aMPlayVolumeControl`.
     pending_volume: Option<u16>,
+    /// The `volX` a fade step staged ahead of the first tick: the `START`
+    /// branch resets every other write to full scale.
+    start_fade_vol_x: Option<u8>,
     /// What `MPlayStart`'s admission test reads of the song.
     /// No tick has begun since `MPlayStart` zeroed the status (`m4a.c:629`),
     /// trackless song or not. Until one does, nothing has stored the pause
@@ -103,6 +106,7 @@ impl Player {
             turn_fade: None,
             pending_pan: None,
             pending_volume: None,
+            start_fade_vol_x: None,
             first_tick_pending: true,
             status: StatusLatch {
                 // `MPlayStart` writes `MPT_FLG_START` only on tracks the
@@ -170,7 +174,25 @@ impl Player {
         self.first_tick_pending = false;
     }
 
+    /// Queues a fade step behind a suspended tick (or a finished turn). A
+    /// later step replaces an earlier one, and a volume step also replaces an
+    /// older `m4aMPlayVolumeControl` still waiting there, which ran before it
+    /// (`FadeOutBody` belongs to the next `MPlayMain`, `m4a_1.s:1152`..`:1169`).
+    /// A control written after the step is queued later and still wins.
+    pub(super) fn defer_fade_step(&mut self, step: FadeStep) {
+        if matches!(step, FadeStep::Volume(_)) {
+            self.pending_volume = None;
+        }
+        self.pending_fade = Some(step);
+    }
+
     pub(super) fn stage_fade_volume(&mut self, vol_x: u8) {
+        if self.status.start_pending {
+            // `MPlayStart` marked the tracks `START`, and the first tick's
+            // `START` branch stores `volX = 0x40` (`m4a_1.s:1214`..`:1225`).
+            // A song a standalone player restarted mid-fade keeps the step.
+            self.start_fade_vol_x = Some(vol_x);
+        }
         for track in &mut self.tracks {
             if !track.ended && track.vol_x != vol_x {
                 track.vol_x = vol_x;
@@ -184,7 +206,7 @@ impl Player {
     pub(super) fn restore_full_volume(&mut self) {
         self.turn_fade = None;
         if self.holds_mix() {
-            self.pending_fade = Some(FadeStep::Volume(TRACK_VOLUME_SCALE));
+            self.defer_fade_step(FadeStep::Volume(TRACK_VOLUME_SCALE));
             return;
         }
         self.pending_fade = None;
@@ -344,15 +366,17 @@ impl Player {
     }
 
     /// The `MPT_FLG_START` branch of `MPlayMain` zeroes a track's `panX` along
-    /// with the rest of its first 64 bytes (`m4a_1.s:1214`..`:1230`), so a
-    /// pan written ahead of the first tick without
-    /// [`Self::init_pending_tracks`] is lost. `volX` is not cleared here: a
-    /// fade step staged for a song that restarted mid-fade must survive its
-    /// first tick, which upstream (which never restarts a song) has no case
-    /// for.
-    fn clear_pending_pan(&mut self) {
+    /// with the rest of its first 64 bytes and stores `volX = 0x40`
+    /// (`m4a_1.s:1214`..`:1230`), so a pan or volume written ahead of the
+    /// first tick without [`Self::init_pending_tracks`] is lost. A fade step
+    /// staged ahead of it is kept: upstream never restarts a song, so it has
+    /// no case for a standalone player's restart mid-fade, and the step must
+    /// survive the restart's first tick.
+    fn reset_start_tracks(&mut self) {
+        let vol_x = self.start_fade_vol_x.take().unwrap_or(TRACK_VOLUME_SCALE);
         for track in &mut self.tracks {
             track.pan_x = 0;
+            track.vol_x = vol_x;
         }
     }
 
@@ -369,7 +393,7 @@ impl Player {
         self.suspended_tick = None;
         if first == 0 && first_ticks_gates {
             if self.status.start_pending {
-                self.clear_pending_pan();
+                self.reset_start_tracks();
             }
             self.status.start_pending = false;
             self.first_tick_pending = false;

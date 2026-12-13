@@ -214,3 +214,33 @@ fn a_single_players_schedule_does_not_run_while_paused() {
     });
     assert!(!ran);
 }
+
+/// The control ran between two `MPlayMain` passes, before the fade step, so
+/// the step is the newer write and keeps its gain.
+#[test]
+fn a_newer_fade_step_is_not_overwritten_by_an_older_deferred_volume_control() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, two_yield_song());
+    frame(&mut group, None);
+    assert!(group.player_status(FIRST).unwrap().tick_suspended);
+
+    group.volume_control(FIRST, 256);
+    frame(&mut group, Some((FIRST, FadeStep::Volume(32))));
+    assert!(group.player_status(FIRST).unwrap().tick_suspended);
+    frame(&mut group, None);
+    assert!(!group.player_status(FIRST).unwrap().tick_suspended);
+    assert_eq!(group.players[&FIRST].tracks[0].vol_x, 32);
+}
+
+/// And the other way round: a control written after the step waits behind it
+/// and wins.
+#[test]
+fn a_newer_deferred_volume_control_is_not_overwritten_by_an_older_fade_step() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, two_yield_song());
+    frame(&mut group, None);
+    frame(&mut group, Some((FIRST, FadeStep::Volume(32))));
+    group.volume_control(FIRST, 96);
+    frame(&mut group, None);
+    assert_eq!(group.players[&FIRST].tracks[0].vol_x, 24);
+}

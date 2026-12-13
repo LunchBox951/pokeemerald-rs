@@ -581,8 +581,8 @@ impl Sequencer {
     pub fn render_frame_with_fade(&mut self, out: &mut [f32], fade_vol_x: Option<u8>) {
         let Self { player, mixer } = self;
         if player.holds_mix() {
-            if fade_vol_x.is_some() {
-                player.pending_fade = fade_vol_x.map(FadeStep::from);
+            if let Some(vol_x) = fade_vol_x {
+                player.defer_fade_step(FadeStep::from(vol_x));
             }
             player.advance_frame(mixer);
             self.render_completed_frame(out);

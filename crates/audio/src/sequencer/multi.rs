@@ -368,7 +368,7 @@ impl MultiSequencer {
                 if step == FadeStep::Idle {
                     // Nothing to apply, and no earlier step to replace.
                 } else if ran || player.holds_mix() {
-                    player.pending_fade = Some(step);
+                    player.defer_fade_step(step);
                 } else {
                     player.turn_fade = Some(step);
                 }

@@ -347,3 +347,37 @@ fn a_pan_control_during_a_suspended_tick_reaches_both_notes_of_the_tick() {
         "both notes of one tick share the pan control"
     );
 }
+
+/// Upstream's `START` branch stores `volX = 0x40` (`m4a_1.s:1214`-`:1225`),
+/// so a volume control written before the first tick, without
+/// `m4aMPlayImmInit`, is lost just like a pan.
+#[test]
+fn a_volume_written_before_the_first_tick_is_lost_without_an_immediate_init() {
+    let full = {
+        let mut group = MultiSequencer::new();
+        group.start(FIRST, held(60));
+        frame(&mut group, None);
+        volume_of(&group, 60)
+    };
+    let mut lost = MultiSequencer::new();
+    lost.start(FIRST, held(60));
+    lost.volume_control(FIRST, 0);
+    frame(&mut lost, None);
+    assert_eq!(lost.players[&FIRST].tracks[0].vol_x, 64);
+    assert_eq!(volume_of(&lost, 60), full, "the first tick reset volX");
+}
+
+/// The fade step a standalone player's restart hands its new sequencer has no
+/// upstream case (upstream never restarts a song), and survives the first
+/// tick; only a volume control is lost to the `START` branch.
+#[test]
+fn a_fade_step_before_the_first_tick_survives_it() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, held(60));
+    frame(&mut group, Some((FIRST, FadeStep::Volume(32))));
+    assert_eq!(group.players[&FIRST].tracks[0].vol_x, 32);
+    let mut plain = MultiSequencer::new();
+    plain.start(FIRST, held(60));
+    frame(&mut plain, None);
+    assert!(volume_of(&group, 60).0 < volume_of(&plain, 60).0);
+}
