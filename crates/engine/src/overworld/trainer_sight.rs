@@ -102,7 +102,7 @@ struct SightWorld<'a> {
     trainer_id: u32,
     /// The trainer's live elevation.
     trainer_elevation: u8,
-    /// The live object events that can block an intermediate tile.
+    /// The live object events that can block an intermediate tile or hold the final one.
     objects: &'a ObjectEventCollection,
     runtime: &'a MapRuntime<'a>,
     maps: &'a dyn ConnectedMapData,
@@ -118,10 +118,11 @@ fn sight_line_clear(
     player: &PlayerState,
 ) -> bool {
     let SightWorld {
+        trainer_id,
         trainer_elevation,
+        objects,
         runtime,
         maps,
-        ..
     } = *world;
     let (dx, dy) = facing.delta();
     let (mut x, mut y) = trainer_pos;
@@ -147,7 +148,7 @@ fn sight_line_clear(
     // only ever returns `Some` for a distance measured straight to
     // `player_pos`), so it takes the terrain-then-elevation-then-object
     // order `GetCollisionAtCoords` checks in, not the intermediate-tile
-    // mask (`trainer_see.c:339`); the object check below has no
+    // mask (`trainer_see.c:339`); the object checks below have no
     // `ELEVATION_MULTI_LEVEL` wildcard, unlike [`elevation_mismatch`].
     let Some(cell) = runtime.metatile_cell_in_band(x, y, maps) else {
         return false;
@@ -164,7 +165,14 @@ fn sight_line_clear(
     if elevation_mismatch(trainer_elevation, cell.elevation) {
         return false;
     }
+    // `COLLISION_OBJECT_EVENT` is `DoesObjectCollideWithObjectAt` over every active object but
+    // the trainer, so the player's object or any other compatible live object holding the tile
+    // by its current or previous coordinates supplies it
+    // (`event_object_movement.c:4724-4739`, `trainer_see.c:397-404`).
     elevations_compatible(trainer_elevation, player.elevation())
+        || objects
+            .collision_objects_at(x, y, trainer_elevation)
+            .any(|object| object.id() != trainer_id)
 }
 
 /// Whether intermediate tile `(x, y)` -- one step along `facing`, strictly
@@ -692,6 +700,71 @@ mod tests {
         let player = player_at(5, 6, ELEVATION_MULTI_LEVEL);
         let event_data = EventData::new();
         assert!(!can_see(&t, &[], &runtime, &player, &event_data));
+    }
+
+    /// Upstream's final `GetCollisionAtCoords` returns `COLLISION_OBJECT_EVENT` for any active,
+    /// elevation-compatible object on the player's tile (`event_object_movement.c:4724-4739`),
+    /// so another elevation-3 object sharing a multi-level tile with an elevation-4 player still
+    /// makes an elevation-3 trainer report the approach distance (`trainer_see.c:397-404`).
+    #[test]
+    fn another_compatible_object_on_the_players_final_tile_supplies_the_collision() {
+        use crate::overworld::collision::ELEVATION_MULTI_LEVEL;
+        let hdr = header(&[]);
+        let events = empty_events();
+        let mut bytes = grid_bytes(10, 10, cell(0, 0, 3));
+        set_cell(&mut bytes, 10, 5, 6, cell(0, 0, ELEVATION_MULTI_LEVEL));
+        let runtime = runtime_with_grid(&hdr, &events, 10, 10, bytes, &[]);
+        let t = trainer(5, 5, 3, MovementType::FaceDown, "3");
+        let mut other = trainer(5, 6, 3, MovementType::FaceDown, "0");
+        other.local_id = 2;
+        other.trainer_type = TrainerType::None;
+        let player = player_at(5, 6, 4);
+        let event_data = EventData::new();
+        assert!(can_see(&t, &[other], &runtime, &player, &event_data));
+    }
+
+    /// An object that shares the final tile only through its previous coordinates still holds
+    /// it (`event_object_movement.c:4734`), and an object whose elevation is incompatible
+    /// with the trainer's never does (`:4736`).
+    #[test]
+    fn a_departing_object_holds_the_final_tile_and_an_incompatible_one_does_not() {
+        use crate::overworld::collision::ELEVATION_MULTI_LEVEL;
+        let hdr = header(&[]);
+        let events = empty_events();
+        let mut bytes = grid_bytes(10, 10, cell(0, 0, 3));
+        set_cell(&mut bytes, 10, 5, 6, cell(0, 0, ELEVATION_MULTI_LEVEL));
+        let runtime = runtime_with_grid(&hdr, &events, 10, 10, bytes, &[]);
+        let player = player_at(5, 6, 4);
+        let sees = |other_elevation: u8,
+                    edit: &dyn Fn(&mut crate::overworld::object_event::ObjectEventState)| {
+            let templates: &'static [ObjectEvent] = Box::leak(
+                vec![
+                    trainer(5, 5, 3, MovementType::FaceDown, "3"),
+                    ObjectEvent {
+                        local_id: 2,
+                        trainer_type: TrainerType::None,
+                        trainer_sight_or_berry_tree_id: "0",
+                        ..trainer(5, 6, other_elevation, MovementType::FaceDown, "0")
+                    },
+                ]
+                .into_boxed_slice(),
+            );
+            let mut objects = admitted(templates, (5, 5));
+            edit(objects.get_mut(2).unwrap().state_mut());
+            let live = *objects.get(1).unwrap();
+            trainer_can_see_player(&live, &objects, &runtime, &NoConnectedMaps, &player)
+        };
+
+        // Mid-step east out of (5, 6): its current tile is (6, 6), its previous tile the final one.
+        assert!(sees(3, &|s| s.begin_normal_walk(Direction::East)));
+        // Once the step settles it no longer holds the tile, so the elevation-4 player alone
+        // is incompatible with the elevation-3 trainer.
+        assert!(!sees(3, &|s| {
+            s.begin_normal_walk(Direction::East);
+            while !s.advance_step() {}
+        }));
+        // An elevation-5 object on the tile is incompatible with the elevation-3 trainer.
+        assert!(!sees(5, &|_| {}));
     }
 
     #[test]
