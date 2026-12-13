@@ -817,4 +817,60 @@ mod tests {
 
         assert!(boosted > control, "{boosted} vs {control}");
     }
+
+    /// The super-effective qualification reads the player's Foresight flag
+    /// (`TypeCalc`, `battle_script_commands.c:1562`-`:1567`): against Sableye
+    /// (Dark/Ghost) Low Kick qualifies only once Sableye is identified.
+    #[test]
+    fn the_typing_pass_reads_the_players_foresight_flag() {
+        let dex = Dex::new();
+        let mon = |species, level, moves: Vec<MoveId>| {
+            BattlePokemon::new(&dex, species, level, fixed_ivs(255), 0, moves)
+                .expect("dex-resident")
+        };
+        let mut player = mon(SpeciesId(322), 50, vec![MoveId::TACKLE]);
+        let bench = vec![mon(SpeciesId(335), 5, vec![MoveId::LOW_KICK])];
+        let context = TrainerContext::new(
+            MAY_ROUTE_103_MUDKIP,
+            trainer_data(MAY_ROUTE_103_MUDKIP).expect("a real trainer"),
+            bench,
+        );
+
+        assert_eq!(context.most_suitable_by_type(&dex, &player), Ok(None));
+        player.volatiles_mut().set_foresight();
+        assert_eq!(context.most_suitable_by_type(&dex, &player), Ok(Some(1)));
+    }
+
+    /// The most-damage fold reads the player's Foresight flag (`TypeCalc`,
+    /// `battle_script_commands.c:1562`-`:1567`): against Gastly (Ghost/Poison)
+    /// Tackle scores zero until the player is identified.
+    #[test]
+    fn the_most_damage_pass_reads_the_players_foresight_flag() {
+        let dex = Dex::new();
+        let mon = |species, level, moves: Vec<MoveId>| {
+            BattlePokemon::new(&dex, species, level, fixed_ivs(255), 0, moves)
+                .expect("dex-resident")
+        };
+        let fainted = mon(SpeciesId(400), 20, vec![MoveId::MEGA_KICK]);
+        let mut player = mon(SpeciesId(92), 50, vec![MoveId::TACKLE]);
+        let bench = vec![
+            mon(SpeciesId(172), 5, vec![MoveId::TACKLE]),
+            mon(TREECKO, 5, vec![MoveId::ABSORB]),
+        ];
+        let context = TrainerContext::new(
+            MAY_ROUTE_103_MUDKIP,
+            trainer_data(MAY_ROUTE_103_MUDKIP).expect("a real trainer"),
+            bench,
+        );
+
+        assert_eq!(
+            context.most_suitable_by_damage(&dex, &fainted, MoveId::MEGA_KICK, &player),
+            Ok(Some(2))
+        );
+        player.volatiles_mut().set_foresight();
+        assert_eq!(
+            context.most_suitable_by_damage(&dex, &fainted, MoveId::MEGA_KICK, &player),
+            Ok(Some(1))
+        );
+    }
 }
