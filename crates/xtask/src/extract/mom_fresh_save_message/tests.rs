@@ -252,14 +252,75 @@ fn the_fixture_never_writes_through_or_removes_a_planted_symlink_target() {
     );
 }
 
+const PACK_PREFIX: &str = "pokeemerald-rs-extract-test-mom-fresh-save-message";
+
+/// Claims a private directory under `base` and names the pack file inside it.
+/// The owner removes the directory, and so the pack, when it is dropped.
+fn claim_pack_path(base: &Path) -> (OwnedDir, PathBuf) {
+    let owner = OwnedDir::create_in(base, PACK_PREFIX).unwrap();
+    let path = owner.path().join("assets.pack");
+    (owner, path)
+}
+
+/// A PID-only pack path directly under `base`, a name the claim must never
+/// publish to or remove.
+fn pid_only_pack_path(base: &Path) -> PathBuf {
+    base.join(format!("{PACK_PREFIX}-{}.pack", std::process::id()))
+}
+
+#[test]
+fn the_checkout_pack_is_published_beneath_a_claimed_directory() {
+    let base = OwnedDir::create("pokeemerald-rs-mfsm-base-pack").unwrap();
+    let pid_only = pid_only_pack_path(base.path());
+    std::fs::write(&pid_only, "keep me").unwrap();
+    let occupied = base
+        .path()
+        .join(format!("{PACK_PREFIX}-{}-0", std::process::id()));
+    std::fs::create_dir(&occupied).unwrap();
+    std::fs::write(occupied.join("assets.pack"), "keep me too").unwrap();
+
+    let (owner, path) = claim_pack_path(base.path());
+    super::super::publish::write_pack_atomically(&path, b"published").unwrap();
+
+    assert!(path.starts_with(owner.path()));
+    assert_ne!(owner.path(), occupied, "the occupied name was reused");
+    assert_eq!(std::fs::read(&path).unwrap(), b"published");
+    drop(owner);
+    assert!(!path.exists(), "the pack outlived its owner");
+    assert_eq!(std::fs::read(&pid_only).unwrap(), b"keep me");
+    assert_eq!(
+        std::fs::read(occupied.join("assets.pack")).unwrap(),
+        b"keep me too"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn the_checkout_pack_is_never_published_through_a_planted_symlink() {
+    let base = OwnedDir::create("pokeemerald-rs-mfsm-base-pack-link").unwrap();
+    let victim = OwnedDir::create("pokeemerald-rs-mfsm-pack-victim").unwrap();
+    std::fs::write(victim.path().join("assets.pack"), "keep me").unwrap();
+    let link = base
+        .path()
+        .join(format!("{PACK_PREFIX}-{}-0", std::process::id()));
+    std::os::unix::fs::symlink(victim.path(), &link).unwrap();
+
+    let (owner, path) = claim_pack_path(base.path());
+    super::super::publish::write_pack_atomically(&path, b"published").unwrap();
+    drop(owner);
+
+    assert!(link.is_symlink(), "the planted symlink was removed");
+    assert_eq!(
+        std::fs::read(victim.path().join("assets.pack")).unwrap(),
+        b"keep me"
+    );
+}
+
 #[test]
 #[ignore = "needs a local `./init.sh`-fetched pokeemerald/ checkout"]
 fn the_message_is_extracted_from_the_real_checkout() {
     assert!(super::super::upstream_present(), "run ./init.sh first");
-    let path = std::env::temp_dir().join(format!(
-        "pokeemerald-rs-extract-test-mom-fresh-save-message-{}.pack",
-        std::process::id()
-    ));
+    let (_owner, path) = claim_pack_path(&std::env::temp_dir());
     super::super::extract_to(&path).expect("extraction should succeed against a real checkout");
     let pack = AssetPack::load(&path).unwrap();
     let message = pack.mom_fresh_save_message().unwrap();
@@ -271,5 +332,4 @@ fn the_message_is_extracted_from_the_real_checkout() {
         Some(tokens.len() - 1)
     );
     assert!(tokens.windows(2).any(|pair| pair == [0xFD, 0x01]));
-    let _ = std::fs::remove_file(path);
 }
