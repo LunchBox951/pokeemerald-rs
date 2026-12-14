@@ -1163,6 +1163,55 @@ mod tests {
         assert_eq!(rng.draws(), 0);
     }
 
+    /// The pre-flight screens a lead as it enters battle, native types restored.
+    #[test]
+    fn the_pre_flight_screens_a_temporary_typed_lead_as_it_enters_battle() {
+        let dex = Dex::new();
+        let moves = [MoveId::POISON_STING];
+        let party = [TrainerPartyMon {
+            species: SpeciesId::DUNSPARCE,
+            level: ROUTE_103_RIVAL_LEVEL,
+            moves: &moves,
+            personality: SLOT_0,
+            held_item: ItemId::NONE,
+        }];
+        let dunsparce = || {
+            crate::pokemon::BattlePokemon::new(
+                &Dex::new(),
+                SpeciesId::DUNSPARCE,
+                ROUTE_103_RIVAL_LEVEL,
+                fixed_ivs(0),
+                SLOT_0,
+                moves.to_vec(),
+            )
+            .expect("a valid party member")
+        };
+        let refusal = Err(crate::error::BattleError::UnportedAbilityInteraction(
+            assets::AbilityId::SERENE_GRACE,
+        ));
+        for temporary in [None, Some(assets::Type::Poison)] {
+            let mut kecleon = lead(SpeciesId::KECLEON);
+            if let Some(temporary) = temporary {
+                kecleon.set_temporary_type(temporary);
+            }
+            assert_eq!(
+                ensure_trainer_party_startable(&dex, &kecleon, MAY_ROUTE_103_MUDKIP, &party),
+                refusal,
+                "{temporary:?}"
+            );
+            let mut rng = SequenceRng::new([0; 16]);
+            let constructed = crate::battle::Battle::new_trainer(
+                Dex::new(),
+                kecleon,
+                MAY_ROUTE_103_MUDKIP,
+                vec![dunsparce()],
+                &mut rng,
+            );
+            assert_eq!(constructed.map(|_| ()), refusal, "{temporary:?}");
+            assert_eq!(rng.draws(), 0, "{temporary:?}");
+        }
+    }
+
     /// A Trace lead copies the member's Water Veil only when burned, and the
     /// pre-flight then agrees with `Battle::new_trainer` in both directions.
     #[test]
