@@ -323,6 +323,9 @@ impl MusicSession {
     pub fn fade_in_bgm(&mut self, speed: u16) {
         let _ = self.mixer.begin_fade_in(SessionSlot::Bgm.owner());
         self.bgm_fade = Some(FadeOut::fade_in(speed));
+        // The resumed song queues new audio, so an earlier drain no longer
+        // holds.
+        self.pump.reset_drain_wait();
     }
 
     /// `FadeInNewBGM` (`sound.c:258`-`:269`): starts `cue` through the same
