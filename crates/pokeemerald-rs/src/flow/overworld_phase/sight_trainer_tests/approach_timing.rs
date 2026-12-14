@@ -527,7 +527,10 @@ fn a_locked_frame_cancels_a_standing_players_turn() {
     let (rx, ry) = RHETT_TILE;
     let mut phase = route_103_phase(PlayerState::new((rx, ry + 2), 3, Direction::South));
     phase.step(held(Buttons::LEFT));
-    assert!(!phase.player.in_transit(), "setup: LEFT turns, it does not step");
+    assert!(
+        !phase.player.in_transit(),
+        "setup: LEFT turns, it does not step"
+    );
     assert!(
         phase.player.turn_frames_remaining() > 1,
         "setup: the turn's busy window is running"
