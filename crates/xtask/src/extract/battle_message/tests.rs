@@ -180,6 +180,45 @@ fn rebuilding_is_deterministic_regardless_of_row_order() {
 }
 
 #[test]
+fn a_source_local_macro_over_the_text_call_or_a_selected_name_is_refused() {
+    for name in [
+        "_",
+        "gBattleStringsTable",
+        "sATypeMove_Table",
+        "STRINGID_SLOT20",
+        "BATTLESTRINGS_TABLE_START",
+        "BATTLESTRINGS_COUNT",
+        "sText_Slot20",
+        "TYPE_ICE",
+        "NUMBER_OF_MON_TYPES",
+    ] {
+        for directive in [
+            format!("#define {name} OTHER\n"),
+            format!("#undef {name}\n"),
+        ] {
+            let mut f = fixture();
+            f.message.insert_str(0, &directive);
+            let (file, fault) = run(&f).expect_err(&directive);
+            assert!(matches!(file, File::Message), "{directive}");
+            assert_eq!(fault.line, 1, "{directive}");
+            assert!(fault.detail.contains("`#"), "{}", fault.detail);
+            assert!(fault.detail.contains(name), "{}", fault.detail);
+        }
+    }
+}
+
+#[test]
+fn a_function_body_macro_after_the_data_still_extracts() {
+    // Like upstream's `HANDLE_NICKNAME_STRING_CASE`: defined and used only
+    // after every table.
+    let mut f = fixture();
+    f.message.push_str(
+        "#define HANDLE_CASE(a, b) \\\n    if (a) \\\n        b;\nvoid f(void) { HANDLE_CASE(x, y) }\n",
+    );
+    assert_eq!(run(&f).unwrap(), run(&fixture()).unwrap());
+}
+
+#[test]
 fn extractor_pushes_exactly_one_entry_and_nothing_on_failure() {
     let owned = OwnedDir::create("pokeemerald-rs-bmsg").unwrap();
     let dir = owned.path();

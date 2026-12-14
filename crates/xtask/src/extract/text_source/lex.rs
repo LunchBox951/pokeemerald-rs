@@ -1,13 +1,23 @@
 //! A tiny C tokenizer: identifiers, string-literal bodies, and punctuation.
 //!
-//! Comments, preprocessor lines, and character literals are dropped, except
-//! that a conditional directive is refused: the tokenizer does not evaluate
-//! branches, so definitions it scans could belong to an inactive one. String
+//! Comments, preprocessor lines, and character literals are dropped, with two
+//! refusals. A conditional directive is refused: the tokenizer does not
+//! evaluate branches, so definitions it scans could belong to an inactive one.
+//! A `#define` or `#undef` is refused when it could change what the scanned
+//! text means, since upstream preprocesses before `preproc` reads a message and
+//! this tokenizer applies no macro: any directive on `_`, and any on a name
+//! that occurs in the source up to the end of its last array initializer
+//! (`NAME[..] = _(` or `NAME[..] = {`), where the definitions and table rows
+//! are read. Order is ignored, which is conservative. A macro used only after
+//! that data, such as a helper in a function body, is dropped as before.
+//! Included files are not followed. String
 //! bodies keep their escapes for the charmap converter. Line ends are LF, CRLF,
 //! or a lone CR, as for GCC. No source text is ever
 //! handed to a compiler or a shell.
 
-use super::Fault;
+use std::collections::HashSet;
+
+use super::{is_punct, skip_brackets, Fault};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::extract) enum Tok {
@@ -43,6 +53,7 @@ fn source_chars(src: &str) -> Vec<char> {
 pub(in crate::extract) fn tokenize(src: &str) -> Result<Vec<Token>, Fault> {
     let c = source_chars(src);
     let mut out = Vec::new();
+    let mut macros = Vec::new();
     let (mut i, mut line, mut line_start) = (0, 1, true);
     while i < c.len() {
         let ch = c[i];
@@ -64,12 +75,7 @@ pub(in crate::extract) fn tokenize(src: &str) -> Result<Vec<Token>, Fault> {
                     continue;
                 };
                 let (end, end_line, text) = read_directive(cur, at)?;
-                if let Some(name) = conditional_directive(&text) {
-                    return Err(Fault::new(
-                        at,
-                        format!("conditional directive `{spelling}{name}` is not supported"),
-                    ));
-                }
+                note_directive(spelling, at, &text, &mut macros)?;
                 (i, line) = (end, end_line);
             }
             '/' => match comment_opener(&c, i, line) {
@@ -133,8 +139,129 @@ pub(in crate::extract) fn tokenize(src: &str) -> Result<Vec<Token>, Fault> {
             }
         }
     }
+    refuse_macros_over_data(&out, &macros)?;
     Ok(out)
 }
+
+/// Refuses a conditional directive, and a macro directive on `_`; keeps any
+/// other macro directive for the check against the data it could affect.
+fn note_directive(
+    spelling: &'static str,
+    line: usize,
+    text: &str,
+    macros: &mut Vec<MacroSite>,
+) -> Result<(), Fault> {
+    if let Some(name) = conditional_directive(text) {
+        return Err(Fault::new(
+            line,
+            format!("conditional directive `{spelling}{name}` is not supported"),
+        ));
+    }
+    if let Some((directive, name)) = macro_directive(text) {
+        let site = MacroSite {
+            spelling,
+            directive,
+            name,
+            line,
+        };
+        if site.name == "_" {
+            return Err(site.refusal());
+        }
+        macros.push(site);
+    }
+    Ok(())
+}
+
+/// A `#define` or `#undef` the tokenizer dropped, kept until the data it could
+/// affect is known.
+struct MacroSite {
+    spelling: &'static str,
+    directive: &'static str,
+    name: String,
+    line: usize,
+}
+
+impl MacroSite {
+    fn refusal(&self) -> Fault {
+        Fault::new(
+            self.line,
+            format!(
+                "source-local macro directive `{}{} {}` is not supported",
+                self.spelling, self.directive, self.name
+            ),
+        )
+    }
+}
+
+/// The `define` or `undef` a preprocessor line's text (after the `#`) holds,
+/// with the macro name it names. A function-like parameter list, and anything
+/// after the name, is ignored: either form can change the text.
+fn macro_directive(text: &str) -> Option<(&'static str, String)> {
+    let word = |s: &str| -> String {
+        s.chars()
+            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+            .collect()
+    };
+    let rest = text.trim_start_matches(char::is_whitespace);
+    let directive = word(rest);
+    let directive = MACRO_DIRECTIVES.into_iter().find(|d| *d == directive)?;
+    let name = word(rest[directive.len()..].trim_start_matches(char::is_whitespace));
+    (!name.starts_with(|ch: char| ch.is_ascii_digit()) && !name.is_empty())
+        .then_some((directive, name))
+}
+
+/// Refuses a macro directive naming any identifier that occurs up to the end
+/// of the last array initializer: the names and shapes of the definitions, the
+/// table designators, and the declaration tokens around them.
+fn refuse_macros_over_data(tokens: &[Token], macros: &[MacroSite]) -> Result<(), Fault> {
+    if macros.is_empty() {
+        return Ok(());
+    }
+    let protected: HashSet<&str> = tokens[..data_end(tokens)]
+        .iter()
+        .filter_map(|t| match &t.tok {
+            Tok::Ident(name) => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    match macros.iter().find(|m| protected.contains(m.name.as_str())) {
+        Some(site) => Err(site.refusal()),
+        None => Ok(()),
+    }
+}
+
+/// The token index just past the last `NAME[..] = _(` or `NAME[..] = {`
+/// initializer, up to its terminating `;` (or the end of the tokens when it has
+/// none); 0 when there is none.
+fn data_end(tokens: &[Token]) -> usize {
+    let (mut end, mut i) = (0, 0);
+    while i < tokens.len() {
+        let j = skip_brackets(tokens, i + 1);
+        let named = matches!(tokens[i].tok, Tok::Ident(_)) && j > i + 1;
+        let initializer = is_punct(tokens, j + 1, '{')
+            || (matches!(tokens.get(j + 1).map(|t| &t.tok), Some(Tok::Ident(n)) if n == "_")
+                && is_punct(tokens, j + 2, '('));
+        if !(named && is_punct(tokens, j, '=') && initializer) {
+            i += 1;
+            continue;
+        }
+        let mut depth = 0usize;
+        i = j + 1;
+        while let Some(token) = tokens.get(i) {
+            i += 1;
+            match token.tok {
+                Tok::Punct('(' | '[' | '{') => depth += 1,
+                Tok::Punct(')' | ']' | '}') => depth = depth.saturating_sub(1),
+                Tok::Punct(';') if depth == 0 => break,
+                _ => {}
+            }
+        }
+        end = i;
+    }
+    end
+}
+
+const MACRO_DIRECTIVES: [&str; 2] = ["define", "undef"];
 
 const CONDITIONAL_DIRECTIVES: [&str; 8] = [
     "if", "ifdef", "ifndef", "elif", "elifdef", "elifndef", "else", "endif",
@@ -814,6 +941,114 @@ mod tests {
         let tokens = tokenize("/* a *\\\n b */ x\n").unwrap();
         assert_eq!(tokens.len(), 1);
         assert_eq!(tokens[0].line, 2);
+    }
+
+    const DEF_A: &str = "const u8 gText_A[] = _(\"a\");\n";
+
+    #[test]
+    fn a_macro_directive_naming_the_text_call_is_refused_in_every_spelling() {
+        for src in [
+            "#define _(x) _(\"b\")\n",
+            "#define _ x\n",
+            "#define _\n",
+            "# undef _\n",
+            "%:define _(x) _(\"b\")\n",
+            "%:undef _\n",
+            "#/**/define/**/_/**/(x) x\n",
+            "#\tundef\t_\n",
+            "#\x0cdefine\x0b_ 1\n",
+            "#def\\\nine _ 1\n",
+            "#define \\\n_ 1\n",
+            "#define\\ \n _ 1\n",
+            "%\\\n:undef _\n",
+            "#define \\\r_ 1\r",
+            "#define \\\r\n_ 1\r\n",
+        ] {
+            let fault = tokenize(&format!("{src}{DEF_A}")).expect_err(src);
+            assert!(
+                fault.detail.contains("macro directive"),
+                "{src:?}: {}",
+                fault.detail
+            );
+            assert!(fault.detail.contains(" _`"), "{src:?}: {}", fault.detail);
+            assert_eq!(fault.line, 1, "{src:?}");
+        }
+        let fault = tokenize("x\n\\\n%\\\n:undef _\n").expect_err("spliced introducer");
+        assert_eq!(fault.line, 3);
+        assert_eq!(
+            tokenize("a;\n#define _ 1\n")
+                .expect_err("without any definition")
+                .detail,
+            "source-local macro directive `#define _` is not supported"
+        );
+    }
+
+    #[test]
+    fn a_macro_directive_after_the_definition_is_refused_too() {
+        let fault = tokenize(&format!("{DEF_A}#undef _\n")).expect_err("late undef");
+        assert_eq!(fault.line, 2);
+        let fault = tokenize(&format!("{DEF_A}#define gText_A gText_B\n")).expect_err("late alias");
+        assert_eq!(fault.line, 2);
+        assert!(
+            fault.detail.contains("`#define gText_A`"),
+            "{}",
+            fault.detail
+        );
+    }
+
+    #[test]
+    fn a_macro_named_like_a_token_of_a_data_declaration_is_refused() {
+        for name in ["gText_A", "const", "u8"] {
+            for directive in ["define", "undef"] {
+                let src = format!("#{directive} {name}\n{DEF_A}");
+                let fault = tokenize(&src).expect_err(&src);
+                assert!(fault.detail.contains(name), "{}", fault.detail);
+            }
+        }
+        let fault = tokenize(&format!("#define gText_A(x) x\n{DEF_A}")).expect_err("function-like");
+        assert_eq!(fault.line, 1);
+        let fault = tokenize(&format!("#define gText_\\\nA Other\n{DEF_A}")).expect_err("spliced");
+        assert!(fault.detail.contains("gText_A"), "{}", fault.detail);
+    }
+
+    #[test]
+    fn a_macro_named_like_a_table_token_is_refused_without_any_text_call() {
+        let table = "const u8 *const Table[N] = { [ID] = Target };\n";
+        for name in ["Table", "N", "ID", "Target", "const", "u8"] {
+            let src = format!("#define {name} X\n{table}");
+            tokenize(&src).expect_err(&src);
+        }
+        tokenize(&format!("#define Other X\n{table}")).expect("unrelated name");
+    }
+
+    #[test]
+    fn an_unrelated_or_trailing_macro_is_still_allowed() {
+        for src in [
+            format!("#define UNUSED 1\n{DEF_A}"),
+            format!("#undef UNUSED\n{DEF_A}"),
+            format!("%:define UNUSED 1\n{DEF_A}"),
+            format!("{DEF_A}#define HELPER(a) \\\n    if (a) \\\n        go();\nvoid f(void) {{ HELPER(1) }}\n"),
+            format!("#define HELPER(a) a\n{DEF_A}void f(void) {{ HELPER(1); }}\n"),
+            "#include \"a.h\"\n#define _GUARD\n".to_owned(),
+        ] {
+            let tokens = tokenize(&src).expect(&src);
+            let defs = parse_definitions(&tokens).expect("parses");
+            assert_eq!(defs.len(), usize::from(src.contains("gText_A")), "{src}");
+        }
+    }
+
+    #[test]
+    fn a_macro_directive_text_inside_a_literal_or_comment_is_not_a_directive() {
+        for src in [
+            "const char *s = \"#define _ 1\";\n",
+            "// #define _ 1\n/* #undef _ */\n",
+            "x %:define _ 1\n",
+            "%/**/:define _ 1\n",
+            "#define UNUSED \"#define _ 1\"\n",
+            "#define UNUSED /* \n#define _ 1 */\n",
+        ] {
+            tokenize(src).expect(src);
+        }
     }
 
     // Sized so that rescanning the chain from every character could not finish.
