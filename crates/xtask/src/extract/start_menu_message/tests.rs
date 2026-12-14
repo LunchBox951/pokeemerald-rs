@@ -268,6 +268,39 @@ fn the_player_message_must_keep_its_placeholder() {
 }
 
 #[test]
+fn a_source_local_redefinition_of_the_text_macro_is_refused() {
+    // Upstream preprocesses before `preproc`, so this really encodes `_("b")`.
+    let strings = format!("#undef _\n#define _(s) _(\"b\")\n{STRINGS}");
+    let (file, fault_) = fault(build(CHARMAP, SAVE, &strings));
+    assert_eq!(file, File::Strings);
+    assert_eq!(fault_.line, 1);
+    assert!(fault_.detail.contains("`#undef _`"), "{fault_:?}");
+}
+
+#[test]
+fn a_source_local_macro_for_a_selected_symbol_is_refused() {
+    let strings = format!("#define gText_MailMessageWillBeLost gText_Other\n{STRINGS}");
+    let (file, fault_) = fault(build(CHARMAP, SAVE, &strings));
+    assert_eq!(file, File::Strings);
+    assert_eq!(fault_.line, 1);
+    assert!(
+        fault_.detail.contains("gText_MailMessageWillBeLost"),
+        "{fault_:?}"
+    );
+}
+
+#[test]
+fn an_unrelated_source_local_macro_still_extracts() {
+    let strings = format!(
+        "{STRINGS}#define UNUSED(x) \\\n    ((x) + 1)\nint f(void) {{ return UNUSED(1); }}\n"
+    );
+    assert_eq!(
+        build(CHARMAP, SAVE, &strings).unwrap(),
+        canonical(&expected())
+    );
+}
+
+#[test]
 fn extractor_pushes_exactly_one_entry_and_nothing_on_failure() {
     let dir = std::env::temp_dir().join(format!("pokeemerald-rs-smm-{}", std::process::id()));
     for (path, text) in [
@@ -289,6 +322,20 @@ fn extractor_pushes_exactly_one_entry_and_nothing_on_failure() {
         extract_start_menu_message(&dir, &mut writer),
         Err(ExtractError::StartMenuMessageSource { line: 0, ref path, .. })
             if path.ends_with(SAVE_PATH)
+    ));
+    assert_eq!(writer.len(), 0);
+
+    std::fs::write(dir.join(SAVE_PATH), SAVE).unwrap();
+    std::fs::write(
+        dir.join(STRINGS_PATH),
+        format!("#define _(s) _(\"b\")\n{STRINGS}"),
+    )
+    .unwrap();
+    let mut writer = PackWriter::new();
+    assert!(matches!(
+        extract_start_menu_message(&dir, &mut writer),
+        Err(ExtractError::StartMenuMessageSource { line: 1, ref path, .. })
+            if path.ends_with(STRINGS_PATH)
     ));
     assert_eq!(writer.len(), 0);
 
