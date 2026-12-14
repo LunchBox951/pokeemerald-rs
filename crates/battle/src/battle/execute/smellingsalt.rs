@@ -110,6 +110,7 @@ impl Battle {
                 spend_effect_chance_draw(
                     &self.dex,
                     move_id,
+                    self.battlers(attacker_is_player).0.ability(),
                     false,
                     self.battlers(attacker_is_player).1,
                     rng,
