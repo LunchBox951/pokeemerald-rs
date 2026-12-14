@@ -271,12 +271,16 @@ fn regular_4bpp_mosaic_window_span_far_into_a_wide_block_prefetches_mgba_tile() 
 }
 
 // The next two tests are boundary guards, not regressions: they pass on the
-// unfixed global snap too, and pin that the prefetch rule leaves the defined
-// `baseX >= -8` cases (origin tile unchanged) alone.
+// unfixed global snap too, and pin that the prefetch rule leaves the origin
+// tile alone while the origin is at most one tile behind the span start.
+// Only the second is a defined case in mGBA: with `baseX < 0` the C still
+// shifts by a negative count (it lowers `baseX` by `disturbX << 3` first), so
+// the first pins the tile choice alone, hence the flat-colour tiles.
 #[test]
 fn regular_4bpp_mosaic_prefetch_keeps_the_origin_tile_when_the_origin_is_one_tile_back() {
     // h=16, HOFS=7, span start x=8: baseX=-1, disturbX=1, so the prefetch
-    // steps back one tile to scrolled x=7, the block origin's tile 0.
+    // steps back one tile to scrolled x=7, the block origin's tile 0. The
+    // displayed column is unverified: baseX is -9 at the shift.
     assert_eq!(flat_4bpp_mosaic_row(7, 16, (8, 16)), vec![1; 8]);
 }
 
