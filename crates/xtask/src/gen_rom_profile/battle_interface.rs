@@ -28,6 +28,7 @@
 //! each is a unique raw 16-colour hit, like the PP text palette. All five are
 //! global symbols.
 
+use assets::pack::SinglesHealthboxSide;
 use rom_import::{Encoding, HEALTHBOX_BATTLE_BAR, HEALTHBOX_ELEMENTS, HEALTHBOX_TILE_BYTES};
 
 use super::error::GenRomProfileError;
@@ -54,6 +55,47 @@ const RAW_PALETTES: [&str; 3] = [
 const TILEMAP_SYMBOL: &str = "gBattleTextboxTilemap";
 const ELEMENT_TABLE_SYMBOL: &str = "gHealthboxElementsGfxTable";
 const BATTLE_BAR_SYMBOL: &str = "gBattleInterfaceGfx_BattleBar";
+
+/// The bit depth the runtime takes every battle-interface image at.
+const IMAGE_BIT_DEPTH: u8 = 4;
+
+/// Each battle-interface image's one shape the runtime takes, in pixels
+/// (`crates/assets/src/pack/battle_interface.rs`): the textbox at 128x128,
+/// the enemy shadow at 32x8, and the singles frames at their sides'
+/// [`SinglesHealthboxSide::image_size`].
+fn image_shapes() -> [(&'static str, (u32, u32)); 4] {
+    [
+        ("battle-interface/image/textbox", (128, 128)),
+        ("battle-interface/image/enemy_mon_shadow", (32, 8)),
+        (
+            "battle-interface/image/healthbox_singles_player",
+            SinglesHealthboxSide::Player.image_size(),
+        ),
+        (
+            "battle-interface/image/healthbox_singles_opponent",
+            SinglesHealthboxSide::Opponent.image_size(),
+        ),
+    ]
+}
+
+/// Refuse a pack image whose dimensions or depth the runtime consumer
+/// rejects, before it is located: the search would otherwise plan the entry's
+/// own width and height for a ROM that holds the right tiles.
+fn check_image_shapes(ctx: &Context<'_>) -> Result<(), GenRomProfileError> {
+    for (id, (want_width, want_height)) in image_shapes() {
+        let (width, height, depth) = ctx.pack.get(id)?.image_shape(id)?;
+        if (width, height, depth) != (want_width, want_height, IMAGE_BIT_DEPTH) {
+            return Err(GenRomProfileError::EntryShape {
+                id: id.to_owned(),
+                reason: format!(
+                    "is {width}x{height} at {depth} bits: the runtime takes \
+                     {want_width}x{want_height} at {IMAGE_BIT_DEPTH} bits"
+                ),
+            });
+        }
+    }
+    Ok(())
+}
 
 /// The fixed textbox and singles-frame ids under `prefix`, in id order.
 fn ids_under(prefix: &str) -> Vec<String> {
@@ -93,7 +135,8 @@ fn palette_symbol(id: &str) -> SymbolExpectation {
 /// [`GenRomProfileError::MissingPackEntry`] for an expected entry the pack
 /// lacks, [`GenRomProfileError::StructMismatch`] for a surplus
 /// `battle-interface/` pack entry, [`GenRomProfileError::WrongPackEntryKind`]
-/// or [`GenRomProfileError::EntryShape`] for a malformed entry, and
+/// or [`GenRomProfileError::EntryShape`] for a malformed entry or an image whose
+/// dimensions or depth the runtime rejects, and
 /// [`GenRomProfileError::NotFound`] or [`GenRomProfileError::Ambiguous`]
 /// for a root the ROM does not hold as expected.
 pub fn locate(
@@ -101,6 +144,7 @@ pub fn locate(
     report: &mut Vec<ReportLine>,
 ) -> Result<BattleInterfacePlan, GenRomProfileError> {
     super::inventory::require_battle_interface(ctx.pack)?;
+    check_image_shapes(ctx)?;
     let queries: Vec<ImageQuery> = ids_under(IMAGE_PREFIX)
         .into_iter()
         .map(ImageQuery::lz77)
