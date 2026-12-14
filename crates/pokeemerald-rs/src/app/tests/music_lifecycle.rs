@@ -611,8 +611,7 @@ fn the_title_restart_packs_cleanup_leaves_a_replacement_intact() {
 
     let mut replacement: Option<ScratchClaim> = None;
     let path = run_title_restart_scenario("4388-title", |path| {
-        let mut claim =
-            ScratchClaim::claim_with(path.with_extension("replacement"), b"replacement");
+        let claim = ScratchClaim::claim_with(path.with_extension("replacement"), b"replacement");
         std::fs::rename(claim.path(), path).unwrap();
         // The claim's open handle pins the replacement's identity.
         replacement = Some(claim);
