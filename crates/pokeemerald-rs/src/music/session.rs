@@ -264,14 +264,25 @@ impl MusicSession {
     /// Starts an `m4aMPlayFadeOut`-scheduled fade of the background player
     /// with `speed` frames per step (`m4a.c:692`-`:756`). A zero speed is
     /// disabled: `FadeOutBody` returns on a zero interval (`m4a.c:698`-`:701`),
-    /// so nothing steps and nothing finishes, and a later request starts a
-    /// fade normally, and a zero request replaces a stepping one. Calling this
-    /// with a nonzero speed during an ordinary fade that is stepping does not
-    /// restart it.
+    /// so nothing steps and nothing finishes.
+    ///
+    /// Replaces any fade the background player is running, an ordinary
+    /// fade-out included: `MPlayFadeOut` reseeds `fadeOC`, `fadeOI` and
+    /// `fadeOV` on every call (`m4a.c:58`-`:68`), so the ramp restarts from
+    /// full volume at the new speed. The credits rely on it: a key press
+    /// asks for speed 4 over a running speed-8 fade (`credits.c:674`-`:683`).
+    /// A caller that repeats one request every frame guards it with
+    /// [`Self::has_ordinary_bgm_fade_out`].
     pub fn fade_out_bgm(&mut self, speed: u16) {
-        if speed == 0 || !self.bgm_fade.is_some_and(FadeOut::is_ordinary_out) {
-            self.replace_bgm_fade(FadeOut::new(speed));
-        }
+        self.replace_bgm_fade(FadeOut::new(speed));
+    }
+
+    /// Whether the background player holds an ordinary fade-out with a
+    /// nonzero speed, stepping or finished. A disabled (zero-speed) one, a
+    /// temporary fade-out and a fade-in are all `false`.
+    #[must_use]
+    pub fn has_ordinary_bgm_fade_out(&self) -> bool {
+        self.bgm_fade.is_some_and(FadeOut::is_ordinary_out)
     }
 
     /// `FadeOutBGMTemporarily` (`sound.c:271`-`:274`, `m4aMPlayFadeOutTemporarily`

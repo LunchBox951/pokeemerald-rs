@@ -356,7 +356,7 @@ fn a_fade_in_ramps_in_sixteen_steps_and_a_finished_one_does_not_block_a_fade_out
         "full volume ends the fade-in"
     );
 
-    // The finished fade-in leaves no fade to idempotently keep.
+    // A fade-out replaces the finished fade-in.
     twin.session.fade_out_bgm(1);
     assert!(!twin.session.bgm_fade_finished());
     twin.run_schedule(1, &ordinary_steps(), 16);
@@ -636,4 +636,19 @@ fn a_background_song_faded_in_reads_as_playing_before_its_first_tick() {
     assert_eq!(outcome, StartOutcome::Started);
     assert_eq!(twin.bgm(), SlotActivity::Playing);
     assert!(twin.session.is_busy());
+}
+
+/// `MPlayFadeOut` reseeds `fadeOC`, `fadeOI` and `fadeOV` unconditionally
+/// (`m4a.c:58`-`:68`): the credits' speed-4 request over a running speed-8
+/// fade (`credits.c:674`-`:683`) restarts the ramp at the new speed.
+#[test]
+fn a_second_ordinary_fade_reseeds_the_ramp_and_speed() {
+    let mut twin = Twin::new(held(20, 60, 400));
+    twin.frame(None);
+    twin.session.fade_out_bgm(8);
+    twin.run_schedule(8, &ordinary_steps(), 16);
+    assert!(twin.session.has_ordinary_bgm_fade_out());
+    twin.session.fade_out_bgm(4);
+    twin.run_schedule(4, &ordinary_steps(), 64);
+    assert!(twin.session.bgm_fade_finished());
 }

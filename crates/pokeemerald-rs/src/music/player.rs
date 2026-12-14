@@ -101,9 +101,9 @@ impl FadeOut {
         }
     }
 
-    /// Whether this is an ordinary fade-out that is stepping or has finished:
-    /// the title's idempotent request keeps it rather than restarting it. A
-    /// zero-speed one is disabled, so a later request replaces it.
+    /// Whether this is an ordinary fade-out with a nonzero speed, stepping or
+    /// finished. A caller that repeats one request every frame keeps such a
+    /// fade instead of asking again. A zero-speed one is disabled.
     pub(super) fn is_ordinary_out(self) -> bool {
         self.ordinary_out && self.interval != 0
     }

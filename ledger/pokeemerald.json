@@ -37141,10 +37141,10 @@
           "status": "rewritten"
         },
         "FadeOutBGM": {
-          "reason": "FadeOutBGM (sound.c:290-293) is m4aMPlayFadeOut on the background player: MusicSession::fade_out_bgm. It is the idempotent request the title repeats every frame, so a stepping or finished ordinary fade-out is kept rather than restarted when asked again with a nonzero speed; a zero speed disables and replaces the schedule (m4a.c:698-701), a later nonzero request starts normally, and a temporary fade-out or a fade-in is replaced. Replacing a schedule drops the old schedule steps not yet taken. Stubbed: upstream reseeds the ramp on every call (m4a.c:58-65) and this keeps the stepping one.",
+          "reason": "FadeOutBGM (sound.c:290-293) is m4aMPlayFadeOut on the background player: MusicSession::fade_out_bgm. Every call replaces the background schedule, a stepping or finished ordinary fade-out included, as upstream reseeds fadeOC, fadeOI and fadeOV on every call (m4a.c:58-68); the credits' speed-4 request over a running speed-8 fade (credits.c:674-683) therefore restarts the ramp at the new speed. A zero speed disables the schedule (m4a.c:698-701) and a later nonzero request starts normally. Replacing a schedule drops the old schedule steps not yet taken. The title scene repeats its request every frame, where upstream calls once (title_screen.c:784), so App::advance_music asks only while MusicSession::has_ordinary_bgm_fade_out is false.",
           "rust_target": "crates/pokeemerald-rs/src/music/session.rs",
           "spec": "S-3",
-          "status": "stubbed"
+          "status": "rewritten"
         },
         "FadeOutBGMTemporarily": {
           "reason": "FadeOutBGMTemporarily (sound.c:271-274) is m4aMPlayFadeOutTemporarily on the background player: MusicSession::fade_out_bgm_temporarily. The script command's speed scaling (scrcmd.c:975-977) belongs to the script layer and is not applied here. A zero speed disables the fade without changing volume or pause state (m4a.c:207-217, 698-701); replacing a schedule drops the old schedule steps not yet taken.",
