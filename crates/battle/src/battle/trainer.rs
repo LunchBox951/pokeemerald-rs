@@ -439,6 +439,13 @@ pub fn ensure_trainer_party_startable(
         return Err(BattleError::EmptyTrainerParty(trainer));
     }
     let data = trainer_data(trainer)?;
+    // `Battle::new_trainer` screens the lead as it enters: a battle never
+    // starts holding a type change or Trace copy carried from an earlier one
+    // (`restore_entrant_native_state`). Every check below reads that lead.
+    let mut entrant = player_lead.clone();
+    entrant.reset_temporary_types();
+    entrant.clear_traced_ability();
+    let player_lead = &entrant;
     super::held_item::ensure_trainer_bag_unused(&data.items)?;
     for mon in party {
         BattlePokemon::validate(dex, mon.species, mon.level, mon.moves)?;
@@ -471,15 +478,11 @@ pub fn ensure_trainer_party_startable(
     if data.ai_flags.contains(AiFlags::CHECK_BAD_MOVE) {
         super::trainer_ai::ensure_target_ability_unambiguous(player_lead)?;
     }
-    // `Battle::new_trainer` screens the Trace copies last, against the lead as
-    // it enters: a battle never starts holding a type change carried from an
-    // earlier one (`restore_entrant_species_types`). Every fact the screen
+    // The Trace screen runs last, as `Battle::new_trainer` does. Every fact it
     // reads (species, level, moves, personality-selected ability) is fixed in
     // `party` and the lead, so the verdict is known before any OT-ID draw.
-    let mut entrant = player_lead.clone();
-    entrant.reset_temporary_types();
     let usable_party: Vec<&BattlePokemon> = built.iter().filter(|mon| !mon.is_fainted()).collect();
-    super::trace::ensure_copies_admissible(dex, &usable_party, &entrant, &[])?;
+    super::trace::ensure_copies_admissible(dex, &usable_party, player_lead, &[])?;
     Ok(())
 }
 

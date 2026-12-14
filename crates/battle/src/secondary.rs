@@ -179,6 +179,17 @@ pub fn is_poison_hit_effect(effect: MoveEffect) -> bool {
     effect == EFFECT_POISON_HIT || effect == MoveEffect::POISON_TAIL
 }
 
+/// Returns whether `effect` resolves its secondary as a chance to inflict
+/// `MOVE_EFFECT_POISON`: [`is_poison_hit_effect`] or Twineedle.
+///
+/// Twineedle is not a [`SECONDARY_TRAMPOLINES`] entry: its script prepares the
+/// poison with `setbyte sMULTIHIT_EFFECT` and runs the multi-hit loop instead
+/// of `BattleScript_EffectHit` (`data/battle_scripts_1.s:1075`-`:1083`), so
+/// [`crate::hit::ensure_resolvable`] keeps rejecting it.
+fn resolves_as_chance_poison(effect: MoveEffect) -> bool {
+    is_poison_hit_effect(effect) || effect == MoveEffect::TWINEEDLE
+}
+
 /// Returns whether `effect` is `EFFECT_RECOIL`, the [`SECONDARY_TRAMPOLINES`]
 /// entry shared by Take Down, Submission and Struggle.
 #[must_use]
@@ -647,8 +658,8 @@ fn confuse_hit_could_ever_land(defender: &BattlePokemon) -> bool {
     defender.ability() != AbilityId::OWN_TEMPO && defender.ability() != AbilityId::SHIELD_DUST
 }
 
-/// Rejects an [`EFFECT_POISON_HIT`] or [`MoveEffect::POISON_TAIL`] move when
-/// landing the status would
+/// Rejects an [`EFFECT_POISON_HIT`], [`MoveEffect::POISON_TAIL`] or
+/// [`MoveEffect::TWINEEDLE`] move when landing the status would
 /// activate an unsupported ability interaction.
 ///
 /// A no-op whenever the poison guards already refuse the target. Upstream's
@@ -705,12 +716,19 @@ pub fn ensure_admissible(
         }
         return Ok(());
     }
-    if is_poison_hit_effect(mv.effect) {
+    if resolves_as_chance_poison(mv.effect) {
         let move_type = mv
             .move_type
             .battle_type()
             .ok_or(BattleError::UnsupportedMoveType(move_id))?;
-        let could_land = if defender_status_may_clear(dex, defender) {
+        // Twineedle reads the defender's typing after its strikes, and a
+        // Color Change holder takes the move's Bug type on the first one, so
+        // its current typing guards nothing.
+        let types_may_change =
+            mv.effect == MoveEffect::TWINEEDLE && defender.ability() == AbilityId::COLOR_CHANGE;
+        let could_land = if types_may_change {
+            defender_status_may_clear(dex, defender) || defender.status1().is_healthy()
+        } else if defender_status_may_clear(dex, defender) {
             poison_can_land_ignoring_status(move_type, defender)
         } else {
             poison_can_land(move_type, defender)
@@ -924,8 +942,8 @@ impl SecondaryApplication {
 /// [`MoveEffect::FAKE_OUT`] (on a successful hit),
 /// `EFFECT_RECOIL`, [`MoveEffect::OVERHEAT`] or [`MoveEffect::SUPERPOWER`], or
 /// Struggle's certain recoil effect, would apply,
-/// or [`BattleError::UnsupportedMoveType`] for an [`EFFECT_POISON_HIT`] or
-/// [`MoveEffect::POISON_TAIL`] move whose type cannot participate in battle calculations; either way, any
+/// or [`BattleError::UnsupportedMoveType`] for an [`EFFECT_POISON_HIT`],
+/// [`MoveEffect::POISON_TAIL`] or [`MoveEffect::TWINEEDLE`] move whose type cannot participate in battle calculations; either way, any
 /// required chance draw has already been consumed.
 pub fn spend_effect_chance_draw(
     dex: &Dex,
@@ -937,7 +955,8 @@ pub fn spend_effect_chance_draw(
     let mv = dex.move_data(move_id)?;
     let trampoline = trampoline_for_effect(mv.effect);
     let is_struggle = move_id == STRUGGLE;
-    let has_modeled_effect = is_struggle || trampoline.is_some();
+    let has_modeled_effect =
+        is_struggle || trampoline.is_some() || mv.effect == MoveEffect::TWINEEDLE;
     let modeled_effect_is_certain = is_struggle || trampoline.is_some_and(|effect| effect.certain);
 
     if hit_had_effect && modeled_effect_is_certain {
@@ -967,7 +986,7 @@ pub fn spend_effect_chance_draw(
         return Ok(SecondaryApplication::None);
     }
 
-    if is_poison_hit_effect(mv.effect) {
+    if resolves_as_chance_poison(mv.effect) {
         let move_type = mv
             .move_type
             .battle_type()
