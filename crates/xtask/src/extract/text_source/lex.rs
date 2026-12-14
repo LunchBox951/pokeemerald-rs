@@ -3,17 +3,15 @@
 //! Comments, preprocessor lines, and character literals are dropped, with two
 //! refusals. A conditional directive is refused: the tokenizer does not
 //! evaluate branches, so definitions it scans could belong to an inactive one.
-//! A `#define` or `#undef` is refused when it could change what the scanned
-//! text means, since upstream preprocesses before `preproc` reads a message and
-//! this tokenizer applies no macro: any directive on `_`, and any on a name
-//! that occurs in the source up to the end of its last array initializer
-//! (`NAME[..] = _(` or `NAME[..] = {`), where the definitions and table rows
-//! are read. Order is ignored, which is conservative. A macro used only after
-//! that data, such as a helper in a function body, is dropped as before.
-//! Included files are not followed. String
-//! bodies keep their escapes for the charmap converter. Line ends are LF, CRLF,
-//! or a lone CR, as for GCC. No source text is ever
-//! handed to a compiler or a shell.
+//! A `#define` or `#undef` is refused when upstream's preprocessing, which runs
+//! before `preproc` reads a message, could change the text and this tokenizer
+//! applies no macro: any directive on `_`, and any on a name that occurs up to
+//! the end of the last `NAME[..] = _(` or `NAME[..] = {` initializer. Order is
+//! ignored, which is conservative. A macro used only after that data, such as
+//! a helper in a function body, is dropped as before. Included files are not
+//! followed. String bodies keep their escapes for the charmap converter. Line
+//! ends are LF, CRLF, or a lone CR, as for GCC. No source text is ever handed
+//! to a compiler or a shell.
 
 use std::collections::HashSet;
 
@@ -143,8 +141,6 @@ pub(in crate::extract) fn tokenize(src: &str) -> Result<Vec<Token>, Fault> {
     Ok(out)
 }
 
-/// Refuses a conditional directive, and a macro directive on `_`; keeps any
-/// other macro directive for the check against the data it could affect.
 fn note_directive(
     spelling: &'static str,
     line: usize,
@@ -172,8 +168,6 @@ fn note_directive(
     Ok(())
 }
 
-/// A `#define` or `#undef` the tokenizer dropped, kept until the data it could
-/// affect is known.
 struct MacroSite {
     spelling: &'static str,
     directive: &'static str,
@@ -193,9 +187,7 @@ impl MacroSite {
     }
 }
 
-/// The `define` or `undef` a preprocessor line's text (after the `#`) holds,
-/// with the macro name it names. A function-like parameter list, and anything
-/// after the name, is ignored: either form can change the text.
+/// A function-like parameter list is ignored: either form can change the text.
 fn macro_directive(text: &str) -> Option<(&'static str, String)> {
     let word = |s: &str| -> String {
         s.chars()
@@ -210,9 +202,8 @@ fn macro_directive(text: &str) -> Option<(&'static str, String)> {
         .then_some((directive, name))
 }
 
-/// Refuses a macro directive naming any identifier that occurs up to the end
-/// of the last array initializer: the names and shapes of the definitions, the
-/// table designators, and the declaration tokens around them.
+/// Everything up to the last initializer is what the consumers read: the
+/// definitions, the table designators, and the declaration tokens around them.
 fn refuse_macros_over_data(tokens: &[Token], macros: &[MacroSite]) -> Result<(), Fault> {
     if macros.is_empty() {
         return Ok(());
@@ -230,9 +221,7 @@ fn refuse_macros_over_data(tokens: &[Token], macros: &[MacroSite]) -> Result<(),
     }
 }
 
-/// The token index just past the last `NAME[..] = _(` or `NAME[..] = {`
-/// initializer, up to its terminating `;` (or the end of the tokens when it has
-/// none); 0 when there is none.
+/// Ends at the initializer's `;`, or at the last token when it has none.
 fn data_end(tokens: &[Token]) -> usize {
     let (mut end, mut i) = (0, 0);
     while i < tokens.len() {
