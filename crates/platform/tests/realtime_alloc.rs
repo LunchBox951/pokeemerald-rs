@@ -28,7 +28,8 @@ fn record_heap_op() {
     let _ = HEAP_OPS.try_with(|ops| ops.set(ops.get() + 1));
 }
 
-/// The system allocator, counting every allocating operation per thread.
+/// The system allocator, counting every heap operation (allocation, growth
+/// and free) per thread.
 struct Counting;
 
 // SAFETY: every method forwards directly to `System`, which upholds the
@@ -43,6 +44,7 @@ unsafe impl GlobalAlloc for Counting {
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        record_heap_op();
         // SAFETY: `ptr`/`layout` come from a matching `System` allocation,
         // since every allocating method here forwards to `System`.
         unsafe { System.dealloc(ptr, layout) }
@@ -120,4 +122,12 @@ fn an_oversized_callback_does_not_allocate_on_the_audio_thread() {
         oversized.len() / usize::from(CHANNELS),
         after - before,
     );
+}
+
+#[test]
+fn counter_sees_a_dealloc() {
+    let held: Vec<u8> = Vec::with_capacity(64);
+    let before = heap_ops();
+    drop(std::hint::black_box(held));
+    assert_eq!(heap_ops() - before, 1, "dropping a heap buffer must count");
 }
