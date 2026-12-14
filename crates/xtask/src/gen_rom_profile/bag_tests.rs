@@ -1,13 +1,17 @@
 //! Bag locator tests over a synthetic ROM and pack.
 
-use pack_format::{image_entry_from_tiles, palette_entry, raw_entry, PackEntry};
+use assets::items::ItemId;
+use assets::pack::AssetPack;
+use pack_format::{
+    image_entry, image_entry_from_tiles, palette_entry, raw_entry, PackEntry, PackWriter,
+};
 use rom_import::fixture::RomFixture;
 use rom_import::Encoding;
 
 use super::locate_expected;
 use crate::gen_rom_profile::error::GenRomProfileError;
 use crate::gen_rom_profile::plan::Resolution;
-use crate::gen_rom_profile::tests::{distinctive_tiles, lz77_literals, with_context};
+use crate::gen_rom_profile::tests::{distinctive_tiles, lz77_literals, scratch, with_context};
 
 const ICON_TILES: usize = 9;
 
@@ -235,7 +239,11 @@ fn static_bag_roots_survive_a_map_that_omits_locals() {
     // every report line, so the test fails if either stops marking an upstream
     // `static` root as local.
     let ball_tiles = distinctive_tiles(4);
-    let select_tiles: Vec<u8> = ball_tiles.iter().map(|byte| byte ^ 0x5a).collect();
+    // The select button is 24x16: six tiles.
+    let select_tiles: Vec<u8> = distinctive_tiles(6)
+        .iter()
+        .map(|byte| byte ^ 0x5a)
+        .collect();
     let (ball_colors, ball_bytes) = palette_bytes(0x2222);
     let rom = RomFixture::new()
         .emerald_header()
@@ -257,7 +265,7 @@ fn static_bag_roots_survive_a_map_that_omits_locals() {
             "bag/image/select_button".into(),
             &select_tiles,
             4,
-            16,
+            24,
             16,
             None,
         )
@@ -468,6 +476,180 @@ fn every_raw_bag_palette_must_be_a_sixteen_colour_bank() {
                 );
                 assert!(report.is_empty(), "{id} with {colour_count} colours");
             });
+        }
+    }
+}
+
+/// Every bag image the runtime reads with its one shape and an alternative
+/// shape of the same tile count (`crates/assets/src/pack/bag.rs`, `bag_sheet`):
+/// the sizes `bag_assets`, `scroll_indicator`, `swap_line`, `menu_info` and
+/// `item_icon` take. The runtime keeps its table private, so the tests below
+/// hold the generator's table against the runtime accessors themselves.
+const SHEETS: [(&str, (u32, u32), (u32, u32)); 10] = [
+    ("bag/image/menu", (128, 32), (32, 128)),
+    ("bag/image/male", (64, 384), (384, 64)),
+    ("bag/image/female", (64, 384), (128, 192)),
+    ("bag/image/rotating_ball", (16, 16), (32, 8)),
+    ("bag/image/select_button", (24, 16), (16, 24)),
+    ("bag/image/hm", (16, 16), (8, 32)),
+    ("bag/image/scroll_indicator", (16, 32), (32, 16)),
+    ("bag/image/swap_line", (16, 32), (8, 64)),
+    ("bag/image/menu_info", (128, 128), (256, 64)),
+    ("bag/item-icon/image/potion", (24, 24), (72, 8)),
+];
+
+/// The item whose icon is `bag/item-icon/{image,palette}/potion`.
+const POTION: ItemId = ItemId(13);
+
+fn tile_count((width, height): (u32, u32)) -> usize {
+    (width as usize / 8) * (height as usize / 8)
+}
+
+/// The ROM tiles of sheet `index`, distinct from every other sheet's.
+fn sheet_tiles(index: usize, size: (u32, u32)) -> Vec<u8> {
+    let salt = u8::try_from(index).expect("few sheets") * 0x13 + 1;
+    distinctive_tiles(tile_count(size))
+        .iter()
+        .map(|byte| byte ^ salt)
+        .collect()
+}
+
+/// Every sheet at the runtime's shape, except `replacement`'s id when given.
+fn runtime_images(replacement: Option<PackEntry>) -> Vec<PackEntry> {
+    let mut images: Vec<PackEntry> = SHEETS
+        .iter()
+        .enumerate()
+        .filter(|(_, &(id, ..))| replacement.as_ref().is_none_or(|entry| entry.id != id))
+        .map(|(index, &(id, (width, height), _))| {
+            let tiles = sheet_tiles(index, (width, height));
+            image_entry_from_tiles(id.into(), &tiles, 4, width, height, None).expect("image")
+        })
+        .collect();
+    images.extend(replacement);
+    images
+}
+
+/// A ROM holding every sheet's tiles exactly as upstream stores them.
+fn sheet_rom() -> Vec<u8> {
+    let mut rom = RomFixture::new().emerald_header();
+    for (index, &(id, size, _)) in SHEETS.iter().enumerate() {
+        let tiles = sheet_tiles(index, size);
+        let at = 0x10_0000 + 0x1_0000 * index;
+        rom = if super::encoding_of(id) == Encoding::Raw {
+            rom.write(at, &tiles)
+        } else {
+            rom.write(at, &lz77_literals(&tiles))
+        };
+    }
+    rom.finish()
+}
+
+/// `images` plus every palette and the tilemap the runtime also needs, loaded
+/// as the runtime's pack so a case can be held against its accessors.
+fn runtime_pack(name: &str, images: Vec<PackEntry>) -> AssetPack {
+    let colors = |count: u16| -> Vec<u16> { (0..count).map(|n| n * 0x0421).collect() };
+    let mut entries = images;
+    for (id, count) in [
+        ("bag/palette/menu/male", 32),
+        ("bag/palette/menu/female", 32),
+        ("bag/palette/bag", 16),
+        ("bag/palette/rotating_ball", 16),
+        ("bag/palette/scroll_indicator", 16),
+        ("bag/palette/swap_line", 16),
+        ("bag/palette/menu_info1", 16),
+        ("bag/palette/menu_info2", 16),
+        ("bag/palette/menu_info3", 16),
+        ("bag/item-icon/palette/potion", 16),
+    ] {
+        entries.push(palette_entry(id.into(), &colors(count)).expect("palette"));
+    }
+    entries.push(raw_entry("bag/raw/menu".into(), vec![0; 32 * 32 * 2]));
+
+    let dir = scratch(name);
+    let path = dir.join("runtime.pack");
+    let mut writer = PackWriter::new();
+    for entry in entries {
+        writer.push(entry);
+    }
+    std::fs::write(&path, writer.finish().expect("pack")).expect("write pack");
+    let pack = AssetPack::load(&path).expect("load pack");
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_dir(&dir);
+    pack
+}
+
+/// Whether the runtime accessor that reads image `id` rejects `pack`.
+fn runtime_rejects(pack: &AssetPack, id: &str) -> bool {
+    let bag = pack.bag_assets();
+    match id {
+        "bag/image/scroll_indicator" => bag.expect("fixed sheets").scroll_indicator().is_err(),
+        "bag/image/swap_line" => bag.expect("fixed sheets").swap_line().is_err(),
+        "bag/image/menu_info" => bag.expect("fixed sheets").menu_info().is_err(),
+        "bag/item-icon/image/potion" => bag.expect("fixed sheets").item_icon(POTION).is_err(),
+        _ => bag.is_err(),
+    }
+}
+
+#[test]
+fn every_bag_image_with_the_runtime_shape_is_located() {
+    let pack = runtime_pack("bag-runtime-ok", runtime_images(None));
+    for (id, ..) in SHEETS {
+        assert!(!runtime_rejects(&pack, id), "{id}: the runtime refuses it");
+    }
+    let expected: Vec<String> = SHEETS.iter().map(|&(id, ..)| id.to_owned()).collect();
+    with_context("bag-shapes-ok", &sheet_rom(), runtime_images(None), |ctx| {
+        let plan = locate_expected(ctx, &expected, &mut Vec::new()).expect("located");
+        assert_eq!(plan.images.len(), SHEETS.len());
+        for (id, (width, height), _) in SHEETS {
+            let planned = plan.images.iter().find(|p| p.id == id).expect("planned");
+            assert_eq!((planned.width, planned.height), (width, height), "{id}");
+            assert_eq!(planned.pack_bit_depth, 4, "{id}");
+        }
+    });
+}
+
+#[test]
+fn a_bag_image_the_runtime_would_refuse_is_refused() {
+    let rom = sheet_rom();
+    let expected: Vec<String> = SHEETS.iter().map(|&(id, ..)| id.to_owned()).collect();
+    for (index, &(id, size, (other_width, other_height))) in SHEETS.iter().enumerate() {
+        let tiles = sheet_tiles(index, size);
+        let pixels = runtime_images(None)
+            .into_iter()
+            .find(|entry| entry.id == id)
+            .expect("entry")
+            .payload;
+        // The ROM's own tiles at other dimensions, then the same pixels at
+        // another depth.
+        let wrong = |label: &str| {
+            if label == "dimensions" {
+                image_entry_from_tiles(id.into(), &tiles, 4, other_width, other_height, None)
+            } else {
+                image_entry(id.into(), size.0, size.1, 8, pixels.clone())
+            }
+            .expect("image")
+        };
+        for label in ["dimensions", "depth"] {
+            let runtime = runtime_pack("bag-shape-runtime", runtime_images(Some(wrong(label))));
+            assert!(
+                runtime_rejects(&runtime, id),
+                "{id} with other {label}: the runtime accepts it, so the case proves nothing"
+            );
+            with_context(
+                "bag-shape-refused",
+                &rom,
+                runtime_images(Some(wrong(label))),
+                |ctx| {
+                    let mut report = Vec::new();
+                    let result = locate_expected(ctx, &expected, &mut report);
+                    assert!(
+                        matches!(&result, Err(GenRomProfileError::EntryShape { id: bad, .. }) if bad == id),
+                        "{id} with other {label}: {:?}",
+                        result.map(|plan| plan.images.len())
+                    );
+                    assert!(report.is_empty(), "{id} with other {label}");
+                },
+            );
         }
     }
 }
