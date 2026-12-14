@@ -2508,8 +2508,9 @@ fn from_pack_rejects_events_owned_by_another_map() {
     );
 }
 
-/// An aliased map's events resolve to their owner, and the scene's runtime
-/// answers for the map it was loaded for, not the owner.
+/// A room that owns its events: the scene's runtime answers for that room.
+/// The aliased case, where the visited map and the event owner differ, is
+/// `an_aliased_scene_runtime_answers_for_the_visited_map_not_the_event_owner`.
 #[test]
 fn a_scene_runtime_answers_for_the_room_it_owns() {
     let (header, layout, events) = route_122_room_inputs();
@@ -2519,4 +2520,35 @@ fn a_scene_runtime_answers_for_the_room_it_owns() {
     assert_eq!(runtime.id(), header.id);
     assert_eq!(runtime.header(), &header);
     assert_eq!(scene.map_events(), events);
+}
+
+/// A Contest Hall variant shares `MAP_CONTEST_HALL`'s events: the runtime must
+/// answer for the visited variant, not the event owner. Route 122 owns its
+/// events, so the room above cannot tell the two ids apart.
+#[test]
+fn an_aliased_scene_runtime_answers_for_the_visited_map_not_the_event_owner() {
+    let (_, layout, _) = route_122_room_inputs();
+    let map = assets::MapId("MAP_CONTEST_HALL_BEAUTY");
+    let header = assets::MapHeader {
+        layout: layout.id,
+        connections: &[],
+        ..*assets::MapHeaderTable::new().header(map).unwrap()
+    };
+    let owner = assets::MapEventsTable::new().resolve(map).unwrap();
+    assert_ne!(owner.id, header.id, "fixture must be an aliased map");
+    // The synthetic pack carries no NPC sprites, so the owner's objects go.
+    let events = assets::MapEvents {
+        object_events: &[],
+        ..*owner
+    };
+    let scene = build_route_122_scene(&header, &layout, &events).unwrap();
+    let runtime = scene.runtime();
+    assert_eq!(scene.map_id(), map);
+    assert_eq!(runtime.id(), map);
+    assert_ne!(runtime.id(), owner.id);
+    assert_eq!(runtime.header(), &header);
+    assert_eq!(runtime.header().id, map);
+    assert_eq!(scene.map_events(), &events);
+    assert_eq!(runtime.events().id, owner.id);
+    assert_eq!(runtime.events(), &events);
 }
