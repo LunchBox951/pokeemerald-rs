@@ -296,12 +296,10 @@ impl MusicPlayer {
 
     /// Starts an `m4aMPlayFadeOut`-scheduled fade with `speed` frames per step.
     ///
-    /// A zero speed disables the fade, replacing one that is stepping. A
-    /// nonzero speed during a fade that is stepping does not restart it.
+    /// Replaces any fade that is running, as `MPlayFadeOut` reseeds the ramp
+    /// on every call (`m4a.c:58`-`:68`). A zero speed disables the fade.
     pub fn fade_out(&mut self, speed: u16) {
-        if speed == 0 || !self.fade.is_some_and(FadeOut::is_ordinary_out) {
-            self.fade = Some(FadeOut::new(speed));
-        }
+        self.fade = Some(FadeOut::new(speed));
     }
 
     /// Cancels an in-progress fade, so the next [`Self::advance_frame`]
