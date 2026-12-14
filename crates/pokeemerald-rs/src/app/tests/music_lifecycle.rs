@@ -597,21 +597,34 @@ fn run_title_restart_scenario(
 }
 
 /// A file renamed onto the title-restart pack's pathname before the test's
-/// cleanup is not the claimed file and survives it (issue #4388). Reverting
-/// the scenario's cleanup to a bare `remove_file` deletes the replacement.
+/// cleanup is not the claimed file and survives it. Reverting the scenario's
+/// cleanup to a bare `remove_file` deletes the replacement.
+///
+/// The replacement is claimed exclusively (`create_new` never follows a
+/// planted link), and its final cleanup unlinks only an entry with the held
+/// handle's identity.
 #[cfg(unix)]
 #[test]
 fn the_title_restart_packs_cleanup_leaves_a_replacement_intact() {
-    let mut hook_ran = false;
+    use crate::pack_test_support::ScratchClaim;
+    use std::os::unix::fs::MetadataExt as _;
+
+    let mut replacement: Option<ScratchClaim> = None;
     let path = run_title_restart_scenario("4388-title", |path| {
-        let replacement = path.with_extension("replacement");
-        std::fs::write(&replacement, b"replacement").unwrap();
-        std::fs::rename(&replacement, path).unwrap();
-        hook_ran = true;
+        let mut claim =
+            ScratchClaim::claim_with(path.with_extension("replacement"), b"replacement");
+        std::fs::rename(claim.path(), path).unwrap();
+        // The claim's open handle pins the replacement's identity.
+        replacement = Some(claim);
     });
+    let mut replacement = replacement.expect("the replacement hook ran");
     let survived = std::fs::read(&path);
-    let _ = std::fs::remove_file(&path);
-    assert!(hook_ran, "the replacement hook ran");
+    let held = replacement.file_mut().metadata().unwrap();
+    if std::fs::symlink_metadata(&path)
+        .is_ok_and(|found| (found.dev(), found.ino()) == (held.dev(), held.ino()))
+    {
+        let _ = std::fs::remove_file(&path);
+    }
     assert_eq!(
         survived.ok().as_deref(),
         Some(&b"replacement"[..]),
