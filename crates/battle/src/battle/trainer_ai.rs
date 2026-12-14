@@ -271,7 +271,8 @@ enum ScoreableEffect {
     UnchangedAfterPrologue(MoveEffect),
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
     /// `AI_CheckViability` and `AI_SetupFirstTurn` branches are not ported,
-    /// except that Defense Curl has no viability branch, Attack-up has
+    /// except that Agility (`EFFECT_SPEED_UP_2`) has its `AI_SetupFirstTurn`
+    /// roll ported, Defense Curl has no viability branch, Attack-up has
     /// `AI_CV_AttackUp`, Evasion-down has `AI_CV_EvasionDown`, Accuracy-down
     /// has `AI_CV_AccuracyDown`, the Speed raises and drops have
     /// `AI_CV_SpeedUp` and `AI_CV_SpeedDown`, the Special Attack raises have
@@ -318,8 +319,15 @@ impl ScoreableEffect {
             || viability_branch && flags.contains(AiFlags::CHECK_VIABILITY))
     }
 
-    const fn is_stat_drop(self) -> bool {
-        matches!(self, Self::AttackDown | Self::DefenseDown)
+    /// Whether `AI_SetupFirstTurn` takes its roll for this effect: the two
+    /// dedicated stat drops and Agility (`EFFECT_SPEED_UP_2`,
+    /// `data/battle_ai_scripts.s:2649`-`:2679`, `:2671`). Every other label is
+    /// refused under `SETUP_FIRST_TURN` by [`Self::supported_by`].
+    fn rolls_first_turn_setup(self) -> bool {
+        matches!(
+            self,
+            Self::AttackDown | Self::DefenseDown | Self::StatLabel(MoveEffect::SPEED_UP_2, _)
+        )
     }
 
     /// Whether every enabled script has a ported branch for this effect.
@@ -329,7 +337,7 @@ impl ScoreableEffect {
                 self.supported_with_status_handler(flags)
             }
             Self::StatLabel(effect, _) => {
-                !flags.contains(AiFlags::SETUP_FIRST_TURN)
+                (!flags.contains(AiFlags::SETUP_FIRST_TURN) || effect == MoveEffect::SPEED_UP_2)
                     && (matches!(
                         effect,
                         MoveEffect::DEFENSE_CURL
@@ -1681,7 +1689,7 @@ fn score_first_turn_setup(
     if turn_counter != FIRST_TURN {
         return Ok(());
     }
-    if !scoreable_effect(dex, move_id)?.is_stat_drop() {
+    if !scoreable_effect(dex, move_id)?.rolls_first_turn_setup() {
         return Ok(());
     }
     if random_roll_is_at_least(rng, FIRST_TURN_SETUP_BONUS_THRESHOLD) {
@@ -2940,6 +2948,8 @@ mod tests {
 
 #[cfg(test)]
 mod accuracy_down_viability_tests;
+#[cfg(test)]
+mod agility_setup_first_turn_tests;
 #[cfg(test)]
 mod always_hit_viability_tests;
 #[cfg(test)]
