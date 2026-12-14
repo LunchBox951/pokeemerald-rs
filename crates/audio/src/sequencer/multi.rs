@@ -35,14 +35,22 @@
 //! the way [`Sequencer::render_frame_with_fade`] does, without touching any
 //! other player.
 //!
+//! # The MEMACC area
+//!
+//! Upstream has one `gMPlayMemAccArea` that every table player reads and
+//! writes (`m4a.c:20`, `:83`..`:89`), and `MPlayStart` never clears it
+//! (`m4a.c:611`..`:666`). A [`MultiSequencer`] owns one area, zeroed when it
+//! is built, shared by all its players and kept across [`MultiSequencer::start`]
+//! replacing a song; two separate `MultiSequencer` values never share cells.
+//!
 //! # Not modelled
 //!
-//! Every player keeps its own `MEMACC` cell array; upstream's four table
-//! players share one (`m4a.c:88`). Tempo multipliers and the admission
-//! decision itself are policy over this seam and left to the caller.
+//! Tempo multipliers and the admission decision itself are policy over this
+//! seam and left to the caller.
 
 use std::collections::BTreeMap;
 
+use super::mem_acc::SharedMemAcc;
 use super::{Player, MAX_REVERB_LEVEL};
 use crate::mixer::TrackOwner;
 use crate::pitch::SAMPLES_PER_FRAME;
@@ -122,6 +130,8 @@ pub struct MultiSequencer {
     mixer: Mixer,
     /// Keyed by rank, so iteration is upstream's execution order.
     players: BTreeMap<TrackOwner, Player>,
+    /// The one `MEMACC` area every player shares; outlives each song.
+    mem_acc: SharedMemAcc,
     /// Players that already ran the frame being rendered. A tick that yields
     /// holds the whole frame, exactly as it holds the later tracks of one
     /// player: the players behind it neither run nor mix until it completes,
@@ -155,6 +165,7 @@ impl MultiSequencer {
             mixer: Mixer::new(master_volume, max_voices)
                 .with_reverb_level(reverb_level.min(MAX_REVERB_LEVEL)),
             players: BTreeMap::new(),
+            mem_acc: SharedMemAcc::default(),
             ran_this_frame: Vec::new(),
         }
     }
@@ -174,7 +185,10 @@ impl MultiSequencer {
         if let Some(level) = song.reverb_override() {
             self.mixer.set_reverb_level(level.min(MAX_REVERB_LEVEL));
         }
-        self.players.insert(owner, Player::new(song, owner));
+        self.players.insert(
+            owner,
+            Player::with_mem_acc(song, owner, self.mem_acc.clone()),
+        );
     }
 
     /// Stops `owner`'s song: its sounding tracks vacate their voices and the

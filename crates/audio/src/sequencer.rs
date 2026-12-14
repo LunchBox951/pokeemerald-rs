@@ -21,6 +21,7 @@ use crate::voice::{channel_volume, pan_terms, Voice};
 use crate::{Mixer, DEFAULT_MASTER_VOLUME, DEFAULT_MAX_VOICES};
 
 mod adsr_override;
+mod mem_acc;
 mod multi;
 mod player;
 mod tempo;

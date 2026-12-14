@@ -479,3 +479,148 @@ fn mix_into_renders_whole_frames_in_order() {
         assert_eq!(frame, expected);
     }
 }
+
+// --- Shared MEMACC area (adjudication) -------------------------------------
+
+/// Upstream points every table player at one `gMPlayMemAccArea`
+/// (`m4a.c:20`, `:88`): a cell the first player writes is the cell the
+/// second player's conditional reads.
+#[test]
+fn a_memacc_cell_one_player_writes_is_read_by_another_player() {
+    let writer = memacc_writer();
+    let reader = memacc_reader(1);
+    // One player holding both tracks shares its one area: the branch is taken.
+    let mut merged = Sequencer::new(Song::new(bank(), vec![writer.clone(), reader.clone()], 150));
+    render_alone(&mut merged, 2);
+    assert_eq!(
+        merged.voice_count(),
+        1,
+        "control: one shared area takes the branch"
+    );
+
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, song(writer));
+    group.start(SECOND, song(reader));
+    render(&mut group, 2);
+    assert_eq!(
+        direct_sound_keys(&group),
+        vec![FIRST_KEY],
+        "the second player must see the first player's MEMACC write"
+    );
+}
+
+/// Sets cell 0 to 1, then ends.
+fn memacc_writer() -> Vec<Event> {
+    vec![
+        Event::MemAcc {
+            op: 0,
+            addr: 0,
+            value: 1,
+            target: None,
+        },
+        Event::Fine,
+    ]
+}
+
+/// Sounds a tied note only if cell 0 equals `expected`.
+fn memacc_reader(expected: u8) -> Vec<Event> {
+    vec![
+        Event::Voice(QUIET_PCM),
+        Event::Volume(127),
+        Event::MemAcc {
+            op: 6,
+            addr: 0,
+            value: expected,
+            target: Some(4),
+        },
+        Event::Fine,
+        tied_note(FIRST_KEY),
+        Event::Wait(96),
+        Event::Fine,
+    ]
+}
+
+/// Upstream's `MPlayStart` neither replaces the area pointer nor clears the
+/// cells (`m4a.c:611`..`:666`), so a replaced song's writes stay.
+#[test]
+fn memacc_cells_survive_replacing_a_players_song() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, song(memacc_writer()));
+    render(&mut group, 1);
+    assert_eq!(group.mem_acc.read(0), Some(1));
+
+    group.start(FIRST, song(memacc_reader(1)));
+    assert_eq!(group.mem_acc.read(0), Some(1), "start must not clear cells");
+    render(&mut group, 2);
+    assert_eq!(direct_sound_keys(&group), vec![FIRST_KEY]);
+}
+
+/// A player started on a never-used owner joins the group's existing area,
+/// not a recovered or fresh one.
+#[test]
+fn a_late_started_owner_joins_the_existing_memacc_area() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, song(memacc_writer()));
+    render(&mut group, 1);
+    group.start(SECOND, song(memacc_reader(1)));
+    render(&mut group, 2);
+    assert_eq!(direct_sound_keys(&group), vec![FIRST_KEY]);
+}
+
+#[test]
+fn memacc_cells_are_private_to_each_multi_sequencer() {
+    let mut first = MultiSequencer::new();
+    first.start(FIRST, song(memacc_writer()));
+    render(&mut first, 1);
+    // Built after `first` already wrote a cell, so shared storage would leak.
+    let mut second = MultiSequencer::new();
+    second.start(FIRST, song(memacc_reader(1)));
+    first.start(FIRST, song(memacc_reader(1)));
+    render(&mut first, 2);
+    render(&mut second, 2);
+    assert_eq!(first.mem_acc.read(0), Some(1));
+    assert_eq!(second.mem_acc.read(0), Some(0));
+    assert_eq!(direct_sound_keys(&first), vec![FIRST_KEY]);
+    assert_eq!(direct_sound_keys(&second), Vec::<u8>::new());
+}
+
+/// A yielded tick holds the later player back, so the reader sees the
+/// writer's final cell, not the intermediate one.
+#[test]
+fn a_suspended_writer_publishes_its_final_cell_before_the_reader_runs() {
+    let set = |value| Event::MemAcc {
+        op: 0,
+        addr: 0,
+        value,
+        target: None,
+    };
+    let mut writer = vec![set(1)];
+    writer.extend(std::iter::repeat_n(
+        Event::Volume(127),
+        TRACK_COMMANDS_PER_TICK as usize + 10,
+    ));
+    writer.extend([set(2), Event::Fine]);
+
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, song(writer));
+    group.start(SECOND, song(memacc_reader(2)));
+
+    let stalled = render(&mut group, 1);
+    assert!(stalled.iter().all(|&s| s == 0.0));
+    assert!(group.players[&FIRST].suspended_tick.is_some());
+    assert_eq!(group.players[&SECOND].tracks[0].cursor, 0);
+    assert_eq!(group.mem_acc.read(0), Some(1));
+    assert!(direct_sound_keys(&group).is_empty());
+
+    render(&mut group, 1);
+    assert!(group.players[&FIRST].suspended_tick.is_none());
+    assert_eq!(group.mem_acc.read(0), Some(2));
+    assert_eq!(direct_sound_keys(&group), vec![FIRST_KEY]);
+}
+
+#[test]
+fn engines_stay_send_and_sync() {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<Sequencer>();
+    assert_send_sync::<MultiSequencer>();
+}
