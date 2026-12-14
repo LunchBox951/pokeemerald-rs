@@ -1,6 +1,9 @@
 //! Opening-scene locator tests over a synthetic ROM and pack.
 
-use pack_format::{image_entry_from_tiles, palette_entry, raw_entry, PackEntry};
+use assets::pack::{AssetPack, PackError};
+use pack_format::{
+    image_entry, image_entry_from_tiles, palette_entry, raw_entry, PackEntry, PackWriter,
+};
 use rom_import::fixture::RomFixture;
 use rom_import::Encoding;
 
@@ -9,7 +12,7 @@ use crate::extract::scope::opening_scene_ids;
 use crate::gen_rom_profile::error::GenRomProfileError;
 use crate::gen_rom_profile::plan::{Resolution, SymbolExpectation};
 use crate::gen_rom_profile::tests::{
-    cross_check_ld_map, distinctive_tiles, lz77_literals, with_context,
+    cross_check_ld_map, distinctive_tiles, lz77_literals, scratch, with_context,
 };
 
 const IMAGE_IDS: [&str; 5] = [
@@ -19,6 +22,12 @@ const IMAGE_IDS: [&str; 5] = [
     "opening-scene/image/shadow",
     "opening-scene/image/wall_clock",
 ];
+/// The shape the runtime takes for each sheet in [`IMAGE_IDS`] order, at 4 bits
+/// (`crates/assets/src/pack/opening_scene.rs:37-40`): the 64-pixel pictures,
+/// the 64x144 hand, the 128x24 shadow and the 128x64 clock.
+const FIXTURE_SHAPES: [(u32, u32); 5] = [(64, 64), (64, 144), (64, 64), (128, 24), (128, 64)];
+/// The bytes of a 32x20 screen of two-byte tilemap entries.
+const TILEMAP_BYTES: usize = 32 * 20 * 2;
 const PALETTE_IDS: [&str; 8] = [
     "opening-scene/palette/bg0",
     "opening-scene/palette/bg1",
@@ -42,18 +51,25 @@ fn palette_colors(seed: u16, colors: u16) -> (Vec<u16>, Vec<u8>) {
 }
 
 fn tilemap(seed: u8) -> Vec<u8> {
-    (0..64u8)
-        .map(|n| n.wrapping_mul(7).wrapping_add(seed))
+    (0..TILEMAP_BYTES)
+        .map(|n| {
+            u8::try_from(n % 251)
+                .unwrap()
+                .wrapping_mul(7)
+                .wrapping_add(seed)
+        })
         .collect()
 }
 
-/// Tiles that differ per sheet.
-fn tiles(seed: u8) -> Vec<u8> {
-    distinctive_tiles(4).iter().map(|b| b ^ seed).collect()
+/// Whole-sheet tiles of `(width, height)` pixels that differ per sheet.
+fn tiles((width, height): (u32, u32), seed: u8) -> Vec<u8> {
+    let count = usize::try_from(width / 8 * (height / 8)).unwrap();
+    distinctive_tiles(count).iter().map(|b| b ^ seed).collect()
 }
 
-fn sheet(id: &str, tiles: &[u8]) -> PackEntry {
-    image_entry_from_tiles(id.to_owned(), tiles, 4, 16, 16, None).expect("sheet entry")
+/// A sheet entry of `(width, height)` pixels holding `tiles`.
+fn sheet(id: &str, tiles: &[u8], (width, height): (u32, u32)) -> PackEntry {
+    image_entry_from_tiles(id.to_owned(), tiles, 4, width, height, None).expect("sheet entry")
 }
 
 /// A ROM and pack holding all sixteen roots, one distinct copy each, at
@@ -68,7 +84,7 @@ fn fixture() -> (Vec<u8>, Vec<PackEntry>) {
         rom.write(at, bytes)
     };
     for (n, id) in IMAGE_IDS.into_iter().enumerate() {
-        let sheet_tiles = tiles(u8::try_from(n).unwrap() * 3 + 1);
+        let sheet_tiles = tiles(FIXTURE_SHAPES[n], u8::try_from(n).unwrap() * 3 + 1);
         // Birch's sheet is stored uncompressed; the rest are LZ77 streams.
         let stored = if id == "opening-scene/image/birch" {
             sheet_tiles.clone()
@@ -76,7 +92,7 @@ fn fixture() -> (Vec<u8>, Vec<PackEntry>) {
             lz77_literals(&sheet_tiles)
         };
         rom = place(rom, &stored);
-        entries.push(sheet(id, &sheet_tiles));
+        entries.push(sheet(id, &sheet_tiles, FIXTURE_SHAPES[n]));
     }
     for (n, id) in PALETTE_IDS.into_iter().enumerate() {
         let count = if id.ends_with("text_prompt") { 4 } else { 16 };
@@ -175,7 +191,7 @@ fn every_family_is_located_with_its_own_encoding() {
                     *id,
                     0x081D_0000 + 0x1_0000 * u32::try_from(n).unwrap(),
                     Encoding::Lz77,
-                    64,
+                    u32::try_from(TILEMAP_BYTES).unwrap(),
                 )
             })
             .collect();
@@ -208,8 +224,9 @@ fn a_raw_lotad_palette_is_not_the_compressed_one() {
 fn a_compressed_birch_sheet_is_not_the_uncompressed_one() {
     let (mut rom, entries) = fixture();
     let at = 0x10_0000;
-    let packed = lz77_literals(&tiles(1));
-    rom[at..at + 128].fill(0);
+    let birch_tiles = tiles(FIXTURE_SHAPES[0], 1);
+    let packed = lz77_literals(&birch_tiles);
+    rom[at..at + birch_tiles.len()].fill(0);
     rom[at..at + packed.len()].copy_from_slice(&packed);
     with_context("scene-birch-compressed", &rom, entries, |ctx| {
         let err = locate(ctx, &mut Vec::new()).unwrap_err();
@@ -337,5 +354,114 @@ fn a_global_scene_root_still_needs_its_map_symbol() {
                 "{id}: {err}"
             );
         });
+    }
+}
+
+/// The first error the runtime's opening-scene accessors give a pack of
+/// `entries`, or `None` when both accept it. `name` keeps each test's scratch
+/// directory apart, as the tests run in parallel.
+fn runtime_error(name: &str, entries: Vec<PackEntry>) -> Option<PackError> {
+    let dir = scratch(name);
+    let path = dir.join("runtime.pack");
+    let mut writer = PackWriter::new();
+    for entry in entries {
+        writer.push(entry);
+    }
+    std::fs::write(&path, writer.finish().expect("pack")).expect("write pack");
+    let pack = AssetPack::load(&path).expect("load pack");
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_dir(&dir);
+    pack.birch_speech()
+        .map(|_| ())
+        .and_then(|()| pack.wall_clock().map(|_| ()))
+        .err()
+}
+
+fn with_sheet(mut entries: Vec<PackEntry>, id: &str, replacement: PackEntry) -> Vec<PackEntry> {
+    entries.retain(|entry| entry.id != id);
+    entries.push(replacement);
+    entries
+}
+
+#[test]
+fn the_production_shaped_fixture_is_one_the_runtime_accepts() {
+    assert!(runtime_error("scene-runtime-accepts", fixture().1).is_none());
+}
+
+#[test]
+fn the_expected_shapes_cover_exactly_the_scene_sheets() {
+    let mut fixed: Vec<String> = opening_scene_ids()
+        .into_iter()
+        .filter(|id| id.starts_with("opening-scene/image/"))
+        .collect();
+    fixed.sort();
+    let mut shaped: Vec<&str> = super::SHEET_SHAPES.iter().map(|(id, ..)| *id).collect();
+    shaped.sort_unstable();
+    assert_eq!(fixed, shaped);
+    for (n, id) in IMAGE_IDS.into_iter().enumerate() {
+        let (_, width, height) = super::SHEET_SHAPES
+            .iter()
+            .find(|(shaped, ..)| *shaped == id)
+            .expect("shaped");
+        assert_eq!((*width, *height), FIXTURE_SHAPES[n], "{id}");
+    }
+    assert_eq!(super::SHEET_BIT_DEPTH, 4);
+}
+
+/// The sheet `n` as a wrong-shaped entry under the case `label`, built from
+/// the very tiles the ROM holds.
+fn wrong_sheet(n: usize, label: &str) -> PackEntry {
+    let id = IMAGE_IDS[n];
+    let (width, height) = FIXTURE_SHAPES[n];
+    let all = tiles(FIXTURE_SHAPES[n], u8::try_from(n).unwrap() * 3 + 1);
+    match label {
+        // The same pixels, declared at the depth the importers never emit.
+        "eight bits" => image_entry(
+            id.to_owned(),
+            width,
+            height,
+            8,
+            sheet(id, &all, (width, height)).payload,
+        )
+        .expect("entry"),
+        // The same tiles repacked into the transposed raster, or for a square
+        // sheet into one of twice the width and half the height.
+        "transposed" if width == height => sheet(id, &all, (width * 2, height / 2)),
+        "transposed" => sheet(id, &all, (height, width)),
+        // The same tiles as one row of tiles.
+        "one tile row" => sheet(id, &all, (width * height / 8, 8)),
+        "16x16" => sheet(id, &all[..4 * 32], (16, 16)),
+        other => panic!("unknown case {other}"),
+    }
+}
+
+#[test]
+fn a_scene_sheet_of_the_wrong_shape_is_refused_before_any_report_line() {
+    // The ROM holds every sheet's own tiles, so only the pack entry's shape
+    // is wrong: each case would otherwise be located and planned at the
+    // entry's own size.
+    for (n, id) in IMAGE_IDS.into_iter().enumerate() {
+        for label in ["eight bits", "transposed", "one tile row", "16x16"] {
+            let case = format!("{id} {label}");
+            let runtime = runtime_error(
+                "scene-runtime-refuses",
+                with_sheet(fixture().1, id, wrong_sheet(n, label)),
+            );
+            assert!(
+                matches!(&runtime, Some(PackError::MalformedOpeningSceneAsset { id: bad, .. }) if bad == id),
+                "{case}: the runtime does not refuse it ({runtime:?}), so the case proves nothing"
+            );
+            let (rom, entries) = fixture();
+            let entries = with_sheet(entries, id, wrong_sheet(n, label));
+            with_context("scene-wrong-shape", &rom, entries, |ctx| {
+                let mut report = Vec::new();
+                let err = locate(ctx, &mut report).unwrap_err();
+                assert!(
+                    matches!(&err, GenRomProfileError::EntryShape { id: bad, .. } if bad == id),
+                    "{case}: {err}"
+                );
+                assert!(report.is_empty(), "{case}");
+            });
+        }
     }
 }

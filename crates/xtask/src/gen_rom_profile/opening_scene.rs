@@ -38,6 +38,23 @@ const UNCOMPRESSED_IMAGE: &str = "opening-scene/image/birch";
 /// The only palette linked compressed.
 const COMPRESSED_PALETTE: &str = "opening-scene/palette/lotad";
 
+/// Bits per pixel the runtime reads every scene sheet at.
+const SHEET_BIT_DEPTH: u8 = 4;
+
+/// Each sheet's pixel size, as the runtime takes it
+/// (`crates/assets/src/pack/opening_scene.rs:37-40`: `SHADOW_SHAPE`,
+/// `PIC_SIDE` twice, `CLOCK_SHAPE`, `HAND_SHAPE`). `assets` keeps those
+/// constants and `BIT_DEPTH` private, so they are repeated here; the tests
+/// hold each refused case against the runtime accessor so the two cannot
+/// drift apart unseen. Exporting them is tracked by issue #4393.
+const SHEET_SHAPES: [(&str, u32, u32); 5] = [
+    ("opening-scene/image/birch", 64, 64),
+    ("opening-scene/image/clock_hand", 64, 144),
+    ("opening-scene/image/lotad", 64, 64),
+    ("opening-scene/image/shadow", 128, 24),
+    ("opening-scene/image/wall_clock", 128, 64),
+];
+
 /// The fixed ids under `prefix`, in id order.
 fn ids_under(prefix: &str) -> Vec<String> {
     let mut ids: Vec<String> = crate::extract::scope::opening_scene_ids()
@@ -78,7 +95,9 @@ fn local_symbol(id: &str) -> Option<&'static str> {
 /// [`GenRomProfileError::MissingPackEntry`] for an expected entry the pack
 /// lacks, [`GenRomProfileError::StructMismatch`] for a surplus
 /// `opening-scene/` pack entry, [`GenRomProfileError::WrongPackEntryKind`]
-/// or [`GenRomProfileError::EntryShape`] for a malformed entry, and
+/// for an entry of the wrong kind, [`GenRomProfileError::EntryShape`] for a
+/// sheet that is not the shape and 4-bit depth the runtime takes (or any other
+/// malformed entry), and
 /// [`GenRomProfileError::NotFound`] or [`GenRomProfileError::Ambiguous`]
 /// for a root the ROM does not hold as expected.
 pub fn locate(
@@ -86,6 +105,7 @@ pub fn locate(
     report: &mut Vec<ReportLine>,
 ) -> Result<OpeningScenePlan, GenRomProfileError> {
     super::inventory::require_opening_scene(ctx.pack)?;
+    validate_sheet_shapes(ctx)?;
     let queries: Vec<ImageQuery> = ids_under(IMAGE_PREFIX)
         .into_iter()
         .map(|id| {
@@ -104,6 +124,29 @@ pub fn locate(
     };
     super::mark_local_roots(&mut report[first..], &local_symbol);
     Ok(plan)
+}
+
+/// Refuse a sheet whose raster is not the shape and depth the runtime takes,
+/// before any report line is written.
+///
+/// The image search plans the entry's own width, height and depth for the ROM
+/// tiles it finds, and lets an 8-bit entry match 4bpp tiles, so a pack built
+/// by another extractor could otherwise be located and planned at a shape
+/// `assets` then refuses.
+fn validate_sheet_shapes(ctx: &Context<'_>) -> Result<(), GenRomProfileError> {
+    for (id, expected_width, expected_height) in SHEET_SHAPES {
+        let (width, height, bit_depth) = ctx.pack.get(id)?.image_shape(id)?;
+        if (width, height, bit_depth) != (expected_width, expected_height, SHEET_BIT_DEPTH) {
+            return Err(GenRomProfileError::EntryShape {
+                id: id.to_owned(),
+                reason: format!(
+                    "is {width}x{height} at {bit_depth} bits: the runtime takes \
+                     {expected_width}x{expected_height} at {SHEET_BIT_DEPTH} bits"
+                ),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Locate each palette under the encoding its symbol is linked with.
