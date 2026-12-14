@@ -485,7 +485,10 @@ fn every_raw_bag_palette_must_be_a_sixteen_colour_bank() {
 /// the sizes `bag_assets`, `scroll_indicator`, `swap_line`, `menu_info` and
 /// `item_icon` take. The runtime keeps its table private, so the tests below
 /// hold the generator's table against the runtime accessors themselves.
-const SHEETS: [(&str, (u32, u32), (u32, u32)); 10] = [
+/// A sheet's id, its runtime size, and an alternative size of the same tile count.
+type Sheet = (&'static str, (u32, u32), (u32, u32));
+
+const SHEETS: [Sheet; 10] = [
     ("bag/image/menu", (128, 32), (32, 128)),
     ("bag/image/male", (64, 384), (384, 64)),
     ("bag/image/female", (64, 384), (128, 192)),
