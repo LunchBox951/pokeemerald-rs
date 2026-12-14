@@ -541,18 +541,29 @@ fn main_menu_b_restarts_the_title_music_on_the_returning_title() {
 /// logged, not retried).
 #[test]
 fn the_title_music_restarts_on_the_fifth_initializer_frame() {
-    let path = std::env::temp_dir().join(format!(
-        "pokeemerald-rs-2799-music-{}-{:?}.pack",
-        std::process::id(),
-        std::thread::current().id()
-    ));
-    crate::pack_test_support::write_scratch_exclusive(
-        &path,
+    drop(run_title_restart_scenario("2799-music", |_| {}));
+}
+
+/// Runs the title-restart scenario against a synthetic pack held by a
+/// `ScratchClaim` for the whole body, calls `before_cleanup` with the pack's
+/// pathname after the last assertion, and returns that pathname once the
+/// claim has dropped. The drop unlinks only the file the claim created,
+/// never a replacement renamed onto the pathname.
+fn run_title_restart_scenario(
+    tag: &str,
+    before_cleanup: impl FnOnce(&std::path::Path),
+) -> std::path::PathBuf {
+    let claim = crate::pack_test_support::ScratchClaim::claim_with(
+        std::env::temp_dir().join(format!(
+            "pokeemerald-rs-{tag}-{}-{:?}.pack",
+            std::process::id(),
+            std::thread::current().id()
+        )),
         crate::pack_test_support::pack_bytes(crate::pack_test_support::synthetic_title_entries()),
     );
-    let pack = assets::AssetPack::load(&path).expect("the synthetic pack loads");
+    let pack = assets::AssetPack::load(claim.path()).expect("the synthetic pack loads");
     let title = crate::title::TitleScene::from_pack(&pack).expect("the synthetic title decodes");
-    let leaked: &'static std::path::Path = Box::leak(path.clone().into_boxed_path());
+    let leaked: &'static std::path::Path = Box::leak(claim.path().to_path_buf().into_boxed_path());
     let mut save_slot = SaveSlot::disabled();
     let mut app = App::assemble(
         platform::Platform::new_headless(),
@@ -579,7 +590,45 @@ fn the_title_music_restarts_on_the_fifth_initializer_frame() {
         !app.has_music_for_test(),
         "S{MUSIC_FRAME}: the title music replaces it"
     );
-    drop(std::fs::remove_file(&path));
+    let path = claim.path().to_path_buf();
+    before_cleanup(&path);
+    drop(claim);
+    path
+}
+
+/// A file renamed onto the title-restart pack's pathname before the test's
+/// cleanup is not the claimed file and survives it. Reverting the scenario's
+/// cleanup to a bare `remove_file` deletes the replacement.
+///
+/// The replacement is claimed exclusively (`create_new` never follows a
+/// planted link), and its final cleanup unlinks only an entry with the held
+/// handle's identity.
+#[cfg(unix)]
+#[test]
+fn the_title_restart_packs_cleanup_leaves_a_replacement_intact() {
+    use crate::pack_test_support::ScratchClaim;
+    use std::os::unix::fs::MetadataExt as _;
+
+    let mut replacement: Option<ScratchClaim> = None;
+    let path = run_title_restart_scenario("4388-title", |path| {
+        let claim = ScratchClaim::claim_with(path.with_extension("replacement"), b"replacement");
+        std::fs::rename(claim.path(), path).unwrap();
+        // The claim's open handle pins the replacement's identity.
+        replacement = Some(claim);
+    });
+    let mut replacement = replacement.expect("the replacement hook ran");
+    let survived = std::fs::read(&path);
+    let held = replacement.file_mut().metadata().unwrap();
+    if std::fs::symlink_metadata(&path)
+        .is_ok_and(|found| (found.dev(), found.ino()) == (held.dev(), held.ino()))
+    {
+        let _ = std::fs::remove_file(&path);
+    }
+    assert_eq!(
+        survived.ok().as_deref(),
+        Some(&b"replacement"[..]),
+        "the replacement was deleted"
+    );
 }
 
 /// A song the title's fade does not own: an effect started on the shared
