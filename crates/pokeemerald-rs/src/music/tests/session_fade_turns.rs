@@ -345,12 +345,9 @@ fn the_single_players_zero_speed_fade_is_disabled_and_a_later_request_starts() {
     assert!(player.fade_finished());
 }
 
-/// A finite song the player restarts keeps the volume the fade had reached:
-/// the restart replaces the sequencer, whose tracks start at full `volX`, and
-/// the frames between two steps hand it no step.
-#[test]
-fn a_restarted_finite_song_keeps_the_volume_its_fade_reached() {
-    let song = Song::new(
+/// A finite song of four ticks, so a player restarts it every few frames.
+fn short_song() -> Song {
+    Song::new(
         vec![pcm(20)],
         vec![vec![
             Event::Voice(0),
@@ -364,7 +361,15 @@ fn a_restarted_finite_song_keeps_the_volume_its_fade_reached() {
             Event::Fine,
         ]],
         150,
-    );
+    )
+}
+
+/// A finite song the player restarts keeps the volume the fade had reached:
+/// the restart replaces the sequencer, whose tracks start at full `volX`, and
+/// the frames between two steps hand it no step.
+#[test]
+fn a_restarted_finite_song_keeps_the_volume_its_fade_reached() {
+    let song = short_song();
     let capacity_frames = Sequencer::FRAME_SAMPLES / usize::from(AudioOutput::CHANNELS);
     let mut player = MusicPlayer::start(song.clone(), AudioOutput::null(capacity_frames))
         .expect("the null backend never errors");
@@ -378,6 +383,7 @@ fn a_restarted_finite_song_keeps_the_volume_its_fade_reached() {
     for call in 1..=40_usize {
         if reference.is_finished() && !reference.is_paused() {
             reference = Sequencer::new(song.clone());
+            reference.init_immediately();
             restarts += 1;
         }
         if call % 4 == 0 {
@@ -388,5 +394,40 @@ fn a_restarted_finite_song_keeps_the_volume_its_fade_reached() {
         player.drain_null_for_test(&mut live);
         assert!(live == expected, "call {call}");
     }
+    assert!(restarts >= 2, "the song restarted {restarts} times");
+}
+
+/// A fade replaced by a disabled one leaves the volume it had reached, and a
+/// restart of the finite song keeps that volume and not the schedule's seed.
+#[test]
+fn a_restarted_finite_song_keeps_the_volume_a_replaced_fade_left() {
+    let song = short_song();
+    let capacity_frames = Sequencer::FRAME_SAMPLES / usize::from(AudioOutput::CHANNELS);
+    let mut player = MusicPlayer::start(song.clone(), AudioOutput::null(capacity_frames))
+        .expect("the null backend never errors");
+    let mut reference = Sequencer::new(song.clone());
+    let mut expected = vec![0.0; Sequencer::FRAME_SAMPLES];
+    let mut live = vec![0.0; Sequencer::FRAME_SAMPLES];
+    let mut volume = 64;
+    let mut restarts = 0;
+    player.fade_out(4);
+    for call in 1..=40_usize {
+        if call == 9 {
+            player.fade_out(0);
+        }
+        if reference.is_finished() && !reference.is_paused() {
+            reference = Sequencer::new(song.clone());
+            reference.init_immediately();
+            restarts += 1;
+        }
+        if call == 4 || call == 8 {
+            volume -= 4;
+        }
+        reference.render_frame_with_fade(&mut expected, Some(volume));
+        player.advance_frame();
+        player.drain_null_for_test(&mut live);
+        assert!(live == expected, "call {call}");
+    }
+    assert_eq!(volume, 56);
     assert!(restarts >= 2, "the song restarted {restarts} times");
 }

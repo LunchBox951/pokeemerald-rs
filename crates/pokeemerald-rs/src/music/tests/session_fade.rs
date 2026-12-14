@@ -244,6 +244,21 @@ fn a_fade_in_after_an_ordinary_fade_out_has_no_song_left_to_carry_on() {
     assert_ne!(twin.bgm(), SlotActivity::Playing);
 }
 
+/// The resumed player takes one turn, whose tick finds no live track and
+/// stores the pause bit again (`m4a_1.s:1345`..`:1349`), so the fade-in does
+/// not run to its end over a song with nothing left to play.
+#[test]
+fn a_fade_in_over_an_ended_song_stops_stepping_after_its_first_turn() {
+    let mut twin = Twin::new(held(20, 60, 400));
+    twin.frame(None);
+    twin.session.fade_out_bgm(1);
+    twin.run_schedule(1, &ordinary_steps(), 16);
+    twin.session.fade_in_bgm(1);
+    twin.reference.begin_fade_in(BGM);
+    twin.run_schedule(1, &fade_in_steps(), 20);
+    assert!(!twin.session.bgm_fade_finished());
+}
+
 #[test]
 fn a_temporary_fade_out_takes_a_seventeenth_step_and_keeps_the_song() {
     for speed in [1, 2] {
@@ -377,6 +392,20 @@ fn a_new_background_song_fades_in_from_silence_at_its_first_command() {
     assert!(peaks[35] > peaks[11], "and it keeps rising: {peaks:?}");
 }
 
+/// `FadeOutBody` runs ahead of the `START` branch's `volX = 0x40`
+/// (`m4a_1.s:1163`, `:1214`..`:1225`), so a step taken before a new song's
+/// first tick is spent and reset: the first tick plays at full volume and the
+/// next step is the second one.
+#[test]
+fn a_fade_step_before_a_new_background_songs_first_tick_is_reset_by_start() {
+    let mut twin = Twin::new(held(20, 60, 400));
+    twin.frame(None);
+    twin.start(SessionSlot::Bgm, BGM, held(50, 64, 400));
+    twin.session.fade_out_bgm(1);
+    twin.frame(Some((BGM, FadeStep::Volume(64))));
+    twin.frame(Some((BGM, FadeStep::Volume(56))));
+}
+
 #[test]
 fn a_pan_changes_the_addressed_effect_players_and_never_the_background_music() {
     for (players, panned) in [
@@ -421,8 +450,11 @@ fn a_pan_on_one_effect_player_leaves_the_other_and_the_music_centred() {
     hit.session.pan_effects(EffectPlayers::Se1, 127);
     hit.reference.pan_control(SE1, 127);
     let hit_frame = hit.frame(None);
-    let (left, right) = silent_channel(&hit_frame);
-    assert_ne!(left, right, "one channel, and only one, falls silent");
+    assert_eq!(
+        silent_channel(&hit_frame),
+        (true, false),
+        "a hard-right pan silences the left channel and only it"
+    );
 
     let mut miss = Twin::new(Song::new(vec![pcm(0)], vec![vec![Event::Fine]], 150));
     miss.start(SessionSlot::Se1, SE1, held(60, 64, 400));

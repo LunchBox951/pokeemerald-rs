@@ -588,14 +588,8 @@ impl Sequencer {
             self.render_completed_frame(out);
             return;
         }
-        match fade_vol_x {
-            Some(0) => player.pause_after_fade(mixer),
-            Some(vol_x) => {
-                player.stage_fade_volume(vol_x);
-                player.advance_frame(mixer);
-            }
-            None => player.advance_frame(mixer),
-        }
+        player.apply_fade_step(mixer, fade_vol_x.map(FadeStep::from));
+        player.advance_frame(mixer);
         self.render_completed_frame(out);
     }
 
@@ -622,6 +616,13 @@ impl Sequencer {
         self.render_completed_frame(out);
     }
 
+    /// `m4aMPlayImmInit` (`m4a.c:232`..`:255`): runs the first tick's track
+    /// initialisation now, so a fade step or control written next survives
+    /// that tick instead of being reset by its `START` branch.
+    pub fn init_immediately(&mut self) {
+        self.player.init_pending_tracks();
+    }
+
     /// Returns every live track's `volX` to full scale, so a fade the caller
     /// abandoned before its terminal step stops attenuating the song. The
     /// change raises the same dirty flag a fade step does, so the next
@@ -630,8 +631,9 @@ impl Sequencer {
     /// fade handed to a frame whose tick is still suspended is dropped with
     /// the fade, so it cannot attenuate or pause the song once the tick
     /// completes, and the restore itself then waits for that tick as any
-    /// fade change does: staged mid-tick, a `Note` ahead in the run would
-    /// consume the dirty flag and leave the earlier voice attenuated.
+    /// volume control does: staged mid-tick, a `Note` ahead in the run would
+    /// consume the dirty flag and leave the earlier voice attenuated. It
+    /// outranks every older control still waiting.
     pub fn restore_full_volume(&mut self) {
         self.player.restore_full_volume();
     }

@@ -9,6 +9,7 @@ use crate::mixer::TrackOwner;
 use crate::sequence::Event;
 use crate::song::Song;
 use crate::voice::{channel_volume, pan_terms};
+use crate::Sequencer;
 
 const FIRST: TrackOwner = TrackOwner::new(0);
 const SECOND: TrackOwner = TrackOwner::new(1);
@@ -367,17 +368,190 @@ fn a_volume_written_before_the_first_tick_is_lost_without_an_immediate_init() {
     assert_eq!(volume_of(&lost, 60), full, "the first tick reset volX");
 }
 
-/// The fade step a standalone player's restart hands its new sequencer has no
-/// upstream case (upstream never restarts a song), and survives the first
-/// tick; only a volume control is lost to the `START` branch.
+/// Upstream's `START` branch stores `volX = 0x40` after `FadeOutBody` ran
+/// (`m4a_1.s:1163`, `:1214`..`:1225`), so a fade step ahead of a new song's
+/// first tick is reset by it, as a volume control is; only
+/// `m4aMPlayImmInit` ahead of the step keeps it.
 #[test]
-fn a_fade_step_before_the_first_tick_survives_it() {
-    let mut group = MultiSequencer::new();
-    group.start(FIRST, held(60));
-    frame(&mut group, Some((FIRST, FadeStep::Volume(32))));
-    assert_eq!(group.players[&FIRST].tracks[0].vol_x, 32);
+fn a_fade_step_before_the_first_tick_is_reset_by_start_unless_initialised() {
     let mut plain = MultiSequencer::new();
     plain.start(FIRST, held(60));
     frame(&mut plain, None);
-    assert!(volume_of(&group, 60).0 < volume_of(&plain, 60).0);
+
+    let mut fresh = MultiSequencer::new();
+    fresh.start(FIRST, held(60));
+    frame(&mut fresh, Some((FIRST, FadeStep::Volume(32))));
+    assert_eq!(vol_x(&fresh, FIRST), 64);
+    assert_eq!(volume_of(&fresh, 60), volume_of(&plain, 60));
+
+    let mut initialised = MultiSequencer::new();
+    initialised.start(FIRST, held(60));
+    initialised.init_immediately(FIRST);
+    frame(&mut initialised, Some((FIRST, FadeStep::Volume(32))));
+    assert_eq!(vol_x(&initialised, FIRST), 32);
+    assert!(volume_of(&initialised, 60).0 < volume_of(&plain, 60).0);
+}
+
+/// Two notes, with a run of `pans` zero-wait commands between them: more than
+/// `TRACK_COMMANDS_PER_TICK` of them yield the first tick, and more than twice
+/// that yield it twice.
+fn yielding_song(pans: usize) -> Song {
+    let mut track = vec![Event::Voice(0), Event::Volume(127), tied_note(60)];
+    track.extend(std::iter::repeat_n(Event::Pan(0), pans));
+    track.extend([tied_note(64), Event::Wait(48), Event::Fine]);
+    test_song(vec![track], 150)
+}
+
+fn once_yielding() -> Song {
+    yielding_song(super::super::TRACK_COMMANDS_PER_TICK as usize + 10)
+}
+
+fn twice_yielding() -> Song {
+    yielding_song(2 * super::super::TRACK_COMMANDS_PER_TICK as usize + 10)
+}
+
+fn vol_x(group: &MultiSequencer, owner: TrackOwner) -> u8 {
+    group.players[&owner].tracks[0].vol_x
+}
+
+/// `m4aMPlayVolumeControl` runs between whole `MPlayMain` passes: a restore
+/// written after it, on a stopped player, is the later write and must not be
+/// overwritten when the older control would have drained.
+#[test]
+fn an_immediate_restore_outranks_an_older_queued_volume_control() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, once_yielding());
+    frame(&mut group, None);
+    assert!(group.player_status(FIRST).unwrap().tick_suspended);
+    group.volume_control(FIRST, 0);
+    assert!(group.stop(FIRST));
+    group.restore_full_volume(FIRST);
+    frame(&mut group, None);
+    assert_eq!(vol_x(&group, FIRST), 64);
+    assert!(group.player_status(FIRST).unwrap().paused);
+    assert!(group.begin_fade_in(FIRST));
+    frame(&mut group, None);
+    frame(&mut group, None);
+    assert_ne!(volume_of(&group, 64), (0, 0));
+}
+
+/// A restoration is a control, not fade work: replacing the fade schedule
+/// drops unapplied steps (`m4a.c:58`..`:68`) but never the restoration.
+#[test]
+fn a_restoration_survives_the_replacement_of_the_fade_schedule() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, twice_yielding());
+    group.init_immediately(FIRST);
+    frame(&mut group, Some((FIRST, FadeStep::Volume(32))));
+    assert!(group.player_status(FIRST).unwrap().tick_suspended);
+    frame(&mut group, Some((FIRST, FadeStep::Volume(32))));
+    group.restore_full_volume(FIRST);
+    group.discard_fade_steps(FIRST);
+    frame(&mut group, None);
+    assert!(!group.player_status(FIRST).unwrap().tick_suspended);
+    assert_eq!(vol_x(&group, FIRST), 64);
+}
+
+/// A control written after a fade step queued behind the group's mix is the
+/// later write, on a player that already ran this frame as well as on one
+/// that is itself suspended.
+#[test]
+fn a_volume_control_outranks_an_older_fade_queued_for_an_already_run_player() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, held(60));
+    group.start(SECOND, twice_yielding());
+    frame(&mut group, None);
+    assert!(group.player_status(SECOND).unwrap().tick_suspended);
+    frame(&mut group, Some((FIRST, FadeStep::Volume(32))));
+    assert!(group.player_status(SECOND).unwrap().tick_suspended);
+    group.volume_control(FIRST, 96);
+    frame(&mut group, None);
+    assert!(!group.player_status(SECOND).unwrap().tick_suspended);
+    assert_eq!(vol_x(&group, FIRST), 24);
+}
+
+/// A control the replaced fade step had overwritten in the queue is still a
+/// control upstream ran, so dropping the step leaves it in force.
+#[test]
+fn a_volume_control_survives_the_replacement_of_a_fade_queued_after_it() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, twice_yielding());
+    group.init_immediately(FIRST);
+    frame(&mut group, None);
+    group.volume_control(FIRST, 96);
+    frame(&mut group, Some((FIRST, FadeStep::Volume(32))));
+    assert!(group.player_status(FIRST).unwrap().tick_suspended);
+    group.discard_fade_steps(FIRST);
+    frame(&mut group, None);
+    assert!(!group.player_status(FIRST).unwrap().tick_suspended);
+    assert_eq!(vol_x(&group, FIRST), 24);
+}
+
+/// The step still overwrites an older control it follows.
+#[test]
+fn a_fade_step_queued_after_a_volume_control_overwrites_it() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, twice_yielding());
+    group.init_immediately(FIRST);
+    frame(&mut group, None);
+    group.volume_control(FIRST, 96);
+    frame(&mut group, Some((FIRST, FadeStep::Volume(32))));
+    frame(&mut group, None);
+    assert_eq!(vol_x(&group, FIRST), 32);
+}
+
+/// `FadeOutBody` raises `VOLCHG` on every step it takes, even one that
+/// stores the volume the track already had (`m4a.c:753`..`:757`).
+#[test]
+fn an_equal_valued_fade_step_still_reaches_the_sounding_voices() {
+    let track = vec![
+        Event::Voice(0),
+        Event::Volume(127),
+        tied_note(60),
+        Event::Wait(1),
+        tied_note(64),
+        Event::Wait(96),
+        Event::Fine,
+    ];
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, test_song(vec![track], 150));
+    frame(&mut group, None);
+    frame(&mut group, Some((FIRST, FadeStep::Volume(60))));
+    frame(&mut group, Some((FIRST, FadeStep::Volume(60))));
+    assert_eq!(volume_of(&group, 60), volume_of(&group, 64));
+}
+
+/// The single player's raw fade path takes no step on a stopped song, like the
+/// scheduled and group paths (`m4a_1.s:1154`..`:1163`).
+#[test]
+fn a_raw_fade_step_on_a_temporarily_stopped_single_player_is_not_taken() {
+    let mut seq = Sequencer::new(held(60));
+    seq.init_immediately();
+    let mut out = vec![0.0; Sequencer::FRAME_SAMPLES];
+    seq.render_frame_with_fade(&mut out, Some(60));
+    seq.render_frame_with_schedule(&mut out, || FadeStep::Suspend);
+    assert!(seq.is_paused());
+    seq.render_frame_with_fade(&mut out, Some(8));
+    assert_eq!(seq.player.tracks[0].vol_x, 60);
+}
+
+/// A tick that finds no live track stores the pause bit
+/// (`m4a_1.s:1345`..`:1349`), so `MPlayMain` returns before `FadeOutBody`
+/// from the next turn on; the tick that ends the last track still has a
+/// track status and takes its turn.
+#[test]
+fn a_song_whose_last_track_ended_takes_no_further_fade_turns() {
+    let mut seq = Sequencer::new(test_song(vec![vec![Event::Fine]], 150));
+    let mut out = vec![0.0; Sequencer::FRAME_SAMPLES];
+    let mut turns = Vec::new();
+    for _ in 0..3 {
+        let mut taken = 0;
+        seq.render_frame_with_schedule(&mut out, || {
+            taken += 1;
+            FadeStep::Idle
+        });
+        turns.push(taken);
+    }
+    assert_eq!(turns, [1, 1, 0]);
+    assert!(!seq.is_paused(), "the stop latch is a port-level fact");
 }

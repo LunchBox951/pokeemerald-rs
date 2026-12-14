@@ -15,6 +15,8 @@ use super::MusicError;
 
 const FADE_VOL_SHIFT: u32 = 2;
 const FADE_VOL_MAX: u16 = 64;
+/// `volX` at full scale (`m4a_1.s:1225`).
+const FULL_VOL_X: u8 = 64;
 const FADE_VOL_STEP: u16 = 4 << FADE_VOL_SHIFT;
 /// `TEMPORARY_FADE` in the low bits of `fadeOV` (`m4a_internal.h:322`).
 const TEMPORARY_FADE: u16 = 0x0001;
@@ -157,6 +159,9 @@ pub struct MusicPlayer {
     pub(super) sequencer: Sequencer,
     pub(super) pump: OutputPump,
     fade: Option<FadeOut>,
+    /// The `volX` the last fade step wrote: a schedule a request replaces
+    /// leaves the song at it, and a restart of a finished song keeps it.
+    fade_vol_x: u8,
     resolved_reverb: u8,
 }
 
@@ -239,6 +244,7 @@ impl MusicPlayer {
             sequencer,
             pump,
             fade: None,
+            fade_vol_x: FULL_VOL_X,
             resolved_reverb: reverb_level,
         })
     }
@@ -259,6 +265,10 @@ impl MusicPlayer {
                 DEFAULT_MAX_VOICES,
                 self.resolved_reverb,
             );
+            // Upstream never restarts a song, so the restart has no `START`
+            // reset to take: initialise the tracks now, and the fade step
+            // below survives the first tick.
+            self.sequencer.init_immediately();
         }
         // MPlayMain advances FadeOutBody before this frame's tick, in a
         // frame that begins a new `MPlayMain` and not one that resumes a
@@ -267,11 +277,14 @@ impl MusicPlayer {
         match self.fade.as_mut() {
             Some(fade) => self.sequencer.render_frame_with_schedule(&mut buffer, || {
                 let step = fade.step();
+                if let FadeStep::Volume(vol_x) = step {
+                    self.fade_vol_x = vol_x;
+                }
                 // The new sequencer's tracks start at full `volX`, while
                 // upstream never restarts a song: a restart between two
                 // steps keeps the volume the fade had reached.
                 if restarted && step == FadeStep::Idle {
-                    FadeStep::Volume(fade.vol_x())
+                    FadeStep::Volume(self.fade_vol_x)
                 } else {
                     step
                 }
@@ -295,6 +308,7 @@ impl MusicPlayer {
     /// renders at full volume again. A no-op with no fade active.
     pub fn cancel_fade(&mut self) {
         if self.fade.take().is_some() {
+            self.fade_vol_x = FULL_VOL_X;
             self.sequencer.restore_full_volume();
         }
     }
