@@ -337,6 +337,29 @@ fn a_temporary_fade_continues_at_the_saved_sequence_position() {
     assert_eq!(frames.last(), Some(&b_frame));
 }
 
+/// Slow-tempo twin of the test above: upstream stores the pause bit over an
+/// empty track status before subtracting 150 (`m4a_1.s:1341`-`:1350`), so
+/// `tempoC` stays at 150 or more and the resumed player's very next turn
+/// pauses again.
+#[test]
+fn a_fade_in_over_a_naturally_ended_slow_song_stops_after_its_first_turn() {
+    let song = Song::new(vec![pcm(20)], vec![vec![Event::Tempo(2), Event::Fine]], 150);
+    let mut twin = Twin::new(song);
+    // Tick 1 reads Tempo(2) and Fine; the empty-track tick follows 75
+    // frames later at 2 tempo units a frame.
+    for _ in 0..200 {
+        twin.frame(None);
+    }
+    twin.session.fade_in_bgm(1);
+    twin.reference.begin_fade_in(BGM);
+    for _ in 0..20 {
+        twin.session.advance_frame();
+        let mut sink = vec![0.0; FRAME];
+        twin.session.drain_null_for_test(&mut sink);
+    }
+    assert!(!twin.session.bgm_fade_finished());
+}
+
 #[test]
 fn a_fade_in_ramps_in_sixteen_steps_and_a_finished_one_does_not_block_a_fade_out() {
     let mut twin = Twin::new(held(20, 60, 400));

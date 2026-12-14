@@ -226,16 +226,22 @@ impl Player {
     /// advancing tempo, gates or tracks, and the mixer keeps rendering the
     /// voices it holds.
     ///
+    /// A player whose last tick found no live track does nothing either: that
+    /// tick stored the pause bit in place of the track status and left
+    /// `tempoC` unreduced (`m4a_1.s:1345`-`:1350`). The accumulator therefore
+    /// still holds a whole [`TEMPO_UNIT`] when `m4aMPlayFadeIn` clears the
+    /// bit, so the resumed player ticks on its very next frame at any tempo.
+    ///
     /// # Overflow
     ///
-    /// `tempo_c += effective tempo` never overflows: the loop below leaves
-    /// `tempo_c < TEMPO_UNIT` unless a tick is suspended, a frame that
-    /// resumes a suspended tick adds no tempo, and the effective tempo is a
-    /// 16-bit value ([`TempoControl`]), which the 32-bit accumulator holds
-    /// with room to spare. A zero effective tempo adds nothing, so no tick
+    /// A frame that ends on a tick with a live track leaves
+    /// `tempo_c < TEMPO_UNIT`, and a frame that resumes a suspended tick adds
+    /// no tempo. Only a fade-in over an ended song adds to an unreduced
+    /// accumulator, once per fade-in, and both additions saturate. The effective tempo is a 16-bit value
+    /// ([`TempoControl`]). A zero effective tempo adds nothing, so no tick
     /// fires and the accumulator keeps its value.
     pub(super) fn advance_frame(&mut self, mixer: &mut Mixer) {
-        if self.paused {
+        if self.paused || self.no_tracks_left {
             return;
         }
         if let Some(track_id) = self.suspended_tick {
@@ -244,21 +250,33 @@ impl Player {
             if !self.finish_tick(mixer, track_id, false) {
                 return;
             }
+            self.keep_unit_of_an_empty_tick();
         } else {
-            debug_assert!(self.tempo_c < u32::from(TEMPO_UNIT));
-            self.tempo_c += u32::from(self.tempo.effective());
+            self.tempo_c = self
+                .tempo_c
+                .saturating_add(u32::from(self.tempo.effective()));
         }
-        while self.tempo_c >= u32::from(TEMPO_UNIT) {
+        while !self.no_tracks_left && self.tempo_c >= u32::from(TEMPO_UNIT) {
             self.tempo_c -= u32::from(TEMPO_UNIT);
             if !self.finish_tick(mixer, 0, true) {
                 return;
             }
+            self.keep_unit_of_an_empty_tick();
         }
         // Once per frame after every tick, matching `MPlayMain`'s single
         // pass after its tempo loop (`m4a_1.s:1169`-`:1175`, `:1341`-`:1360`).
         // A suspended tick returns above, so a half-run burst's volume or
         // pitch never reaches a voice.
         self.propagate_dirty_tracks(mixer);
+    }
+
+    /// Returns the [`TEMPO_UNIT`] a tick took when that tick found no live
+    /// track: upstream stores the pause bit and returns before
+    /// `subs r0, 150` (`m4a_1.s:1345`-`:1352`), so such a tick costs nothing.
+    fn keep_unit_of_an_empty_tick(&mut self) {
+        if self.no_tracks_left {
+            self.tempo_c = self.tempo_c.saturating_add(u32::from(TEMPO_UNIT));
+        }
     }
 
     /// Stages the fade step that waited on a suspended tick, or pauses on its
