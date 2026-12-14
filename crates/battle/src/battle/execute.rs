@@ -282,8 +282,12 @@ impl Battle {
     ) -> Result<(), BattleError> {
         let attacker_side = BattlerSide::from_is_player(attacker_is_player);
         let attacker_survived = !self.battlers(attacker_is_player).0.is_fainted();
-        self.battler_states[attacker_side.index()]
-            .record_chosen_move((obeyed && attacker_survived).then_some(move_id));
+        if attacker_survived {
+            self.battler_states[attacker_side.index()]
+                .record_chosen_move(obeyed.then_some(move_id));
+        } else {
+            self.battler_states[attacker_side.index()].clear_chosen_move();
+        }
         let targets_user = self.dex.move_data(move_id)?.target == MoveTarget::USER;
         let target_is_player = attacker_is_player == targets_user;
         let target_survived = !self.battlers(target_is_player).0.is_fainted();
@@ -347,8 +351,11 @@ impl Battle {
     ) {
         let survived = !self.battlers(attacker_is_player).0.is_fainted();
         let side = BattlerSide::from_is_player(attacker_is_player);
-        self.battler_states[side.index()]
-            .record_chosen_move((obeyed && survived).then_some(move_id));
+        if survived {
+            self.battler_states[side.index()].record_chosen_move(obeyed.then_some(move_id));
+        } else {
+            self.battler_states[side.index()].clear_chosen_move();
+        }
         self.battler_states[side.index()].record_move_end(
             side,
             survived,
