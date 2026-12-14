@@ -7,9 +7,9 @@
 //! as an argument. [`Sequencer`] pairs one player with its own mixer;
 //! [`MultiSequencer`](super::MultiSequencer) pairs several with one.
 
+use super::mem_acc::SharedMemAcc;
 use super::{
-    BurstProbe, MemAccArea, Mixer, Sequencer, Song, TempoControl, TrackState, TEMPO_UNIT,
-    TRACK_VOLUME_SCALE,
+    BurstProbe, Mixer, Sequencer, Song, TempoControl, TrackState, TEMPO_UNIT, TRACK_VOLUME_SCALE,
 };
 use crate::mixer::{TrackKey, TrackOwner};
 
@@ -47,7 +47,10 @@ pub struct Player {
     /// The tick accumulator (`tempoC`). It is wider than upstream's 16 bits
     /// so a frame's addition of any 16-bit effective tempo cannot overflow.
     pub(super) tempo_c: u32,
-    pub(super) mem_acc: MemAccArea,
+    /// The engine's `MEMACC` area: shared with every other player of a
+    /// [`MultiSequencer`](super::MultiSequencer), private to a lone
+    /// [`Sequencer`].
+    pub(super) mem_acc: SharedMemAcc,
     pub(super) paused: bool,
     /// The track whose zero-wait run yielded mid-tick. That logical tick is
     /// unfinished: the next frame resumes it at this track before anything
@@ -78,6 +81,12 @@ pub struct Player {
 
 impl Player {
     pub(super) fn new(song: Song, owner: TrackOwner) -> Self {
+        Self::with_mem_acc(song, owner, SharedMemAcc::default())
+    }
+
+    /// A player that reads and writes `mem_acc`, the area of the engine it
+    /// joins.
+    pub(super) fn with_mem_acc(song: Song, owner: TrackOwner, mem_acc: SharedMemAcc) -> Self {
         let tracks = (0..song.track_count()).map(|_| TrackState::new()).collect();
         let bursts = (0..song.track_count()).map(|_| BurstProbe::new()).collect();
         let tempo = TempoControl::new(song.initial_tempo());
@@ -89,7 +98,7 @@ impl Player {
             bursts,
             tempo,
             tempo_c: 0,
-            mem_acc: MemAccArea::default(),
+            mem_acc,
             paused: false,
             suspended_tick: None,
             pending_fade: None,
@@ -284,6 +293,7 @@ impl Player {
         if tick_gates && !tracks[track_id].ended {
             mixer.tick_gates(key);
         }
+        let mut mem_acc = mem_acc.lock();
         let before = mem_acc.clone();
         Sequencer::process_track(
             song,
@@ -292,7 +302,7 @@ impl Player {
             mixer,
             key,
             tempo,
-            mem_acc,
+            &mut mem_acc,
         );
         // The accumulator is shared: a write here invalidates every other
         // track's yielded snapshot, which compared against older contents.
