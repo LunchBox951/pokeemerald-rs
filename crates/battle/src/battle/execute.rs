@@ -852,32 +852,11 @@ impl Battle {
                 }
             }
             SecondaryApplication::Paralyze => {
-                let defender = if attacker_is_player {
-                    &mut self.enemy
-                } else {
-                    &mut self.player
-                };
-                if !defender.is_fainted() {
-                    defender.set_status1(Status1::Paralysed);
-                    if defender.ability() == AbilityId::SYNCHRONIZE {
-                        synchronize_reflection = Some(SynchronizeReflection::Paralysis);
-                    }
-                    events.push(BattleEvent::Paralyzed {
-                        by_player: attacker_is_player,
-                        move_id,
-                    });
-                }
+                synchronize_reflection =
+                    self.apply_secondary_paralysis(attacker_is_player, move_id, events);
             }
             SecondaryApplication::ParalysisPrevented => {
-                // The hit already dealt its damage; only the status was
-                // refused, so the report is the prevention message alone.
-                let target_fainted = self.battlers(attacker_is_player).1.is_fainted();
-                if !target_fainted {
-                    events.push(BattleEvent::LimberProtected {
-                        by_player: attacker_is_player,
-                        move_id,
-                    });
-                }
+                self.report_secondary_paralysis_prevented(attacker_is_player, move_id, events);
             }
             SecondaryApplication::Confuse => {
                 let target_fainted = if attacker_is_player {
@@ -939,6 +918,49 @@ impl Battle {
             }
         }
         synchronize_reflection
+    }
+
+    /// `MOVE_EFFECT_PARALYSIS` as a secondary effect: paralyses a target that
+    /// survived the hit (`battle_script_commands.c:2261`-`:2264`, `:2395`-`:2426`).
+    /// The Shield Dust, Limber and existing-status guards already ran in
+    /// [`crate::secondary::spend_effect_chance_draw`]. A Synchronize holder it
+    /// paralyses is returned for [`Self::settle_synchronize_reflection`].
+    fn apply_secondary_paralysis(
+        &mut self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        events: &mut Vec<BattleEvent>,
+    ) -> Option<SynchronizeReflection> {
+        let defender = self.battler_mut(!attacker_is_player);
+        if defender.is_fainted() {
+            return None;
+        }
+        defender.set_status1(Status1::Paralysed);
+        let reflection = (defender.ability() == AbilityId::SYNCHRONIZE)
+            .then_some(SynchronizeReflection::Paralysis);
+        events.push(BattleEvent::Paralyzed {
+            by_player: attacker_is_player,
+            move_id,
+        });
+        reflection
+    }
+
+    /// The certain-effect Limber prevention of a paralysis secondary
+    /// (`battle_script_commands.c:2395`-`:2412`). The hit already dealt its
+    /// damage, so the report is the prevention message alone, and a target
+    /// the hit knocked out gets none (`:2261`-`:2264`).
+    fn report_secondary_paralysis_prevented(
+        &self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        events: &mut Vec<BattleEvent>,
+    ) {
+        if !self.battlers(attacker_is_player).1.is_fainted() {
+            events.push(BattleEvent::LimberProtected {
+                by_player: attacker_is_player,
+                move_id,
+            });
+        }
     }
 
     /// `MOVEEND_SYNCHRONIZE_TARGET` for the status an ordinary hit's secondary
