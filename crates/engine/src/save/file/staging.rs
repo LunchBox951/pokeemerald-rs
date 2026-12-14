@@ -454,6 +454,59 @@ pub(super) struct StagedSave {
 }
 
 impl StagedSave {
+    /// Gives the staged image the permission bits of the save it is about to
+    /// replace, so the rename that promotes it does not widen -- or narrow --
+    /// a mode its owner chose. A `chmod 0600` save would otherwise come back
+    /// as the `0666 & !umask` the staging file was created with.
+    ///
+    /// Reads `save_path` without following a symlink, because the rename
+    /// replaces the link itself and not what it points at: only an existing
+    /// regular file lends its mode, and a missing entry (a first save), a
+    /// link, or anything else leaves the staging file's default alone. Only
+    /// the `0o777` permission bits carry over, and owner read stays set for
+    /// the reason [`restore_owner_read`] documents. The change goes through
+    /// the held handle, so it lands on the staged inode itself whatever the
+    /// staging name has come to mean.
+    ///
+    /// On a host with no Unix mode this does nothing.
+    ///
+    /// # Errors
+    ///
+    /// Any failure to inspect `save_path` other than its absence, or to
+    /// change the staged file's mode. The caller abandons the staged file
+    /// through [`Self::remove_after`] rather than publish a mode it could
+    /// not settle.
+    #[cfg(unix)]
+    pub(super) fn adopt_mode_of(&self, save_path: &Path) -> std::io::Result<()> {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let existing = match std::fs::symlink_metadata(save_path) {
+            Ok(existing) => existing,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(err) => return Err(err),
+        };
+        if !existing.file_type().is_file() {
+            return Ok(());
+        }
+        let mode = (existing.permissions().mode() & 0o777) | 0o400;
+        self.hold
+            .set_permissions(std::fs::Permissions::from_mode(mode))?;
+        // `fill_new_file` synced the image before this mode existed, and the
+        // rename publishes whatever the inode holds, so a crash after it must
+        // not bring back the default mode.
+        self.hold.sync_all()
+    }
+
+    /// See the Unix arm: a host with no mode has nothing to carry over.
+    #[cfg(not(unix))]
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "one signature across platforms; the unix arm can fail"
+    )]
+    pub(super) fn adopt_mode_of(&self, _save_path: &Path) -> std::io::Result<()> {
+        Ok(())
+    }
+
     /// Whether the staging path still names this staged file, rather than a
     /// symlink, directory, or other entry that took its name.
     ///

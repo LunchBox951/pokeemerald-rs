@@ -476,6 +476,9 @@ impl SaveFile {
     /// is best-effort synchronised after the rename; see the private
     /// `SaveFile::ensure_parent_directory`.
     ///
+    /// An existing save's Unix permission bits (owner read always kept) pass
+    /// to its replacement; a first save keeps the staging file's default.
+    ///
     /// A save path that is the directory's lock entry is refused, guard or
     /// not, before anything is staged: the rename would replace the inode
     /// every locker holds.
@@ -527,6 +530,11 @@ impl SaveFile {
             source,
         };
         let mut staged = stage(store.flash_image()).map_err(write_error)?;
+        // The rename carries the staging file's own mode over the save, so a
+        // save its owner made private has to lend its mode before then.
+        if let Err(source) = staged.adopt_mode_of(&self.path) {
+            return Err(write_error(staged.remove_after(source)));
+        }
         before_rename(&staged.path);
         self.refuse_a_retargeted_parent(held.as_deref())?;
         // Nothing in `std` fuses this check to the rename below, so a
