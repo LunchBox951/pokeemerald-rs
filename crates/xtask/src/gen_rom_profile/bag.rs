@@ -33,6 +33,26 @@ const RAW_PREFIX: &str = "bag/raw/";
 /// Colours in each uncompressed bag palette; the bag runtime refuses any
 /// other size (`crates/assets/src/pack/bag.rs`, `BANK_PALETTE_COLORS`).
 const RAW_PALETTE_COLORS: u16 = 16;
+/// The bit depth the bag runtime takes every image at
+/// (`crates/assets/src/pack/bag.rs`, `SOURCE_BIT_DEPTH`).
+const IMAGE_BIT_DEPTH: u8 = 4;
+/// Pixels on each side of an item icon (`ICON_SIDE`).
+const ICON_SIDE: u32 = 24;
+/// Each fixed bag image's one size the runtime takes, in pixels, as
+/// `AssetPack::bag_assets`, `scroll_indicator`, `swap_line` and `menu_info`
+/// fix it (`crates/assets/src/pack/bag.rs`). `assets` keeps that table
+/// private, so the tests hold this copy against those accessors.
+const FIXED_IMAGE_SHAPES: [(&str, (u32, u32)); 9] = [
+    ("bag/image/menu", (128, 32)),
+    ("bag/image/male", (64, 384)),
+    ("bag/image/female", (64, 384)),
+    ("bag/image/rotating_ball", (16, 16)),
+    ("bag/image/select_button", (24, 16)),
+    ("bag/image/hm", (16, 16)),
+    ("bag/image/scroll_indicator", (16, 32)),
+    ("bag/image/swap_line", (16, 32)),
+    ("bag/image/menu_info", (128, 128)),
+];
 
 /// Roots linked uncompressed; every other bag root is an LZ77 stream.
 /// `item_menu_icons.c:36-37`, `item_menu.c:374`, `graphics.c:1269`,
@@ -68,6 +88,43 @@ fn ids_under(expected: &[String], prefixes: &[&str]) -> Vec<String> {
     ids
 }
 
+/// The one size in pixels the runtime takes for bag image `id`, or `None` for
+/// an id it reads no image under.
+fn image_size(id: &str) -> Option<(u32, u32)> {
+    if id.starts_with("bag/item-icon/image/") {
+        return Some((ICON_SIDE, ICON_SIDE));
+    }
+    FIXED_IMAGE_SHAPES
+        .iter()
+        .find(|(fixed, _)| *fixed == id)
+        .map(|&(_, size)| size)
+}
+
+/// Refuse a pack image whose dimensions or depth the runtime rejects, before
+/// it is located: the search would otherwise plan the entry's own width,
+/// height, and depth for a ROM that holds the right tiles.
+fn check_image_shapes(ctx: &Context<'_>, ids: &[String]) -> Result<(), GenRomProfileError> {
+    for id in ids {
+        let (width, height, depth) = ctx.pack.get(id)?.image_shape(id)?;
+        let Some((want_width, want_height)) = image_size(id) else {
+            return Err(GenRomProfileError::StructMismatch {
+                id: id.clone(),
+                reason: "is not an image the bag runtime reads".to_owned(),
+            });
+        };
+        if (width, height, depth) != (want_width, want_height, IMAGE_BIT_DEPTH) {
+            return Err(GenRomProfileError::EntryShape {
+                id: id.clone(),
+                reason: format!(
+                    "is {width}x{height} at {depth} bits: the runtime takes \
+                     {want_width}x{want_height} at {IMAGE_BIT_DEPTH} bits"
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Locate every bag root the checkout expects.
 ///
 /// # Errors
@@ -75,7 +132,8 @@ fn ids_under(expected: &[String], prefixes: &[&str]) -> Vec<String> {
 /// [`GenRomProfileError::MissingPackEntry`] for an expected entry the pack
 /// lacks, [`GenRomProfileError::StructMismatch`] for an expected id outside
 /// the bag families, [`GenRomProfileError::WrongPackEntryKind`] or
-/// [`GenRomProfileError::EntryShape`] for a malformed entry, and
+/// [`GenRomProfileError::EntryShape`] for a malformed entry or an image whose
+/// dimensions or depth the runtime rejects, and
 /// [`GenRomProfileError::NotFound`] or [`GenRomProfileError::Ambiguous`]
 /// for a root the ROM does not hold as expected.
 pub fn locate(
@@ -106,6 +164,8 @@ fn locate_expected(
             reason: "is not a bag image, palette, or raw id".to_owned(),
         });
     }
+
+    check_image_shapes(ctx, &images)?;
 
     let queries: Vec<ImageQuery> = images
         .into_iter()
