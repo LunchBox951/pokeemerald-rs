@@ -723,7 +723,10 @@ fn mode_after_replacing_a_save_set_to(mode: u32, label: &str) -> u32 {
 #[test]
 fn replacing_a_private_save_keeps_its_mode() {
     let mode = mode_after_replacing_a_save_set_to(0o600, "staging-replace-keeps-mode");
-    assert_eq!(mode, 0o600, "replacement widened a private save to {mode:o}");
+    assert_eq!(
+        mode, 0o600,
+        "replacement widened a private save to {mode:o}"
+    );
 }
 
 // A fresh staging file never carries execute bits, so these can only come
@@ -732,7 +735,10 @@ fn replacing_a_private_save_keeps_its_mode() {
 #[test]
 fn replacing_a_save_keeps_every_permission_bit_it_had() {
     let mode = mode_after_replacing_a_save_set_to(0o751, "staging-replace-keeps-all-bits");
-    assert_eq!(mode, 0o751, "replacement changed the save's mode to {mode:o}");
+    assert_eq!(
+        mode, 0o751,
+        "replacement changed the save's mode to {mode:o}"
+    );
 }
 
 // Owner read is the one bit the write never lets go: a save its owner cannot
@@ -762,7 +768,10 @@ fn replacing_a_symlinked_save_path_does_not_adopt_its_targets_mode() {
         .expect("the link itself is replaced");
 
     let published = std::fs::symlink_metadata(&path).unwrap();
-    assert!(published.file_type().is_file(), "a plain file replaced the link");
+    assert!(
+        published.file_type().is_file(),
+        "a plain file replaced the link"
+    );
     assert_eq!(
         published.permissions().mode() & 0o111,
         0,
