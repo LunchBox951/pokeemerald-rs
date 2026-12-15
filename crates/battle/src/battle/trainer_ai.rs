@@ -253,6 +253,12 @@ enum ScoreableEffect {
     DefenseDown,
     /// `AI_CBM_Paralyze` (`data/battle_ai_scripts.s:397-403`).
     Paralyze,
+    /// `AI_CBM_Sleep` (`data/battle_ai_scripts.s:105,216-222`): the six
+    /// direct-sleep moves. Its `AI_CheckViability` branch (`:654,778-787`)
+    /// reads the target's observed move history, which the port does not
+    /// track, so it is admitted only without `CHECK_VIABILITY`. It is absent
+    /// from `AI_SetupFirstTurn`'s lists.
+    Sleep,
     /// `AI_CBM_Confuse` (`data/battle_ai_scripts.s:386-395`). `EFFECT_SWAGGER`
     /// and `EFFECT_FLATTER` also reach it but stay unadmitted.
     Confuse,
@@ -289,6 +295,8 @@ impl ScoreableEffect {
             Some(Self::DefenseDown)
         } else if effect == MoveEffect::PARALYZE {
             Some(Self::Paralyze)
+        } else if effect == MoveEffect::SLEEP {
+            Some(Self::Sleep)
         } else if effect == MoveEffect::CONFUSE {
             Some(Self::Confuse)
         } else if effect == MoveEffect::FOCUS_ENERGY {
@@ -347,6 +355,7 @@ impl ScoreableEffect {
                         || !flags.contains(AiFlags::CHECK_VIABILITY))
             }
             Self::HighRiskForDamage => flags == AiFlags::CHECK_BAD_MOVE,
+            Self::Sleep => !flags.contains(AiFlags::CHECK_VIABILITY),
             // Every unchanged-after-prologue row either has no `AI_CheckViability` branch
             // or has its branch ported (`data/battle_ai_scripts.s:686,706,708`).
             Self::UnchangedAfterPrologue(_)
@@ -985,6 +994,7 @@ fn score_bad_move(
         )?,
         ScoreableEffect::StatLabel(_, label) => stat_label_penalty(user, target, label)?,
         ScoreableEffect::Paralyze => paralyze_penalty(dex, move_id, user, target)?,
+        ScoreableEffect::Sleep => sleep_penalty(target)?,
         ScoreableEffect::Confuse => confuse_penalty(target)?,
         ScoreableEffect::FocusEnergy => {
             user.volatiles().focus_energy.then_some(STRONGLY_DISCOURAGE)
@@ -1052,6 +1062,18 @@ fn paralyze_penalty(
     } else {
         Ok(None)
     }
+}
+
+/// `AI_CBM_Sleep`: Insomnia, Vital Spirit or any primary status ends the
+/// script at one `-10`, with no type-immunity guard of its own
+/// (`data/battle_ai_scripts.s:216-222`). Safeguard is not modelled, and no
+/// admitted move can set it. It draws nothing.
+fn sleep_penalty(target: &BattlePokemon) -> Result<Option<i8>, BattleError> {
+    let ability = ai_get_ability(target)?;
+    let blocked = ability == AbilityId::INSOMNIA
+        || ability == AbilityId::VITAL_SPIRIT
+        || target.status1() != Status1::Healthy;
+    Ok(blocked.then_some(STRONGLY_DISCOURAGE))
 }
 
 /// `AI_CBM_HighRiskForDamage`: a chart-immune target or a Wonder Guard target
@@ -1210,7 +1232,10 @@ fn score_viability(
         ScoreableEffect::StatLabel(effect, _) if effect == MoveEffect::DEFENSE_CURL => {}
         ScoreableEffect::Confuse => score_confuse_viability(scores, slot, target, rng),
         ScoreableEffect::Paralyze => score_paralyze_viability(scores, slot, user, target, rng),
-        ScoreableEffect::LeechSeed | ScoreableEffect::StatLabel(..) => {
+        // `AI_CV_Sleep` needs the target's observed move history
+        // (`if_has_move_with_effect AI_TARGET`,
+        // `src/battle_ai_script_commands.c:1901-1938`), which is not tracked.
+        ScoreableEffect::Sleep | ScoreableEffect::LeechSeed | ScoreableEffect::StatLabel(..) => {
             return Err(BattleError::UnscoreableMoveEffect(move_id));
         }
         ScoreableEffect::AttackDown => {
@@ -2964,6 +2989,8 @@ mod paralyze_viability_tests;
 mod prologue_tests;
 #[cfg(test)]
 mod quick_attack_tests;
+#[cfg(test)]
+mod sleep_tests;
 #[cfg(test)]
 mod sp_def_down_viability_tests;
 #[cfg(test)]

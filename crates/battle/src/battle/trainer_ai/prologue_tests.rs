@@ -255,7 +255,11 @@ fn the_audited_row_set_is_exact() {
             Some(ScoreableEffect::UnchangedAfterPrologue(effect))
         );
     }
-    assert_eq!(ScoreableEffect::from_raw(MoveEffect::SLEEP), None);
+    assert_eq!(
+        ScoreableEffect::from_raw(MoveEffect::SLEEP),
+        Some(ScoreableEffect::Sleep),
+        "AI_CBM_Sleep has its own row, covered by sleep_tests"
+    );
     assert_eq!(ScoreableEffect::from_raw(MoveEffect::BURN_HIT), None);
 }
 
@@ -706,7 +710,6 @@ fn status_handler_admission_is_flag_aware_and_exact() {
         MoveId::SWAGGER,
         MoveId::FLATTER,
         MoveId::TEETER_DANCE,
-        MoveId::HYPNOSIS,
         MoveId::WILL_O_WISP,
         MoveId::SUBSTITUTE,
     ] {

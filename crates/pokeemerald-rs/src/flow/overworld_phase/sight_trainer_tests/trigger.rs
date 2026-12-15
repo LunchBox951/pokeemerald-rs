@@ -1,5 +1,5 @@
-//! Sight-cone geometry, the fainted-lead screen, the honest cuts (Miguel's and
-//! the double-battle party), the no-lead and off-Route-103 refusals, and the
+//! Sight-cone geometry, the fainted-lead screen, the honest cuts (Miguel's
+//! loaded-lead item screen and the double-battle party), the no-lead and off-Route-103 refusals, and the
 //! real-pack terrain check, all through the real trigger.
 
 use assets::items::ItemId;
@@ -93,8 +93,8 @@ fn start_does_not_preempt_the_sight_trainer_scan_on_its_trigger_frame() {
 ///
 /// All three refusal shapes are covered: an unimplemented moveset (the Pursuit
 /// party at Rhett's cone, the trigger's own "Refusals cost nothing,
-/// forever"), another unimplemented moveset
-/// (Miguel's Sing, same), and a double battle refused before construction is even
+/// forever"), a lead holding an unmodelled battle item (a loaded Sitrus Berry
+/// in Miguel's cone), and a double battle refused before construction is even
 /// attempted (Amy, `trainer_data_wants_double_battle`).
 #[test]
 fn standing_in_a_cone_for_many_frames_never_touches_the_rng_stream() {
@@ -106,12 +106,19 @@ fn standing_in_a_cone_for_many_frames_never_touches_the_rng_stream() {
             "the Pursuit party at Rhett's cone (unimplemented moveset)",
             (rx, ry + 1),
         ),
-        ("Miguel (unimplemented moveset)", (mx + 2, my)),
+        ("Miguel (loaded Sitrus Berry lead)", (mx + 2, my)),
         ("Amy (double battle)", (ax, ay + 1)),
     ];
     for (name, tile) in cases {
         let mut phase = route_103_phase(PlayerState::new(tile, 3, Direction::North));
-        phase.set_fresh_lead_for_test(overwhelming_lead());
+        if name.starts_with("Miguel") {
+            phase.set_fresh_lead_for_test(loaded_holding(
+                &overwhelming_lead(),
+                ItemId::SITRUS_BERRY,
+            ));
+        } else {
+            phase.set_fresh_lead_for_test(overwhelming_lead());
+        }
         if name.starts_with("the Pursuit") {
             // Rhett's party constructs; the Pursuit party refuses.
             phase.synthetic_sight_trainer =
@@ -291,31 +298,34 @@ fn taking_a_refused_item_lets_the_sight_trainer_approach_start() {
     );
 }
 
-// -- Honest cuts: Miguel's party, Amy & Liv's double battle ----------------
+// -- Honest cuts: Miguel's item screen, Amy & Liv's double battle ----------
 
-/// Miguel's cone reaches, but his real party refuses to construct -- his
-/// Skitty's Sing, since Cute Charm is no longer the stopping ability --
-/// so no battle starts, the lead is untouched, and the refusal draws nothing
-/// (the pre-flight runs before any RNG draw,
+/// Miguel's real party (a Skitty whose Sing `AI_CBM_Sleep` scores)
+/// constructs for an ordinary lead, so his cone starts the approach; a lead
+/// holding a loaded Sitrus Berry is refused, leaving the lead untouched
+/// and drawing nothing (the pre-flight runs before any RNG draw,
 /// `crate::flow::npc_trainer_battle`'s own docs).
 #[test]
-fn miguels_party_refuses_to_construct() {
+fn miguels_party_constructs_and_a_loaded_sitrus_lead_is_refused() {
     let (mx, my) = MIGUEL_TILE;
     // Miguel faces east; two tiles east of him is within his own range-5 cone.
     let mut phase = route_103_phase(PlayerState::new((mx + 2, my), 3, Direction::West));
     phase.set_fresh_lead_for_test(overwhelming_lead());
-    let before = phase.rng.state();
-
     phase.step(ButtonState::new());
     assert!(
-        !phase.is_sight_trainer_battle_active(),
-        "Miguel's party must refuse to construct (unmodelled move)"
+        phase.sight_approach.is_some(),
+        "Miguel's party constructs, so the approach starts"
     );
-    assert!(
-        phase.lead_for_test().is_some(),
-        "the refused handoff leaves the lead in the party"
-    );
-    assert_eq!(phase.rng.state(), before, "the refusal must draw nothing");
+
+    let mut refused = route_103_phase(PlayerState::new((mx + 2, my), 3, Direction::West));
+    let lead = loaded_holding(&overwhelming_lead(), ItemId::SITRUS_BERRY);
+    refused.set_fresh_lead_for_test(lead.clone());
+    let before = refused.rng.state();
+    refused.step(ButtonState::new());
+    assert!(refused.sight_approach.is_none(), "no approach may start");
+    assert!(!refused.is_sight_trainer_battle_active());
+    assert_eq!(refused.lead_for_test(), Some(&lead));
+    assert_eq!(refused.rng.state(), before, "the refusal must draw nothing");
 }
 
 /// The doubles cut (issue #264): Amy's cone reaches, but her real party
