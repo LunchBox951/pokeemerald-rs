@@ -2,11 +2,15 @@
 
 use std::fmt::Write as _;
 
-use pack_format::{image_entry_from_tiles, palette_entry, PackEntry};
+use assets::{AssetPack, PackError};
+use pack_format::{image_entry_from_tiles, palette_entry, PackEntry, PackWriter};
 use rom_import::fixture::RomFixture;
 use rom_import::Encoding;
 
-use super::{locate, locate_window_palettes, DUPLICATED_PALETTE, WINDOW_BANKS};
+use super::{
+    locate, locate_window_palettes, DUPLICATED_PALETTE, FRAME_HEIGHT, FRAME_WIDTH,
+    MESSAGE_BOX_HEIGHT, MESSAGE_BOX_WIDTH, WINDOW_BANKS,
+};
 use crate::gen_rom_profile::error::GenRomProfileError;
 use crate::gen_rom_profile::plan::{PalettePlan, ReportLine, SymbolExpectation};
 use crate::gen_rom_profile::tests::with_context;
@@ -94,15 +98,33 @@ const FRAME_PALETTE_BASE: usize = 0x20_0000;
 const MESSAGE_BOX_PALETTE: usize = 0x30_0000;
 const MESSAGE_BOX_GFX: usize = MESSAGE_BOX_PALETTE + 32;
 const WINDOW_TABLE: usize = 0x31_0000;
+/// Bytes between frame sheets in the ROM: a 24x24 sheet is 288 bytes.
+const FRAME_SLOT: usize = 0x200;
 
 fn rom_addr(offset: usize) -> u32 {
     0x0800_0000 + u32::try_from(offset).expect("small")
 }
 
-fn tile_bytes(seed: u8) -> Vec<u8> {
-    (0..64u8)
-        .map(|byte| byte.wrapping_mul(5).wrapping_add(seed.wrapping_mul(31)))
+/// The 4bpp tiles of a `width` x `height` sheet: 32 bytes per 8x8 tile.
+fn tile_bytes(seed: u8, width: u32, height: u32) -> Vec<u8> {
+    let len = (width / 8) * (height / 8) * 32;
+    (0..len)
+        .map(|byte| {
+            u8::try_from(byte % 251)
+                .expect("below 251")
+                .wrapping_mul(5)
+                .wrapping_add(seed.wrapping_mul(31))
+        })
         .collect()
+}
+
+/// The size the runtime takes the sheet `id` at.
+fn runtime_size(id: &str) -> (u32, u32) {
+    if id == MESSAGE_BOX_ID {
+        (MESSAGE_BOX_WIDTH, MESSAGE_BOX_HEIGHT)
+    } else {
+        (FRAME_WIDTH, FRAME_HEIGHT)
+    }
 }
 
 fn palette_colors(seed: u16) -> Vec<u16> {
@@ -118,8 +140,27 @@ fn palette_payload(seed: u16) -> Vec<u8> {
         .collect()
 }
 
+const MESSAGE_BOX_ID: &str = "text-window/image/message_box";
+
 fn image(id: &str, seed: u8) -> PackEntry {
-    image_entry_from_tiles(id.to_owned(), &tile_bytes(seed), 4, 16, 8, None).expect("image entry")
+    let (width, height) = runtime_size(id);
+    image_entry_from_tiles(
+        id.to_owned(),
+        &tile_bytes(seed, width, height),
+        4,
+        width,
+        height,
+        None,
+    )
+    .expect("image entry")
+}
+
+/// One sheet laid out other than the way the ROM's tiles were packed.
+struct Reshaped {
+    id: &'static str,
+    width: u32,
+    height: u32,
+    tiles: Vec<u8>,
 }
 
 fn palette(id: &str, seed: u16) -> PackEntry {
@@ -130,6 +171,12 @@ fn palette(id: &str, seed: u16) -> PackEntry {
 /// palettes, the message box (palette immediately before its tiles), and the
 /// `sTextWindowPalettes` table. Returns the ROM and the matching pack entries.
 fn domain() -> (Vec<u8>, Vec<PackEntry>) {
+    domain_with(None)
+}
+
+/// [`domain`] with one pack sheet declared at another shape; the ROM keeps
+/// the real tiles, so the sheet's own art is still found in it.
+fn domain_with(reshaped: Option<Reshaped>) -> (Vec<u8>, Vec<PackEntry>) {
     const MESSAGE_BOX_SEED: u16 = 100;
     let mut fixture = RomFixture::new().emerald_header();
     let mut entries = Vec::new();
@@ -137,7 +184,10 @@ fn domain() -> (Vec<u8>, Vec<PackEntry>) {
         let slot = usize::try_from(frame).expect("small");
         let seed = u8::try_from(frame).expect("small");
         fixture = fixture
-            .write(IMAGE_BASE + slot * 0x100, &tile_bytes(seed))
+            .write(
+                IMAGE_BASE + slot * FRAME_SLOT,
+                &tile_bytes(seed, FRAME_WIDTH, FRAME_HEIGHT),
+            )
             .write(
                 FRAME_PALETTE_BASE + slot * 0x40,
                 &palette_payload(u16::from(seed)),
@@ -151,9 +201,12 @@ fn domain() -> (Vec<u8>, Vec<PackEntry>) {
     let message_box = palette_payload(MESSAGE_BOX_SEED);
     fixture = fixture
         .write(MESSAGE_BOX_PALETTE, &message_box)
-        .write(MESSAGE_BOX_GFX, &tile_bytes(50))
+        .write(
+            MESSAGE_BOX_GFX,
+            &tile_bytes(50, MESSAGE_BOX_WIDTH, MESSAGE_BOX_HEIGHT),
+        )
         .write(WINDOW_TABLE, &message_box);
-    entries.push(image("text-window/image/message_box", 50));
+    entries.push(image(MESSAGE_BOX_ID, 50));
     entries.push(palette("text-window/palette/message_box", MESSAGE_BOX_SEED));
     for (bank, id) in (1u16..).zip(WINDOW_BANKS) {
         let seed = 200 + bank;
@@ -162,6 +215,21 @@ fn domain() -> (Vec<u8>, Vec<PackEntry>) {
             &palette_payload(seed),
         );
         entries.push(palette(id, seed));
+    }
+    if let Some(sheet) = reshaped {
+        let entry = entries
+            .iter_mut()
+            .find(|entry| entry.id == sheet.id)
+            .expect("the sheet to reshape");
+        *entry = image_entry_from_tiles(
+            sheet.id.to_owned(),
+            &sheet.tiles,
+            4,
+            sheet.width,
+            sheet.height,
+            None,
+        )
+        .expect("reshaped image entry");
     }
     (fixture.finish(), entries)
 }
@@ -265,7 +333,7 @@ fn located_frame_roots_survive_a_map_that_omits_locals() {
     // Sanity: the located addresses are where the synthetic ROM put them.
     assert_eq!(
         line(&report, "text-window/image/2").addr,
-        rom_addr(IMAGE_BASE + 2 * 0x100)
+        rom_addr(IMAGE_BASE + 2 * FRAME_SLOT)
     );
     assert_eq!(
         line(&report, "text-window/palette/2").addr,
@@ -359,5 +427,182 @@ fn a_short_message_box_bank_is_refused() {
     match result.unwrap_err() {
         GenRomProfileError::StructMismatch { id, .. } => assert_eq!(id, DUPLICATED_PALETTE),
         other => panic!("expected StructMismatch, got {other}"),
+    }
+}
+
+/// The pack of `entries` loaded by the runtime, in a scratch directory.
+fn load_runtime_pack<T>(
+    name: &str,
+    entries: Vec<PackEntry>,
+    body: impl FnOnce(&AssetPack) -> T,
+) -> T {
+    let dir = crate::gen_rom_profile::tests::scratch(name);
+    let path = dir.join("runtime.pack");
+    let mut writer = PackWriter::new();
+    for entry in entries {
+        writer.push(entry);
+    }
+    std::fs::write(&path, writer.finish().expect("pack")).expect("write pack");
+    let pack = AssetPack::load(&path).expect("the runtime loads the pack");
+    let out = body(&pack);
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_dir(&dir);
+    out
+}
+
+/// What the runtime says of the sheet `id`: the frame `AssetPack` reads from
+/// `text-window/image/<n>` is `text_window_frame(n - 1)`.
+fn runtime_reading(pack: &AssetPack, id: &str) -> Result<(u32, u32), PackError> {
+    let handle = if id == MESSAGE_BOX_ID {
+        pack.message_box()?
+    } else {
+        let number: u8 = id
+            .strip_prefix("text-window/image/")
+            .and_then(|stem| stem.parse().ok())
+            .expect("a numbered frame id");
+        pack.text_window_frame(number - 1)?
+    };
+    Ok((handle.tiles.width, handle.tiles.height))
+}
+
+/// The sheet `id` declared `width` x `height`, with the ROM's own tiles when
+/// the new shape holds as many as the real one (a reflow) and fresh tiles
+/// otherwise.
+fn reshaped(id: &'static str, seed: u8, width: u32, height: u32) -> Reshaped {
+    let (real_width, real_height) = runtime_size(id);
+    let tiles = if width * height == real_width * real_height {
+        tile_bytes(seed, real_width, real_height)
+    } else {
+        tile_bytes(seed, width, height)
+    };
+    Reshaped {
+        id,
+        width,
+        height,
+        tiles,
+    }
+}
+
+#[test]
+fn the_sizes_are_the_ones_the_runtime_takes() {
+    // `FRAME_WIDTH` and friends are private to `assets`; the runtime's own
+    // refusal reports the sizes it expects, so pin the repeated values to it.
+    for (id, seed) in [("text-window/image/3", 3), (MESSAGE_BOX_ID, 50)] {
+        let (width, height) = runtime_size(id);
+        let (rom, entries) = domain_with(Some(reshaped(id, seed, width + 8, height)));
+        drop(rom);
+        let error = load_runtime_pack("tw-pin-runtime", entries, |pack| {
+            runtime_reading(pack, id).unwrap_err()
+        });
+        assert!(
+            matches!(
+                &error,
+                PackError::TextWindowImageWrongDimensions {
+                    expected_width,
+                    expected_height,
+                    ..
+                } if (*expected_width, *expected_height) == (width, height)
+            ),
+            "{id}: {error:?}"
+        );
+    }
+}
+
+#[test]
+fn runtime_shaped_sheets_are_located_and_read_by_the_runtime() {
+    let (rom, entries) = domain();
+    let report = with_context("tw-valid-shapes", &rom, entries, |ctx| {
+        let mut report = Vec::new();
+        let plan = locate(ctx, &mut report).expect("runtime-shaped sheets locate");
+        for image in &plan.images {
+            assert_eq!((image.width, image.height), runtime_size(&image.id));
+        }
+        report
+    });
+    // 21 sheets, 20 frame palettes, the message box palette, and the
+    // `sTextWindowPalettes` table, plus the four extra banks.
+    assert_eq!(report.len(), 21 + 21 + 4 + 1);
+
+    let (_, entries) = domain();
+    load_runtime_pack("tw-valid-runtime", entries, |pack| {
+        for frame in 1..=FRAME_COUNT {
+            let id = format!("text-window/image/{frame}");
+            assert_eq!(
+                runtime_reading(pack, &id).expect("frame"),
+                runtime_size(&id)
+            );
+        }
+        assert_eq!(
+            runtime_reading(pack, MESSAGE_BOX_ID).expect("message box"),
+            runtime_size(MESSAGE_BOX_ID)
+        );
+    });
+}
+
+#[test]
+fn every_wrongly_shaped_sheet_is_refused_before_any_report_line_and_by_the_runtime() {
+    // Each shape changes one dimension, both, or reflows the same tile count.
+    let mut cases: Vec<(&'static str, u8, u32, u32)> = Vec::new();
+    for (id, seed) in [
+        ("text-window/image/1", 1),
+        ("text-window/image/20", 20),
+        (MESSAGE_BOX_ID, 50),
+    ] {
+        let (width, height) = runtime_size(id);
+        for (wrong_width, wrong_height) in [
+            (width + 8, height),
+            (width - 8, height),
+            (width, height + 8),
+            (width, height - 8),
+            (width + 8, height + 8),
+            (width * height / 8, 8),
+            (8, width * height / 8),
+            (height, width),
+        ] {
+            if (wrong_width, wrong_height) != (width, height) {
+                cases.push((id, seed, wrong_width, wrong_height));
+            }
+        }
+    }
+    for (id, seed, width, height) in cases {
+        let (rom, entries) = domain_with(Some(reshaped(id, seed, width, height)));
+        let (refused, report) = with_context("tw-reshaped", &rom, entries, |ctx| {
+            let mut report = Vec::new();
+            let result = locate(ctx, &mut report);
+            (result.map(|plan| plan.images.len()), report)
+        });
+        assert!(
+            matches!(&refused, Err(GenRomProfileError::EntryShape { id: named, .. }) if named == id),
+            "{id} as {width}x{height}: {refused:?}"
+        );
+        assert!(report.is_empty(), "{id} as {width}x{height}: {report:?}");
+
+        let (_, entries) = domain_with(Some(reshaped(id, seed, width, height)));
+        let error = load_runtime_pack("tw-reshaped-runtime", entries, |pack| {
+            runtime_reading(pack, id).unwrap_err()
+        });
+        assert!(
+            matches!(
+                &error,
+                PackError::TextWindowImageWrongDimensions { id: named, .. } if named == id
+            ),
+            "{id} as {width}x{height}: the runtime says {error:?}"
+        );
+    }
+}
+
+#[test]
+fn a_wrongly_shaped_sheet_is_refused_whichever_frame_it_is() {
+    for frame in 1..=FRAME_COUNT {
+        let id: &'static str = Box::leak(format!("text-window/image/{frame}").into_boxed_str());
+        let seed = u8::try_from(frame).expect("small");
+        let (rom, entries) = domain_with(Some(reshaped(id, seed, 16, 8)));
+        let refused = with_context("tw-each-frame", &rom, entries, |ctx| {
+            locate(ctx, &mut Vec::new()).map(|plan| plan.images.len())
+        });
+        assert!(
+            matches!(&refused, Err(GenRomProfileError::EntryShape { id: named, .. }) if named == id),
+            "{id}: {refused:?}"
+        );
     }
 }
