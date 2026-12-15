@@ -15,6 +15,7 @@ fn every_event() -> Vec<BattleEvent> {
     let mut events = move_events();
     events.extend(stat_change_events());
     events.extend(ability_and_status_events());
+    events.extend(burn_move_events());
     events.extend(party_events());
     events.extend(sleep_events());
     events.extend(disobedience_events());
@@ -148,6 +149,17 @@ fn stat_change_events() -> Vec<BattleEvent> {
             move_id,
             stat,
         },
+    ]
+}
+
+fn burn_move_events() -> Vec<BattleEvent> {
+    let (by_player, move_id) = (BY_PLAYER, MOVE);
+    vec![
+        BattleEvent::AlreadyBurned { by_player, move_id },
+        BattleEvent::WaterVeilProtected { by_player, move_id },
+        BattleEvent::BurnedBySynchronize { by_player, move_id },
+        BattleEvent::SynchronizeWaterVeilProtected { by_player, move_id },
+        BattleEvent::SynchronizeFireTypeProtected { by_player, move_id },
     ]
 }
 
@@ -319,7 +331,7 @@ fn party_events() -> Vec<BattleEvent> {
 }
 
 /// How many variants `BattleEvent` has.
-const VARIANTS: usize = 112;
+const VARIANTS: usize = 117;
 
 /// A variant's position in `BattleEvent`. The match has no wildcard, so a new
 /// variant stops this file compiling until it is listed here and in the
@@ -439,6 +451,11 @@ const fn variant(event: &BattleEvent) -> usize {
         BattleEvent::SleepInflicted { .. } => 109,
         BattleEvent::AlreadyAsleep { .. } => 110,
         BattleEvent::SleepAbilityProtected { .. } => 111,
+        BattleEvent::AlreadyBurned { .. } => 112,
+        BattleEvent::WaterVeilProtected { .. } => 113,
+        BattleEvent::BurnedBySynchronize { .. } => 114,
+        BattleEvent::SynchronizeWaterVeilProtected { .. } => 115,
+        BattleEvent::SynchronizeFireTypeProtected { .. } => 116,
     }
 }
 
