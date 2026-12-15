@@ -92,16 +92,18 @@ mod tests {
             )
             .unwrap()
         };
-        let mut foe = build(SpeciesId::PORYGON);
-        enemy(&mut foe);
-        Battle::new(
+        let mut battle = Battle::new(
             Dex::new(),
             build(SpeciesId::RATTATA),
-            foe,
+            build(SpeciesId::PORYGON),
             false,
             &mut SequenceRng::new([0, 0, 0]),
         )
-        .unwrap()
+        .unwrap();
+        // `Battle::new` clears a Trace copy on entry, so the foe is shaped
+        // after construction.
+        enemy(&mut battle.enemy);
+        battle
     }
 
     fn run(battle: &mut Battle, script: &[u16]) -> (Vec<BattleEvent>, usize) {
