@@ -58,6 +58,8 @@ mod flail;
 mod flame_body_contact;
 #[path = "turn_engine/flinch.rs"]
 mod flinch;
+#[path = "turn_engine/foresight.rs"]
+mod foresight;
 #[path = "turn_engine/freeze.rs"]
 mod freeze;
 #[path = "turn_engine/leech_seed/mod.rs"]

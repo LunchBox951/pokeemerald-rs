@@ -114,7 +114,7 @@ pub fn resolve_burn_move(
         move_data.move_type,
         attacker.ability(),
         attacker.stages().accuracy,
-        defender.stages().evasion,
+        crate::hit::defender_evasion_stage(defender),
         rng,
     ) {
         return Ok(BurnMoveOutcome::Miss);
