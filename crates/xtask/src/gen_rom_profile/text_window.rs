@@ -15,7 +15,10 @@ use super::palettes::locate_unique;
 use super::plan::{PalettePlan, ReportLine, Resolution, SymbolExpectation, TextWindowPlan};
 use super::tilesets::len32;
 use super::Context;
+use crate::extract::scope::text_window_ids;
 
+/// Prefix of every text-window sheet's pack id.
+const IMAGE_PREFIX: &str = "text-window/image/";
 /// Pack id of the palette stored twice in the ROM.
 const DUPLICATED_PALETTE: &str = "text-window/palette/message_box";
 /// Image that the `gMessageBox_Pal` copy immediately precedes.
@@ -35,21 +38,61 @@ const BANK_COLORS: u16 = 16;
 /// Bytes in each `sTextWindowPalettes` bank, the table's fixed stride.
 const BANK_BYTES: u32 = 32;
 
+/// Width of a numbered frame sheet, a 3x3 grid of 8x8 tiles. Repeats
+/// `FRAME_WIDTH` in `crates/assets/src/pack.rs`, which is private; the tests
+/// pin it to the runtime's own refusal.
+const FRAME_WIDTH: u32 = 24;
+/// Height of a numbered frame sheet; repeats `FRAME_HEIGHT` in `assets`.
+const FRAME_HEIGHT: u32 = 24;
+/// Width of the message box sheet; repeats `MESSAGE_BOX_WIDTH` in `assets`.
+const MESSAGE_BOX_WIDTH: u32 = 56;
+/// Height of the message box sheet; repeats `MESSAGE_BOX_HEIGHT` in `assets`.
+const MESSAGE_BOX_HEIGHT: u32 = 16;
+
+/// Refuse a text-window sheet whose dimensions `AssetPack::text_window_frame`
+/// or `AssetPack::message_box` rejects, before the images are located: the
+/// search matches tiles, so a sheet reflowed to another raster would be
+/// planned and imported into a pack the runtime cannot read.
+fn check_image_shapes(ctx: &Context<'_>) -> Result<(), GenRomProfileError> {
+    for id in text_window_ids()
+        .into_iter()
+        .filter(|id| id.starts_with(IMAGE_PREFIX))
+    {
+        let (width, height, _) = ctx.pack.get(&id)?.image_shape(&id)?;
+        let (want_width, want_height) = if id == ADJACENT_IMAGE {
+            (MESSAGE_BOX_WIDTH, MESSAGE_BOX_HEIGHT)
+        } else {
+            (FRAME_WIDTH, FRAME_HEIGHT)
+        };
+        if (width, height) != (want_width, want_height) {
+            return Err(GenRomProfileError::EntryShape {
+                id,
+                reason: format!(
+                    "is {width}x{height}: the runtime takes {want_width}x{want_height}"
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Locates the text-window frames, message box, and palettes.
 ///
 /// # Errors
 ///
 /// [`GenRomProfileError::MissingPackEntry`] naming the first fixed frame,
-/// message box, or palette the pack lacks, or any other
-/// [`GenRomProfileError`] a locator raises.
+/// message box, or palette the pack lacks,
+/// [`GenRomProfileError::EntryShape`] for a sheet whose dimensions the runtime
+/// rejects, or any other [`GenRomProfileError`] a locator raises.
 pub fn locate(
     ctx: &Context<'_>,
     report: &mut Vec<ReportLine>,
 ) -> Result<TextWindowPlan, GenRomProfileError> {
     super::inventory::require_text_window(ctx.pack)?;
+    check_image_shapes(ctx)?;
     let queries: Vec<ImageQuery> = ctx
         .pack
-        .ids_with_prefix("text-window/image/")
+        .ids_with_prefix(IMAGE_PREFIX)
         .into_iter()
         .map(ImageQuery::raw)
         .collect();
