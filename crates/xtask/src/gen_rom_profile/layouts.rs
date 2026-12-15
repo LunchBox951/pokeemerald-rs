@@ -16,6 +16,7 @@
 //! A pack with no `layout/*/map` entries is refused rather than treated as
 //! an empty domain.
 
+use assets::BorderGrid;
 use rom_import::Encoding;
 
 use super::error::GenRomProfileError;
@@ -95,6 +96,7 @@ fn locate_one(
     let border_id = format!("layout/{name}/border");
     let map_bytes = ctx.pack.raw_payload(&map_id)?;
     let border_bytes = ctx.pack.raw_payload(&border_id)?;
+    check_border_shape(&border_id, border_bytes)?;
 
     let map_addr = exactly_one(&map_id, map_hits)?;
     let struct_addr = only_one_matching(
@@ -146,6 +148,19 @@ fn locate_one(
         primary_tileset,
         secondary_tileset,
     })
+}
+
+/// Refuse a border the runtime would not load, before any root is located: a
+/// prefix of the real border also matches the ROM's struct, so the search
+/// would record the short length for a layout the overworld cannot open.
+/// [`BorderGrid::new`] owns the length, so the check cannot drift from it.
+fn check_border_shape(id: &str, border: &[u8]) -> Result<(), GenRomProfileError> {
+    BorderGrid::new(border)
+        .map(drop)
+        .map_err(|err| GenRomProfileError::EntryShape {
+            id: id.to_owned(),
+            reason: err.to_string(),
+        })
 }
 
 /// Whether the bytes at `base` read as the `struct MapLayout` for this grid.
@@ -209,6 +224,77 @@ mod tests {
             })
             .expect_err("a non-raw layout entry is refused");
             assert_eq!(wrong_kind(&err), Some(wrong), "{err:?}");
+        }
+    }
+
+    /// The eight border bytes the fixture ROM carries.
+    const ROM_BORDER: [u8; 8] = [0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18];
+
+    /// A layout whose struct and map are uniquely locatable, with `pack_border`
+    /// as the pack's border entry.
+    fn border_fixture(
+        pack_border: &[u8],
+        report: &mut Vec<ReportLine>,
+    ) -> Result<MapLayoutPlan, GenRomProfileError> {
+        let mut rom = vec![0u8; 0x40];
+        for (at, word) in [
+            (0x00, 2u32),
+            (0x04, 2),
+            (0x08, 0x0800_0020),
+            (0x0C, 0x0800_0030),
+            (0x10, 0x0800_0000),
+            (0x14, 0x0800_0000),
+        ] {
+            rom[at..at + 4].copy_from_slice(&u32::to_le_bytes(word));
+        }
+        let border = ROM_BORDER;
+        let map: Vec<u8> = (0xA1..=0xA8).collect();
+        rom[0x20..0x28].copy_from_slice(&border);
+        rom[0x30..0x38].copy_from_slice(&map);
+        let entries = vec![
+            raw_entry("layout/demo/map".to_owned(), map),
+            raw_entry("layout/demo/border".to_owned(), pack_border.to_vec()),
+        ];
+        with_context(
+            &format!("layout-border-len-{}", pack_border.len()),
+            &rom,
+            entries,
+            |ctx| locate_one(ctx, "demo", &[0x30], report),
+        )
+    }
+
+    #[test]
+    fn a_full_border_is_located() {
+        let plan = border_fixture(&ROM_BORDER, &mut Vec::new()).expect("full border located");
+        assert_eq!(plan.border.len, 8);
+        assert_eq!(plan.border.addr, 0x0800_0020);
+        assert!(BorderGrid::new(&[0u8; 8]).is_ok());
+    }
+
+    #[test]
+    fn a_border_that_is_not_the_runtime_length_is_refused() {
+        let longer = [ROM_BORDER.as_slice(), &[0x19]].concat();
+        let borders = [
+            &ROM_BORDER[..0],
+            &ROM_BORDER[..2],
+            &ROM_BORDER[..4],
+            &ROM_BORDER[..7],
+            &longer,
+        ];
+        for border in borders {
+            let len = border.len();
+            let mut report = Vec::new();
+            let err = border_fixture(border, &mut report)
+                .expect_err(&format!("a {len}-byte border must be refused"));
+            assert!(
+                matches!(&err, GenRomProfileError::EntryShape { id, .. } if id == "layout/demo/border"),
+                "{len}: {err:?}"
+            );
+            assert!(report.is_empty(), "refused before reporting roots");
+            assert!(
+                BorderGrid::new(border).is_err(),
+                "the runtime refuses the same {len} bytes"
+            );
         }
     }
 }
