@@ -11,7 +11,8 @@
 //! egg-move lists (see [`egg_moves`]), the enemy battler elevation table (see
 //! [`enemy_elevation`]), the Battle Arena per-move mind ratings (see
 //! [`arena_mind_ratings`]), the Battle Arena prize-item pools (see
-//! [`battle_arena_prizes`]), the Battle Frontier held-item index lookup (see
+//! [`battle_arena_prizes`]), the Battle Palace prize-item pools (see
+//! [`palace_prizes`]), the Battle Frontier held-item index lookup (see
 //! [`frontier_held_items`]), the species/move/ability display text
 //! (see [`species_names`], [`move_names`], [`abilities`]), the Trainer and
 //! Greetings Easy Chat vocabulary groups (see [`easy_chat`]), the experience
@@ -55,8 +56,9 @@
 //! Route 123 weather cycles (see [`weather_cycles`]), the Secret Base
 //! entrance positions (see [`secret_base_entrances`]),
 //! the Mauville Gym floor-switch grid coordinates (see
-//! [`mauville_gym_switches`]), and the
-//! Roulette per-table motion settings (see [`roulette_tables`]); more data follows as
+//! [`mauville_gym_switches`]), the
+//! Roulette per-table motion settings (see [`roulette_tables`]), and the
+//! Low Kick weight-to-power rows (see [`low_kick_power`]); more data follows as
 //! the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
@@ -96,6 +98,7 @@ pub mod battle_pyramid_prizes;
 pub mod battle_pyramid_wild_mons;
 pub mod battle_tent_rewards;
 pub mod berries;
+pub mod blender_npc_berries;
 pub mod bundled_overworld;
 pub mod credits;
 pub mod decorations;
@@ -125,6 +128,7 @@ pub mod keypad_icons;
 pub mod level_up_learnsets;
 pub mod lilycove_lady;
 pub mod lottery_prizes;
+pub mod low_kick_power;
 pub mod map_events;
 pub mod map_headers;
 pub mod map_layouts;
@@ -134,8 +138,10 @@ pub mod move_names;
 pub mod new_game_flags;
 pub mod object_event_flags;
 pub mod pack;
+pub mod palace_prizes;
 pub mod petalburg_gym_door_frames;
 pub mod pickup;
+pub mod pokeblock_feed_natures;
 pub mod pokeblock_flavors;
 pub mod pokedex;
 pub mod pokenav_city_maps;
@@ -261,6 +267,9 @@ pub use lilycove_lady::{
     LILYCOVE_LADY_COUNT, QUIZ_COUNT, QUIZ_QUESTION_LEN,
 };
 pub use lottery_prizes::{lottery_prize, LotteryPrizeError, LOTTERY_PRIZE_TIER_COUNT};
+pub use low_kick_power::{
+    low_kick_row, low_kick_rows, LowKickError, LowKickRow, LOW_KICK_ROW_COUNT,
+};
 pub use map_events::{
     BgEvent, BgEventKind, CoordEvent, CoordEventKind, CoordWeather, FacingDirection, MapEvents,
     MapEventsTable, MovementType, ObjectEvent, SecretBaseId, TrainerType, WarpDestination,
@@ -329,6 +338,10 @@ pub use pack::{
     IntroSpeechTable, MomFreshSaveMessage, SightTrainerIntroSpeechTable, StartMenuMessage,
     StartMenuMessageTable, INTRO_SPEECH_COUNT, INTRO_SPEECH_LABELS, MOM_FRESH_SAVE_MESSAGE_LABEL,
     SIGHT_TRAINER_INTRO_COUNT, SIGHT_TRAINER_INTRO_SCRIPTS, START_MENU_MESSAGE_COUNT,
+};
+pub use palace_prizes::{
+    BATTLE_PALACE_EARLY_PRIZES, BATTLE_PALACE_EARLY_PRIZE_COUNT, BATTLE_PALACE_LATE_PRIZES,
+    BATTLE_PALACE_LATE_PRIZE_COUNT,
 };
 pub use petalburg_gym_door_frames::{
     door_frame, door_frames, DoorFrame, DoorFrameError, DOOR_FRAME_COUNT,
