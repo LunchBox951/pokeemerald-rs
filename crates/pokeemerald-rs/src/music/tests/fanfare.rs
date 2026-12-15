@@ -353,8 +353,15 @@ fn twice_yielding_loop(sample: i8) -> Song {
     Song::new(vec![pcm(sample)], vec![track], 150)
 }
 
-/// A terminal fade step reached on any frame of a yielded tick must still end
-/// the background music, even if a fanfare stops it before that tick commits.
+/// A background fade that finished on any frame of a yielded tick stays
+/// silent through a fanfare: the task's continue must not revive it.
+///
+/// The session fades through `render_frame_with_schedule`, which produces
+/// and applies the terminal step on the player's own turn, so no step is
+/// ever waiting when the fanfare stops the player. This is the session-level
+/// outcome only. The waiting-step boundary belongs to the audio group's
+/// `render_frame_with_fade` handoff and is pinned there by
+/// `a_waiting_terminal_step_survives_a_stop_and_applies_after_resume`.
 #[test]
 fn terminal_fade_survives_a_fanfare_on_a_yielded_tick() {
     for offset in 0..3 {
