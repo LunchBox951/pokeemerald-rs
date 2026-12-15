@@ -76,6 +76,8 @@ mod overheat;
 mod pain_split;
 #[path = "turn_engine/paralysis.rs"]
 mod paralysis;
+#[path = "turn_engine/paralyze_hit.rs"]
+mod paralyze_hit;
 #[path = "turn_engine/participant_admission.rs"]
 mod participant_admission;
 #[path = "turn_engine/pipelines.rs"]
