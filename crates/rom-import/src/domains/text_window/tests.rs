@@ -4,8 +4,9 @@
 //! cases are a table that agrees with the profile, one whose first bank is
 //! not the message box's colours, one whose `text_pal*` banks are not
 //! where the profile says, a profile missing one of the five, a bank root
-//! recorded with fifteen colours (narrow) or seventeen (oversized), and a
-//! table addressed past the image.
+//! recorded with fifteen colours (narrow) or seventeen (oversized), a
+//! numbered frame palette root that is not sixteen colours, and a table
+//! addressed past the image.
 
 use pack_format::{parse_directory, DirectoryEntry, PackWriter};
 
@@ -97,6 +98,43 @@ static NARROW: [PaletteRoot; 5] = [
     },
     PALETTES[3],
     PALETTES[4],
+];
+
+const fn frame(color_count: u16) -> PaletteRoot {
+    PaletteRoot {
+        color_count,
+        ..pal("text-window/palette/7", FRAME_AT)
+    }
+}
+
+/// A full-bank numbered frame palette beside the five bank roots.
+static FRAMED: [PaletteRoot; 6] = [
+    PALETTES[0],
+    PALETTES[1],
+    PALETTES[2],
+    PALETTES[3],
+    PALETTES[4],
+    frame(16),
+];
+
+/// A numbered frame palette recorded with fifteen colours.
+static NARROW_FRAME: [PaletteRoot; 6] = [
+    PALETTES[0],
+    PALETTES[1],
+    PALETTES[2],
+    PALETTES[3],
+    PALETTES[4],
+    frame(15),
+];
+
+/// A numbered frame palette recorded with seventeen colours.
+static OVERSIZED_FRAME: [PaletteRoot; 6] = [
+    PALETTES[0],
+    PALETTES[1],
+    PALETTES[2],
+    PALETTES[3],
+    PALETTES[4],
+    frame(17),
 ];
 
 /// The message box palette recorded with seventeen colours.
@@ -204,4 +242,23 @@ fn a_narrow_bank_is_refused() {
 fn an_oversized_bank_is_refused() {
     let err = run(&roots(TABLE_AT, &OVERSIZED)).unwrap_err();
     assert!(mismatch(&err, "text-window/palette/message_box"), "{err}");
+}
+
+#[test]
+fn a_full_numbered_frame_palette_is_written() {
+    let entries = run(&roots(TABLE_AT, &FRAMED)).expect("a full frame palette");
+    assert_eq!(entries.len(), 7);
+    assert!(entries.iter().any(|e| e.id == "text-window/palette/7"));
+}
+
+#[test]
+fn a_narrow_numbered_frame_palette_is_refused() {
+    let err = run(&roots(TABLE_AT, &NARROW_FRAME)).unwrap_err();
+    assert!(mismatch(&err, "text-window/palette/7"), "{err}");
+}
+
+#[test]
+fn an_oversized_numbered_frame_palette_is_refused() {
+    let err = run(&roots(TABLE_AT, &OVERSIZED_FRAME)).unwrap_err();
+    assert!(mismatch(&err, "text-window/palette/7"), "{err}");
 }
