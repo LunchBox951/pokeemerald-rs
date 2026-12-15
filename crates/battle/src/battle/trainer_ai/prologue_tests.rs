@@ -239,6 +239,8 @@ fn the_audited_row_set_is_exact() {
         MoveEffect::FLINCH_HIT,
         MoveEffect::FLINCH_MINIMIZE_HIT,
         MoveEffect::ROLLOUT,
+        MoveEffect::DOUBLE_HIT,
+        MoveEffect::TWINEEDLE,
     ];
     let raw: Vec<u8> = effects.iter().map(|effect| effect.0).collect();
     let mut expected: Vec<u8> = UNCHANGED_AFTER_PROLOGUE_EFFECTS
