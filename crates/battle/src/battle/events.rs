@@ -613,10 +613,13 @@ pub enum BattleEvent {
         /// The move that targeted the already-paralysed battler.
         move_id: MoveId,
     },
-    /// A paralysis move exited through `BattleScript_LimberProtected`
-    /// (`data/battle_scripts_1.s:1034`-`:1038`): the target's
-    /// [`AbilityId::LIMBER`] blocked the move before `typecalc` or the
-    /// accuracy draw.
+    /// The target's [`AbilityId::LIMBER`] blocked a paralysis. A primary
+    /// paralysis move exits through `BattleScript_LimberProtected`
+    /// (`data/battle_scripts_1.s:1034`-`:1038`) before `typecalc` or the
+    /// accuracy draw. A certain paralysis secondary (Zap Cannon, or a doubled
+    /// chance of 100 or more) reports the same prevention after its hit
+    /// landed and dealt damage, and only for a target that survived it
+    /// (`src/battle_script_commands.c:2395`-`:2412`).
     LimberProtected {
         /// Whether the player used the move.
         by_player: bool,
