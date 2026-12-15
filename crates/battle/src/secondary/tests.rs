@@ -27,13 +27,14 @@ const TWINEEDLE: MoveId = MoveId::TWINEEDLE;
 const POISON_STING: MoveId = MoveId::POISON_STING;
 const POISON_TAIL: MoveId = MoveId::POISON_TAIL;
 const THUNDER_SHOCK: MoveId = MoveId::THUNDER_SHOCK;
-const ICE_BEAM: MoveId = MoveId::ICE_BEAM;
+/// `MOVE_FIRE_PUNCH` (`EFFECT_BURN_HIT`), 10% chance: a trampoline that stays unported.
+const FIRE_PUNCH: MoveId = MoveId::FIRE_PUNCH;
 /// `MOVE_PSYBEAM` (`EFFECT_CONFUSE_HIT`), 100 accuracy, 10% chance, Psychic type.
 const PSYBEAM: MoveId = MoveId::PSYBEAM;
 /// `MOVE_DYNAMIC_PUNCH` (`EFFECT_CONFUSE_HIT`), 100% `secondaryEffectChance`.
 const DYNAMIC_PUNCH: MoveId = MoveId::DYNAMIC_PUNCH;
-const DRAW_WRAPPING_BELOW_ICE_BEAM_CHANCE: u16 = 109;
-const DRAW_WRAPPING_ONTO_ICE_BEAM_CHANCE: u16 = 110;
+const DRAW_WRAPPING_BELOW_FIRE_PUNCH_CHANCE: u16 = 109;
+const DRAW_WRAPPING_ONTO_FIRE_PUNCH_CHANCE: u16 = 110;
 const FAKE_OUT: MoveId = MoveId::FAKE_OUT;
 const TAKE_DOWN: MoveId = MoveId::TAKE_DOWN;
 const SUBMISSION: MoveId = MoveId::SUBMISSION;
@@ -306,19 +307,22 @@ fn a_plain_move_discards_one_draw_even_when_the_hit_has_no_effect() {
 fn a_successful_unported_effect_chance_fails_closed_after_drawing() {
     let dex = Dex::new();
     let defender = mon(&dex, ZIGZAGOON);
-    assert_eq!(dex.move_data(ICE_BEAM).unwrap().secondary_effect_chance, 10);
+    assert_eq!(
+        dex.move_data(FIRE_PUNCH).unwrap().secondary_effect_chance,
+        10
+    );
 
     let mut successful_roll_rng = SequenceRng::new([9]);
     assert_eq!(
         spend_effect_chance_draw(
             &dex,
-            ICE_BEAM,
+            FIRE_PUNCH,
             AbilityId::NONE,
             true,
             &defender,
             &mut successful_roll_rng
         ),
-        Err(BattleError::UnportedSecondaryEffect(ICE_BEAM))
+        Err(BattleError::UnportedSecondaryEffect(FIRE_PUNCH))
     );
     assert_eq!(successful_roll_rng.draws(), 1);
 
@@ -326,7 +330,7 @@ fn a_successful_unported_effect_chance_fails_closed_after_drawing() {
     assert_eq!(
         spend_effect_chance_draw(
             &dex,
-            ICE_BEAM,
+            FIRE_PUNCH,
             AbilityId::NONE,
             true,
             &defender,
@@ -340,7 +344,7 @@ fn a_successful_unported_effect_chance_fails_closed_after_drawing() {
     assert_eq!(
         spend_effect_chance_draw(
             &dex,
-            ICE_BEAM,
+            FIRE_PUNCH,
             AbilityId::NONE,
             false,
             &defender,
@@ -536,23 +540,23 @@ fn serene_grace_does_not_refuse_a_certain_recoil_move() {
 fn effect_chance_uses_the_draw_modulo_one_hundred() {
     let dex = Dex::new();
     let defender = mon(&dex, ZIGZAGOON);
-    let mut successful_wrapped_roll_rng = SequenceRng::new([DRAW_WRAPPING_BELOW_ICE_BEAM_CHANCE]);
+    let mut successful_wrapped_roll_rng = SequenceRng::new([DRAW_WRAPPING_BELOW_FIRE_PUNCH_CHANCE]);
     assert_eq!(
         spend_effect_chance_draw(
             &dex,
-            ICE_BEAM,
+            FIRE_PUNCH,
             AbilityId::NONE,
             true,
             &defender,
             &mut successful_wrapped_roll_rng,
         ),
-        Err(BattleError::UnportedSecondaryEffect(ICE_BEAM))
+        Err(BattleError::UnportedSecondaryEffect(FIRE_PUNCH))
     );
-    let mut failed_wrapped_roll_rng = SequenceRng::new([DRAW_WRAPPING_ONTO_ICE_BEAM_CHANCE]);
+    let mut failed_wrapped_roll_rng = SequenceRng::new([DRAW_WRAPPING_ONTO_FIRE_PUNCH_CHANCE]);
     assert_eq!(
         spend_effect_chance_draw(
             &dex,
-            ICE_BEAM,
+            FIRE_PUNCH,
             AbilityId::NONE,
             true,
             &defender,

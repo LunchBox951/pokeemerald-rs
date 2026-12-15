@@ -139,6 +139,38 @@ fn a_frozen_user_prints_frozen_solid_and_a_thaw_names_the_move_that_caused_it() 
     );
 }
 
+/// `gGotFrozenStringIds` prints `STRINGID_PKMNWASFROZEN`
+/// (`src/battle_message.c:1096`-`:1098`), which, like the burn line, names the
+/// effect battler: the move's target, whichever side used the move.
+#[test]
+fn a_freeze_prints_the_was_frozen_line_for_the_target_like_a_burn() {
+    for by_player in [true, false] {
+        let mut narrator = narrator(BattleKind::Trainer);
+        let frozen = narrator
+            .requests(
+                &AssetNames,
+                &BattleEvent::Frozen {
+                    by_player,
+                    move_id: MoveId::ICE_BEAM,
+                },
+            )
+            .unwrap();
+        let burned = narrator
+            .requests(
+                &AssetNames,
+                &BattleEvent::Burned {
+                    by_player,
+                    move_id: MoveId::EMBER,
+                },
+            )
+            .unwrap();
+
+        assert_eq!(frozen.len(), 1);
+        assert_eq!(frozen[0].template, TemplateId::Table(49));
+        assert_eq!(frozen[0].context, burned[0].context);
+    }
+}
+
 /// `STRINGID_PKMNWASBURNED` names the effect battler and
 /// `STRINGID_PKMNWASDEFROSTED` the defender, which is the move's target in
 /// both (`battle_message.c:94,101`).

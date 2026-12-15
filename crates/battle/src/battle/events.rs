@@ -699,6 +699,16 @@ pub enum BattleEvent {
         /// The move that inflicted the burn.
         move_id: MoveId,
     },
+    /// A freeze secondary inflicted [`crate::status1::Status1::Frozen`]
+    /// (`BattleScript_MoveEffectFreeze`, `data/battle_scripts_1.s:3899`-`:3903`;
+    /// `STRINGID_PKMNWASFROZEN` through `gGotFrozenStringIds`). The target's
+    /// multi-turn move lock ended with it; no duration was drawn.
+    Frozen {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that inflicted the freeze.
+        move_id: MoveId,
+    },
     /// A Fire move thawed a frozen target that survived its damage
     /// (`MOVEEND_DEFROST`, `battle_script_commands.c:4257`-`:4272`;
     /// `BattleScript_DefrostedViaFireMove`, `data/battle_scripts_1.s:3767`-`:3771`,

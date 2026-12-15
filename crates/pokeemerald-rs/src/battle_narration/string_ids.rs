@@ -30,6 +30,7 @@ pub(super) const PKMNHPFULL: u16 = 76;
 pub(super) const PKMNWASBURNED: u16 = 46;
 pub(super) const PKMNBURNEDBY: u16 = 47;
 pub(super) const PKMNHURTBYBURN: u16 = 48;
+pub(super) const PKMNWASFROZEN: u16 = 49;
 pub(super) const PKMNISFROZEN: u16 = 51;
 pub(super) const PKMNWASDEFROSTED: u16 = 52;
 pub(super) const PKMNWASDEFROSTED2: u16 = 53;

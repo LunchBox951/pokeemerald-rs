@@ -749,6 +749,10 @@ fn status_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narrat
             id::PKMNWASBURNED,
             base.user_vs_target(Side::user(by_player)),
         ),
+        BattleEvent::Frozen { by_player, .. } => table(
+            id::PKMNWASFROZEN,
+            base.user_vs_target(Side::user(by_player)),
+        ),
         BattleEvent::ConfusionInflicted { by_player, .. } => table(
             id::PKMNWASCONFUSED,
             base.user_vs_target(Side::user(by_player)),

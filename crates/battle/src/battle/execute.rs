@@ -46,6 +46,7 @@ mod cute_charm;
 mod effect_spore;
 mod fake_out;
 mod flail;
+mod freeze;
 mod pain_split;
 mod pipelines;
 mod poison_move;
@@ -917,6 +918,9 @@ impl Battle {
             SecondaryApplication::Burn => {
                 self.apply_secondary_burn(attacker_is_player, move_id, events);
             }
+            SecondaryApplication::Freeze => {
+                self.apply_secondary_freeze(attacker_is_player, move_id, events);
+            }
             SecondaryApplication::Flinch => {
                 self.apply_secondary_flinch(attacker_is_player, move_id, false, events);
             }
@@ -1760,7 +1764,7 @@ mod pipeline_agreement_tests {
         (&[1], MovePipeline::Sleep),
         (
             &[
-                0, 2, 6, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 69, 70, 71,
+                0, 2, 5, 6, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 69, 70, 71,
                 73, 74, 76, 78, 96, 101, 103, 110, 125, 131, 138, 140, 141, 150, 163, 182, 204,
                 209,
             ],
