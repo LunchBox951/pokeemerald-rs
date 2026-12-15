@@ -30,7 +30,7 @@ mod tests;
 pub use output::{DEVICE_TAIL_FLOOR_FRAMES, RING_CAPACITY_FRAMES};
 pub use player::{MusicContext, MusicPlayer, TITLE_FADE_OUT_SPEED};
 pub use routing::{load_cue_from_pack, ResolvedCue, SessionSlot};
-pub use session::{MusicSession, SlotActivity, SoundEffectCue, StartOutcome};
+pub use session::{EffectPlayers, MusicSession, SlotActivity, SoundEffectCue, StartOutcome};
 
 // `m4a_tables.c:252` and `:253` assign these XCMD subcommand IDs.
 const XCMD_PSEUDO_ECHO_VOLUME: u8 = 0x08;

@@ -246,7 +246,16 @@ fn a_suspended_tick_resumes_under_a_large_effective_tempo() {
     );
     seq.render_frame(&mut out);
     assert!(seq.suspended_tick.is_none(), "the next frame resumed it");
-    assert!(seq.tempo_c < u32::from(TEMPO_UNIT), "the backlog drained");
+    // The backlog runs the track to its end. The tick that then finds no
+    // live track stores the pause bit and leaves the rest of the
+    // accumulator in place (`m4a_1.s:1345`-`:1352`).
+    assert!(seq.tracks[0].ended, "the backlog ran the track out");
+    // The wait's 255 ticks and the `Fine` tick cost a unit each.
+    assert_eq!(
+        seq.tempo_c,
+        65_022 - 256 * u32::from(TEMPO_UNIT),
+        "the rest stays unspent"
+    );
 }
 
 #[test]
