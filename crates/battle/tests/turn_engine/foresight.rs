@@ -711,3 +711,21 @@ fn identification_is_not_an_always_hit_effect() {
     let played = play(&dex, inaccurate, target(&dex, ZIGZAGOON), &[(0, &[75])]);
     assert_eq!(played.turns[0][1], missed(true, MoveId::FORESIGHT));
 }
+
+/// `Battle::finish` clears the flag on a battler that is still standing, the
+/// one case the faint reset cannot cover.
+#[test]
+fn battle_end_clears_a_surviving_battlers_flag() {
+    let dex = Dex::new();
+    let mut identified_user = user(&dex, &[MoveId::POUND]);
+    identified_user.volatiles_mut().set_foresight();
+    let played = play(
+        &dex,
+        identified_user,
+        fixture(&dex, ZIGZAGOON, vec![SPLASH], TARGET_SPEED, 1),
+        &[(0, &hit_draws(0))],
+    );
+    assert!(played.battle.outcome().is_some());
+    assert!(played.battle.player().current_hp() > 0);
+    assert!(!played.battle.player().volatiles().foresight);
+}
