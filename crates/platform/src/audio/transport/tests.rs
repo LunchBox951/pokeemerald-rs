@@ -43,6 +43,8 @@ struct World {
     build_latency: Duration,
     /// How far each discovery advances `clock`.
     discovery_latency: Duration,
+    /// How far each stream drop advances `clock`, as a slow destructor would.
+    drop_latency: Duration,
     /// Raise a fatal error on the stream from inside `pause`, as a callback
     /// racing a `stop` would.
     lose_during_pause: bool,
@@ -263,6 +265,8 @@ impl Drop for FakeStream {
         let mut w = with(&self.0);
         w.ops += 1;
         w.log.push("drop");
+        let latency = w.drop_latency;
+        w.clock += latency;
         // A real stream's data callback, and the consumer it owns, die with
         // the stream; its error callback may still be invoked late.
         let index = self.1;

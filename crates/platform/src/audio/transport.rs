@@ -292,7 +292,9 @@ impl<H: OutputHost> Transport<H> {
                 self.stale_queue = true;
             }
             self.retire(TransportFailure::StreamLost);
-            self.fail(now);
+            // Scheduled from when the stream dropped, so a slow destructor
+            // does not eat the retry delay or the cooldown.
+            self.fail(self.finished(now));
             return;
         }
         if now.saturating_sub(live.since) >= STABLE_AFTER {
