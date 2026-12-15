@@ -454,6 +454,51 @@ pub(super) struct StagedSave {
 }
 
 impl StagedSave {
+    /// Gives the staged image the permission bits of the save it is about to
+    /// replace. The rename publishes the staging file's mode, so without this
+    /// a `chmod 0600` save comes back as the `0666 & !umask` it was created
+    /// with.
+    ///
+    /// Only an existing regular file lends its mode. A first save has none to
+    /// lend, and a symlink is replaced itself by the rename, so its target's
+    /// mode is not the save's. Owner read stays set for the reason
+    /// [`restore_owner_read`] gives.
+    ///
+    /// # Errors
+    ///
+    /// Any failure to inspect `save_path` other than its absence, or to set
+    /// the mode: better to abandon the write than publish a mode it could not
+    /// settle.
+    #[cfg(unix)]
+    pub(super) fn adopt_mode_of(&self, save_path: &Path) -> std::io::Result<()> {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let existing = match std::fs::symlink_metadata(save_path) {
+            Ok(existing) => existing,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(err) => return Err(err),
+        };
+        if !existing.file_type().is_file() {
+            return Ok(());
+        }
+        let mode = (existing.permissions().mode() & 0o777) | 0o400;
+        self.hold
+            .set_permissions(std::fs::Permissions::from_mode(mode))?;
+        // The image was synced before this mode existed; a crash after the
+        // rename must not bring the default mode back.
+        self.hold.sync_all()
+    }
+
+    /// A host with no Unix mode has nothing to carry over.
+    #[cfg(not(unix))]
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "one signature across platforms; the unix arm can fail"
+    )]
+    pub(super) fn adopt_mode_of(&self, _save_path: &Path) -> std::io::Result<()> {
+        Ok(())
+    }
+
     /// Whether the staging path still names this staged file, rather than a
     /// symlink, directory, or other entry that took its name.
     ///

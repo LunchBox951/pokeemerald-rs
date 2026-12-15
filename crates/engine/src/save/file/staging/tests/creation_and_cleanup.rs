@@ -700,3 +700,82 @@ fn a_save_written_under_an_owner_stripping_umask_is_owner_readable() {
     let reloaded = file.read().unwrap().expect("the save must be readable");
     assert_eq!(reloaded.flash_image(), store.flash_image());
 }
+
+/// Writes the save once, sets `mode` on it, writes it again, and returns the
+/// replacement's permission bits.
+#[cfg(unix)]
+fn mode_after_replacing_a_save_set_to(mode: u32, label: &str) -> u32 {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = TempDir::new(label);
+    let path = dir.join(SAVE_FILE_NAME);
+    let file = SaveFile::at(&path);
+    let (store, _, _) = saved_store();
+    file.write(&store).expect("first save");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+    file.write(&store).expect("replacing save");
+    let reloaded = file.read().unwrap().expect("the save must be readable");
+    assert_eq!(reloaded.flash_image(), store.flash_image());
+    std::fs::metadata(&path).unwrap().permissions().mode() & 0o777
+}
+
+#[cfg(unix)]
+#[test]
+fn replacing_a_private_save_keeps_its_mode() {
+    let mode = mode_after_replacing_a_save_set_to(0o600, "staging-replace-keeps-mode");
+    assert_eq!(
+        mode, 0o600,
+        "replacement widened a private save to {mode:o}"
+    );
+}
+
+// A fresh staging file never carries execute bits, so these can only come
+// from the save being replaced, whatever umask the test runs under.
+#[cfg(unix)]
+#[test]
+fn replacing_a_save_keeps_every_permission_bit_it_had() {
+    let mode = mode_after_replacing_a_save_set_to(0o751, "staging-replace-keeps-all-bits");
+    assert_eq!(
+        mode, 0o751,
+        "replacement changed the save's mode to {mode:o}"
+    );
+}
+
+// Owner read is the one bit the write never lets go: a save its owner cannot
+// read back is lost to them, whatever mode the old one had.
+#[cfg(unix)]
+#[test]
+fn replacing_an_owner_unreadable_save_still_leaves_it_owner_readable() {
+    let mode = mode_after_replacing_a_save_set_to(0o200, "staging-replace-owner-unreadable");
+    assert_eq!(mode, 0o600, "owner read must survive replacing: {mode:o}");
+}
+
+#[cfg(unix)]
+#[test]
+fn replacing_a_symlinked_save_path_does_not_adopt_its_targets_mode() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = TempDir::new("staging-replace-symlink-mode");
+    let target = dir.join("target");
+    std::fs::write(&target, b"not a save").unwrap();
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o751)).unwrap();
+    let path = dir.join(SAVE_FILE_NAME);
+    std::os::unix::fs::symlink(&target, &path).unwrap();
+
+    let (store, _, _) = saved_store();
+    SaveFile::at(&path)
+        .write(&store)
+        .expect("the link itself is replaced");
+
+    let published = std::fs::symlink_metadata(&path).unwrap();
+    assert!(
+        published.file_type().is_file(),
+        "a plain file replaced the link"
+    );
+    assert_eq!(
+        published.permissions().mode() & 0o111,
+        0,
+        "the link target's execute bits must not reach the replacement"
+    );
+    assert_eq!(std::fs::read(&target).unwrap(), b"not a save");
+}
