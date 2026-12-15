@@ -267,6 +267,12 @@ enum ScoreableEffect {
     /// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom
     /// (`data/battle_ai_scripts.s:177,368-376`).
     HighRiskForDamage,
+    /// `AI_CBM_HighRiskForDamage`, reached from `EFFECT_LEVEL_DAMAGE` (Seismic
+    /// Toss, Night Shade; `data/battle_ai_scripts.s:154,368-376`). Unlike Sonic
+    /// Boom's row it is admitted under every flag combination: the viability
+    /// dispatch (`:652-776`) and the first-turn setup list (`:2649-2705`) have
+    /// no row for it, and its power of 1 skips `if_can_faint`.
+    LevelDamage,
     /// One of [`UNCHANGED_AFTER_PROLOGUE_EFFECTS`].
     UnchangedAfterPrologue(MoveEffect),
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
@@ -299,6 +305,8 @@ impl ScoreableEffect {
             Some(Self::Attract)
         } else if effect == MoveEffect::SONICBOOM {
             Some(Self::HighRiskForDamage)
+        } else if effect == MoveEffect::LEVEL_DAMAGE {
+            Some(Self::LevelDamage)
         } else if let Some(label) = ai_stat_label(effect) {
             Some(Self::StatLabel(effect, label))
         } else {
@@ -353,7 +361,8 @@ impl ScoreableEffect {
             | Self::Hit
             | Self::AttackDown
             | Self::DefenseDown
-            | Self::Attract => true,
+            | Self::Attract
+            | Self::LevelDamage => true,
         }
     }
 }
@@ -991,7 +1000,7 @@ fn score_bad_move(
         }
         ScoreableEffect::LeechSeed => leech_seed_penalty(target),
         ScoreableEffect::Attract => attract_penalty(user, target)?,
-        ScoreableEffect::HighRiskForDamage => {
+        ScoreableEffect::HighRiskForDamage | ScoreableEffect::LevelDamage => {
             high_risk_for_damage_penalty(dex, move_id, user, target)?
         }
     };
@@ -1054,8 +1063,8 @@ fn paralyze_penalty(
     }
 }
 
-/// `AI_CBM_HighRiskForDamage`: a chart-immune target or a Wonder Guard target
-/// the move does not hit for exactly double damage ends at `-10`
+/// `AI_CBM_HighRiskForDamage` (Sonic Boom and `EFFECT_LEVEL_DAMAGE`): a
+/// chart-immune target or a Wonder Guard target the move does not hit for exactly double damage ends at `-10`
 /// (`data/battle_ai_scripts.s:368-376`). Unlike the prologue, it runs for
 /// power-1 moves too, and it draws nothing.
 fn high_risk_for_damage_penalty(
@@ -1177,7 +1186,8 @@ fn score_viability(
         ScoreableEffect::Hit
         | ScoreableEffect::UnchangedAfterPrologue(_)
         | ScoreableEffect::FocusEnergy
-        | ScoreableEffect::Attract => {}
+        | ScoreableEffect::Attract
+        | ScoreableEffect::LevelDamage => {}
         ScoreableEffect::HighRiskForDamage => {
             return Err(BattleError::UnscoreableMoveEffect(move_id))
         }
@@ -1791,7 +1801,7 @@ mod tests {
     }
 
     #[test]
-    fn scoring_flags_still_refuse_fixed_damage_moves() {
+    fn scoring_flags_still_refuse_unaudited_fixed_damage_moves() {
         let dex = Dex::new();
         for flags in [
             AiFlags::CHECK_BAD_MOVE,
@@ -1800,8 +1810,8 @@ mod tests {
             AiFlags::SETUP_FIRST_TURN,
         ] {
             assert_eq!(
-                ensure_scoreable(&dex, SEISMIC_TOSS, flags),
-                Err(BattleError::UnscoreableMoveEffect(SEISMIC_TOSS))
+                ensure_scoreable(&dex, MoveId::PSYWAVE, flags),
+                Err(BattleError::UnscoreableMoveEffect(MoveId::PSYWAVE))
             );
         }
     }
@@ -2958,6 +2968,8 @@ mod evasion_down_viability_tests;
 mod high_critical_viability_tests;
 #[cfg(test)]
 mod leech_seed_tests;
+#[cfg(test)]
+mod level_damage_tests;
 #[cfg(test)]
 mod paralyze_viability_tests;
 #[cfg(test)]
