@@ -127,7 +127,8 @@ const FIELD_START_MENU_FRAME_BOUNDARY_CHILD: &str =
     "POKEEMERALD_RS_1180_FIELD_START_MENU_FRAME_BOUNDARY_CHILD";
 
 /// The smallest pack `StartMenuChrome::from_pack` accepts, with frame 0
-/// green and frame 5 red, plus a fixed message box and normal font.
+/// green and frame 5 red, plus a fixed message box, normal font, and the
+/// start menu's message inventory.
 fn field_start_menu_two_frame_pack_bytes() -> Vec<u8> {
     use crate::pack_test_support::{image_entry, palette_entry, palette_entry_with_color};
     use rendering::Bgr555;
@@ -156,6 +157,7 @@ fn field_start_menu_two_frame_pack_bytes() -> Vec<u8> {
             2,
             0,
         ),
+        crate::pack_test_support::invented_start_menu_message_entry(),
     ])
 }
 

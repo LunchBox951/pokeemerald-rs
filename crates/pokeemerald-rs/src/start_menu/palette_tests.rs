@@ -2,6 +2,7 @@
 
 use super::pack_fixture::{synthetic_pack_path, synthetic_start_menu_pack_bytes, TempPackFile};
 use super::test_support::{pressed, FakeTarget, FRAME_BUDGET};
+use super::text::StartMenuMessages;
 use super::{
     StartMenu, StartMenuChrome, MENU_TILEMAP_LEFT, MENU_TILEMAP_TOP, YES_NO_TILEMAP_LEFT,
     YES_NO_TILEMAP_TOP,
@@ -139,7 +140,11 @@ fn a_saved_games_own_window_frame_choice_borders_the_start_menu() {
     let chrome =
         StartMenuChrome::from_pack(&pack, CHOSEN_FRAME).expect("the fixture pack has frame 5");
     crate::pack_test_support::assert_carries_every_font(&chrome.label_printer(Vec::new()));
-    let mut menu = StartMenu::assemble(chrome, SAVE_CURSOR);
+    let mut menu = StartMenu::assemble(
+        chrome,
+        StartMenuMessages::from_pack(&pack).expect("the fixture pack has the messages"),
+        SAVE_CURSOR,
+    );
 
     let frame_5_red = Bgr555::from_channels(31, 0, 0).to_rgb888();
 
@@ -219,7 +224,11 @@ mod staged {
         let build = |cursor| {
             let chrome = StartMenuChrome::from_pack(&pack, CHOSEN_FRAME)
                 .expect("the fixture pack has frame 5");
-            StartMenu::assemble(chrome, cursor)
+            StartMenu::assemble(
+                chrome,
+                StartMenuMessages::from_pack(&pack).expect("the fixture pack has the messages"),
+                cursor,
+            )
         };
         let items = build(0);
         let mut prompt = build(SAVE_CURSOR);

@@ -3,7 +3,7 @@
 //! answer runs. What the transfers do to the lead and the save is
 //! `crate::flow`'s `take_lead_mail_tests`.
 
-use super::test_support::{pressed, FakeTarget, FRAME_BUDGET};
+use super::test_support::{held, pressed, FakeTarget, FRAME_BUDGET};
 use super::{
     synthetic_start_menu, MailMessage, ReturnMailToBag, SendMailToPc, StartMenu, StartMenuOutcome,
 };
@@ -224,4 +224,91 @@ fn a_result_message_holds_the_menu_until_a_fresh_press() {
         assert_eq!(outcome, StartMenuOutcome::Open);
     }
     panic!("the result message never opened");
+}
+
+/// Every result message waits on its pause control: nothing pressed, or a
+/// button merely held, never closes it; a fresh press does. The two prompts
+/// have no such wait, so each branch ends at its own result.
+#[test]
+fn every_result_message_waits_for_a_fresh_press() {
+    struct Branch {
+        send: SendMailToPc,
+        take: ReturnMailToBag,
+        /// Pressing DOWN then A on the first prompt answers NO, which asks
+        /// the second prompt.
+        via_second_prompt: bool,
+        result: MailMessage,
+    }
+    let branches = [
+        Branch {
+            send: SendMailToPc::Sent,
+            take: ReturnMailToBag::Taken,
+            via_second_prompt: false,
+            result: MailMessage::SentToPc,
+        },
+        Branch {
+            send: SendMailToPc::MailboxFull,
+            take: ReturnMailToBag::Taken,
+            via_second_prompt: false,
+            result: MailMessage::MailboxFull,
+        },
+        Branch {
+            send: SendMailToPc::Sent,
+            take: ReturnMailToBag::Taken,
+            via_second_prompt: true,
+            result: MailMessage::TakenFromPokemon,
+        },
+        Branch {
+            send: SendMailToPc::Sent,
+            take: ReturnMailToBag::BagFull,
+            via_second_prompt: true,
+            result: MailMessage::BagFull,
+        },
+    ];
+    for branch in branches {
+        let mut menu = synthetic_start_menu();
+        menu.begin_take_mail();
+        let mut fake = target();
+        fake.send_result = branch.send;
+        fake.return_result = branch.take;
+        let mut prompts_answered = 0;
+        let mut ticks = 0;
+        while !menu.mail_messages_shown().contains(&branch.result) {
+            ticks += 1;
+            assert!(ticks < FRAME_BUDGET, "{:?} never opened", branch.result);
+            let buttons = match menu.yes_no_cursor() {
+                Some(0) if branch.via_second_prompt && prompts_answered == 0 => {
+                    pressed(Buttons::DOWN)
+                }
+                Some(_) => {
+                    prompts_answered += 1;
+                    pressed(Buttons::A)
+                }
+                None => pressed(Buttons::A),
+            };
+            // A press while a prompt prints speeds it up without answering.
+            assert_eq!(menu.tick(buttons, &mut fake), StartMenuOutcome::Open);
+        }
+        for _ in 0..600 {
+            assert_eq!(
+                menu.tick(platform::ButtonState::new(), &mut fake),
+                StartMenuOutcome::Open,
+                "{:?}: nothing pressed",
+                branch.result
+            );
+        }
+        for button in [Buttons::A, Buttons::B] {
+            for _ in 0..60 {
+                assert_eq!(
+                    menu.tick(held(button), &mut fake),
+                    StartMenuOutcome::Open,
+                    "{:?}: {button:?} held, not pressed",
+                    branch.result
+                );
+            }
+        }
+        let closed = (0..FRAME_BUDGET)
+            .any(|_| menu.tick(pressed(Buttons::B), &mut fake) == StartMenuOutcome::Closed);
+        assert!(closed, "{:?}: a fresh press never closed it", branch.result);
+    }
 }

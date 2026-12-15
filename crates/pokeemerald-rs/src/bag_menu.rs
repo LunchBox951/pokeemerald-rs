@@ -592,18 +592,22 @@ pub(crate) mod host_fixture {
     pub(crate) const SWITCH_TICKS: u8 = super::SWITCH_TICKS;
 
     /// The pack bytes with every entry the screen reads, which also carries
-    /// the start menu's window frames, message box and normal font.
+    /// the start menu's window frames, message box, normal font and message
+    /// inventory.
     pub(crate) fn pack_bytes() -> Vec<u8> {
-        crate::pack_test_support::pack_bytes_with_fonts(super::pack_fixture::entries())
+        let mut entries = super::pack_fixture::entries();
+        entries.push(crate::pack_test_support::invented_start_menu_message_entry());
+        crate::pack_test_support::pack_bytes_with_fonts(entries)
     }
 
     /// [`pack_bytes`] without any bag-screen entry, so the start menu opens
     /// and the bag does not.
     pub(crate) fn pack_bytes_without_the_bag_screen() -> Vec<u8> {
-        let kept = super::pack_fixture::entries()
+        let mut kept: Vec<_> = super::pack_fixture::entries()
             .into_iter()
             .filter(|entry| !entry.id.starts_with("bag/"))
             .collect();
+        kept.push(crate::pack_test_support::invented_start_menu_message_entry());
         crate::pack_test_support::pack_bytes_with_fonts(kept)
     }
 

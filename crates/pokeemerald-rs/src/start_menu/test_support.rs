@@ -15,11 +15,20 @@ pub(super) fn pressed(button: Buttons) -> ButtonState {
     state
 }
 
+/// A button held without a fresh press: the shape of an already-held button.
+pub(super) fn held(button: Buttons) -> ButtonState {
+    let mut state = pressed(button);
+    state.update(button);
+    state
+}
+
 /// A save medium that records what it was asked to do instead of touching a
 /// file.
 #[derive(Debug)]
 pub(super) struct FakeTarget {
     boot_status: SaveFileStatus,
+    /// The saved player name the completion message shows.
+    pub(super) name: String,
     pub(super) different_save_file: bool,
     pub(super) write_succeeds: bool,
     /// Every mode `try_saving_data` was called with, in order.
@@ -36,6 +45,7 @@ impl FakeTarget {
     pub(super) fn new(boot_status: SaveFileStatus, different_save_file: bool) -> Self {
         Self {
             boot_status,
+            name: "STU".to_owned(),
             different_save_file,
             write_succeeds: true,
             writes: Vec::new(),
@@ -57,7 +67,7 @@ impl SaveTarget for FakeTarget {
     }
 
     fn player_name(&self) -> Vec<Token> {
-        "STU".chars().map(Token::Char).collect()
+        self.name.chars().map(Token::Char).collect()
     }
 
     /// Fixed at MID: every frame budget in this file assumes MID's cadence.
@@ -95,8 +105,9 @@ impl TakeMailTarget for FakeTarget {
 }
 
 /// Frames one flow gets before a test calls it wedged -- generous enough for
-/// the longest WARNING message at `TextSpeed::Mid`
-/// (`crate::flow::save_continue_support` documents the arithmetic).
+/// the multi-page overwrite warning at `TextSpeed::Mid`, even with the longer
+/// text of a real pack (`crate::flow::save_continue_support` documents the
+/// arithmetic).
 pub(super) const FRAME_BUDGET: usize = 4_000;
 
 /// A synthetic menu with the cursor on SAVE, the second item.
