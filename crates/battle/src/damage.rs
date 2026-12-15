@@ -95,6 +95,11 @@ pub struct DamageInput {
     pub is_solar_beam: bool,
     /// Whether a matching low-HP ability boosts power before core arithmetic.
     pub attacker_pinch_boost: bool,
+    /// Whether a field sport on either active battler halves this move's
+    /// power once, before the pinch ability's boost (`CalculateBaseDamage`,
+    /// `src/pokemon.c:3215`-`:3226`). Callers resolve it from the effective
+    /// move type with [`crate::volatile::field_sport_halves_power`].
+    pub type_power_halved: bool,
 }
 
 /// Stage-scaled divisor, clamped to one; upstream would divide by zero here
@@ -161,10 +166,15 @@ pub(crate) fn base_damage_with_flash_fire(input: &DamageInput, flash_fire_latche
     let attack = stage_adjusted_attack(input.attack_stat, input.attack_stage);
     let defense = nonzero_stage_adjusted_divisor(input.defense_stat, input.defense_stage);
 
-    let effective_power = if input.attacker_pinch_boost {
-        150 * u128::from(input.power) / 100
+    let sport_power = if input.type_power_halved {
+        u128::from(input.power) / 2
     } else {
         u128::from(input.power)
+    };
+    let effective_power = if input.attacker_pinch_boost {
+        150 * sport_power / 100
+    } else {
+        sport_power
     };
 
     let level_multiplier = 2 * u128::from(input.attacker_level) / 5 + 2;
@@ -526,6 +536,7 @@ mod tests {
             weather: Weather::None,
             is_solar_beam: false,
             attacker_pinch_boost: false,
+            type_power_halved: false,
         }
     }
 

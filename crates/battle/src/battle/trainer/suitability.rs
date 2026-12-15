@@ -215,6 +215,13 @@ fn stale_base_damage(
             fainted.current_hp(),
             fainted.stats().max_hp,
         ),
+        // The field-sport scan covers both active slots, whatever their HP
+        // (`battle_util.c:3111`-`:3120`).
+        type_power_halved: crate::volatile::field_sport_halves_power(
+            move_type,
+            fainted.volatiles(),
+            player.volatiles(),
+        ),
     };
     Ok(Some(base_damage(&input)))
 }
@@ -441,6 +448,45 @@ mod tests {
             hustle_base > control_base,
             "a Hustle fainted attacker's stale base damage must carry the boost: \
              {hustle_base} vs {control_base}"
+        );
+    }
+
+    /// The stale most-damage figure takes the field-sport halving from either
+    /// of the two active slots, as live damage does (`battle_util.c:3111`-
+    /// `:3120`), and only for an Electric move.
+    #[test]
+    fn stale_base_damage_halves_electric_power_under_either_slots_mud_sport() {
+        const RATTATA: SpeciesId = SpeciesId(19);
+        const ZIGZAGOON: SpeciesId = SpeciesId::ZIGZAGOON;
+
+        let dex = Dex::new();
+        let moves = vec![MoveId::SHOCK_WAVE, MoveId::TACKLE];
+        let make = |species, flagged: bool| {
+            let mut mon = BattlePokemon::new(&dex, species, 50, fixed_ivs(255), 0, moves.clone())
+                .expect("dex-resident");
+            mon.volatiles_mut().mud_sport = flagged;
+            mon
+        };
+        let base = |move_id, fainted_flag, player_flag| {
+            super::stale_base_damage(
+                &dex,
+                move_id,
+                &make(RATTATA, fainted_flag),
+                &make(ZIGZAGOON, player_flag),
+            )
+            .unwrap()
+            .unwrap()
+        };
+
+        let plain = base(MoveId::SHOCK_WAVE, false, false);
+        for flags in [(true, false), (false, true), (true, true)] {
+            let halved = base(MoveId::SHOCK_WAVE, flags.0, flags.1);
+            assert!(halved < plain, "{flags:?}");
+            assert_eq!(halved, base(MoveId::SHOCK_WAVE, true, true), "{flags:?}");
+        }
+        assert_eq!(
+            base(MoveId::TACKLE, true, true),
+            base(MoveId::TACKLE, false, false)
         );
     }
 

@@ -34,6 +34,9 @@ use crate::turn_order::{resolve_order, Order};
 use crate::volatile::draws_confusion_self_hit;
 
 pub(crate) mod admission;
+pub mod ai_move_history;
+#[cfg(test)]
+mod ai_move_history_tests;
 #[cfg(test)]
 mod attract_tests;
 pub mod battler_state;
@@ -55,6 +58,9 @@ pub(crate) mod trainer_ai;
 #[cfg(test)]
 mod truant_tests;
 
+pub use ai_move_history::{
+    AiMoveQueries, AiSelector, MoveEffectQueryError, ObservedMoves, MOVE_UNAVAILABLE,
+};
 pub use battler_state::{BattlerSide, BattlerState, LastLandedMove, PerishSongTurns};
 pub use events::{BattleEvent, TurnError};
 
@@ -275,12 +281,17 @@ fn refresh_carried_speed_forme_stats(
     }
 }
 
-/// Restores every entrant's species typing at battle entry: a battle never
-/// starts holding a type change a previous battle left on a carried mon
-/// (`SwitchInClearSetData`, `src/battle_main.c:3414`-`:3420`).
-fn restore_entrant_species_types<'a>(mons: impl IntoIterator<Item = &'a mut BattlePokemon>) {
+/// Restores every entrant's native typing and ability at battle entry: a
+/// battle never starts holding a type change or a Trace copy a previous battle
+/// left on a carried mon. Entry reloads both from the party slot, and a Trace
+/// holder copies afresh from its new opponent (`SwitchInClearSetData`,
+/// `src/battle_main.c:3414`-`:3420`; `Cmd_switchindataupdate`,
+/// `src/battle_script_commands.c:4630`-`:4639`). HP, PP and status are the
+/// party record's own and stay as they were carried.
+fn restore_entrant_native_state<'a>(mons: impl IntoIterator<Item = &'a mut BattlePokemon>) {
     for mon in mons {
         mon.reset_temporary_types();
+        mon.clear_traced_ability();
     }
 }
 
@@ -361,7 +372,7 @@ impl Battle {
         rng: &mut impl BattleRng,
     ) -> Result<Self, BattleError> {
         refresh_carried_speed_forme_stats(&mut player, &mut player_reserves);
-        restore_entrant_species_types(
+        restore_entrant_native_state(
             std::iter::once(&mut player)
                 .chain(player_reserves.iter_mut())
                 .chain(std::iter::once(&mut enemy)),
@@ -498,7 +509,7 @@ impl Battle {
         rng: &mut impl BattleRng,
     ) -> Result<Self, BattleError> {
         refresh_carried_speed_forme_stats(&mut player, &mut player_reserves);
-        restore_entrant_species_types(
+        restore_entrant_native_state(
             std::iter::once(&mut player)
                 .chain(player_reserves.iter_mut())
                 .chain(party.iter_mut()),
@@ -1084,7 +1095,10 @@ impl Battle {
         self.random_turn_number = rng.next_u16();
     }
 
-    fn choose_enemy_action(&self, rng: &mut impl BattleRng) -> Result<EnemyAction, BattleError> {
+    fn choose_enemy_action(
+        &mut self,
+        rng: &mut impl BattleRng,
+    ) -> Result<EnemyAction, BattleError> {
         // A locked enemy skips its AI and consumes no draw
         // (`pokeemerald/src/battle_main.c:4160`-`:4163`); the slot it last
         // chose holds the locked move.
@@ -1101,14 +1115,22 @@ impl Battle {
                 &self.player,
                 rng,
             )),
-            BattleKind::Trainer(context) => choose_trainer_action(
-                &self.dex,
-                &self.enemy,
-                &self.player,
-                context.ai_flags(),
-                self.turn_counter,
-                rng,
-            ),
+            BattleKind::Trainer(context) => {
+                // `ChooseMoveOrAction_Singles` samples the target's last move
+                // before any scoring flag runs, but only once the enemy has a
+                // move to choose (`battle_main.c:4183`-`:4191`).
+                if !all_known_moves_are_spent(&self.enemy) {
+                    self.battler_states[BattlerSide::Player.index()].observe_last_move_for_ai();
+                }
+                choose_trainer_action(
+                    &self.dex,
+                    &self.enemy,
+                    &self.player,
+                    context.ai_flags(),
+                    self.turn_counter,
+                    rng,
+                )
+            }
             BattleKind::Wild => Ok(match choose_enemy_move(&self.enemy, rng) {
                 Some(index) => EnemyAction::Move(index),
                 None => EnemyAction::Struggle,

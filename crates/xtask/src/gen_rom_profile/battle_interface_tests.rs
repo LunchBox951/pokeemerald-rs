@@ -2,12 +2,12 @@
 //! the sibling test modules extend, and the textbox sheet, palette and
 //! tilemap coverage.
 
-use pack_format::{image_entry_from_tiles, palette_entry, raw_entry, PackEntry};
+use pack_format::{image_entry, image_entry_from_tiles, palette_entry, raw_entry, PackEntry};
 use rom_import::fixture::RomFixture;
 
 use super::frame_tests::{
     shadow_tiles, BALL_DISPLAY_AT, BALL_DISPLAY_ID, BALL_STATUS_AT, BALL_STATUS_ID, OPPONENT,
-    OPPONENT_AT, PLAYER, PLAYER_AT, PLAYER_ID, SHADOW_AT, SHADOW_ID,
+    OPPONENT_AT, OPPONENT_ID, PLAYER, PLAYER_AT, PLAYER_ID, SHADOW_AT, SHADOW_ID,
 };
 use super::healthbox_tests::{battle_bar, element_bytes, element_table, BAR_AT, ELEMENTS_AT};
 use super::locate;
@@ -199,6 +199,93 @@ fn a_compressed_palette_or_tilemap_present_twice_is_ambiguous() {
             assert!(
                 matches!(&err, GenRomProfileError::Ambiguous { id: named, .. } if named == id),
                 "{id}: {err}"
+            );
+        });
+    }
+}
+
+/// Re-declare image `id` of `entries` with the same pixels under `width`,
+/// `height`, and `bit_depth`.
+fn reshape(entries: &mut [PackEntry], id: &str, (width, height): (u32, u32), bit_depth: u8) {
+    let entry = entries
+        .iter_mut()
+        .find(|entry| entry.id == id)
+        .expect("image entry");
+    *entry = image_entry(
+        id.to_owned(),
+        width,
+        height,
+        bit_depth,
+        entry.payload.clone(),
+    )
+    .expect("same pixel count");
+}
+
+#[test]
+fn an_image_with_the_runtime_shape_is_still_located() {
+    // The pixels are unchanged, so re-declaring the shape the runtime takes
+    // must not be refused.
+    let (rom, mut entries) = fixture();
+    for (id, size) in [
+        (TEXTBOX_ID, (128, 128)),
+        (PLAYER_ID, (128, 64)),
+        (OPPONENT_ID, (128, 32)),
+        (SHADOW_ID, (32, 8)),
+    ] {
+        reshape(&mut entries, id, size, 4);
+    }
+    with_context("battle-interface-runtime-shapes", &rom, entries, |ctx| {
+        locate(ctx, &mut Vec::new()).expect("located");
+    });
+}
+
+#[test]
+fn each_image_with_unchanged_tiles_but_other_dimensions_is_refused() {
+    // The runtime takes the textbox at 128x128, the singles frames at 128x64
+    // and 128x32, and the shadow at 32x8 (`AssetPack::battle_interface`,
+    // `singles_healthbox_frames`, `enemy_mon_shadow`). Each is the ROM's own
+    // tiles laid out in a shape the runtime rejects.
+    let cases: [(&str, Vec<u8>, (u32, u32)); 4] = [
+        (TEXTBOX_ID, distinctive_tiles(256), (64, 256)),
+        (PLAYER_ID, PLAYER.tiles(), (64, 128)),
+        (OPPONENT_ID, OPPONENT.tiles(), (64, 64)),
+        (SHADOW_ID, shadow_tiles(), (8, 32)),
+    ];
+    for (id, tiles, (width, height)) in cases {
+        let (rom, mut entries) = fixture();
+        let entry = entries
+            .iter_mut()
+            .find(|entry| entry.id == id)
+            .expect("image entry");
+        *entry = image_entry_from_tiles(id.to_owned(), &tiles, 4, width, height, None)
+            .expect("reshaped image");
+        with_context("battle-interface-reshaped", &rom, entries, |ctx| {
+            let result = locate(ctx, &mut Vec::new());
+            assert!(
+                matches!(&result, Err(GenRomProfileError::EntryShape { id: named, .. }) if named == id),
+                "{id} as {width}x{height}: {:?}",
+                result.map(|plan| plan.images.len())
+            );
+        });
+    }
+}
+
+#[test]
+fn each_image_declared_at_another_depth_is_refused() {
+    for (id, size) in [
+        (TEXTBOX_ID, (128, 128)),
+        (PLAYER_ID, (128, 64)),
+        (OPPONENT_ID, (128, 32)),
+        (SHADOW_ID, (32, 8)),
+    ] {
+        let (rom, mut entries) = fixture();
+        reshape(&mut entries, id, size, 8);
+        with_context("battle-interface-depth", &rom, entries, |ctx| {
+            let result = locate(ctx, &mut Vec::new());
+            assert!(
+                matches!(&result, Err(GenRomProfileError::EntryShape { id: named, .. }) if named == id),
+                "{id} at 8bpp: {:?}",
+                result.map(|plan| plan.images.len())
             );
         });
     }

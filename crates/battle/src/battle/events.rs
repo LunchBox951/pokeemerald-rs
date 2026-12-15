@@ -520,6 +520,16 @@ pub enum BattleEvent {
         /// The move that applied the effect.
         move_id: MoveId,
     },
+    /// Mud Sport set its user's flag: Electric moves are now weakened while
+    /// either active battler carries it (`gSportsUsedStringIds`,
+    /// `src/battle_message.c:1126`-`:1129`). A repeat by the same user is
+    /// [`BattleEvent::ButItFailed`] instead.
+    ElectricityWeakened {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that set the flag.
+        move_id: MoveId,
+    },
     /// The wild opponent fled, immediately before the battle ends.
     WildFled,
     /// A move lowered its target's stat stage.
@@ -623,10 +633,13 @@ pub enum BattleEvent {
         /// The move that targeted the already-paralysed battler.
         move_id: MoveId,
     },
-    /// A paralysis move exited through `BattleScript_LimberProtected`
-    /// (`data/battle_scripts_1.s:1034`-`:1038`): the target's
-    /// [`AbilityId::LIMBER`] blocked the move before `typecalc` or the
-    /// accuracy draw.
+    /// The target's [`AbilityId::LIMBER`] blocked a paralysis. A primary
+    /// paralysis move exits through `BattleScript_LimberProtected`
+    /// (`data/battle_scripts_1.s:1034`-`:1038`) before `typecalc` or the
+    /// accuracy draw. A certain paralysis secondary (Zap Cannon, or a doubled
+    /// chance of 100 or more) reports the same prevention after its hit
+    /// landed and dealt damage, and only for a target that survived it
+    /// (`src/battle_script_commands.c:2395`-`:2412`).
     LimberProtected {
         /// Whether the player used the move.
         by_player: bool,
@@ -697,9 +710,58 @@ pub enum BattleEvent {
         /// The move that inflicted poison.
         move_id: MoveId,
     },
-    /// A burn secondary inflicted [`crate::status1::Status1::Burned`]
-    /// (`BattleScript_MoveEffectBurn`, `data/battle_scripts_1.s:3893`-`:3897`;
-    /// `STRINGID_PKMNWASBURNED` through `gGotBurnedStringIds`).
+    /// A direct burn move's target was already burned, so no accuracy draw
+    /// occurred (`BattleScript_AlreadyBurned`, `data/battle_scripts_1.s:2197`-
+    /// `:2202`; `STRINGID_PKMNALREADYHASBURN`).
+    AlreadyBurned {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that targeted the already-burned battler.
+        move_id: MoveId,
+    },
+    /// A direct burn move exited through its Water Veil guard
+    /// (`BattleScript_WaterVeilPrevents`, `data/battle_scripts_1.s:2191`-
+    /// `:2195`; `STRINGID_PKMNSXPREVENTSBURNS`): the target's
+    /// [`AbilityId::WATER_VEIL`] blocked the move before the accuracy draw.
+    WaterVeilProtected {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move the ability blocked.
+        move_id: MoveId,
+    },
+    /// A burn a direct burn move put on a Synchronize holder was reflected
+    /// onto the original attacker (`MOVEEND_SYNCHRONIZE_TARGET`,
+    /// `battle_util.c:2971`-`:2986`). It follows the [`BattleEvent::Burned`]
+    /// event it reflects and consumes no RNG.
+    BurnedBySynchronize {
+        /// Whether the player used the burn move and so was burned.
+        by_player: bool,
+        /// The burn move.
+        move_id: MoveId,
+    },
+    /// A reflected burn (see [`BattleEvent::BurnedBySynchronize`]) was blocked
+    /// by the original attacker's Water Veil
+    /// (`BattleScript_BRNPrevention`, `battle_script_commands.c:2341`-`:2360`).
+    SynchronizeWaterVeilProtected {
+        /// Whether the player used the burn move and so was protected.
+        by_player: bool,
+        /// The burn move.
+        move_id: MoveId,
+    },
+    /// A reflected burn (see [`BattleEvent::BurnedBySynchronize`]) was blocked
+    /// by the original attacker's Fire typing
+    /// (`battle_script_commands.c:2361`-`:2370`).
+    SynchronizeFireTypeProtected {
+        /// Whether the player used the burn move and so was protected.
+        by_player: bool,
+        /// The burn move.
+        move_id: MoveId,
+    },
+    /// A burn inflicted [`crate::status1::Status1::Burned`]: a burn secondary
+    /// (`BattleScript_MoveEffectBurn`, `data/battle_scripts_1.s:3893`-`:3897`)
+    /// or a direct burn move (`BattleScript_EffectWillOWisp`,
+    /// `data/battle_scripts_1.s:2174`-`:2189`); `STRINGID_PKMNWASBURNED`
+    /// through `gGotBurnedStringIds`.
     Burned {
         /// Whether the player used the move.
         by_player: bool,

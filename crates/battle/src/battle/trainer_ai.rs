@@ -130,6 +130,16 @@ const SP_ATK_UP_HEALTHY_HP_PERCENT: u32 = 70;
 const SP_ATK_UP_LOW_HP_PERCENT: u32 = 40;
 const SP_ATK_UP_LOW_HP_PENALTY_THRESHOLD: u16 = 70;
 
+/// `AI_CV_AttackUp` compares the user's raw Attack stage with 9
+/// (`data/battle_ai_scripts.s:896`-`:913`); as a signed offset that is 3.
+const ATTACK_UP_BOOSTED_STAGE: i8 = 3;
+const ATTACK_UP_FULL_HP_PERCENT: u32 = 100;
+const ATTACK_UP_FULL_HP_BONUS_THRESHOLD: u16 = 128;
+const ATTACK_UP_BOOSTED_PENALTY_THRESHOLD: u16 = 100;
+const ATTACK_UP_HEALTHY_HP_PERCENT: u32 = 70;
+const ATTACK_UP_LOW_HP_PERCENT: u32 = 40;
+const ATTACK_UP_LOW_HP_PENALTY_THRESHOLD: u16 = 40;
+
 const AI_EFFECTIVENESS_QUARTER: u32 = 10;
 const AI_EFFECTIVENESS_QUARTER_WITH_STAB: u32 = 15;
 const AI_EFFECTIVENESS_HALF: u32 = 20;
@@ -261,11 +271,11 @@ enum ScoreableEffect {
     UnchangedAfterPrologue(MoveEffect),
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
     /// `AI_CheckViability` and `AI_SetupFirstTurn` branches are not ported,
-    /// except that Defense Curl has no viability branch, Evasion-down has
-    /// `AI_CV_EvasionDown`, Accuracy-down has `AI_CV_AccuracyDown`, the
-    /// Speed raises and drops have `AI_CV_SpeedUp` and `AI_CV_SpeedDown`, the
-    /// Special Attack raises have `AI_CV_SpAtkUp` and Special Defense Down 2
-    /// has `AI_CV_SpDefDown`.
+    /// except that Defense Curl has no viability branch, Attack-up has
+    /// `AI_CV_AttackUp`, Evasion-down has `AI_CV_EvasionDown`, Accuracy-down
+    /// has `AI_CV_AccuracyDown`, the Speed raises and drops have
+    /// `AI_CV_SpeedUp` and `AI_CV_SpeedDown`, the Special Attack raises have
+    /// `AI_CV_SpAtkUp` and Special Defense Down 2 has `AI_CV_SpDefDown`.
     StatLabel(MoveEffect, StatChangeEffect),
 }
 
@@ -323,6 +333,8 @@ impl ScoreableEffect {
                     && (matches!(
                         effect,
                         MoveEffect::DEFENSE_CURL
+                            | MoveEffect::ATTACK_UP
+                            | MoveEffect::ATTACK_UP_2
                             | MoveEffect::EVASION_DOWN
                             | MoveEffect::EVASION_DOWN_2
                             | MoveEffect::ACCURACY_DOWN
@@ -867,6 +879,13 @@ fn estimated_damage(
             attacker.current_hp(),
             attacker.stats().max_hp,
         ),
+        // `CalculateBaseDamage` halves Electric power under either active
+        // battler's Mud Sport in every simulated read too (`pokemon.c:3215`).
+        type_power_halved: crate::volatile::field_sport_halves_power(
+            move_type,
+            attacker.volatiles(),
+            defender.volatiles(),
+        ),
     };
     // `CalculateBaseDamage` applies the attacker's Flash Fire latch to a Fire
     // move in every simulated read too (`pokemon.c:3366-3371`).
@@ -1188,6 +1207,9 @@ fn score_viability(
         ScoreableEffect::HighRiskForDamage => {
             return Err(BattleError::UnscoreableMoveEffect(move_id))
         }
+        ScoreableEffect::StatLabel(MoveEffect::ATTACK_UP | MoveEffect::ATTACK_UP_2, _) => {
+            score_attack_up_viability(scores, slot, user, rng);
+        }
         ScoreableEffect::StatLabel(MoveEffect::EVASION_DOWN | MoveEffect::EVASION_DOWN_2, _) => {
             score_evasion_drop_viability(scores, slot, user, target, rng);
         }
@@ -1271,6 +1293,34 @@ fn score_always_hit_viability(
     };
     if rolls && random_roll_is_at_least(rng, ALWAYS_HIT_BONUS_THRESHOLD) {
         scores.adjust(slot, SLIGHTLY_ENCOURAGE);
+    }
+}
+
+/// `AI_CV_AttackUp` (`data/battle_ai_scripts.s:896`-`:913`).
+fn score_attack_up_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    let hp_percent = current_hp_percent(user);
+    if user.stages().attack.offset() < ATTACK_UP_BOOSTED_STAGE {
+        if hp_percent == ATTACK_UP_FULL_HP_PERCENT
+            && random_roll_is_at_least(rng, ATTACK_UP_FULL_HP_BONUS_THRESHOLD)
+        {
+            scores.adjust(slot, ENCOURAGE);
+        }
+    } else if random_roll_is_at_least(rng, ATTACK_UP_BOOSTED_PENALTY_THRESHOLD) {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+
+    if hp_percent > ATTACK_UP_HEALTHY_HP_PERCENT {
+        return;
+    }
+    if hp_percent < ATTACK_UP_LOW_HP_PERCENT
+        || random_roll_is_at_least(rng, ATTACK_UP_LOW_HP_PENALTY_THRESHOLD)
+    {
+        scores.adjust(slot, DISCOURAGE);
     }
 }
 
@@ -2919,6 +2969,8 @@ mod accuracy_down_viability_tests;
 #[cfg(test)]
 mod always_hit_viability_tests;
 #[cfg(test)]
+mod attack_up_viability_tests;
+#[cfg(test)]
 mod attract_tests;
 #[cfg(test)]
 mod charge_tests;
@@ -2932,6 +2984,8 @@ mod evasion_down_viability_tests;
 mod high_critical_viability_tests;
 #[cfg(test)]
 mod leech_seed_tests;
+#[cfg(test)]
+mod mud_sport_tests;
 #[cfg(test)]
 mod paralyze_viability_tests;
 #[cfg(test)]

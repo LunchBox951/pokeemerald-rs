@@ -30,6 +30,10 @@ pub(super) const PKMNHPFULL: u16 = 76;
 pub(super) const PKMNWASBURNED: u16 = 46;
 pub(super) const PKMNBURNEDBY: u16 = 47;
 pub(super) const PKMNHURTBYBURN: u16 = 48;
+/// `STRINGID_PKMNSXPREVENTSBURNS` (`include/constants/battle_string_ids.h:305`).
+pub(super) const PKMNSXPREVENTSBURNS: u16 = 305;
+/// `STRINGID_PKMNALREADYHASBURN` (`include/constants/battle_string_ids.h:348`).
+pub(super) const PKMNALREADYHASBURN: u16 = 348;
 pub(super) const PKMNISFROZEN: u16 = 51;
 pub(super) const PKMNWASDEFROSTED: u16 = 52;
 pub(super) const PKMNWASDEFROSTED2: u16 = 53;
@@ -120,6 +124,7 @@ pub(super) const PKMNSTAYEDAWAKEUSING: u16 = 119;
 pub(super) const PKMNSXMADEYINEFFECTIVE: u16 = 311;
 pub(super) const PKMNSXCUREDYPROBLEM: u16 = 312;
 pub(super) const ITSUCKEDLIQUIDOOZE: u16 = 313;
+pub(super) const ELECTRICITYWEAKENED: u16 = 315;
 pub(super) const PLAYERDEFEATEDTRAINER1: u16 = 321;
 pub(super) const PKMNSXINFATUATEDY: u16 = 310;
 pub(super) const PKMNSXMADEYUSELESS: u16 = 327;
