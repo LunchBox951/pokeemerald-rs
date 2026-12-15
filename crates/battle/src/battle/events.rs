@@ -430,6 +430,24 @@ pub enum BattleEvent {
         /// The PP actually removed, after the cap by what the slot held.
         amount: u8,
     },
+    /// One battler's HP after Pain Split (`BattleScript_EffectPainSplit`,
+    /// `data/battle_scripts_1.s:1239`-`:1255`; `Cmd_painsplitdmgcalc`,
+    /// `src/battle_script_commands.c:8049`-`:8071`). The move reports two of
+    /// these in script order, the user's first, even when an HP is unchanged;
+    /// `STRINGID_SHAREDPAIN` follows the second. The change is not move
+    /// damage, so no hit, contact-ability or Color Change event accompanies it.
+    PainSplitHpChanged {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that split the HP.
+        move_id: MoveId,
+        /// Whether the player's battler is the one whose HP this reports.
+        battler_is_player: bool,
+        /// That battler's HP before the exchange.
+        hp_before: u32,
+        /// That battler's HP after its own maximum capped the shared value.
+        hp_after: u32,
+    },
     /// The target's Insomnia or Vital Spirit made Yawn ineffective
     /// (`STRINGID_PKMNSXMADEITINEFFECTIVE`,
     /// `BattleScript_PrintBankAbilityMadeIneffective`,
@@ -452,6 +470,38 @@ pub enum BattleEvent {
     FellAsleepFromYawn {
         /// Whether the player's battler fell asleep.
         by_player: bool,
+    },
+    /// A direct sleep move put its target to sleep (`BattleScript_EffectSleep`,
+    /// `data/battle_scripts_1.s:284`-`:298`; `STRINGID_PKMNFELLASLEEP`).
+    SleepInflicted {
+        /// Whether the player used the move; the target is the other side.
+        by_player: bool,
+        /// The sleep move.
+        move_id: MoveId,
+    },
+    /// A direct sleep move's target was already asleep, so no accuracy or
+    /// duration draw occurred (`BattleScript_AlreadyAsleep`,
+    /// `data/battle_scripts_1.s:300`-`:306`; `STRINGID_PKMNALREADYASLEEP`).
+    AlreadyAsleep {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that targeted the sleeping battler.
+        move_id: MoveId,
+    },
+    /// The target's Insomnia or Vital Spirit stayed it awake against a direct
+    /// sleep move (`Cmd_jumpifcantmakeasleep`,
+    /// `src/battle_script_commands.c:6837`-`:6841`;
+    /// `BattleScript_CantMakeAsleep`, `STRINGID_PKMNSTAYEDAWAKEUSING`). It is
+    /// checked after an existing sleep and before any other primary status,
+    /// and draws nothing.
+    SleepAbilityProtected {
+        /// Whether the player used the move; the ability belongs to the other
+        /// side.
+        by_player: bool,
+        /// The move that was made ineffective.
+        move_id: MoveId,
+        /// The target's ability that kept it awake.
+        ability: AbilityId,
     },
     /// A move started or refreshed its user's Charge effect.
     ChargingPower {
@@ -563,10 +613,13 @@ pub enum BattleEvent {
         /// The move that targeted the already-paralysed battler.
         move_id: MoveId,
     },
-    /// A paralysis move exited through `BattleScript_LimberProtected`
-    /// (`data/battle_scripts_1.s:1034`-`:1038`): the target's
-    /// [`AbilityId::LIMBER`] blocked the move before `typecalc` or the
-    /// accuracy draw.
+    /// The target's [`AbilityId::LIMBER`] blocked a paralysis. A primary
+    /// paralysis move exits through `BattleScript_LimberProtected`
+    /// (`data/battle_scripts_1.s:1034`-`:1038`) before `typecalc` or the
+    /// accuracy draw. A certain paralysis secondary (Zap Cannon, or a doubled
+    /// chance of 100 or more) reports the same prevention after its hit
+    /// landed and dealt damage, and only for a target that survived it
+    /// (`src/battle_script_commands.c:2395`-`:2412`).
     LimberProtected {
         /// Whether the player used the move.
         by_player: bool,

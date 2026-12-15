@@ -446,6 +446,22 @@ pub struct FieldMessagePlan {
     pub messages: Vec<FieldMessageRootPlan>,
 }
 
+/// One start-menu message's root, owned.
+#[derive(Debug, Clone)]
+pub struct StartMenuMessageRootPlan {
+    /// The upstream symbol, as `StartMenuMessage::symbol` spells it.
+    pub symbol: &'static str,
+    /// The GBA bus address of the message's token stream.
+    pub addr: u32,
+}
+
+/// The start-menu message roots, owned.
+#[derive(Debug, Clone)]
+pub struct StartMenuMessagePlan {
+    /// Every start-menu message, in `StartMenuMessage::ALL` order.
+    pub messages: Vec<StartMenuMessageRootPlan>,
+}
+
 /// One intro-speech message's root, owned.
 #[derive(Debug, Clone)]
 pub struct IntroSpeechRootPlan {
@@ -771,6 +787,8 @@ pub struct ProfilePlan {
     pub battle_messages: BattleMessagePlan,
     /// The field-message token table.
     pub field_messages: FieldMessagePlan,
+    /// The start-menu message roots.
+    pub start_menu_messages: StartMenuMessagePlan,
     /// The intro-speech token table.
     pub intro_speeches: IntroSpeechPlan,
     /// The trainer defeat-speech table.

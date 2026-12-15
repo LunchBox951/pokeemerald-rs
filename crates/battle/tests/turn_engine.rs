@@ -34,6 +34,8 @@ mod cute_charm_contact;
 mod defense_down_hit;
 #[path = "turn_engine/defense_up_hit.rs"]
 mod defense_up_hit;
+#[path = "turn_engine/direct_sleep.rs"]
+mod direct_sleep;
 #[path = "turn_engine/double_hit.rs"]
 mod double_hit;
 #[path = "turn_engine/effect_spore_contact/mod.rs"]
@@ -70,8 +72,12 @@ mod obedience;
 mod oran_berry;
 #[path = "turn_engine/overheat.rs"]
 mod overheat;
+#[path = "turn_engine/pain_split.rs"]
+mod pain_split;
 #[path = "turn_engine/paralysis.rs"]
 mod paralysis;
+#[path = "turn_engine/paralyze_hit.rs"]
+mod paralyze_hit;
 #[path = "turn_engine/participant_admission.rs"]
 mod participant_admission;
 #[path = "turn_engine/pipelines.rs"]
@@ -146,5 +152,7 @@ mod trainer_battle;
 mod truant;
 #[path = "turn_engine/turn_order.rs"]
 mod turn_order;
+#[path = "turn_engine/twineedle.rs"]
+mod twineedle;
 #[path = "turn_engine/yawn.rs"]
 mod yawn;

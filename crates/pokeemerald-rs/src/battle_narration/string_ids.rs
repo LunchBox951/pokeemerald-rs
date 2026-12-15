@@ -19,6 +19,7 @@ pub(super) const PLAYERWHITEOUT2: u16 = 32;
 pub(super) const HITXTIMES: u16 = 34;
 pub(super) const PKMNFELLASLEEP: u16 = 35;
 pub(super) const PKMNMADESLEEP: u16 = 36;
+pub(super) const PKMNALREADYASLEEP: u16 = 37;
 pub(super) const PKMNWASPOISONED: u16 = 40;
 pub(super) const PKMNPOISONEDBY: u16 = 41;
 pub(super) const PKMNHURTBYPOISON: u16 = 42;
@@ -92,6 +93,9 @@ pub(super) const PKMNCOPIEDSTATCHANGES: u16 = 156;
 pub(super) const PKMNREDUCEDPP: u16 = 141;
 /// `STRINGID_PKMNSTATUSNORMAL`: the user's status returned to normal.
 pub(super) const PKMNSTATUSNORMAL: u16 = 167;
+/// `STRINGID_SHAREDPAIN`: Pain Split's closing line, with no placeholder
+/// (`include/constants/battle_string_ids.h:252`).
+pub(super) const SHAREDPAIN: u16 = 252;
 pub(super) const POOF123: u16 = 219;
 pub(super) const ANDELLIPSIS: u16 = 220;
 pub(super) const GOTAWAYSAFELY: u16 = 223;
@@ -111,6 +115,7 @@ pub(super) const PKMNPRETENDNOTNOTICE: u16 = 281;
 pub(super) const PKMNSITEMRESTOREDHEALTH: u16 = 298;
 pub(super) const PKMNSXBLOCKSY: u16 = 306;
 pub(super) const PKMNSXPREVENTSYLOSS: u16 = 309;
+pub(super) const PKMNSTAYEDAWAKEUSING: u16 = 119;
 pub(super) const PKMNSXMADEYINEFFECTIVE: u16 = 311;
 pub(super) const PKMNSXCUREDYPROBLEM: u16 = 312;
 pub(super) const ITSUCKEDLIQUIDOOZE: u16 = 313;

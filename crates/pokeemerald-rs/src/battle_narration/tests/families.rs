@@ -339,6 +339,37 @@ fn a_users_own_stat_fall_names_the_user_not_the_target() {
     );
 }
 
+/// SUPERPOWER drops Attack then Defense (`BattleScript_AtkDefDown`).
+#[test]
+fn two_consecutive_user_stat_falls_narrate_two_lines_naming_the_user() {
+    let fell = |by_player, stat| BattleEvent::UserStatFell {
+        by_player,
+        move_id: MoveId::SUPERPOWER,
+        stat,
+        new_stage: StatStage::new(-1).unwrap(),
+        magnitude: 1,
+    };
+
+    for (by_player, user) in [(true, "TORCHIC"), (false, "Wild RATTATA")] {
+        let mut narrator = narrator(BattleKind::Wild);
+
+        assert_eq!(
+            lines(&narrate(
+                &mut narrator,
+                &[
+                    fell(by_player, ChangedStat::Attack),
+                    fell(by_player, ChangedStat::Defense),
+                ]
+            )),
+            [
+                format!("{user}'s ATTACK\nfell!"),
+                format!("{user}'s DEFENSE\nfell!"),
+            ],
+            "player={by_player}"
+        );
+    }
+}
+
 #[test]
 fn tickles_failure_names_the_target_while_every_other_failure_stays_generic() {
     let failed = |by_player, move_id| BattleEvent::ButItFailed { by_player, move_id };
@@ -458,6 +489,59 @@ fn a_direct_poison_guard_names_the_target_and_its_immunity() {
         assert_eq!(
             holder.as_ref().and_then(|battler| battler.ability),
             Some(AbilityId::IMMUNITY),
+            "player={by_player}"
+        );
+    }
+}
+
+/// A direct sleep move names its target in all three outcomes
+/// (`BattleScript_EffectSleep`, `data/battle_scripts_1.s:284`-`:317`), from
+/// either side: `STRINGID_PKMNFELLASLEEP` (35, the target as the effect
+/// battler), `STRINGID_PKMNALREADYASLEEP` (37) and
+/// `STRINGID_PKMNSTAYEDAWAKEUSING` (119, with the target's ability).
+#[test]
+fn a_direct_sleep_move_names_its_target_in_each_outcome() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        let target = Side::user(by_player).other();
+        let move_id = MoveId::HYPNOSIS;
+
+        let slept = narrate(
+            &mut narrator,
+            &[BattleEvent::SleepInflicted { by_player, move_id }],
+        );
+        assert_eq!(slept.len(), 1, "player={by_player}");
+        assert_eq!(slept[0].template, TemplateId::Table(35));
+        assert_eq!(slept[0].context.attacker, Some(Side::user(by_player)));
+        assert_eq!(slept[0].context.defender, Some(target));
+        assert_eq!(slept[0].context.effect, Some(target));
+
+        let already = narrate(
+            &mut narrator,
+            &[BattleEvent::AlreadyAsleep { by_player, move_id }],
+        );
+        assert_eq!(already.len(), 1, "player={by_player}");
+        assert_eq!(already[0].template, TemplateId::Table(37));
+        assert_eq!(already[0].context.defender, Some(target));
+
+        let awake = narrate(
+            &mut narrator,
+            &[BattleEvent::SleepAbilityProtected {
+                by_player,
+                move_id,
+                ability: AbilityId::VITAL_SPIRIT,
+            }],
+        );
+        assert_eq!(awake.len(), 1, "player={by_player}");
+        assert_eq!(awake[0].template, TemplateId::Table(119));
+        assert_eq!(awake[0].context.defender, Some(target));
+        let holder = match target {
+            Side::Player => &awake[0].context.player,
+            Side::Opponent => &awake[0].context.opponent,
+        };
+        assert_eq!(
+            holder.as_ref().and_then(|battler| battler.ability),
+            Some(AbilityId::VITAL_SPIRIT),
             "player={by_player}"
         );
     }
@@ -630,6 +714,40 @@ fn spite_names_the_target_the_reduced_move_and_the_pp_removed() {
             expected,
             "player={by_player}"
         );
+    }
+}
+
+/// `BattleScript_EffectPainSplit` prints `STRINGID_SHAREDPAIN` once, after the
+/// target's HP update (`data/battle_scripts_1.s:1252`-`:1253`): the user's
+/// record is silent, whichever side used the move, and a record that changed
+/// nothing prints the same line.
+#[test]
+fn pain_split_prints_one_shared_pain_line_after_the_target_record() {
+    let record =
+        |by_player, battler_is_player, hp_before, hp_after| BattleEvent::PainSplitHpChanged {
+            by_player,
+            move_id: MoveId::PAIN_SPLIT,
+            battler_is_player,
+            hp_before,
+            hp_after,
+        };
+
+    for by_player in [true, false] {
+        for (user_after, target_after) in [(50, 50), (20, 20)] {
+            let mut narrator = narrator(BattleKind::Wild);
+            let user = narrate(
+                &mut narrator,
+                &[record(by_player, by_player, 10, user_after)],
+            );
+            let target = narrate(
+                &mut narrator,
+                &[record(by_player, !by_player, 90, target_after)],
+            );
+
+            assert!(user.is_empty(), "player={by_player}");
+            assert_eq!(target.len(), 1, "player={by_player}");
+            assert_eq!(target[0].template, TemplateId::Table(252));
+        }
     }
 }
 
