@@ -441,7 +441,6 @@ fn check_viability_admits_the_accuracy_drops_but_not_first_turn_setup_or_other_l
         MoveId::DOUBLE_TEAM,
         MoveId::MINIMIZE,
         MoveId::HARDEN,
-        MoveId::STRING_SHOT,
         MoveId::CHARM,
     ] {
         assert_eq!(

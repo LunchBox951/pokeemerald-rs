@@ -26,7 +26,8 @@
 //! (its `MOVE_EFFECT_DEF_MINUS_1` sibling), [`EFFECT_DEFENSE_UP_HIT`] (the
 //! user-side `MOVE_EFFECT_DEF_PLUS_1 | MOVE_EFFECT_AFFECTS_USER` case,
 //! `:2644-2664`), [`EFFECT_ALL_STATS_UP_HIT`] (its `MOVE_EFFECT_ALL_STATS_UP`
-//! sibling, `:2814-2817`) and the two flinch wrappers are the ported
+//! sibling, `:2814-2817`), [`EFFECT_PARALYZE_HIT`] (the `STATUS1_PARALYSIS`
+//! case, `:2395-2426`) and the two flinch wrappers are the ported
 //! trampolines, as is [`MoveEffect::SNORE`]'s flinch, which only its own
 //! pipeline reaches (`BattleScript_EffectSnore`,
 //! `data/battle_scripts_1.s:1257`-`:1273`).
@@ -42,6 +43,9 @@ use crate::stat_change::{ChangedStat, StatChangeDirection, StatChangeEffect, Sta
 
 /// Move effect shared by Poison Sting, Smog, Sludge, and Sludge Bomb.
 pub const EFFECT_POISON_HIT: MoveEffect = MoveEffect::POISON_HIT;
+/// Move effect shared by Thunder Punch, Body Slam, Thunder Shock, Thunderbolt,
+/// Lick, Zap Cannon, Spark and Dragon Breath: a chance to paralyse the target.
+pub const EFFECT_PARALYZE_HIT: MoveEffect = MoveEffect::PARALYZE_HIT;
 /// Move effect shared by Constrict, Bubble, Bubble Beam, Icy Wind and Mud Shot.
 pub const EFFECT_SPEED_DOWN_HIT: MoveEffect = MoveEffect::SPEED_DOWN_HIT;
 /// Move effect of Aurora Beam.
@@ -120,7 +124,7 @@ pub const SECONDARY_TRAMPOLINES: [Trampoline; 33] = [
     chance_on_target(EFFECT_POISON_HIT, "MOVE_EFFECT_POISON"),
     chance_on_target(MoveEffect::BURN_HIT, "MOVE_EFFECT_BURN"),
     chance_on_target(MoveEffect::FREEZE_HIT, "MOVE_EFFECT_FREEZE"),
-    chance_on_target(MoveEffect::PARALYZE_HIT, "MOVE_EFFECT_PARALYSIS"),
+    chance_on_target(EFFECT_PARALYZE_HIT, "MOVE_EFFECT_PARALYSIS"),
     chance_on_target(MoveEffect::FLINCH_HIT, "MOVE_EFFECT_FLINCH"),
     chance_on_target(MoveEffect::PAY_DAY, "MOVE_EFFECT_PAYDAY"),
     chance_on_target(MoveEffect::TRI_ATTACK, "MOVE_EFFECT_TRI_ATTACK"),
@@ -177,6 +181,29 @@ pub fn is_secondary_effect(effect: MoveEffect) -> bool {
 #[must_use]
 pub fn is_poison_hit_effect(effect: MoveEffect) -> bool {
     effect == EFFECT_POISON_HIT || effect == MoveEffect::POISON_TAIL
+}
+
+/// Returns whether `effect` resolves its secondary as a chance to inflict
+/// `MOVE_EFFECT_POISON`: [`is_poison_hit_effect`] or Twineedle.
+///
+/// Twineedle is not a [`SECONDARY_TRAMPOLINES`] entry: its script prepares the
+/// poison with `setbyte sMULTIHIT_EFFECT` and runs the multi-hit loop instead
+/// of `BattleScript_EffectHit` (`data/battle_scripts_1.s:1075`-`:1083`), so
+/// [`crate::hit::ensure_resolvable`] keeps rejecting it.
+fn resolves_as_chance_poison(effect: MoveEffect) -> bool {
+    is_poison_hit_effect(effect) || effect == MoveEffect::TWINEEDLE
+}
+
+/// Returns whether `effect` is [`EFFECT_PARALYZE_HIT`], the
+/// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves as
+/// `MOVE_EFFECT_PARALYSIS`.
+///
+/// Its script prepares the effect and enters the ordinary damage script
+/// (`data/battle_scripts_1.s:370`-`:372`). Serene Grace doubles its chance
+/// (`battle_script_commands.c:2912`-`:2915`).
+#[must_use]
+pub fn is_paralyze_hit_effect(effect: MoveEffect) -> bool {
+    effect == EFFECT_PARALYZE_HIT
 }
 
 /// Returns whether `effect` is `EFFECT_RECOIL`, the [`SECONDARY_TRAMPOLINES`]
@@ -570,34 +597,38 @@ pub(crate) fn flame_body_can_land(attacker: &BattlePokemon) -> bool {
         && attacker.ability() != AbilityId::WATER_VEIL
 }
 
-/// The result of reflecting a Synchronize attacker's burn back onto the
-/// Flame Body holder.
+/// The result of reflecting a Synchronize holder's burn onto the battler its
+/// burn came from: the Flame Body holder of a contact burn, or the attacker
+/// of a direct burn move.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum SynchronizeBurnReflectionOutcome {
-    /// The holder's Fire typing protected it.
+    /// The recipient's Water Veil protected it.
+    WaterVeilProtected,
+    /// The recipient's Fire typing protected it.
     TypeProtected,
-    /// The holder already carries a primary status, so the reflection writes
-    /// nothing.
+    /// The recipient already carries a primary status, so the reflection
+    /// writes nothing.
     AlreadyStatused,
-    /// The holder must be burned.
+    /// The recipient must be burned.
     Applied,
 }
 
-/// Resolves a Synchronize burn reflection against `holder`, the Flame Body
-/// holder a contact burn just reflected onto: `SetMoveEffect`'s `STATUS1_BURN`
-/// case reached through `seteffectprimary` with `HITMARKER_STATUS_ABILITY_EFFECT`
-/// set, so a Fire-typed holder earns the prevention message ahead of the
-/// existing-status no-op (`battle_util.c:2987`-`:3001`,
-/// `battle_script_commands.c:2341`-`:2379`). A Water Veil holder would be
-/// protected the same way, but a Flame Body holder cannot carry it.
+/// Resolves a Synchronize burn reflection against `recipient`: `SetMoveEffect`'s
+/// `STATUS1_BURN` case reached through `seteffectprimary` with
+/// `HITMARKER_STATUS_ABILITY_EFFECT` set, so Water Veil and a Fire type earn
+/// their prevention messages ahead of the existing-status no-op, in that order
+/// (`battle_util.c:2971`-`:3001`, `battle_script_commands.c:2341`-`:2379`).
 #[must_use]
 pub(crate) fn resolve_synchronize_burn_reflection(
-    holder: &BattlePokemon,
+    recipient: &BattlePokemon,
 ) -> SynchronizeBurnReflectionOutcome {
-    if holder.types().contains(&Type::Fire) {
+    if recipient.ability() == AbilityId::WATER_VEIL {
+        return SynchronizeBurnReflectionOutcome::WaterVeilProtected;
+    }
+    if recipient.types().contains(&Type::Fire) {
         return SynchronizeBurnReflectionOutcome::TypeProtected;
     }
-    if !holder.status1().is_healthy() {
+    if !recipient.status1().is_healthy() {
         return SynchronizeBurnReflectionOutcome::AlreadyStatused;
     }
     SynchronizeBurnReflectionOutcome::Applied
@@ -643,8 +674,8 @@ fn confuse_hit_could_ever_land(defender: &BattlePokemon) -> bool {
     defender.ability() != AbilityId::OWN_TEMPO && defender.ability() != AbilityId::SHIELD_DUST
 }
 
-/// Rejects an [`EFFECT_POISON_HIT`] or [`MoveEffect::POISON_TAIL`] move when
-/// landing the status would
+/// Rejects an [`EFFECT_POISON_HIT`], [`MoveEffect::POISON_TAIL`] or
+/// [`MoveEffect::TWINEEDLE`] move when landing the status would
 /// activate an unsupported ability interaction.
 ///
 /// A no-op whenever the poison guards already refuse the target. Upstream's
@@ -667,6 +698,10 @@ fn confuse_hit_could_ever_land(defender: &BattlePokemon) -> bool {
 /// both values stay in the same chance branch, spend its `Random() % 100`
 /// draw, and clear the same comparison (`:2923-2930`), so the doubling
 /// changes neither outcome nor RNG use.
+///
+/// [`EFFECT_PARALYZE_HIT`] is admitted for a Serene Grace attacker:
+/// [`spend_effect_chance_draw`] doubles its chance and a Limber target's certain
+/// prevention report is modelled, so nothing there is unported.
 ///
 /// Leech Seed is refused against a non-Grass Liquid Ooze defender: the seed's
 /// end-of-turn drain inverts into damage to the seeder there
@@ -701,12 +736,19 @@ pub fn ensure_admissible(
         }
         return Ok(());
     }
-    if is_poison_hit_effect(mv.effect) {
+    if resolves_as_chance_poison(mv.effect) {
         let move_type = mv
             .move_type
             .battle_type()
             .ok_or(BattleError::UnsupportedMoveType(move_id))?;
-        let could_land = if defender_status_may_clear(dex, defender) {
+        // Twineedle reads the defender's typing after its strikes, and a
+        // Color Change holder takes the move's Bug type on the first one, so
+        // its current typing guards nothing.
+        let types_may_change =
+            mv.effect == MoveEffect::TWINEEDLE && defender.ability() == AbilityId::COLOR_CHANGE;
+        let could_land = if types_may_change {
+            defender_status_may_clear(dex, defender) || defender.status1().is_healthy()
+        } else if defender_status_may_clear(dex, defender) {
             poison_can_land_ignoring_status(move_type, defender)
         } else {
             poison_can_land(move_type, defender)
@@ -800,6 +842,18 @@ pub enum SecondaryApplication {
     /// check: `SetMoveEffect` leads with an `hp == 0` guard
     /// (`battle_script_commands.c:2261`-`:2264`).
     Poison,
+    /// The caller must write [`crate::status1::Status1::Paralysed`] to
+    /// `defender`, subject to the same post-damage faint check
+    /// (`battle_script_commands.c:2261`-`:2264`, `:2395`-`:2426`). A
+    /// Synchronize holder then reflects it onto the attacker at move end,
+    /// without a draw.
+    Paralyze,
+    /// A certain paralysis effect met the defender's Limber: the caller
+    /// reports the prevention, subject to the same post-damage faint check,
+    /// and writes nothing (`battle_script_commands.c:2395`-`:2412`). Below a
+    /// 100% effective chance the same guard is silent and returns
+    /// [`SecondaryApplication::None`] instead.
+    ParalysisPrevented,
     /// The caller must draw a duration
     /// (`crate::confuse::draw_confusion_duration`) and write it to the
     /// defender's confusion volatile, subject to that same post-damage faint
@@ -893,6 +947,33 @@ impl SecondaryApplication {
     }
 }
 
+/// Resolves `MOVE_EFFECT_PARALYSIS` against `defender` once its chance passed.
+///
+/// `SetMoveEffect` checks Shield Dust first, which stays silent
+/// (`battle_script_commands.c:2253`-`:2255`). Limber comes before the
+/// existing-status check: it prevents the paralysis silently unless the
+/// effective chance was 100 or more, which calls `SetMoveEffect` with
+/// `MOVE_EFFECT_CERTAIN` and reports the prevention, even for a holder that
+/// already carries another status (`:2395`-`:2412`). Any other primary status
+/// is left alone, and paralysis has no type immunity here (`:2395`-`:2426`).
+fn paralysis_application(effect_chance: u32, defender: &BattlePokemon) -> SecondaryApplication {
+    if defender.ability() == AbilityId::SHIELD_DUST {
+        return SecondaryApplication::None;
+    }
+    if defender.ability() == AbilityId::LIMBER {
+        return if effect_chance >= u32::from(GUARANTEED_EFFECT_CHANCE) {
+            SecondaryApplication::ParalysisPrevented
+        } else {
+            SecondaryApplication::None
+        };
+    }
+    if defender.status1().is_healthy() {
+        SecondaryApplication::Paralyze
+    } else {
+        SecondaryApplication::None
+    }
+}
+
 /// Spends the post-damage effect-chance draw for `move_id`.
 ///
 /// A certain effect on a successful hit skips the draw. Every other path
@@ -904,14 +985,20 @@ impl SecondaryApplication {
 /// landed Ancient Power or Silver Wind proc returns
 /// [`SecondaryApplication::UserAllStatsUp`], and a successful Superpower hit
 /// returns its ordered Attack and Defense drops as
-/// [`SecondaryApplication::UserStatChanges`].
+/// [`SecondaryApplication::UserStatChanges`]. A passing [`EFFECT_PARALYZE_HIT`]
+/// chance returns [`SecondaryApplication::Paralyze`], or
+/// [`SecondaryApplication::ParalysisPrevented`] for a Limber target when the
+/// effective chance, doubled for an `attacker_ability` of Serene Grace, is 100
+/// or more (a 100% move always passes but still spends its draw).
+/// `attacker_ability` doubles no other family's chance: their Serene Grace
+/// users are refused by [`ensure_admissible`] wherever the doubling could show.
 ///
 /// # Errors
 ///
 /// Returns [`BattleError::UnknownMove`] before drawing when `move_id` is not
 /// in `dex`. Returns [`BattleError::UnportedSecondaryEffect`] when a modeled
 /// trampoline effect other than [`EFFECT_POISON_HIT`], [`MoveEffect::POISON_TAIL`],
-/// [`EFFECT_CONFUSE_HIT`],
+/// [`EFFECT_PARALYZE_HIT`], [`EFFECT_CONFUSE_HIT`],
 /// [`EFFECT_SPEED_DOWN_HIT`], [`EFFECT_ACCURACY_DOWN_HIT`],
 /// [`EFFECT_ATTACK_DOWN_HIT`], [`EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
 /// [`EFFECT_DEFENSE_DOWN_HIT`], [`EFFECT_DEFENSE_UP_HIT`],
@@ -920,12 +1007,13 @@ impl SecondaryApplication {
 /// [`MoveEffect::FAKE_OUT`] (on a successful hit),
 /// `EFFECT_RECOIL`, [`MoveEffect::OVERHEAT`] or [`MoveEffect::SUPERPOWER`], or
 /// Struggle's certain recoil effect, would apply,
-/// or [`BattleError::UnsupportedMoveType`] for an [`EFFECT_POISON_HIT`] or
-/// [`MoveEffect::POISON_TAIL`] move whose type cannot participate in battle calculations; either way, any
+/// or [`BattleError::UnsupportedMoveType`] for an [`EFFECT_POISON_HIT`],
+/// [`MoveEffect::POISON_TAIL`] or [`MoveEffect::TWINEEDLE`] move whose type cannot participate in battle calculations; either way, any
 /// required chance draw has already been consumed.
 pub fn spend_effect_chance_draw(
     dex: &Dex,
     move_id: MoveId,
+    attacker_ability: AbilityId,
     hit_had_effect: bool,
     defender: &BattlePokemon,
     rng: &mut impl BattleRng,
@@ -933,7 +1021,8 @@ pub fn spend_effect_chance_draw(
     let mv = dex.move_data(move_id)?;
     let trampoline = trampoline_for_effect(mv.effect);
     let is_struggle = move_id == STRUGGLE;
-    let has_modeled_effect = is_struggle || trampoline.is_some();
+    let has_modeled_effect =
+        is_struggle || trampoline.is_some() || mv.effect == MoveEffect::TWINEEDLE;
     let modeled_effect_is_certain = is_struggle || trampoline.is_some_and(|effect| effect.certain);
 
     if hit_had_effect && modeled_effect_is_certain {
@@ -957,13 +1046,22 @@ pub fn spend_effect_chance_draw(
     }
 
     let effect_chance_roll = u32::from(rng.next_u16()) % 100;
-    let effect_chance_succeeded = effect_chance_roll < u32::from(mv.secondary_effect_chance);
+    // Serene Grace doubles the chance (`battle_script_commands.c:2912`-`:2915`).
+    // Only the paralysis family models it here: `ensure_admissible` refuses the
+    // other families' Serene Grace users wherever the doubling could show.
+    let effect_chance =
+        if is_paralyze_hit_effect(mv.effect) && attacker_ability == AbilityId::SERENE_GRACE {
+            u32::from(mv.secondary_effect_chance) * 2
+        } else {
+            u32::from(mv.secondary_effect_chance)
+        };
+    let effect_chance_succeeded = effect_chance_roll < effect_chance;
 
     if !(hit_had_effect && has_modeled_effect && effect_chance_succeeded) {
         return Ok(SecondaryApplication::None);
     }
 
-    if is_poison_hit_effect(mv.effect) {
+    if resolves_as_chance_poison(mv.effect) {
         let move_type = mv
             .move_type
             .battle_type()
@@ -973,6 +1071,10 @@ pub fn spend_effect_chance_draw(
         } else {
             SecondaryApplication::None
         });
+    }
+
+    if is_paralyze_hit_effect(mv.effect) {
+        return Ok(paralysis_application(effect_chance, defender));
     }
 
     if is_confuse_hit_effect(mv.effect) {
@@ -1059,6 +1161,10 @@ pub fn resolve_synchronize_poison_reflection(
 #[cfg(test)]
 #[path = "secondary/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "secondary/paralyze_hit_tests.rs"]
+mod paralyze_hit_tests;
 
 #[cfg(test)]
 #[path = "secondary/thaw_hit_tests.rs"]

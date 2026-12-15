@@ -494,6 +494,147 @@ fn a_direct_poison_guard_names_the_target_and_its_immunity() {
     }
 }
 
+/// A direct burn move names its target in both guard exits
+/// (`BattleScript_AlreadyBurned` / `_WaterVeilPrevents`,
+/// `data/battle_scripts_1.s:2191-2202`), from either side: the message ids are
+/// `STRINGID_PKMNALREADYHASBURN` (348) and `STRINGID_PKMNSXPREVENTSBURNS`
+/// (305).
+#[test]
+fn a_direct_burn_guard_names_the_target_and_its_water_veil() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        let target = Side::user(by_player).other();
+        let move_id = MoveId::WILL_O_WISP;
+
+        let already = narrate(
+            &mut narrator,
+            &[BattleEvent::AlreadyBurned { by_player, move_id }],
+        );
+        assert_eq!(already.len(), 1, "player={by_player}");
+        assert_eq!(already[0].template, TemplateId::Table(348));
+        assert_eq!(already[0].context.attacker, Some(Side::user(by_player)));
+        assert_eq!(already[0].context.defender, Some(target));
+        assert_eq!(already[0].context.effect, Some(target));
+
+        let veil = narrate(
+            &mut narrator,
+            &[BattleEvent::WaterVeilProtected { by_player, move_id }],
+        );
+        assert_eq!(veil.len(), 1, "player={by_player}");
+        assert_eq!(veil[0].template, TemplateId::Table(305));
+        assert_eq!(veil[0].context.effect, Some(target));
+        let holder = match target {
+            Side::Player => &veil[0].context.player,
+            Side::Opponent => &veil[0].context.opponent,
+        };
+        assert_eq!(
+            holder.as_ref().and_then(|battler| battler.ability),
+            Some(AbilityId::WATER_VEIL),
+            "player={by_player}"
+        );
+    }
+}
+
+/// A burn a direct move put on a Synchronize holder reflects onto the user
+/// through the same strings as the poison reflection: burned by the holder's
+/// ability (47), the user's Water Veil blocking it (355) and its Fire typing
+/// (362).
+#[test]
+fn a_reflected_burn_names_the_synchronize_holder_and_each_block() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        let user = Side::user(by_player);
+        let move_id = MoveId::WILL_O_WISP;
+
+        let burned = narrate(
+            &mut narrator,
+            &[BattleEvent::BurnedBySynchronize { by_player, move_id }],
+        );
+        assert_eq!(burned.len(), 1, "player={by_player}");
+        assert_eq!(burned[0].template, TemplateId::Table(47));
+        assert_eq!(burned[0].context.scripting, Some(user.other()));
+        assert_eq!(burned[0].context.effect, Some(user));
+
+        let fire = narrate(
+            &mut narrator,
+            &[BattleEvent::SynchronizeFireTypeProtected { by_player, move_id }],
+        );
+        assert_eq!(fire.len(), 1, "player={by_player}");
+        assert_eq!(fire[0].template, TemplateId::Table(362));
+        assert_eq!(fire[0].context.scripting, Some(user.other()));
+        assert_eq!(fire[0].context.effect, Some(user));
+
+        let veil = narrate(
+            &mut narrator,
+            &[BattleEvent::SynchronizeWaterVeilProtected { by_player, move_id }],
+        );
+        assert_eq!(veil.len(), 1, "player={by_player}");
+        assert_eq!(veil[0].template, TemplateId::Table(355));
+        let holder = match user {
+            Side::Player => &veil[0].context.player,
+            Side::Opponent => &veil[0].context.opponent,
+        };
+        assert_eq!(
+            holder.as_ref().and_then(|battler| battler.ability),
+            Some(AbilityId::WATER_VEIL),
+            "player={by_player}"
+        );
+    }
+}
+
+/// A direct sleep move names its target in all three outcomes
+/// (`BattleScript_EffectSleep`, `data/battle_scripts_1.s:284`-`:317`), from
+/// either side: `STRINGID_PKMNFELLASLEEP` (35, the target as the effect
+/// battler), `STRINGID_PKMNALREADYASLEEP` (37) and
+/// `STRINGID_PKMNSTAYEDAWAKEUSING` (119, with the target's ability).
+#[test]
+fn a_direct_sleep_move_names_its_target_in_each_outcome() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        let target = Side::user(by_player).other();
+        let move_id = MoveId::HYPNOSIS;
+
+        let slept = narrate(
+            &mut narrator,
+            &[BattleEvent::SleepInflicted { by_player, move_id }],
+        );
+        assert_eq!(slept.len(), 1, "player={by_player}");
+        assert_eq!(slept[0].template, TemplateId::Table(35));
+        assert_eq!(slept[0].context.attacker, Some(Side::user(by_player)));
+        assert_eq!(slept[0].context.defender, Some(target));
+        assert_eq!(slept[0].context.effect, Some(target));
+
+        let already = narrate(
+            &mut narrator,
+            &[BattleEvent::AlreadyAsleep { by_player, move_id }],
+        );
+        assert_eq!(already.len(), 1, "player={by_player}");
+        assert_eq!(already[0].template, TemplateId::Table(37));
+        assert_eq!(already[0].context.defender, Some(target));
+
+        let awake = narrate(
+            &mut narrator,
+            &[BattleEvent::SleepAbilityProtected {
+                by_player,
+                move_id,
+                ability: AbilityId::VITAL_SPIRIT,
+            }],
+        );
+        assert_eq!(awake.len(), 1, "player={by_player}");
+        assert_eq!(awake[0].template, TemplateId::Table(119));
+        assert_eq!(awake[0].context.defender, Some(target));
+        let holder = match target {
+            Side::Player => &awake[0].context.player,
+            Side::Opponent => &awake[0].context.opponent,
+        };
+        assert_eq!(
+            holder.as_ref().and_then(|battler| battler.ability),
+            Some(AbilityId::VITAL_SPIRIT),
+            "player={by_player}"
+        );
+    }
+}
+
 /// Fake Out's certain flinch refused by Inner Focus reports
 /// `STRINGID_PKMNSXPREVENTSFLINCHING` (347, `BattleScript_FlinchPrevention`,
 /// `data/battle_scripts_1.s:4146`-`:4150`), naming the target and its ability.

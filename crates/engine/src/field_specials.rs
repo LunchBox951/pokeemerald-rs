@@ -16,6 +16,10 @@
 //! the clock, dispatching the special and branching on its result belong to
 //! callers.
 //!
+//! Also modelled, apart from those: the total and best-stat selection inside
+//! the field-script special `BufferVarsForIVRater` ([`rate_ivs`]), in
+//! `iv_rater`.
+//!
 //! The Pokemon Center check is not a field-script special. Upstream calls
 //! `InPokemonCenter` directly from `DoTimeBasedEvents` (`src/clock.c:28`).
 //! Reading the current map from the save and acting on the answer belong to
@@ -26,6 +30,7 @@ mod daycare_cost;
 mod effort;
 mod fan_club;
 mod frontier_battle_points;
+mod iv_rater;
 mod lead_mon_index;
 mod original_trainer;
 mod party_types;
@@ -38,6 +43,7 @@ pub use fan_club::{
     did_player_get_first_fans, fan_counter, is_fan_of_player, num_fans_of_player, FanClubMember,
 };
 pub use frontier_battle_points::{give_frontier_battle_points, take_frontier_battle_points};
+pub use iv_rater::{rate_ivs, IvRating, IvStat};
 pub use lead_mon_index::lead_mon_index;
 pub use original_trainer::{mon_ot_name_not_player, GAME_LANGUAGE};
 pub use party_types::{party_has_grass_type, PartySlot};

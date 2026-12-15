@@ -21,11 +21,13 @@ use crate::voice::{channel_volume, pan_terms, Voice};
 use crate::{Mixer, DEFAULT_MASTER_VOLUME, DEFAULT_MAX_VOICES};
 
 mod adsr_override;
+mod fade;
 mod multi;
 mod player;
 mod tempo;
 
 use adsr_override::{AdsrOverride, XCMD_ATTA, XCMD_RELE};
+pub use fade::FadeStep;
 pub use multi::{MultiSequencer, PlayerStatus};
 use player::Player;
 use tempo::TempoControl;
@@ -190,6 +192,9 @@ struct TrackState {
     /// This track's `volX` input to `TrkVolPitSet` (`m4a.c:772`).
     vol_x: u8,
     pan: i8,
+    /// This track's `panX` input to `TrkVolPitSet` (`m4a.c:775`), written by
+    /// [`MultiSequencer::pan_control`] and zero otherwise.
+    pan_x: i8,
     bend: i8,
     bend_range: u8,
     tune: i8,
@@ -240,6 +245,7 @@ impl TrackState {
             vol: DEFAULT_TRACK_VOLUME,
             vol_x: TRACK_VOLUME_SCALE,
             pan: 0,
+            pan_x: 0,
             bend: 0,
             bend_range: DEFAULT_BEND_RANGE,
             tune: 0,
@@ -266,10 +272,10 @@ impl TrackState {
 
     /// `ply_xwait` (`m4a.c:1615`..`:1636`): the command re-executes once per
     /// tick for `len` ticks, then the next command runs on that same tick.
-    fn xwait(&mut self, len: u16) {
+    fn xwait(&mut self, len: u16, rewind: usize) {
         if self.xwait_timer < len {
             self.xwait_timer += 1;
-            self.cursor -= 1;
+            self.cursor = rewind;
             self.wait = 1;
         } else {
             self.xwait_timer = 0;
@@ -575,22 +581,46 @@ impl Sequencer {
     pub fn render_frame_with_fade(&mut self, out: &mut [f32], fade_vol_x: Option<u8>) {
         let Self { player, mixer } = self;
         if player.holds_mix() {
-            if fade_vol_x.is_some() {
-                player.pending_fade = fade_vol_x;
+            if let Some(vol_x) = fade_vol_x {
+                player.defer_fade_step(FadeStep::from(vol_x));
             }
             player.advance_frame(mixer);
             self.render_completed_frame(out);
             return;
         }
-        match fade_vol_x {
-            Some(0) => player.pause_after_fade(mixer),
-            Some(vol_x) => {
-                player.stage_fade_volume(vol_x);
-                player.advance_frame(mixer);
-            }
-            None => player.advance_frame(mixer),
-        }
+        player.apply_fade_step(mixer, fade_vol_x.map(FadeStep::from));
+        player.advance_frame(mixer);
         self.render_completed_frame(out);
+    }
+
+    /// [`Self::render_frame_with_fade`] with the caller's fade schedule:
+    /// `schedule` is its `FadeOutBody` counter and runs once, only when this
+    /// frame begins a new `MPlayMain`: not paused, with no suspended tick to
+    /// resume (`m4a_1.s:1154`..`:1169`). Its step applies before the tick. A
+    /// frame that resumes a yielded tick does not run it, so the schedule
+    /// counts game frames in which the player took its turn.
+    pub fn render_frame_with_schedule(
+        &mut self,
+        out: &mut [f32],
+        mut schedule: impl FnMut() -> FadeStep,
+    ) {
+        let Self { player, mixer } = self;
+        if player.takes_new_turn() {
+            let step = schedule();
+            if step != FadeStep::Idle {
+                player.turn_fade = Some(step);
+            }
+            player.apply_turn_fade(mixer);
+        }
+        player.advance_frame(mixer);
+        self.render_completed_frame(out);
+    }
+
+    /// `m4aMPlayImmInit` (`m4a.c:232`..`:255`): runs the first tick's track
+    /// initialisation now, so a fade step or control written next survives
+    /// that tick instead of being reset by its `START` branch.
+    pub fn init_immediately(&mut self) {
+        self.player.init_pending_tracks();
     }
 
     /// Returns every live track's `volX` to full scale, so a fade the caller
@@ -601,8 +631,9 @@ impl Sequencer {
     /// fade handed to a frame whose tick is still suspended is dropped with
     /// the fade, so it cannot attenuate or pause the song once the tick
     /// completes, and the restore itself then waits for that tick as any
-    /// fade change does: staged mid-tick, a `Note` ahead in the run would
-    /// consume the dirty flag and leave the earlier voice attenuated.
+    /// volume control does: staged mid-tick, a `Note` ahead in the run would
+    /// consume the dirty flag and leave the earlier voice attenuated. It
+    /// outranks every older control still waiting.
     pub fn restore_full_volume(&mut self) {
         self.player.restore_full_volume();
     }
@@ -810,7 +841,11 @@ impl Sequencer {
             Event::Xcmd {
                 kind: XCMD_WAIT,
                 value,
-            } => track.xwait(u16::try_from(value & 0xFFFF).unwrap_or(0)),
+            } => track.xwait(
+                u16::try_from(value & 0xFFFF).unwrap_or(0),
+                track.cursor.saturating_sub(1),
+            ),
+            Event::XwaitRewind { len, rewind } => track.xwait(len, rewind),
             Event::Xcmd {
                 kind: XCMD_IECV,
                 value,
@@ -1250,7 +1285,7 @@ fn track_volume(track: &TrackState) -> (u8, u8) {
         volume = (volume * modulation_scale) >> 7;
     }
 
-    let mut pan = 2 * i32::from(track.pan);
+    let mut pan = 2 * i32::from(track.pan) + i32::from(track.pan_x);
     if track.modulation_target == ModulationTarget::PAN {
         pan += i32::from(track.modulation);
     }

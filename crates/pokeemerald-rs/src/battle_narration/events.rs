@@ -112,6 +112,9 @@ pub(super) fn requests(
     if let Some(requests) = yawn_protection_results(narrator, event) {
         return Ok(requests);
     }
+    if let Some(requests) = direct_sleep_results(narrator, event) {
+        return Ok(requests);
+    }
     if let Some(requests) = restore_hp_results(narrator, event) {
         return Ok(requests);
     }
@@ -119,6 +122,9 @@ pub(super) fn requests(
         return Ok(requests);
     }
     if let Some(requests) = direct_poison_results(narrator, event) {
+        return Ok(requests);
+    }
+    if let Some(requests) = direct_burn_results(narrator, event) {
         return Ok(requests);
     }
     if let Some(requests) = flinch_prevention_results(narrator, event) {
@@ -522,6 +528,36 @@ fn yawn_protection_results(
     Some(vec![table(id::PKMNSXMADEITINEFFECTIVE, context)])
 }
 
+/// `BattleScript_EffectSleep`'s three named outcomes
+/// (`data/battle_scripts_1.s:284`-`:317`), all naming the target: the new
+/// sleep prints `STRINGID_PKMNFELLASLEEP` with the target as the effect
+/// battler, `BattleScript_AlreadyAsleep` prints `STRINGID_PKMNALREADYASLEEP`,
+/// and `BattleScript_CantMakeAsleep` prints `STRINGID_PKMNSTAYEDAWAKEUSING`
+/// with the target's ability.
+fn direct_sleep_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
+    let base = narrator.context();
+    let request = match *event {
+        BattleEvent::SleepInflicted { by_player, .. } => {
+            let mut context = base.user_vs_target(Side::user(by_player));
+            context.effect = Some(Side::user(by_player).other());
+            table(id::PKMNFELLASLEEP, context)
+        }
+        BattleEvent::AlreadyAsleep { by_player, .. } => table(
+            id::PKMNALREADYASLEEP,
+            base.user_vs_target(Side::user(by_player)),
+        ),
+        BattleEvent::SleepAbilityProtected {
+            by_player, ability, ..
+        } => table(
+            id::PKMNSTAYEDAWAKEUSING,
+            base.user_vs_target(Side::user(by_player))
+                .with_ability(Side::user(by_player).other(), ability),
+        ),
+        _ => return None,
+    };
+    Some(vec![request])
+}
+
 /// `BattleScript_EffectRestoreHp`'s heal and `BattleScript_AlreadyAtFullHp`
 /// (`data/battle_scripts_1.s:672`-`:684`, `:2042`-`:2046`): both print the
 /// user's name, because `Cmd_tryhealhalfhealth` makes the user the target
@@ -568,6 +604,45 @@ fn direct_poison_results(
             base.user_vs_target(Side::user(by_player))
                 .with_ability(Side::user(by_player).other(), AbilityId::IMMUNITY),
         ),
+        _ => return None,
+    };
+    Some(vec![request])
+}
+
+/// `BattleScript_EffectWillOWisp`'s two named guard exits
+/// (`BattleScript_AlreadyBurned` / `_WaterVeilPrevents`,
+/// `data/battle_scripts_1.s:2191-2202`), both naming the target, and the
+/// reflection of its burn through the target's Synchronize
+/// (`battle_util.c:2971-2986`).
+fn direct_burn_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
+    let base = narrator.context();
+    let request = match *event {
+        BattleEvent::AlreadyBurned { by_player, .. } => table(
+            id::PKMNALREADYHASBURN,
+            base.user_vs_target(Side::user(by_player)),
+        ),
+        BattleEvent::WaterVeilProtected { by_player, .. } => table(
+            id::PKMNSXPREVENTSBURNS,
+            base.user_vs_target(Side::user(by_player))
+                .with_ability(Side::user(by_player).other(), AbilityId::WATER_VEIL),
+        ),
+        BattleEvent::BurnedBySynchronize { by_player, .. } => reflected(
+            id::PKMNBURNEDBY,
+            base,
+            Side::user(by_player),
+            AbilityId::SYNCHRONIZE,
+            Holder::Target,
+        ),
+        BattleEvent::SynchronizeFireTypeProtected { by_player, .. } => reflected(
+            id::PKMNSXHADNOEFFECTONY,
+            base,
+            Side::user(by_player),
+            AbilityId::SYNCHRONIZE,
+            Holder::Target,
+        ),
+        BattleEvent::SynchronizeWaterVeilProtected { by_player, .. } => {
+            blocked_reflection(base, Side::user(by_player), AbilityId::WATER_VEIL)
+        }
         _ => return None,
     };
     Some(vec![request])

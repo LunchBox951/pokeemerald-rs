@@ -22,6 +22,8 @@ mod bad_poison;
 mod badge_boosts;
 #[path = "turn_engine/burn.rs"]
 mod burn;
+#[path = "turn_engine/burn_move.rs"]
+mod burn_move;
 #[path = "turn_engine/color_change.rs"]
 mod color_change;
 #[path = "turn_engine/confusion.rs"]
@@ -34,6 +36,8 @@ mod cute_charm_contact;
 mod defense_down_hit;
 #[path = "turn_engine/defense_up_hit.rs"]
 mod defense_up_hit;
+#[path = "turn_engine/direct_sleep.rs"]
+mod direct_sleep;
 #[path = "turn_engine/double_hit.rs"]
 mod double_hit;
 #[path = "turn_engine/effect_spore_contact/mod.rs"]
@@ -74,6 +78,8 @@ mod overheat;
 mod pain_split;
 #[path = "turn_engine/paralysis.rs"]
 mod paralysis;
+#[path = "turn_engine/paralyze_hit.rs"]
+mod paralyze_hit;
 #[path = "turn_engine/participant_admission.rs"]
 mod participant_admission;
 #[path = "turn_engine/pipelines.rs"]
@@ -148,5 +154,7 @@ mod trainer_battle;
 mod truant;
 #[path = "turn_engine/turn_order.rs"]
 mod turn_order;
+#[path = "turn_engine/twineedle.rs"]
+mod twineedle;
 #[path = "turn_engine/yawn.rs"]
 mod yawn;
