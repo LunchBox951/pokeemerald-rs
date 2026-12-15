@@ -661,6 +661,34 @@ fn a_direct_sleep_move_names_its_target_in_each_outcome() {
     }
 }
 
+/// Foresight and Odor Sleuth print `STRINGID_PKMNIDENTIFIED` (150) naming the
+/// user and the target (`BattleScript_EffectForesight`,
+/// `data/battle_scripts_1.s:1555`-`:1565`), on every landed use from either
+/// side. A miss takes the shared `STRINGID_ATTACKMISSED` (23).
+#[test]
+fn identifying_a_target_names_both_battlers_and_a_miss_stays_shared() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        for move_id in [MoveId::FORESIGHT, MoveId::ODOR_SLEUTH] {
+            let identified = narrate(
+                &mut narrator,
+                &[BattleEvent::Identified { by_player, move_id }],
+            );
+            assert_eq!(identified.len(), 1, "player={by_player} {move_id:?}");
+            assert_eq!(identified[0].template, TemplateId::Table(150));
+            assert_eq!(identified[0].context.attacker, Some(Side::user(by_player)));
+            assert_eq!(
+                identified[0].context.defender,
+                Some(Side::user(by_player).other())
+            );
+
+            let missed = narrate(&mut narrator, &[BattleEvent::Missed { by_player, move_id }]);
+            assert_eq!(missed.len(), 1, "player={by_player} {move_id:?}");
+            assert_eq!(missed[0].template, TemplateId::Table(23));
+        }
+    }
+}
+
 /// Fake Out's certain flinch refused by Inner Focus reports
 /// `STRINGID_PKMNSXPREVENTSFLINCHING` (347, `BattleScript_FlinchPrevention`,
 /// `data/battle_scripts_1.s:4146`-`:4150`), naming the target and its ability.

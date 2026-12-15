@@ -503,6 +503,16 @@ pub enum BattleEvent {
         /// The target's ability that kept it awake.
         ability: AbilityId,
     },
+    /// Foresight or Odor Sleuth identified its target
+    /// (`BattleScript_EffectForesight`, `data/battle_scripts_1.s:1555`-`:1565`;
+    /// `STRINGID_PKMNIDENTIFIED`). Printed on every landed use, including a
+    /// repeat on an already identified target.
+    Identified {
+        /// Whether the player used the move; the target is the other side.
+        by_player: bool,
+        /// The identifying move.
+        move_id: MoveId,
+    },
     /// A move started or refreshed its user's Charge effect.
     ChargingPower {
         /// Whether the player used the move.

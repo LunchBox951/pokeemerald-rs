@@ -280,6 +280,36 @@ fn accuracy_modifiers_feed_the_single_draw() {
     );
 }
 
+/// `Cmd_accuracycheck` ignores the Evasion stage of a target carrying
+/// `STATUS2_FORESIGHT` (`battle_script_commands.c:1128-1142`), so a raised
+/// Evasion that makes roll 74 miss no longer does once the target is
+/// identified.
+#[test]
+fn an_identified_target_s_evasion_is_ignored() {
+    let dex = Dex::new();
+    let attacker = mon(&dex, WURMPLE);
+    let mut defender = mon(&dex, ZIGZAGOON);
+    *defender.stages_mut() = {
+        let mut stages = defender.stages();
+        stages.evasion = StatStage::new(6).unwrap();
+        stages
+    };
+    assert_eq!(
+        resolve(&dex, &attacker, &defender, &[74]),
+        (BurnMoveOutcome::Miss, 1)
+    );
+
+    defender.volatiles_mut().set_foresight();
+    assert_eq!(
+        resolve(&dex, &attacker, &defender, &[74]),
+        (BurnMoveOutcome::Applied, 1)
+    );
+    assert_eq!(
+        resolve(&dex, &attacker, &defender, &[75]),
+        (BurnMoveOutcome::Miss, 1)
+    );
+}
+
 #[test]
 fn a_non_fire_flash_fire_holder_absorbs_a_landed_attempt() {
     let dex = Dex::new();

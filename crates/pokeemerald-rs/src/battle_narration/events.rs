@@ -115,6 +115,9 @@ pub(super) fn requests(
     if let Some(requests) = direct_sleep_results(narrator, event) {
         return Ok(requests);
     }
+    if let Some(requests) = identified_results(narrator, event) {
+        return Ok(requests);
+    }
     if let Some(requests) = restore_hp_results(narrator, event) {
         return Ok(requests);
     }
@@ -560,6 +563,19 @@ fn direct_sleep_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<
         _ => return None,
     };
     Some(vec![request])
+}
+
+/// `BattleScript_EffectForesight`'s success line
+/// (`data/battle_scripts_1.s:1555`-`:1565`), `STRINGID_PKMNIDENTIFIED`, which
+/// names the user and the target.
+fn identified_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
+    let BattleEvent::Identified { by_player, .. } = *event else {
+        return None;
+    };
+    Some(vec![table(
+        id::PKMNIDENTIFIED,
+        narrator.context().user_vs_target(Side::user(by_player)),
+    )])
 }
 
 /// `BattleScript_EffectRestoreHp`'s heal and `BattleScript_AlreadyAtFullHp`
