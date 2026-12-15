@@ -34,6 +34,9 @@ use crate::turn_order::{resolve_order, Order};
 use crate::volatile::draws_confusion_self_hit;
 
 pub(crate) mod admission;
+pub mod ai_move_history;
+#[cfg(test)]
+mod ai_move_history_tests;
 #[cfg(test)]
 mod attract_tests;
 pub mod battler_state;
@@ -55,6 +58,9 @@ pub(crate) mod trainer_ai;
 #[cfg(test)]
 mod truant_tests;
 
+pub use ai_move_history::{
+    AiMoveQueries, AiSelector, MoveEffectQueryError, ObservedMoves, MOVE_UNAVAILABLE,
+};
 pub use battler_state::{BattlerSide, BattlerState, LastLandedMove, PerishSongTurns};
 pub use events::{BattleEvent, TurnError};
 
@@ -1089,7 +1095,10 @@ impl Battle {
         self.random_turn_number = rng.next_u16();
     }
 
-    fn choose_enemy_action(&self, rng: &mut impl BattleRng) -> Result<EnemyAction, BattleError> {
+    fn choose_enemy_action(
+        &mut self,
+        rng: &mut impl BattleRng,
+    ) -> Result<EnemyAction, BattleError> {
         // A locked enemy skips its AI and consumes no draw
         // (`pokeemerald/src/battle_main.c:4160`-`:4163`); the slot it last
         // chose holds the locked move.
@@ -1106,14 +1115,22 @@ impl Battle {
                 &self.player,
                 rng,
             )),
-            BattleKind::Trainer(context) => choose_trainer_action(
-                &self.dex,
-                &self.enemy,
-                &self.player,
-                context.ai_flags(),
-                self.turn_counter,
-                rng,
-            ),
+            BattleKind::Trainer(context) => {
+                // `ChooseMoveOrAction_Singles` samples the target's last move
+                // before any scoring flag runs, but only once the enemy has a
+                // move to choose (`battle_main.c:4183`-`:4191`).
+                if !all_known_moves_are_spent(&self.enemy) {
+                    self.battler_states[BattlerSide::Player.index()].observe_last_move_for_ai();
+                }
+                choose_trainer_action(
+                    &self.dex,
+                    &self.enemy,
+                    &self.player,
+                    context.ai_flags(),
+                    self.turn_counter,
+                    rng,
+                )
+            }
             BattleKind::Wild => Ok(match choose_enemy_move(&self.enemy, rng) {
                 Some(index) => EnemyAction::Move(index),
                 None => EnemyAction::Struggle,
