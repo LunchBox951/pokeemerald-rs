@@ -55,6 +55,7 @@
 //! | `battle::execute::smellingsalt` | `BattleScript_EffectSmellingsalt` |
 //! | `battle::execute::snore` | `BattleScript_EffectSnore` |
 //! | `battle::execute::spite` | `BattleScript_EffectSpite` |
+//! | `battle::execute::sport` | `BattleScript_EffectMudSport` |
 //!
 //! The screen is guarded at a two-sided boundary. [`battle::Battle::new`]
 //! rejects a battle whose **opposing** mon knows anything else (its
@@ -152,7 +153,10 @@
 //! `MOVE_EFFECT_*` byte whose infliction is not ported. [`volatile`] carries the two `status2`/`gStatuses3` bits
 //! the flag-only moves set, read by [`critical::crit_stage`] (Focus
 //! Energy's `+2` crit stages) and [`hit::damage_core`] (Charge's Electric
-//! doubling), and ticked down at end of turn.
+//! doubling), and ticked down at end of turn. Mud Sport's flag is the one
+//! battle-only bit that never ticks: it stays until its owner switches or
+//! faints, and [`damage::DamageInput::type_power_halved`] carries it into the
+//! base-damage arithmetic (`CalculateBaseDamage`, `pokemon.c:3215`).
 //!
 //! Abilities are modelled with the move family that exposes them rather
 //! than as a speculative ability layer: [`ability::pinch_boosts_power`] — Overgrow's `x1.5` power boost

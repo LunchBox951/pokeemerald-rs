@@ -396,6 +396,32 @@ fn tickles_failure_names_the_target_while_every_other_failure_stays_generic() {
     }
 }
 
+/// Mud Sport's success prints `STRINGID_ELECTRICITYWEAKENED` (315) through
+/// `gSportsUsedStringIds[B_MSG_WEAKEN_ELECTRIC]`
+/// (`src/battle_message.c:1126`-`:1128`) from either side, with no battler
+/// named; a repeat is the generic failure line (229).
+#[test]
+fn mud_sport_prints_its_field_line_and_a_repeat_fails_generically() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        let move_id = MoveId::MUD_SPORT;
+
+        let set = narrate(
+            &mut narrator,
+            &[BattleEvent::ElectricityWeakened { by_player, move_id }],
+        );
+        assert_eq!(set.len(), 1, "player={by_player}");
+        assert_eq!(set[0].template, TemplateId::Table(315));
+
+        let repeat = narrate(
+            &mut narrator,
+            &[BattleEvent::ButItFailed { by_player, move_id }],
+        );
+        assert_eq!(repeat.len(), 1, "player={by_player}");
+        assert_eq!(repeat[0].template, TemplateId::Table(229));
+    }
+}
+
 #[test]
 fn a_critical_hit_prints_but_a_plain_hit_prints_nothing() {
     let mut narrator = narrator(BattleKind::Wild);

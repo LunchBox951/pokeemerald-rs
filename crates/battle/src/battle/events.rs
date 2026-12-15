@@ -510,6 +510,16 @@ pub enum BattleEvent {
         /// The move that applied the effect.
         move_id: MoveId,
     },
+    /// Mud Sport set its user's flag: Electric moves are now weakened while
+    /// either active battler carries it (`gSportsUsedStringIds`,
+    /// `src/battle_message.c:1126`-`:1129`). A repeat by the same user is
+    /// [`BattleEvent::ButItFailed`] instead.
+    ElectricityWeakened {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that set the flag.
+        move_id: MoveId,
+    },
     /// The wild opponent fled, immediately before the battle ends.
     WildFled,
     /// A move lowered its target's stat stage.
