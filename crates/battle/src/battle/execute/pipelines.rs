@@ -310,10 +310,11 @@ impl Battle {
             });
         }
 
-        let defender = self.battlers(attacker_is_player).1;
+        let (attacker, defender) = self.battlers(attacker_is_player);
         let secondary_effect = spend_multi_hit_effect_chance_draw(
             &self.dex,
             move_id,
+            attacker.ability(),
             result.conclusion.permits_secondary_effect(),
             defender,
             rng,
@@ -321,7 +322,7 @@ impl Battle {
         // `seteffectwithchance` runs after the hit-count string and before
         // `tryfaintmon` (`data/battle_scripts_1.s:643`-`:655`);
         // `SetMoveEffect` refuses a target already at zero HP.
-        let poisoned_synchronize_holder = self.apply_hit_secondary_effect(
+        let synchronize_reflection = self.apply_hit_secondary_effect(
             attacker_is_player,
             move_id,
             secondary_effect,
@@ -329,9 +330,12 @@ impl Battle {
             events,
         );
         self.settle_faint(!attacker_is_player, events);
-        if poisoned_synchronize_holder {
-            self.reflect_synchronize_poison(attacker_is_player, move_id, events);
-        }
+        self.settle_synchronize_reflection(
+            synchronize_reflection,
+            attacker_is_player,
+            move_id,
+            events,
+        );
         Ok(())
     }
 

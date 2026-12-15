@@ -26,9 +26,9 @@ use crate::pokemon::BattlePokemon;
 use crate::secondary::{
     is_accuracy_down_hit_effect, is_all_stats_up_hit_effect, is_attack_down_hit_effect,
     is_confuse_hit_effect, is_defense_down_hit_effect, is_defense_up_hit_effect,
-    is_flinch_hit_effect, is_overheat_effect, is_poison_hit_effect, is_recoil_effect,
-    is_special_attack_down_hit_effect, is_speed_down_hit_effect, is_superpower_effect,
-    is_thaw_hit_effect, spend_effect_chance_draw, SecondaryApplication,
+    is_flinch_hit_effect, is_overheat_effect, is_paralyze_hit_effect, is_poison_hit_effect,
+    is_recoil_effect, is_special_attack_down_hit_effect, is_speed_down_hit_effect,
+    is_superpower_effect, is_thaw_hit_effect, spend_effect_chance_draw, SecondaryApplication,
 };
 
 const ORDINARY_HIT_EFFECTS: [MoveEffect; 22] = [
@@ -136,7 +136,7 @@ fn ensure_damaging_hit(dex: &Dex, move_id: MoveId) -> Result<&MoveData, BattleEr
 /// move property.
 pub fn ensure_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> {
     let move_data = ensure_damaging_hit(dex, move_id)?;
-    // `EFFECT_POISON_HIT`, `EFFECT_POISON_TAIL`, `EFFECT_CONFUSE_HIT`, `EFFECT_SPEED_DOWN_HIT`,
+    // `EFFECT_POISON_HIT`, `EFFECT_POISON_TAIL`, `EFFECT_PARALYZE_HIT`, `EFFECT_CONFUSE_HIT`, `EFFECT_SPEED_DOWN_HIT`,
     // `EFFECT_ACCURACY_DOWN_HIT`, `EFFECT_ATTACK_DOWN_HIT`,
     // `EFFECT_SPECIAL_ATTACK_DOWN_HIT`, `EFFECT_DEFENSE_DOWN_HIT`,
     // `EFFECT_DEFENSE_UP_HIT`, `EFFECT_ALL_STATS_UP_HIT`, `EFFECT_THAW_HIT`, `EFFECT_RECOIL`,
@@ -145,6 +145,7 @@ pub fn ensure_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> 
     // their own trampoline dispatch in `spend_effect_chance_draw`.
     if !is_ordinary_hit_effect(move_data.effect)
         && !is_poison_hit_effect(move_data.effect)
+        && !is_paralyze_hit_effect(move_data.effect)
         && !is_confuse_hit_effect(move_data.effect)
         && !is_speed_down_hit_effect(move_data.effect)
         && !is_accuracy_down_hit_effect(move_data.effect)
@@ -813,7 +814,14 @@ fn resolve_admitted_hit(
             outcome,
             HitOutcome::NoEffect | HitOutcome::WonderGuardBlocked | HitOutcome::LevitateBlocked
         );
-        spend_effect_chance_draw(dex, move_id, hit_had_effect, defender, rng)?
+        spend_effect_chance_draw(
+            dex,
+            move_id,
+            attacker.ability(),
+            hit_had_effect,
+            defender,
+            rng,
+        )?
     };
 
     Ok(HitResolution {
