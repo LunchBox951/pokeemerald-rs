@@ -1,5 +1,6 @@
 //! A slow discovery is rescheduled from when it returned, and a loss that
-//! races a `stop` still counts as a loss while playing.
+//! races a `stop` still counts as a loss while playing. A slow stream drop on
+//! loss does not eat the retry delay or the cooldown.
 
 use super::*;
 
@@ -354,4 +355,68 @@ fn a_default_change_before_the_first_callback_keeps_the_bounded_discard() {
         out[0] > 0.0 && out.iter().all(|&sample| sample < 0.4),
         "the prefill queued after the stop plays first, without the build-time history: {out:?}"
     );
+}
+
+#[test]
+fn a_slow_stream_drop_on_loss_does_not_eat_the_cooldown() {
+    let w = world(|w| w.default = Some("a".into()));
+    let mut rig = rig(&w, 4);
+    let mut now = Duration::ZERO;
+    rig.transport.step(now);
+    assert_eq!(with(&w).builds, 1);
+    // Three early losses, each re-attached at its retry.
+    for i in 0..3 {
+        now += MS(20);
+        with(&w).clock = now;
+        raise_error(&w, i, cpal::ErrorKind::DeviceNotAvailable);
+        rig.transport.step(now);
+        now = rig.transport.next_attempt;
+        with(&w).clock = now;
+        rig.transport.step(now);
+        assert_eq!(with(&w).builds, i + 2);
+    }
+    // The fourth loss closes the burst; its stream takes 6 s to drop.
+    now += MS(20);
+    with(&w).clock = now;
+    with(&w).drop_latency = MS(6_000);
+    raise_error(&w, 3, cpal::ErrorKind::DeviceNotAvailable);
+    rig.transport.step(now);
+    let returned = with(&w).clock;
+    assert_eq!(returned, now + MS(6_000));
+    assert!(
+        rig.transport.next_attempt >= returned + COOLDOWN,
+        "cooldown scheduled at {:?}, but the drop returned at {:?}",
+        rig.transport.next_attempt,
+        returned
+    );
+}
+
+#[test]
+fn a_slow_stream_drop_on_loss_does_not_eat_the_exponential_delays() {
+    let w = world(|w| w.default = Some("a".into()));
+    let mut rig = rig(&w, 4);
+    let mut now = Duration::ZERO;
+    rig.transport.step(now);
+    assert_eq!(with(&w).builds, 1);
+    with(&w).drop_latency = MS(6_000);
+    // Each loss, early in a fresh stream, doubles the delay from the moment
+    // the destructor returned, however long it took.
+    for (i, delay) in [MS(100), MS(200), MS(400)].into_iter().enumerate() {
+        now += MS(20);
+        with(&w).clock = now;
+        raise_error(&w, i, cpal::ErrorKind::DeviceNotAvailable);
+        rig.transport.step(now);
+        let returned = with(&w).clock;
+        assert_eq!(returned, now + MS(6_000));
+        assert_eq!(
+            rig.transport.next_attempt,
+            returned + delay,
+            "loss {} retries {delay:?} after the drop returned",
+            i + 1
+        );
+        now = rig.transport.next_attempt;
+        with(&w).clock = now;
+        rig.transport.step(now);
+        assert_eq!(with(&w).builds, i + 2);
+    }
 }
