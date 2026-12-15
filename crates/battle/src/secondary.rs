@@ -27,7 +27,8 @@
 //! user-side `MOVE_EFFECT_DEF_PLUS_1 | MOVE_EFFECT_AFFECTS_USER` case,
 //! `:2644-2664`), [`EFFECT_ALL_STATS_UP_HIT`] (its `MOVE_EFFECT_ALL_STATS_UP`
 //! sibling, `:2814-2817`), [`EFFECT_PARALYZE_HIT`] (the `STATUS1_PARALYSIS`
-//! case, `:2395-2426`) and the two flinch wrappers are the ported
+//! case, `:2395-2426`), [`EFFECT_FREEZE_HIT`] (the `STATUS1_FREEZE` case,
+//! `:2380-2394`) and the two flinch wrappers are the ported
 //! trampolines, as is [`MoveEffect::SNORE`]'s flinch, which only its own
 //! pipeline reaches (`BattleScript_EffectSnore`,
 //! `data/battle_scripts_1.s:1257`-`:1273`).
@@ -46,6 +47,9 @@ pub const EFFECT_POISON_HIT: MoveEffect = MoveEffect::POISON_HIT;
 /// Move effect shared by Thunder Punch, Body Slam, Thunder Shock, Thunderbolt,
 /// Lick, Zap Cannon, Spark and Dragon Breath: a chance to paralyse the target.
 pub const EFFECT_PARALYZE_HIT: MoveEffect = MoveEffect::PARALYZE_HIT;
+/// Move effect shared by Ice Punch, Ice Beam, Blizzard and Powder Snow: a
+/// chance to freeze the target.
+pub const EFFECT_FREEZE_HIT: MoveEffect = MoveEffect::FREEZE_HIT;
 /// Move effect shared by Constrict, Bubble, Bubble Beam, Icy Wind and Mud Shot.
 pub const EFFECT_SPEED_DOWN_HIT: MoveEffect = MoveEffect::SPEED_DOWN_HIT;
 /// Move effect of Aurora Beam.
@@ -123,7 +127,7 @@ const fn certain_on_user(effect: MoveEffect, move_effect: &'static str) -> Tramp
 pub const SECONDARY_TRAMPOLINES: [Trampoline; 33] = [
     chance_on_target(EFFECT_POISON_HIT, "MOVE_EFFECT_POISON"),
     chance_on_target(MoveEffect::BURN_HIT, "MOVE_EFFECT_BURN"),
-    chance_on_target(MoveEffect::FREEZE_HIT, "MOVE_EFFECT_FREEZE"),
+    chance_on_target(EFFECT_FREEZE_HIT, "MOVE_EFFECT_FREEZE"),
     chance_on_target(EFFECT_PARALYZE_HIT, "MOVE_EFFECT_PARALYSIS"),
     chance_on_target(MoveEffect::FLINCH_HIT, "MOVE_EFFECT_FLINCH"),
     chance_on_target(MoveEffect::PAY_DAY, "MOVE_EFFECT_PAYDAY"),
@@ -192,6 +196,18 @@ pub fn is_poison_hit_effect(effect: MoveEffect) -> bool {
 /// [`crate::hit::ensure_resolvable`] keeps rejecting it.
 fn resolves_as_chance_poison(effect: MoveEffect) -> bool {
     is_poison_hit_effect(effect) || effect == MoveEffect::TWINEEDLE
+}
+
+/// Returns whether `effect` is [`EFFECT_FREEZE_HIT`], the
+/// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves as
+/// `MOVE_EFFECT_FREEZE`.
+///
+/// Its script prepares the effect and enters the ordinary damage script
+/// (`data/battle_scripts_1.s:366`-`:368`). Serene Grace doubles its chance
+/// (`battle_script_commands.c:2912`-`:2915`).
+#[must_use]
+pub fn is_freeze_hit_effect(effect: MoveEffect) -> bool {
+    effect == EFFECT_FREEZE_HIT
 }
 
 /// Returns whether `effect` is [`EFFECT_PARALYZE_HIT`], the
@@ -526,6 +542,20 @@ fn stat_drop_can_land(stat: ChangedStat, defender: &BattlePokemon) -> bool {
         )
 }
 
+/// `SetMoveEffect`'s silent `STATUS1_FREEZE` guards on a secondary landing: an
+/// Ice-type defender (either type slot), a Magma Armor holder or one already
+/// carrying a primary status is left unchanged
+/// (`battle_script_commands.c:2380`-`:2394`), and Shield Dust blocks any
+/// chance-based effect the same way (`:2253`-`:2255`). Upstream's sunlight
+/// guard is not read: the engine runs with no weather.
+#[must_use]
+fn freeze_can_land(defender: &BattlePokemon) -> bool {
+    defender.status1().is_healthy()
+        && !defender.types().contains(&Type::Ice)
+        && defender.ability() != AbilityId::MAGMA_ARMOR
+        && defender.ability() != AbilityId::SHIELD_DUST
+}
+
 /// `SetMoveEffect`'s silent `STATUS1_POISON` guards
 /// (`battle_script_commands.c:2330-2337`), plus Shield Dust's silent block
 /// of a plain move's chance-based effect (`:2253-2255`), and Wonder Guard's
@@ -698,6 +728,9 @@ fn confuse_hit_could_ever_land(defender: &BattlePokemon) -> bool {
 /// [`EFFECT_PARALYZE_HIT`] is admitted for a Serene Grace attacker:
 /// [`spend_effect_chance_draw`] doubles its chance and a Limber target's certain
 /// prevention report is modelled, so nothing there is unported.
+/// [`EFFECT_FREEZE_HIT`] is admitted the same way: the doubled chance is
+/// modelled and the freeze has no certain-only report, and a Synchronize
+/// holder is admitted because Synchronize never reflects a freeze.
 ///
 /// Leech Seed is refused against a non-Grass Liquid Ooze defender: the seed's
 /// end-of-turn drain inverts into damage to the seeder there
@@ -876,6 +909,12 @@ pub enum SecondaryApplication {
     /// defender, subject to the same post-damage faint check
     /// (`battle_script_commands.c:2261`-`:2264`).
     Burn,
+    /// The caller must write [`crate::status1::Status1::Frozen`] to the
+    /// defender and release its multi-turn move lock, subject to the same
+    /// post-damage faint check (`battle_script_commands.c:2261`-`:2264`,
+    /// `:2380`-`:2394`). It draws no duration and Synchronize never reflects
+    /// it (`:2501`-`:2510`).
+    Freeze,
     /// The caller must lower the defender's Accuracy stage by one, subject to
     /// the same post-damage faint check and silent stage floor as
     /// [`SecondaryApplication::SpeedDown`]. Keen Eye, Clear Body, White Smoke
@@ -994,7 +1033,7 @@ fn paralysis_application(effect_chance: u32, defender: &BattlePokemon) -> Second
 /// Returns [`BattleError::UnknownMove`] before drawing when `move_id` is not
 /// in `dex`. Returns [`BattleError::UnportedSecondaryEffect`] when a modeled
 /// trampoline effect other than [`EFFECT_POISON_HIT`], [`MoveEffect::POISON_TAIL`],
-/// [`EFFECT_PARALYZE_HIT`], [`EFFECT_CONFUSE_HIT`],
+/// [`EFFECT_PARALYZE_HIT`], [`EFFECT_FREEZE_HIT`], [`EFFECT_CONFUSE_HIT`],
 /// [`EFFECT_SPEED_DOWN_HIT`], [`EFFECT_ACCURACY_DOWN_HIT`],
 /// [`EFFECT_ATTACK_DOWN_HIT`], [`EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
 /// [`EFFECT_DEFENSE_DOWN_HIT`], [`EFFECT_DEFENSE_UP_HIT`],
@@ -1043,14 +1082,15 @@ pub fn spend_effect_chance_draw(
 
     let effect_chance_roll = u32::from(rng.next_u16()) % 100;
     // Serene Grace doubles the chance (`battle_script_commands.c:2912`-`:2915`).
-    // Only the paralysis family models it here: `ensure_admissible` refuses the
-    // other families' Serene Grace users wherever the doubling could show.
-    let effect_chance =
-        if is_paralyze_hit_effect(mv.effect) && attacker_ability == AbilityId::SERENE_GRACE {
-            u32::from(mv.secondary_effect_chance) * 2
-        } else {
-            u32::from(mv.secondary_effect_chance)
-        };
+    // Only the paralysis and freeze families model it here: `ensure_admissible`
+    // refuses the other families' Serene Grace users wherever the doubling
+    // could show.
+    let doubles_chance = is_paralyze_hit_effect(mv.effect) || is_freeze_hit_effect(mv.effect);
+    let effect_chance = if doubles_chance && attacker_ability == AbilityId::SERENE_GRACE {
+        u32::from(mv.secondary_effect_chance) * 2
+    } else {
+        u32::from(mv.secondary_effect_chance)
+    };
     let effect_chance_succeeded = effect_chance_roll < effect_chance;
 
     if !(hit_had_effect && has_modeled_effect && effect_chance_succeeded) {
@@ -1071,6 +1111,14 @@ pub fn spend_effect_chance_draw(
 
     if is_paralyze_hit_effect(mv.effect) {
         return Ok(paralysis_application(effect_chance, defender));
+    }
+
+    if is_freeze_hit_effect(mv.effect) {
+        return Ok(if freeze_can_land(defender) {
+            SecondaryApplication::Freeze
+        } else {
+            SecondaryApplication::None
+        });
     }
 
     if is_confuse_hit_effect(mv.effect) {
@@ -1157,6 +1205,10 @@ pub fn resolve_synchronize_poison_reflection(
 #[cfg(test)]
 #[path = "secondary/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "secondary/freeze_hit_tests.rs"]
+mod freeze_hit_tests;
 
 #[cfg(test)]
 #[path = "secondary/paralyze_hit_tests.rs"]
