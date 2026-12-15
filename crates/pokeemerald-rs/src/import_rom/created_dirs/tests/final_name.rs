@@ -247,8 +247,10 @@ fn a_level_made_at_its_final_name_keeps_owner_access() {
         super::acquire::tests_seam::refusals() >= 2,
         "the fallback did not run"
     );
+    // Only the permission bits: a level under a setgid parent inherits that
+    // bit, which the restore keeps.
     for level in [&first, &target] {
-        let mode = fs::metadata(level).unwrap().permissions().mode() & 0o7777;
+        let mode = fs::metadata(level).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o700, "{level:?} lost its owner's access");
     }
 }
