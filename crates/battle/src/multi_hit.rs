@@ -14,7 +14,7 @@
 //! move, regardless of how many hits ran; for Twineedle that draw is its
 //! poison chance, applied at most once.
 
-use assets::{MoveEffect, MoveId};
+use assets::{AbilityId, MoveEffect, MoveId};
 
 use crate::damage::BattleRng;
 use crate::dex::Dex;
@@ -160,11 +160,19 @@ pub fn resolve_multi_hit(
 pub fn spend_multi_hit_effect_chance_draw(
     dex: &Dex,
     move_id: MoveId,
+    attacker_ability: AbilityId,
     any_hit_had_effect: bool,
     defender: &BattlePokemon,
     rng: &mut impl BattleRng,
 ) -> Result<SecondaryApplication, BattleError> {
-    spend_effect_chance_draw(dex, move_id, any_hit_had_effect, defender, rng)
+    spend_effect_chance_draw(
+        dex,
+        move_id,
+        attacker_ability,
+        any_hit_had_effect,
+        defender,
+        rng,
+    )
 }
 
 #[cfg(test)]

@@ -396,6 +396,32 @@ fn tickles_failure_names_the_target_while_every_other_failure_stays_generic() {
     }
 }
 
+/// Mud Sport's success prints `STRINGID_ELECTRICITYWEAKENED` (315) through
+/// `gSportsUsedStringIds[B_MSG_WEAKEN_ELECTRIC]`
+/// (`src/battle_message.c:1126`-`:1128`) from either side, with no battler
+/// named; a repeat is the generic failure line (229).
+#[test]
+fn mud_sport_prints_its_field_line_and_a_repeat_fails_generically() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        let move_id = MoveId::MUD_SPORT;
+
+        let set = narrate(
+            &mut narrator,
+            &[BattleEvent::ElectricityWeakened { by_player, move_id }],
+        );
+        assert_eq!(set.len(), 1, "player={by_player}");
+        assert_eq!(set[0].template, TemplateId::Table(315));
+
+        let repeat = narrate(
+            &mut narrator,
+            &[BattleEvent::ButItFailed { by_player, move_id }],
+        );
+        assert_eq!(repeat.len(), 1, "player={by_player}");
+        assert_eq!(repeat[0].template, TemplateId::Table(229));
+    }
+}
+
 #[test]
 fn a_critical_hit_prints_but_a_plain_hit_prints_nothing() {
     let mut narrator = narrator(BattleKind::Wild);
@@ -489,6 +515,94 @@ fn a_direct_poison_guard_names_the_target_and_its_immunity() {
         assert_eq!(
             holder.as_ref().and_then(|battler| battler.ability),
             Some(AbilityId::IMMUNITY),
+            "player={by_player}"
+        );
+    }
+}
+
+/// A direct burn move names its target in both guard exits
+/// (`BattleScript_AlreadyBurned` / `_WaterVeilPrevents`,
+/// `data/battle_scripts_1.s:2191-2202`), from either side: the message ids are
+/// `STRINGID_PKMNALREADYHASBURN` (348) and `STRINGID_PKMNSXPREVENTSBURNS`
+/// (305).
+#[test]
+fn a_direct_burn_guard_names_the_target_and_its_water_veil() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        let target = Side::user(by_player).other();
+        let move_id = MoveId::WILL_O_WISP;
+
+        let already = narrate(
+            &mut narrator,
+            &[BattleEvent::AlreadyBurned { by_player, move_id }],
+        );
+        assert_eq!(already.len(), 1, "player={by_player}");
+        assert_eq!(already[0].template, TemplateId::Table(348));
+        assert_eq!(already[0].context.attacker, Some(Side::user(by_player)));
+        assert_eq!(already[0].context.defender, Some(target));
+        assert_eq!(already[0].context.effect, Some(target));
+
+        let veil = narrate(
+            &mut narrator,
+            &[BattleEvent::WaterVeilProtected { by_player, move_id }],
+        );
+        assert_eq!(veil.len(), 1, "player={by_player}");
+        assert_eq!(veil[0].template, TemplateId::Table(305));
+        assert_eq!(veil[0].context.effect, Some(target));
+        let holder = match target {
+            Side::Player => &veil[0].context.player,
+            Side::Opponent => &veil[0].context.opponent,
+        };
+        assert_eq!(
+            holder.as_ref().and_then(|battler| battler.ability),
+            Some(AbilityId::WATER_VEIL),
+            "player={by_player}"
+        );
+    }
+}
+
+/// A burn a direct move put on a Synchronize holder reflects onto the user
+/// through the same strings as the poison reflection: burned by the holder's
+/// ability (47), the user's Water Veil blocking it (355) and its Fire typing
+/// (362).
+#[test]
+fn a_reflected_burn_names_the_synchronize_holder_and_each_block() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        let user = Side::user(by_player);
+        let move_id = MoveId::WILL_O_WISP;
+
+        let burned = narrate(
+            &mut narrator,
+            &[BattleEvent::BurnedBySynchronize { by_player, move_id }],
+        );
+        assert_eq!(burned.len(), 1, "player={by_player}");
+        assert_eq!(burned[0].template, TemplateId::Table(47));
+        assert_eq!(burned[0].context.scripting, Some(user.other()));
+        assert_eq!(burned[0].context.effect, Some(user));
+
+        let fire = narrate(
+            &mut narrator,
+            &[BattleEvent::SynchronizeFireTypeProtected { by_player, move_id }],
+        );
+        assert_eq!(fire.len(), 1, "player={by_player}");
+        assert_eq!(fire[0].template, TemplateId::Table(362));
+        assert_eq!(fire[0].context.scripting, Some(user.other()));
+        assert_eq!(fire[0].context.effect, Some(user));
+
+        let veil = narrate(
+            &mut narrator,
+            &[BattleEvent::SynchronizeWaterVeilProtected { by_player, move_id }],
+        );
+        assert_eq!(veil.len(), 1, "player={by_player}");
+        assert_eq!(veil[0].template, TemplateId::Table(355));
+        let holder = match user {
+            Side::Player => &veil[0].context.player,
+            Side::Opponent => &veil[0].context.opponent,
+        };
+        assert_eq!(
+            holder.as_ref().and_then(|battler| battler.ability),
+            Some(AbilityId::WATER_VEIL),
             "player={by_player}"
         );
     }

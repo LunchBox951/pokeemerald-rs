@@ -43,7 +43,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{Player, MAX_REVERB_LEVEL};
+use super::{FadeStep, Player, MAX_REVERB_LEVEL};
 use crate::mixer::TrackOwner;
 use crate::pitch::SAMPLES_PER_FRAME;
 use crate::song::Song;
@@ -92,10 +92,13 @@ impl PlayerStatus {
         self.start_pending || self.tick_suspended || self.tracks_live
     }
 
-    /// Whether the song is running: not paused and [`Self::has_track_status`].
+    /// Whether the song is running: not paused, and either waiting for its
+    /// first tick or holding track status ([`Self::has_track_status`]). A song
+    /// whose first tick `m4aMPlayImmInit` already ran for is still waiting,
+    /// though it no longer has track status for `MPlayStart` to guard.
     #[must_use]
     pub fn is_running(self) -> bool {
-        !self.paused && self.has_track_status()
+        !self.paused && (self.first_tick_pending || self.has_track_status())
     }
 
     /// Whether the status word a query reads has its track bit: the song's
@@ -200,7 +203,7 @@ impl MultiSequencer {
         let Some(player) = self.players.get_mut(&owner) else {
             return false;
         };
-        player.paused = false;
+        player.resume();
         true
     }
 
@@ -234,6 +237,66 @@ impl MultiSequencer {
     pub fn restore_full_volume(&mut self, owner: TrackOwner) {
         if let Some(player) = self.players.get_mut(&owner) {
             player.restore_full_volume();
+        }
+    }
+
+    /// Drops `owner`'s fade steps that have not yet been taken: the one
+    /// waiting on a suspended tick and the one waiting for the player's turn.
+    /// A caller that replaces `owner`'s fade schedule calls this, since the
+    /// replacement overwrites what the next `FadeOutBody` reads
+    /// (`m4a.c:58`..`:68`, `:207`..`:229`) and upstream keeps no queue of
+    /// older steps. A step already applied stays applied. An unknown `owner`
+    /// is ignored.
+    pub fn discard_fade_steps(&mut self, owner: TrackOwner) {
+        if let Some(player) = self.players.get_mut(&owner) {
+            player.discard_fade_steps();
+        }
+    }
+
+    /// `m4aMPlayFadeIn`'s effect on the player itself: clears `owner`'s pause
+    /// bit so its song carries on from where a stop or temporary fade left
+    /// it (`m4a.c:219`..`:229`). The caller then steps the ramp from silence
+    /// with [`FadeStep::Volume`]. A song an ordinary fade ended has no track
+    /// left to carry on. Returns whether `owner` held a song.
+    pub fn begin_fade_in(&mut self, owner: TrackOwner) -> bool {
+        let Some(player) = self.players.get_mut(&owner) else {
+            return false;
+        };
+        player.begin_fade_in();
+        true
+    }
+
+    /// `m4aMPlayPanpotControl` with every track selected
+    /// (`m4a.c:1314`..`:1343`): every live track of `owner`'s song takes
+    /// `pan` as its `panX`, added to the track's own pan before the
+    /// left/right split (`m4a.c:775`), and the next frame's post-tick pass
+    /// applies it to the sounding voices. No other player changes. An unknown
+    /// `owner` is ignored.
+    pub fn pan_control(&mut self, owner: TrackOwner, pan: i8) {
+        if let Some(player) = self.players.get_mut(&owner) {
+            player.set_pan_x(pan);
+        }
+    }
+
+    /// `m4aMPlayVolumeControl` with every track selected
+    /// (`m4a.c:1245`..`:1277`): every live track of `owner`'s song takes
+    /// `volume / 4` as its `volX`. A fade step overwrites it. An unknown
+    /// `owner` is ignored.
+    pub fn volume_control(&mut self, owner: TrackOwner, volume: u16) {
+        if let Some(player) = self.players.get_mut(&owner) {
+            player.set_volume_x(volume);
+        }
+    }
+
+    /// `m4aMPlayImmInit` (`m4a.c:232`..`:255`): initialises the tracks of
+    /// `owner`'s song that have not yet had their first tick, ahead of that
+    /// tick, so a control written next survives it. Clearing their `START`
+    /// flag also ends the song's protection from replacement
+    /// (`m4a.c:622`..`:628`). A song already ticking and an unknown `owner`
+    /// are ignored.
+    pub fn init_immediately(&mut self, owner: TrackOwner) {
+        if let Some(player) = self.players.get_mut(&owner) {
+            player.init_pending_tracks();
         }
     }
 
@@ -281,13 +344,15 @@ impl MultiSequencer {
     ///
     /// Panics if `out.len() != Self::FRAME_SAMPLES`.
     pub fn render_frame(&mut self, out: &mut [f32]) {
-        self.render_frame_with_fade(out, None);
+        self.render_frame_with_fade(out, None::<(TrackOwner, FadeStep)>);
     }
 
     /// [`Self::render_frame`] with one player's fade step: `fade` names the
-    /// player and the `volX` its tracks take before this frame's tick
-    /// (`m4a_1.s:1152`..`:1169`); `volX == 0` pauses that player outright.
-    /// No other player's volume or tick changes.
+    /// player and the [`FadeStep`] it takes before this frame's tick
+    /// (`m4a_1.s:1152`..`:1169`). A bare `u8` is the single-player
+    /// convention: the `volX` its tracks take, where `0` is the terminal step
+    /// of an ordinary fade and pauses that player outright. No other
+    /// player's volume or tick changes, and a paused player takes no step.
     ///
     /// Any other step applies at that player's turn, just before it advances
     /// (`FadeOutBody` runs inside the player's own `MPlayMain`, after the
@@ -311,17 +376,54 @@ impl MultiSequencer {
     /// # Panics
     ///
     /// Panics if `out.len() != Self::FRAME_SAMPLES`.
-    pub fn render_frame_with_fade(&mut self, out: &mut [f32], fade: Option<(TrackOwner, u8)>) {
-        if let Some((owner, vol_x)) = fade {
+    pub fn render_frame_with_fade(
+        &mut self,
+        out: &mut [f32],
+        fade: Option<(TrackOwner, impl Into<FadeStep>)>,
+    ) {
+        if let Some((owner, step)) = fade {
+            let step = step.into();
             let ran = self.ran_this_frame.contains(&owner);
             if let Some(player) = self.players.get_mut(&owner).filter(|p| !p.paused) {
-                if ran || player.holds_mix() {
-                    player.pending_fade = Some(vol_x);
+                if step == FadeStep::Idle {
+                    // Nothing to apply, and no earlier step to replace.
+                } else if ran || player.holds_mix() {
+                    player.defer_fade_step(step);
                 } else {
-                    player.turn_fade = Some(vol_x);
+                    player.turn_fade = Some(step);
                 }
             }
         }
+        self.render_group_frame(out, None);
+    }
+
+    /// [`Self::render_frame`] with `owner`'s fade schedule: `schedule` is the
+    /// caller's `FadeOutBody` counter, and it runs once, only when `owner`
+    /// begins a new `MPlayMain` this frame: not paused, no suspended tick to
+    /// resume, and not already run in the frame being resumed
+    /// (`m4a_1.s:1154`..`:1169`). It runs at the player's turn, after the
+    /// players ahead of it, and its step applies there before the tick. A
+    /// call that resumes an earlier player's yielded tick, or `owner`'s own,
+    /// does not run it, so the schedule counts game frames in which the player
+    /// took its turn and never host calls.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `out.len() != Self::FRAME_SAMPLES`.
+    pub fn render_frame_with_schedule(
+        &mut self,
+        out: &mut [f32],
+        owner: TrackOwner,
+        mut schedule: impl FnMut() -> FadeStep,
+    ) {
+        self.render_group_frame(out, Some((owner, &mut schedule)));
+    }
+
+    fn render_group_frame(
+        &mut self,
+        out: &mut [f32],
+        mut schedule: Option<(TrackOwner, &mut dyn FnMut() -> FadeStep)>,
+    ) {
         assert_eq!(
             out.len(),
             Self::FRAME_SAMPLES,
@@ -330,6 +432,14 @@ impl MultiSequencer {
         for (&owner, player) in &mut self.players {
             if self.ran_this_frame.contains(&owner) {
                 continue;
+            }
+            if let Some((scheduled, step)) = schedule.as_mut() {
+                if *scheduled == owner && player.takes_new_turn() {
+                    let step = step();
+                    if step != FadeStep::Idle {
+                        player.turn_fade = Some(step);
+                    }
+                }
             }
             player.apply_turn_fade(&mut self.mixer);
             player.advance_frame(&mut self.mixer);
@@ -371,3 +481,11 @@ mod tests;
 #[cfg(test)]
 #[path = "multi_status_tests.rs"]
 mod status_tests;
+
+#[cfg(test)]
+#[path = "fade_tests.rs"]
+mod fade_tests;
+
+#[cfg(test)]
+#[path = "fade_turn_tests.rs"]
+mod fade_turn_tests;

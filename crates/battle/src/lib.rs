@@ -41,6 +41,7 @@
 //! | [`defense_curl`] | `_EffectDefenseCurl` ([`defense_curl::is_defense_curl_effect`]) |
 //! | [`paralyze`] | `BattleScript_EffectParalyze` ([`paralyze::is_paralyze_effect`]) |
 //! | [`poison_move`] | `BattleScript_EffectPoison` ([`poison_move::is_poison_effect`]) |
+//! | [`burn_move`] | `BattleScript_EffectWillOWisp` ([`burn_move::is_burn_move_effect`]) |
 //! | [`confuse`] | `BattleScript_EffectConfuse` ([`confuse::is_confuse_effect`]) |
 //! | [`leech_seed`] | `BattleScript_EffectLeechSeed` ([`leech_seed::is_leech_seed_effect`]) |
 //! | [`rollout`] | `BattleScript_EffectRollout` ([`rollout::is_rollout_effect`]) |
@@ -54,6 +55,7 @@
 //! | `battle::execute::smellingsalt` | `BattleScript_EffectSmellingsalt` |
 //! | `battle::execute::snore` | `BattleScript_EffectSnore` |
 //! | `battle::execute::spite` | `BattleScript_EffectSpite` |
+//! | `battle::execute::sport` | `BattleScript_EffectMudSport` |
 //!
 //! The screen is guarded at a two-sided boundary. [`battle::Battle::new`]
 //! rejects a battle whose **opposing** mon knows anything else (its
@@ -151,7 +153,10 @@
 //! `MOVE_EFFECT_*` byte whose infliction is not ported. [`volatile`] carries the two `status2`/`gStatuses3` bits
 //! the flag-only moves set, read by [`critical::crit_stage`] (Focus
 //! Energy's `+2` crit stages) and [`hit::damage_core`] (Charge's Electric
-//! doubling), and ticked down at end of turn.
+//! doubling), and ticked down at end of turn. Mud Sport's flag is the one
+//! battle-only bit that never ticks: it stays until its owner switches or
+//! faints, and [`damage::DamageInput::type_power_halved`] carries it into the
+//! base-damage arithmetic (`CalculateBaseDamage`, `pokemon.c:3215`).
 //!
 //! Abilities are modelled with the move family that exposes them rather
 //! than as a speculative ability layer: [`ability::pinch_boosts_power`] — Overgrow's `x1.5` power boost
@@ -265,7 +270,8 @@
 //! (Substitute chief among them — see [`volatile`]'s module docs), weather,
 //! multi/double battles, Mist/Substitute/Safeguard/Protect, and the
 //! attacker ability that still reaches an unported chance-doubling for a
-//! landed secondary effect — Serene Grace (see
+//! landed secondary effect — Serene Grace, which only
+//! [`secondary::EFFECT_PARALYZE_HIT`] models (see
 //! [`secondary::ensure_admissible`], which screens the *defender*'s primary
 //! status for a poison or burn landing and the *defender*'s Own
 //! Tempo and Shield Dust — never a primary status — for a confusion
@@ -274,8 +280,8 @@
 //! and the move effects the twelve
 //! pipelines still do not cover — the secondary-effect trampolines
 //! ([`secondary::SECONDARY_TRAMPOLINES`] lists them all, of which
-//! [`secondary::EFFECT_POISON_HIT`], [`secondary::EFFECT_CONFUSE_HIT`],
-//! [`secondary::EFFECT_SPEED_DOWN_HIT`], [`secondary::EFFECT_ACCURACY_DOWN_HIT`],
+//! [`secondary::EFFECT_POISON_HIT`], [`secondary::EFFECT_PARALYZE_HIT`],
+//! [`secondary::EFFECT_CONFUSE_HIT`], [`secondary::EFFECT_SPEED_DOWN_HIT`], [`secondary::EFFECT_ACCURACY_DOWN_HIT`],
 //! [`secondary::EFFECT_ATTACK_DOWN_HIT`],
 //! [`secondary::EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
 //! [`secondary::EFFECT_DEFENSE_DOWN_HIT`],
@@ -285,8 +291,9 @@
 //! ([`secondary::is_flinch_hit_effect`]), `EFFECT_POISON_TAIL` (resolved with
 //! [`secondary::EFFECT_POISON_HIT`] by [`secondary::is_poison_hit_effect`])
 //! and `EFFECT_RECOIL` ([`secondary::is_recoil_effect`]) are among those
-//! resolved; the others are not, including
-//! [`paralyze::EFFECT_PARALYZE`]'s on-hit sibling `EFFECT_PARALYZE_HIT`),
+//! resolved; the others are not, including `EFFECT_BURN_HIT`,
+//! `EFFECT_FREEZE_HIT` and `EFFECT_TRI_ATTACK`; [`paralyze::EFFECT_PARALYZE`]'s
+//! on-hit sibling is [`secondary::EFFECT_PARALYZE_HIT`]),
 //! Double-Edge's one-third recoil, the jump-kick crash, OHKO, Counter, Bide and the rest of the end-of-turn
 //! residual family, and so on.
 //!
@@ -300,6 +307,7 @@ pub mod accuracy;
 pub mod attract;
 pub mod badge_boosts;
 pub mod battle;
+pub mod burn_move;
 pub mod confuse;
 pub mod critical;
 pub mod damage;
@@ -347,6 +355,7 @@ pub use battle::trainer::{
     shiny_value, trainer_data, trainer_money, TrainerContext, TrainerPartyMon, SHINY_ODDS,
 };
 pub use battle::{Battle, BattleEvent, BattleOutcome, PlayerAction, TurnError};
+pub use burn_move::{is_burn_move_effect, resolve_burn_move, BurnMoveOutcome, EFFECT_WILL_O_WISP};
 pub use confuse::{is_confuse_effect, resolve_confuse_move, ConfuseOutcome, EFFECT_CONFUSE};
 pub use damage::{
     apply_damage_roll, apply_dual_type_effectiveness, apply_stab, apply_type_effectiveness,
@@ -390,10 +399,10 @@ pub use rollout::{
 pub use secondary::{
     is_accuracy_down_hit_effect, is_all_stats_up_hit_effect, is_attack_down_hit_effect,
     is_confuse_hit_effect, is_defense_down_hit_effect, is_defense_up_hit_effect,
-    is_flinch_hit_effect, is_poison_hit_effect, is_recoil_effect, is_secondary_effect,
-    is_special_attack_down_hit_effect, is_speed_down_hit_effect, is_thaw_hit_effect,
-    spend_effect_chance_draw, SecondaryApplication, Trampoline, EFFECT_CONFUSE_HIT,
-    EFFECT_POISON_HIT,
+    is_flinch_hit_effect, is_paralyze_hit_effect, is_poison_hit_effect, is_recoil_effect,
+    is_secondary_effect, is_special_attack_down_hit_effect, is_speed_down_hit_effect,
+    is_thaw_hit_effect, spend_effect_chance_draw, SecondaryApplication, Trampoline,
+    EFFECT_CONFUSE_HIT, EFFECT_PARALYZE_HIT, EFFECT_POISON_HIT,
 };
 pub use stat_change::{
     is_stat_change_effect, stat_change_for_effect, ChangedStat, StatChangeDirection,

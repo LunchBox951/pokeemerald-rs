@@ -173,6 +173,7 @@ fn epilogue_spends_exactly_one_effect_chance_draw_per_move_and_selects_nothing()
                 spend_multi_hit_effect_chance_draw(
                     &dex,
                     DOUBLE_SLAP,
+                    AbilityId::NONE,
                     had_effect,
                     &defender,
                     &mut rng
@@ -390,7 +391,14 @@ fn the_epilogue_spends_one_effect_chance_draw_for_a_fixed_two_hit_move() {
     for move_id in [DOUBLE_KICK, BONEMERANG] {
         let mut rng = SequenceRng::new([0]);
         assert_eq!(
-            spend_multi_hit_effect_chance_draw(&dex, move_id, true, &defender, &mut rng),
+            spend_multi_hit_effect_chance_draw(
+                &dex,
+                move_id,
+                AbilityId::NONE,
+                true,
+                &defender,
+                &mut rng
+            ),
             Ok(SecondaryApplication::None)
         );
         assert_eq!(rng.draws(), 1, "{move_id:?}");
@@ -457,7 +465,14 @@ fn the_twineedle_epilogue_poisons_on_a_passing_draw_and_a_landed_strike() {
     ] {
         let mut rng = SequenceRng::new([draw]);
         assert_eq!(
-            spend_multi_hit_effect_chance_draw(&dex, TWINEEDLE, had_effect, &defender, &mut rng),
+            spend_multi_hit_effect_chance_draw(
+                &dex,
+                TWINEEDLE,
+                AbilityId::NONE,
+                had_effect,
+                &defender,
+                &mut rng
+            ),
             Ok(expected),
             "draw {draw}, had_effect {had_effect}"
         );
@@ -474,7 +489,14 @@ fn the_twineedle_epilogue_reports_no_poison_for_a_guarded_target() {
     for defender in [ekans, poisoned] {
         let mut rng = SequenceRng::new([0]);
         assert_eq!(
-            spend_multi_hit_effect_chance_draw(&dex, TWINEEDLE, true, &defender, &mut rng),
+            spend_multi_hit_effect_chance_draw(
+                &dex,
+                TWINEEDLE,
+                AbilityId::NONE,
+                true,
+                &defender,
+                &mut rng
+            ),
             Ok(SecondaryApplication::None)
         );
         assert_eq!(rng.draws(), 1);

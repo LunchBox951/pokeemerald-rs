@@ -663,3 +663,57 @@ fn a_trackless_cue_awaiting_its_first_tick_is_not_paused() {
         "upstream IsSEPlaying returns TRUE here"
     );
 }
+
+/// Polls `drained` with the ring empty until it answers `true`.
+fn drain_to_true(session: &mut MusicSession) {
+    take_ring(session);
+    for _ in 0..=super::super::DEVICE_TAIL_FLOOR_FRAMES {
+        if session.drained() {
+            return;
+        }
+    }
+    panic!("an empty null ring drains within the device tail");
+}
+
+/// A fade-in resumes a suspended song, so the audio it queues needs the
+/// device tail again: an earlier drain does not cover it.
+#[test]
+fn a_fade_in_restarts_the_drain_wait() {
+    // Note A, then note B at tick 60, after the temporary fade stopped A.
+    let tied = |key| Event::Note {
+        key,
+        velocity: 127,
+        gate: 0,
+    };
+    let track = vec![
+        Event::Voice(0),
+        Event::Volume(127),
+        tied(60),
+        Event::Wait(60),
+        Event::EndOfTie { key: Some(60) },
+        tied(64),
+        Event::Wait(200),
+        Event::Fine,
+    ];
+    let (mut session, _context) = session(Song::new(vec![pcm(30)], vec![track], 150));
+    session.fade_out_bgm_temporarily(1);
+    advance(&mut session, 40);
+    assert!(session.bgm_fade_finished());
+    drain_to_true(&mut session);
+
+    session.fade_in_bgm(1);
+    // The callback takes each frame as it is pushed, so the ring is empty
+    // at every later poll.
+    let mut audible = false;
+    for _ in 0..60 {
+        session.advance_frame();
+        audible |= take_ring(&mut session).iter().any(|&s| s != 0.0);
+    }
+    assert!(session.is_busy());
+    assert!(audible, "the resumed song is audible");
+    session.fade_out_bgm_temporarily(1);
+    assert!(
+        !session.drained(),
+        "the samples just taken still need the device tail to sound"
+    );
+}

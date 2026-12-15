@@ -179,7 +179,7 @@ pub fn resolve_fixed_damage_move(
     }
 
     let damage = damage_source.amount(attacker.level(), defender.current_hp(), rng);
-    resolve_landed_fixed_damage(dex, move_id, move_type, damage, defender, rng)
+    resolve_landed_fixed_damage(dex, move_id, move_type, damage, attacker, defender, rng)
 }
 
 /// The result of one Endeavor attempt.
@@ -254,7 +254,7 @@ pub fn resolve_endeavor_move(
         return classify_accuracy_failure(dex, move_id, defender).map(EndeavorOutcome::Resolved);
     }
 
-    resolve_landed_fixed_damage(dex, move_id, move_type, damage, defender, rng)
+    resolve_landed_fixed_damage(dex, move_id, move_type, damage, attacker, defender, rng)
         .map(EndeavorOutcome::Resolved)
 }
 
@@ -265,6 +265,7 @@ fn resolve_landed_fixed_damage(
     move_id: MoveId,
     move_type: Type,
     damage: u32,
+    attacker: &BattlePokemon,
     defender: &BattlePokemon,
     rng: &mut impl BattleRng,
 ) -> Result<HitOutcome, BattleError> {
@@ -277,7 +278,14 @@ fn resolve_landed_fixed_damage(
     let hit_had_effect = !defender_is_immune && !defender_wonder_guard_blocked;
     // No `FIXED_DAMAGE_EFFECTS` entry is `EFFECT_POISON_HIT`, so the poison
     // signal is always `false` here.
-    spend_effect_chance_draw(dex, move_id, hit_had_effect, defender, rng)?;
+    spend_effect_chance_draw(
+        dex,
+        move_id,
+        attacker.ability(),
+        hit_had_effect,
+        defender,
+        rng,
+    )?;
 
     if defender_wonder_guard_blocked {
         // Wonder Guard's `B_MSG_AVOIDED_DMG` (index 3) outranks the ordinary

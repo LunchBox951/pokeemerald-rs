@@ -152,4 +152,60 @@ mod tests {
         assert_eq!(end.members[0].types(), [Type::Normal; 2]);
         assert_eq!(end.members[0].types(), end.members[0].species_types());
     }
+
+    /// A battle the player ran from after setting Mud Sport; the raw ended
+    /// battle still holds the flag until the application finalizes it.
+    fn ended_with_mud_sport_set() -> Battle {
+        let dex = Dex::new();
+        let player = BattlePokemon::new(
+            &dex,
+            SpeciesId::KECLEON,
+            50,
+            Ivs::default(),
+            0,
+            vec![MoveId::MUD_SPORT],
+        )
+        .unwrap();
+        let enemy = BattlePokemon::new(
+            &dex,
+            SpeciesId::RATTATA,
+            5,
+            Ivs::default(),
+            0,
+            vec![MoveId::SPLASH],
+        )
+        .unwrap();
+        let mut rng = AllZero;
+        let mut battle = Battle::new(dex.clone(), player, enemy, false, &mut rng).unwrap();
+        battle
+            .take_turn(PlayerAction::UseMove(0), &mut rng)
+            .unwrap();
+        assert!(battle.player().volatiles().mud_sport);
+        battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
+        assert_eq!(battle.outcome(), Some(BattleOutcome::PlayerRan));
+        assert!(battle.player().volatiles().mud_sport);
+        battle
+    }
+
+    #[test]
+    fn a_mud_sport_lead_returns_to_the_overworld_without_the_flag() {
+        let mut slot = Some(ended_with_mud_sport_set());
+        let mut lead = None;
+
+        finalize_battle_turn(&mut slot, false, &mut lead);
+
+        assert!(!lead.unwrap().volatiles().mud_sport);
+    }
+
+    #[test]
+    fn a_mud_sport_party_member_returns_to_the_overworld_without_the_flag() {
+        let mut slot = Some(ended_with_mud_sport_set());
+
+        let end = finalize_party_battle_turn(&mut slot, false).expect("the battle ended");
+
+        assert!(end
+            .members
+            .iter()
+            .all(|member| !member.volatiles().mud_sport));
+    }
 }
