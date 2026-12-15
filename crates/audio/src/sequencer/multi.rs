@@ -192,6 +192,21 @@ impl MultiSequencer {
         true
     }
 
+    /// Clears `owner`'s pause bit, so its song carries on from the position
+    /// [`Self::stop`] left it at (`m4aMPlayContinue`, `m4a.c:48`..`:55`,
+    /// `:186`..`:189`). Nothing else changes: no track restarts, no tempo,
+    /// wait or volume resets, and the voices the stop vacated stay vacant
+    /// until later notes allocate new ones. A running or finished player is
+    /// unaffected, and a song a terminal fade ended stays ended. Returns
+    /// whether `owner` held a song.
+    pub fn resume(&mut self, owner: TrackOwner) -> bool {
+        let Some(player) = self.players.get_mut(&owner) else {
+            return false;
+        };
+        player.resume();
+        true
+    }
+
     /// Whether `owner` holds a song that is neither stopped nor finished with
     /// every track.
     #[must_use]
@@ -353,6 +368,11 @@ impl MultiSequencer {
     /// [`Sequencer::render_frame_with_fade`]. A step for an owner with no song
     /// is ignored.
     ///
+    /// A step handed to a stopped player is ignored, as its `MPlayMain`
+    /// returns before `FadeOutBody` (`m4a_1.s:1154`..`:1157`). A step that
+    /// was already waiting when [`Self::stop`] paused the player is kept, and
+    /// applies once [`Self::resume`] lets the player run again.
+    ///
     /// # Panics
     ///
     /// Panics if `out.len() != Self::FRAME_SAMPLES`.
@@ -364,7 +384,7 @@ impl MultiSequencer {
         if let Some((owner, step)) = fade {
             let step = step.into();
             let ran = self.ran_this_frame.contains(&owner);
-            if let Some(player) = self.players.get_mut(&owner) {
+            if let Some(player) = self.players.get_mut(&owner).filter(|p| !p.paused) {
                 if step == FadeStep::Idle {
                     // Nothing to apply, and no earlier step to replace.
                 } else if ran || player.holds_mix() {
