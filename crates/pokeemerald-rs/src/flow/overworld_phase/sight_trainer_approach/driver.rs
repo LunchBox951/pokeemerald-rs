@@ -87,13 +87,19 @@ impl OverworldPhase {
     ///
     /// A finished run stands back up on the first frame that begins at rest:
     /// `PlayerFreeze` forces the face action once `IsPlayerStandingStill`
-    /// (`event_object_lock.c:130-146`, `field_player_avatar.c:1039-1046`).
+    /// (`event_object_lock.c:130-146`, `field_player_avatar.c:1039-1046`),
+    /// which likewise ends a standstill turn's busy window on the trigger
+    /// frame ([`engine::overworld::PlayerState::clear_turn_lock`]).
     pub(in crate::flow::overworld_phase) fn tick_player_under_approach_lock(&mut self) {
         let settled = !self.player.in_transit();
+        let turning = self.player.turn_frames_remaining() > 0;
         self.player.tick();
         if settled {
             self.player.release_run_pose();
             self.player.cancel_bump();
+            if turning {
+                self.player.clear_turn_lock();
+            }
         }
         self.pending_landing = None;
         self.pending_turn = None;

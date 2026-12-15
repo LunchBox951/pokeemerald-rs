@@ -8,7 +8,7 @@
 //! [`MultiSequencer`](super::MultiSequencer) pairs several with one.
 
 use super::{
-    BurstProbe, MemAccArea, Mixer, Sequencer, Song, TempoControl, TrackState, TEMPO_UNIT,
+    BurstProbe, FadeStep, MemAccArea, Mixer, Sequencer, Song, TempoControl, TrackState, TEMPO_UNIT,
     TRACK_VOLUME_SCALE,
 };
 use crate::mixer::{TrackKey, TrackOwner};
@@ -49,6 +49,11 @@ pub struct Player {
     pub(super) tempo_c: u32,
     pub(super) mem_acc: MemAccArea,
     pub(super) paused: bool,
+    /// The pause bit a tick that found no live track stores
+    /// (`m4a_1.s:1345`..`:1349`): `MPlayMain` returns on it before
+    /// `FadeOutBody`. It is not [`Self::paused`], which a stopped or faded
+    /// song carries and which a finite-song restart reads as an explicit stop.
+    no_tracks_left: bool,
     /// The track whose zero-wait run yielded mid-tick. That logical tick is
     /// unfinished: the next frame resumes it at this track before anything
     /// else (`MPlayMain` walks every track within one tick,
@@ -60,14 +65,27 @@ pub struct Player {
     /// so the step waits for the yielded frame's ticks, propagation and mix
     /// to complete and `render_completed_frame` applies it then, through
     /// either render path; a later step replaces it.
-    pub(super) pending_fade: Option<u8>,
+    pub(super) pending_fade: Option<FadeStep>,
     /// A fade step a [`MultiSequencer`](super::MultiSequencer) frame handed
     /// to this player before its turn came. `FadeOutBody` runs inside this
     /// player's own `MPlayMain`, after the players ahead of it
     /// (`m4a_1.s:1140`..`:1144`, `:1163`), so the step applies when the group
     /// reaches this player, which may be in a later call if an earlier
     /// player's tick yields first; a later step replaces it.
-    pub(super) turn_fade: Option<u8>,
+    pub(super) turn_fade: Option<FadeStep>,
+    /// A `panX` write that arrived while a tick was suspended. The upstream
+    /// control runs between whole `MPlayMain` passes, so it waits for the
+    /// completed frame's mix, like [`Self::pending_fade`]; a later write
+    /// replaces it.
+    pending_pan: Option<i8>,
+    /// [`Self::pending_pan`]'s counterpart for `m4aMPlayVolumeControl`: a
+    /// control written after [`Self::pending_fade`] was queued, which runs
+    /// after it.
+    pending_volume: Option<u16>,
+    /// A control that was already waiting when [`Self::pending_fade`] was
+    /// queued: it ran before that step, which overwrites it, but stays in
+    /// force if the step is dropped.
+    volume_before_fade: Option<u16>,
     /// What `MPlayStart`'s admission test reads of the song.
     /// No tick has begun since `MPlayStart` zeroed the status (`m4a.c:629`),
     /// trackless song or not. Until one does, nothing has stored the pause
@@ -91,9 +109,13 @@ impl Player {
             tempo_c: 0,
             mem_acc: MemAccArea::default(),
             paused: false,
+            no_tracks_left: false,
             suspended_tick: None,
             pending_fade: None,
             turn_fade: None,
+            pending_pan: None,
+            pending_volume: None,
+            volume_before_fade: None,
             first_tick_pending: true,
             status: StatusLatch {
                 // `MPlayStart` writes `MPT_FLG_START` only on tracks the
@@ -137,9 +159,10 @@ impl Player {
     }
 
     /// The terminal step of an ordinary fade: pauses like [`Self::pause`],
-    /// and also clears the track status and the pending `START` flag, which
-    /// upstream overwrites with the bare pause bit and zeroed track flags
-    /// (`m4a.c:725`..`:740`). A plain stop leaves both as they were.
+    /// and also ends every track and clears the track status and the pending
+    /// `START` flag, which upstream overwrites with the bare pause bit and
+    /// zeroed track flags (`m4a.c:725`..`:740`). A plain stop leaves all of
+    /// them as they were, which is what lets a continue resume it.
     ///
     /// An already-paused player is left alone: its `MPlayMain` returns on
     /// the pause bit before `FadeOutBody` runs (`m4a_1.s:1154`..`:1157`,
@@ -150,30 +173,49 @@ impl Player {
             return;
         }
         self.pause(mixer);
+        // Upstream zeroes every track's flags, so no track survives to be
+        // continued (`m4a.c:724`..`:740`).
+        for track in &mut self.tracks {
+            track.ended = true;
+        }
         self.status.live = false;
         self.status.start_pending = false;
         self.first_tick_pending = false;
     }
 
-    pub(super) fn stage_fade_volume(&mut self, vol_x: u8) {
-        for track in &mut self.tracks {
-            if !track.ended && track.vol_x != vol_x {
-                track.vol_x = vol_x;
-                track.vol_dirty = true;
+    /// Queues a fade step behind a suspended tick (or a finished turn). A
+    /// later step replaces an earlier one, and a volume step also replaces an
+    /// older `m4aMPlayVolumeControl` still waiting there, which ran before it
+    /// (`FadeOutBody` belongs to the next `MPlayMain`, `m4a_1.s:1152`..`:1169`).
+    /// A control written after the step is queued later and still wins.
+    pub(super) fn defer_fade_step(&mut self, step: FadeStep) {
+        if matches!(step, FadeStep::Volume(_)) {
+            if let Some(volume) = self.pending_volume.take() {
+                self.volume_before_fade = Some(volume);
             }
+        }
+        self.pending_fade = Some(step);
+    }
+
+    fn stage_fade_volume(&mut self, vol_x: u8) {
+        // Every step raises `VOLCHG`, even one that stores the volume the
+        // track already has (`m4a.c:753`..`:757`). A song still waiting for
+        // its first tick has the step reset by the `START` branch
+        // (`m4a_1.s:1214`..`:1225`), as a control is.
+        for track in self.tracks.iter_mut().filter(|track| !track.ended) {
+            track.vol_x = vol_x;
+            track.vol_dirty = true;
         }
     }
 
     /// Returns every live track's `volX` to full scale; see
-    /// [`Sequencer::restore_full_volume`].
+    /// [`Sequencer::restore_full_volume`]. The restoration is a volume control
+    /// written after the fade it cancels, not a fade step: it drops the steps
+    /// the fade has not taken, outranks any older queued control, and is not
+    /// itself dropped when the caller later replaces its fade schedule.
     pub(super) fn restore_full_volume(&mut self) {
-        self.turn_fade = None;
-        if self.holds_mix() {
-            self.pending_fade = Some(TRACK_VOLUME_SCALE);
-            return;
-        }
-        self.pending_fade = None;
-        self.stage_fade_volume(TRACK_VOLUME_SCALE);
+        self.discard_fade_steps();
+        self.set_volume_x(u16::from(TRACK_VOLUME_SCALE) * 4);
     }
 
     /// Run the tempo accumulator for one frame, firing ticks as it crosses
@@ -184,16 +226,22 @@ impl Player {
     /// advancing tempo, gates or tracks, and the mixer keeps rendering the
     /// voices it holds.
     ///
+    /// A player whose last tick found no live track does nothing either: that
+    /// tick stored the pause bit in place of the track status and left
+    /// `tempoC` unreduced (`m4a_1.s:1345`-`:1350`). The accumulator therefore
+    /// still holds a whole [`TEMPO_UNIT`] when `m4aMPlayFadeIn` clears the
+    /// bit, so the resumed player ticks on its very next frame at any tempo.
+    ///
     /// # Overflow
     ///
-    /// `tempo_c += effective tempo` never overflows: the loop below leaves
-    /// `tempo_c < TEMPO_UNIT` unless a tick is suspended, a frame that
-    /// resumes a suspended tick adds no tempo, and the effective tempo is a
-    /// 16-bit value ([`TempoControl`]), which the 32-bit accumulator holds
-    /// with room to spare. A zero effective tempo adds nothing, so no tick
+    /// A frame that ends on a tick with a live track leaves
+    /// `tempo_c < TEMPO_UNIT`, and a frame that resumes a suspended tick adds
+    /// no tempo. Only a fade-in over an ended song adds to an unreduced
+    /// accumulator, once per fade-in, and both additions saturate. The effective tempo is a 16-bit value
+    /// ([`TempoControl`]). A zero effective tempo adds nothing, so no tick
     /// fires and the accumulator keeps its value.
     pub(super) fn advance_frame(&mut self, mixer: &mut Mixer) {
-        if self.paused {
+        if self.paused || self.no_tracks_left {
             return;
         }
         if let Some(track_id) = self.suspended_tick {
@@ -202,15 +250,18 @@ impl Player {
             if !self.finish_tick(mixer, track_id, false) {
                 return;
             }
+            self.keep_unit_of_an_empty_tick();
         } else {
-            debug_assert!(self.tempo_c < u32::from(TEMPO_UNIT));
-            self.tempo_c += u32::from(self.tempo.effective());
+            self.tempo_c = self
+                .tempo_c
+                .saturating_add(u32::from(self.tempo.effective()));
         }
-        while self.tempo_c >= u32::from(TEMPO_UNIT) {
+        while !self.no_tracks_left && self.tempo_c >= u32::from(TEMPO_UNIT) {
             self.tempo_c -= u32::from(TEMPO_UNIT);
             if !self.finish_tick(mixer, 0, true) {
                 return;
             }
+            self.keep_unit_of_an_empty_tick();
         }
         // Once per frame after every tick, matching `MPlayMain`'s single
         // pass after its tempo loop (`m4a_1.s:1169`-`:1175`, `:1341`-`:1360`).
@@ -219,11 +270,29 @@ impl Player {
         self.propagate_dirty_tracks(mixer);
     }
 
+    /// Returns the [`TEMPO_UNIT`] a tick took when that tick found no live
+    /// track: upstream stores the pause bit and returns before
+    /// `subs r0, 150` (`m4a_1.s:1345`-`:1352`), so such a tick costs nothing.
+    fn keep_unit_of_an_empty_tick(&mut self) {
+        if self.no_tracks_left {
+            self.tempo_c = self.tempo_c.saturating_add(u32::from(TEMPO_UNIT));
+        }
+    }
+
     /// Stages the fade step that waited on a suspended tick, or pauses on its
     /// terminal step. Runs after the completed frame's mix.
     pub(super) fn apply_pending_fade(&mut self, mixer: &mut Mixer) {
+        if let Some(volume) = self.volume_before_fade.take() {
+            self.write_volume_x(volume);
+        }
         let step = self.pending_fade.take();
         self.apply_fade_step(mixer, step);
+        if let Some(pan) = self.pending_pan.take() {
+            self.set_pan_x(pan);
+        }
+        if let Some(volume) = self.pending_volume.take() {
+            self.write_volume_x(volume);
+        }
     }
 
     /// Stages the fade step a group handed to this player before its turn,
@@ -234,11 +303,116 @@ impl Player {
         self.apply_fade_step(mixer, step);
     }
 
-    fn apply_fade_step(&mut self, mixer: &mut Mixer, step: Option<u8>) {
+    /// `FadeOutBody` runs inside `MPlayMain` after its pause-bit return
+    /// (`m4a_1.s:1154`..`:1163`), so a paused player takes no step at all.
+    pub(super) fn apply_fade_step(&mut self, mixer: &mut Mixer, step: Option<FadeStep>) {
+        if self.paused {
+            return;
+        }
         match step {
-            Some(0) => self.pause_after_fade(mixer),
-            Some(vol_x) => self.stage_fade_volume(vol_x),
-            None => {}
+            Some(FadeStep::Finish) => self.pause_after_fade(mixer),
+            Some(FadeStep::Suspend) => self.pause(mixer),
+            Some(FadeStep::Volume(vol_x)) => self.stage_fade_volume(vol_x),
+            Some(FadeStep::Idle) | None => {}
+        }
+    }
+
+    /// `m4aMPlayFadeIn`'s side effect on the player: clears the pause bit so
+    /// the tracks carry on from where they stopped (`m4a.c:219`..`:229`).
+    /// A step still waiting on a suspended tick belongs to the fade this
+    /// replaces and is dropped with it.
+    pub(super) fn begin_fade_in(&mut self) {
+        self.paused = false;
+        self.no_tracks_left = false;
+        self.discard_fade_steps();
+    }
+
+    /// Drops the fade steps this player has not yet taken: the one waiting on
+    /// a suspended tick and the one waiting for its turn. A caller replacing
+    /// its fade schedule calls this, because upstream's replacement
+    /// overwrites the counter, interval and volume the next `FadeOutBody`
+    /// reads (`m4a.c:58`..`:68`, `:207`..`:229`) and keeps no queue of older
+    /// steps. A step already applied stays applied, and so does a volume
+    /// control queued before the dropped step.
+    pub(super) fn discard_fade_steps(&mut self) {
+        self.pending_fade = None;
+        self.turn_fade = None;
+    }
+
+    /// Whether this player is about to begin a new `MPlayMain`: it is not
+    /// paused, has not stored the pause bit over an empty track status, and
+    /// holds no suspended tick to resume, so its `FadeOutBody` runs now
+    /// (`m4a_1.s:1154`..`:1169`).
+    pub(super) fn takes_new_turn(&self) -> bool {
+        !self.paused && !self.no_tracks_left && self.suspended_tick.is_none()
+    }
+
+    /// `m4aMPlayPanpotControl` over every track (`m4a.c:1314`..`:1343`): each
+    /// live track's `panX` becomes `pan` and its volume is recomputed by the
+    /// next whole frame's propagation pass.
+    pub(super) fn set_pan_x(&mut self, pan: i8) {
+        if self.holds_mix() {
+            self.pending_pan = Some(pan);
+            return;
+        }
+        // The newest write wins over one still waiting on a tick.
+        self.pending_pan = None;
+        for track in self.tracks.iter_mut().filter(|track| !track.ended) {
+            track.pan_x = pan;
+            track.vol_dirty = true;
+        }
+    }
+
+    /// `m4aMPlayVolumeControl` over every track (`m4a.c:1245`..`:1277`): each
+    /// live track's `volX` becomes `volume / 4` (a byte field).
+    pub(super) fn set_volume_x(&mut self, volume: u16) {
+        if self.holds_mix() {
+            self.pending_volume = Some(volume);
+            return;
+        }
+        // The newest write wins over one still waiting on a tick or queued
+        // behind it, but an unreached player's own turn step still follows.
+        self.pending_volume = None;
+        self.volume_before_fade = None;
+        if matches!(self.pending_fade, Some(FadeStep::Volume(_))) {
+            self.pending_fade = None;
+        }
+        self.write_volume_x(volume);
+    }
+
+    fn write_volume_x(&mut self, volume: u16) {
+        let vol_x = u8::try_from((volume / 4) & u16::from(u8::MAX)).unwrap_or(0);
+        for track in self.tracks.iter_mut().filter(|track| !track.ended) {
+            track.vol_x = vol_x;
+            track.vol_dirty = true;
+        }
+    }
+
+    /// `m4aMPlayImmInit` (`m4a.c:232`..`:255`): runs the first tick's track
+    /// initialisation now, on a song still waiting for its first tick, and
+    /// clears the `START` flag that guards it. Songs already ticking have no
+    /// `START` track and are left alone.
+    pub(super) fn init_pending_tracks(&mut self) {
+        if !self.status.start_pending {
+            return;
+        }
+        self.status.start_pending = false;
+        for track in &mut self.tracks {
+            track.pan_x = 0;
+            track.vol_x = TRACK_VOLUME_SCALE;
+            track.vol_dirty = false;
+        }
+    }
+
+    /// The `MPT_FLG_START` branch of `MPlayMain` zeroes a track's `panX` along
+    /// with the rest of its first 64 bytes and stores `volX = 0x40`
+    /// (`m4a_1.s:1214`..`:1230`), so a pan or volume written ahead of the
+    /// first tick without [`Self::init_pending_tracks`] is lost, a fade step
+    /// included: `FadeOutBody` runs ahead of the branch (`m4a_1.s:1163`).
+    fn reset_start_tracks(&mut self) {
+        for track in &mut self.tracks {
+            track.pan_x = 0;
+            track.vol_x = TRACK_VOLUME_SCALE;
         }
     }
 
@@ -254,6 +428,9 @@ impl Player {
     ) -> bool {
         self.suspended_tick = None;
         if first == 0 && first_ticks_gates {
+            if self.status.start_pending {
+                self.reset_start_tracks();
+            }
             self.status.start_pending = false;
             self.first_tick_pending = false;
             self.status.entry_live = self.tracks.iter().any(|track| !track.ended);
@@ -266,6 +443,7 @@ impl Player {
             }
         }
         self.status.live = self.status.entry_live;
+        self.no_tracks_left = !self.status.entry_live;
         true
     }
 
