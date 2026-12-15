@@ -227,15 +227,26 @@ impl Player {
 
     /// Stages the fade step that waited on a suspended tick, or pauses on its
     /// terminal step. Runs after the completed frame's mix.
+    ///
+    /// A step still waiting when the player is stopped keeps waiting: a
+    /// paused `MPlayMain` skips `FadeOutBody` and leaves the fade armed
+    /// (`m4a_1.s:1154`..`:1163`, `m4a.c:698`), so it runs once the player
+    /// continues.
     pub(super) fn apply_pending_fade(&mut self, mixer: &mut Mixer) {
+        if self.paused {
+            return;
+        }
         let step = self.pending_fade.take();
         self.apply_fade_step(mixer, step);
     }
 
     /// Stages the fade step a group handed to this player before its turn,
     /// or pauses on its terminal step. Runs at the player's turn, before it
-    /// advances.
+    /// advances. Like [`Self::apply_pending_fade`], it waits out a stop.
     pub(super) fn apply_turn_fade(&mut self, mixer: &mut Mixer) {
+        if self.paused {
+            return;
+        }
         let step = self.turn_fade.take();
         self.apply_fade_step(mixer, step);
     }

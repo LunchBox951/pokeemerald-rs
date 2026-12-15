@@ -303,13 +303,18 @@ impl MultiSequencer {
     /// [`Sequencer::render_frame_with_fade`]. A step for an owner with no song
     /// is ignored.
     ///
+    /// A step handed to a stopped player is ignored, as its `MPlayMain`
+    /// returns before `FadeOutBody` (`m4a_1.s:1154`..`:1157`). A step that
+    /// was already waiting when [`Self::stop`] paused the player is kept, and
+    /// applies once [`Self::resume`] lets the player run again.
+    ///
     /// # Panics
     ///
     /// Panics if `out.len() != Self::FRAME_SAMPLES`.
     pub fn render_frame_with_fade(&mut self, out: &mut [f32], fade: Option<(TrackOwner, u8)>) {
         if let Some((owner, vol_x)) = fade {
             let ran = self.ran_this_frame.contains(&owner);
-            if let Some(player) = self.players.get_mut(&owner) {
+            if let Some(player) = self.players.get_mut(&owner).filter(|p| !p.paused) {
                 if ran || player.holds_mix() {
                     player.pending_fade = Some(vol_x);
                 } else {

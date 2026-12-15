@@ -461,3 +461,35 @@ fn a_terminal_step_after_a_stop_keeps_the_stopped_status() {
     assert_eq!(group.player_status(FIRST).unwrap(), before.0);
     assert_eq!(group.player_status(SECOND).unwrap(), before.1);
 }
+
+/// A terminal step that waits on a suspended tick is not lost to a stop that
+/// lands before the tick commits: upstream leaves a fade armed while the
+/// player is paused (`m4a_1.s:1154`..`:1163`), so it ends the song once the
+/// player continues.
+#[test]
+fn a_waiting_terminal_step_survives_a_stop_and_applies_after_resume() {
+    let mut track = vec![Event::Voice(0), Event::Volume(127), tied_note(64)];
+    track.extend(std::iter::repeat_n(
+        Event::Pan(0),
+        2 * TRACK_COMMANDS_PER_TICK as usize + 10,
+    ));
+    track.extend([Event::Wait(48), Event::Fine]);
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, test_song(vec![track], 150));
+    frame(&mut group, None);
+    frame(&mut group, Some((FIRST, 0)));
+    assert!(group.players[&FIRST].suspended_tick.is_some());
+    assert!(group.stop(FIRST));
+    for _ in 0..4 {
+        frame(&mut group, None);
+    }
+    assert!(group.player_status(FIRST).unwrap().reads_track_bit());
+
+    assert!(group.resume(FIRST));
+    for _ in 0..4 {
+        frame(&mut group, None);
+    }
+    let status = group.player_status(FIRST).unwrap();
+    assert!(status.paused && !status.reads_track_bit());
+    assert!(!group.is_playing(FIRST));
+}

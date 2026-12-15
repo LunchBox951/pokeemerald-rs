@@ -333,3 +333,47 @@ fn a_fanfare_missing_from_the_pack_is_an_error_and_changes_nothing() {
         "a failed repeat leaves the running count alone"
     );
 }
+
+/// Every tick runs more than two command budgets, so each tick spans three
+/// frames: a fresh frame that yields, a resumed frame that yields again, and
+/// a resumed frame that completes.
+fn twice_yielding_loop(sample: i8) -> Song {
+    let mut track = vec![
+        Event::Voice(0),
+        Event::Volume(127),
+        Event::Note {
+            key: 60,
+            velocity: 127,
+            gate: 0,
+        },
+    ];
+    track.extend(std::iter::repeat_n(Event::Pan(0), 2 * (1 << 16) + 10));
+    track.push(Event::Wait(1));
+    track.push(Event::Goto(3));
+    Song::new(vec![pcm(sample)], vec![track], 150)
+}
+
+/// A terminal fade step reached on any frame of a yielded tick must still end
+/// the background music, even if a fanfare stops it before that tick commits.
+#[test]
+fn terminal_fade_survives_a_fanfare_on_a_yielded_tick() {
+    for offset in 0..3 {
+        let (mut live, mut context) = session(twice_yielding_loop(20));
+        advance(&mut live, offset);
+        live.fade_out_bgm(1);
+        let mut frames = 0;
+        while !live.bgm_fade_finished() {
+            live.advance_frame();
+            frames += 1;
+            assert!(frames < 400, "fade never finished");
+        }
+        let _ = start_fanfare(&mut live, &mut context, held(9, 67, 50), 3);
+        advance(&mut live, 10);
+        assert!(live.is_fanfare_task_inactive());
+        assert!(
+            !live.is_bgm_playing(),
+            "offset {offset}: BGM resumed after its fade reached silence ({:?})",
+            live.slot_activity(SessionSlot::Bgm)
+        );
+    }
+}
