@@ -71,6 +71,16 @@ pub enum ExtractError {
         /// Available colour count.
         actual: usize,
     },
+    /// A palette that fills one fixed-size bank does not hold exactly that many
+    /// colours.
+    PaletteBankWrongColorCount {
+        /// Palette source path.
+        path: PathBuf,
+        /// Colour count the bank requires.
+        expected: usize,
+        /// Colour count the source declares.
+        actual: usize,
+    },
     /// A decoded source violates a [`pack_format`] entry-shape constraint.
     EntryShape(
         /// Source path.
@@ -143,6 +153,17 @@ pub enum ExtractError {
     },
     /// The keypad-icon sheet violates its 128x32 four-bit contract.
     KeypadIconSheetWrongShape {
+        /// Source path.
+        path: PathBuf,
+        /// Decoded width in pixels.
+        width: u32,
+        /// Decoded height in pixels.
+        height: u32,
+        /// Decoded bit depth.
+        bit_depth: u8,
+    },
+    /// The tall-grass sheet violates its 80x16 four-bit contract.
+    TallGrassSheetWrongShape {
         /// Source path.
         path: PathBuf,
         /// Decoded width in pixels.
@@ -321,6 +342,33 @@ pub enum ExtractError {
         /// What differs from the expected shape.
         detail: String,
     },
+    /// The intro-speech sources do not parse as the pinned upstream shape.
+    IntroSpeechSource {
+        /// Source path.
+        path: PathBuf,
+        /// One-based line, or zero when the fault is not tied to one line.
+        line: usize,
+        /// What differs from the expected shape.
+        detail: String,
+    },
+    /// The Mom fresh-save message source does not parse as the pinned upstream shape.
+    MomFreshSaveMessageSource {
+        /// Source path.
+        path: PathBuf,
+        /// One-based line, or zero when the fault is not tied to one line.
+        line: usize,
+        /// What differs from the expected shape.
+        detail: String,
+    },
+    /// A start-menu message source does not parse as the pinned upstream shape.
+    StartMenuMessageSource {
+        /// Source path.
+        path: PathBuf,
+        /// One-based line, or zero when the fault is not tied to one line.
+        line: usize,
+        /// What differs from the expected shape.
+        detail: String,
+    },
     /// A trainer class-name source does not parse as the pinned upstream shape.
     TrainerClassNameSource {
         /// Source path.
@@ -488,6 +536,15 @@ impl fmt::Display for ExtractError {
                  keeps",
                 path.display()
             ),
+            Self::PaletteBankWrongColorCount {
+                path,
+                expected,
+                actual,
+            } => write!(
+                f,
+                "palette `{}` has {actual} colours: a palette bank needs exactly {expected}",
+                path.display()
+            ),
             Self::PaletteColorCountUnrepresentable(path, colour_count) => write!(
                 f,
                 "palette `{}` has {colour_count} colours: the pack format's `color_count` field is a \
@@ -554,6 +611,17 @@ impl fmt::Display for ExtractError {
                 f,
                 "keypad-icon sheet `{}` is {width}x{height} at {bit_depth}bpp: expected exactly \
                  128x32 at 4bpp",
+                path.display()
+            ),
+            Self::TallGrassSheetWrongShape {
+                path,
+                width,
+                height,
+                bit_depth,
+            } => write!(
+                f,
+                "tall-grass sheet `{}` is {width}x{height} at {bit_depth}bpp: expected exactly \
+                 80x16 at 4bpp",
                 path.display()
             ),
             Self::DownArrowSheetWrongShape {
@@ -638,6 +706,15 @@ impl fmt::Display for ExtractError {
             }
             Self::SightTrainerIntroSpeechSource { path, line, detail } => {
                 write!(f, "sight-trainer intro-speech source `{}` line {line}: {detail}", path.display())
+            }
+            Self::IntroSpeechSource { path, line, detail } => {
+                write!(f, "intro-speech source `{}` line {line}: {detail}", path.display())
+            }
+            Self::MomFreshSaveMessageSource { path, line, detail } => {
+                write!(f, "Mom fresh-save message source `{}` line {line}: {detail}", path.display())
+            }
+            Self::StartMenuMessageSource { path, line, detail } => {
+                write!(f, "start-menu message source `{}` line {line}: {detail}", path.display())
             }
             Self::TrainerClassNameSource { path, line, detail } => {
                 write!(f, "trainer class-name source `{}` line {line}: {detail}", path.display())

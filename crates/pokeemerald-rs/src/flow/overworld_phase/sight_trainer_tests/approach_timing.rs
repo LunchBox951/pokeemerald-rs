@@ -520,6 +520,42 @@ fn a_locked_frame_cancels_a_standing_players_wall_bump() {
     assert!(!phase.player.bump_active());
 }
 
+/// A standing player's turn in place ends on a locked frame, as the lock's
+/// forced face action does (`PlayerFreeze`, `field_player_avatar.c:1039-1046`).
+#[test]
+fn a_locked_frame_cancels_a_standing_players_turn() {
+    let (rx, ry) = RHETT_TILE;
+    let mut phase = route_103_phase(PlayerState::new((rx, ry + 2), 3, Direction::South));
+    phase.step(held(Buttons::LEFT));
+    assert!(
+        !phase.player.in_transit(),
+        "setup: LEFT turns, it does not step"
+    );
+    assert!(
+        phase.player.turn_frames_remaining() > 1,
+        "setup: the turn's busy window is running"
+    );
+
+    phase.tick_player_under_approach_lock();
+
+    assert_eq!(phase.player.turn_frames_remaining(), 0);
+}
+
+/// A player mid tile-crossing keeps crossing under the lock: the freeze waits
+/// for `IsPlayerStandingStill` (`event_object_lock.c:11-17`).
+#[test]
+fn a_locked_frame_does_not_interrupt_a_crossing_in_flight() {
+    let (rx, ry) = RHETT_TILE;
+    let mut phase = route_103_phase(PlayerState::new((rx, ry + 2), 3, Direction::South));
+    phase.step(held(Buttons::DOWN));
+    assert!(phase.player.in_transit(), "setup: DOWN starts a crossing");
+
+    phase.tick_player_under_approach_lock();
+
+    assert!(phase.player.in_transit());
+    assert_eq!(phase.player.step_progress(), 2);
+}
+
 /// The trigger frame itself drains the last tick of the player's step: the
 /// drain frame is `step.rs`'s trigger path, not the approach driver, so the
 /// two after-drain handoff frames must still be spent before the icon.

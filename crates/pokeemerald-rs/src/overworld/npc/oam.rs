@@ -177,6 +177,11 @@ impl DepthSprite {
         self
     }
 
+    /// Which sprite this is, if it was named with [`Self::with_id`].
+    pub(in crate::overworld) const fn id(&self) -> Option<SpriteId> {
+        self.id
+    }
+
     /// The parent's on-screen left `x`: its first OBJ's, which for the truck
     /// is the top row's left piece at the parent's origin.
     pub(in crate::overworld) fn left(&self) -> i16 {

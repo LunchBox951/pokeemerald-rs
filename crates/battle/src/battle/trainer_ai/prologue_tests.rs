@@ -4,8 +4,8 @@
 
 use super::{
     ai_get_ability, choose_trainer_action, ensure_scoreable, ensure_target_ability_unambiguous,
-    fold_ai_type_effectiveness, score_bad_move, score_bad_move_prologue, MoveScores,
-    ScoreableEffect, AI_EFFECTIVENESS_NEUTRAL, UNCHANGED_AFTER_PROLOGUE_EFFECTS,
+    estimated_damage, fold_ai_type_effectiveness, score_bad_move, score_bad_move_prologue,
+    MoveScores, ScoreableEffect, AI_EFFECTIVENESS_NEUTRAL, UNCHANGED_AFTER_PROLOGUE_EFFECTS,
 };
 use crate::battle::opponent_ai::EnemyAction;
 use crate::dex::Dex;
@@ -40,6 +40,8 @@ const DITTO: SpeciesId = SpeciesId(132);
 const SPINDA: SpeciesId = SpeciesId(308);
 /// Water/Flying, Intimidate only: Electric is quadruple-effective.
 const GYARADOS: SpeciesId = SpeciesId(130);
+/// Bug/Flying, Speed Boost only.
+const NINJASK: SpeciesId = SpeciesId(302);
 
 fn mon(species: SpeciesId, moves: &[MoveId]) -> BattlePokemon {
     BattlePokemon::new(
@@ -97,6 +99,32 @@ fn power_gate_skips_chart_and_ability_checks_for_unranked_moves() {
     assert_eq!(bad_move_score(MoveId::CHARGE, &jolteon), FULL);
     assert_eq!(bad_move_score(MoveId::CHARGE, &shedinja), FULL);
     assert_eq!(bad_move_score(MoveId::DRAGON_RAGE, &shedinja), FULL);
+}
+
+/// `Cmd_get_ability` reads `abilities[0]` for an unrevealed single-ability
+/// species whatever the battler's own ability is
+/// (`src/battle_ai_script_commands.c:1361-1390`).
+#[test]
+fn restored_slot_one_jolteon_still_reads_as_volt_absorb_to_the_ai() {
+    let jolteon = mon(JOLTEON, &[MoveId::POUND]).with_ability_slot(1);
+    assert_eq!(jolteon.ability(), AbilityId(0));
+    assert_eq!(ai_get_ability(&jolteon), Ok(AbilityId::VOLT_ABSORB));
+    assert_eq!(bad_move_score(MoveId::SHOCK_WAVE, &jolteon), MINUS_12);
+}
+
+/// The stat-drop guard reads the same first-slot ability (`CheckIfAbilityBlocksStatChange`
+/// and `AI_CBM_SpeedDown` both go through `Cmd_get_ability`), so a restored slot-1 Ninjask,
+/// whose own ability is `ABILITY_NONE`, is still read as Speed Boost and a Speed drop is
+/// discouraged exactly as it is for the slot-0 holder.
+#[test]
+fn restored_slot_one_ninjask_still_guards_speed_drops_for_the_ai() {
+    let ninjask = mon(NINJASK, &[MoveId::POUND]);
+    let restored = ninjask.clone().with_ability_slot(1);
+    assert_eq!(ninjask.ability(), AbilityId::SPEED_BOOST);
+    assert_eq!(restored.ability(), AbilityId::NONE);
+    let guarded = bad_move_score(MoveId::STRING_SHOT, &ninjask);
+    assert_ne!(guarded, FULL, "fixture sanity: Speed Boost guards the drop");
+    assert_eq!(bad_move_score(MoveId::STRING_SHOT, &restored), guarded);
 }
 
 #[test]
@@ -211,6 +239,7 @@ fn the_audited_row_set_is_exact() {
         MoveEffect::FLINCH_HIT,
         MoveEffect::FLINCH_MINIMIZE_HIT,
         MoveEffect::ROLLOUT,
+        MoveEffect::RECOIL,
     ];
     let raw: Vec<u8> = effects.iter().map(|effect| effect.0).collect();
     let mut expected: Vec<u8> = UNCHANGED_AFTER_PROLOGUE_EFFECTS
@@ -229,6 +258,29 @@ fn the_audited_row_set_is_exact() {
     }
     assert_eq!(ScoreableEffect::from_raw(MoveEffect::SLEEP), None);
     assert_eq!(ScoreableEffect::from_raw(MoveEffect::BURN_HIT), None);
+}
+
+/// `AI_CheckBadMove` and `AI_CheckViability` carry real `EFFECT_FORESIGHT`
+/// branches (`data/battle_ai_scripts.s:166`, `:443`-`:444`, `:727`,
+/// `:1938`-`:1962`) that are not ported, so a scoring trainer refuses the
+/// identifying moves while a flagless trainer's gate only looks the move up.
+#[test]
+fn a_scoring_trainer_refuses_the_identifying_moves() {
+    let dex = Dex::new();
+    for move_id in [MoveId::FORESIGHT, MoveId::ODOR_SLEUTH] {
+        assert_eq!(ensure_scoreable(&dex, move_id, AiFlags::NONE), Ok(()));
+        for flags in [
+            AiFlags::CHECK_BAD_MOVE,
+            AiFlags::CHECK_VIABILITY,
+            AiFlags::CHECK_BAD_MOVE.union(AiFlags::CHECK_VIABILITY),
+        ] {
+            assert_eq!(
+                ensure_scoreable(&dex, move_id, flags),
+                Err(BattleError::UnscoreableMoveEffect(move_id)),
+                "{move_id:?}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -429,7 +481,12 @@ fn a_single_ability_trace_holder_reads_as_the_ability_it_copied() {
 #[test]
 fn dual_type_folding_follows_chart_order_not_defender_slot_order() {
     let electric = |defender_types| {
-        fold_ai_type_effectiveness(AI_EFFECTIVENESS_NEUTRAL, Type::Electric, defender_types)
+        fold_ai_type_effectiveness(
+            AI_EFFECTIVENESS_NEUTRAL,
+            Type::Electric,
+            defender_types,
+            false,
+        )
     };
     assert_eq!(
         electric([Type::Ground, Type::Flying]),
@@ -440,16 +497,65 @@ fn dual_type_folding_follows_chart_order_not_defender_slot_order() {
         AI_EFFECTIVENESS_NEUTRAL,
         Type::Ground,
         [Type::Flying, Type::Water],
+        false,
     );
     assert_eq!(ground_first, 0);
     assert_eq!(
         fold_ai_type_effectiveness(
             AI_EFFECTIVENESS_NEUTRAL,
             Type::Normal,
-            [Type::Ghost, Type::Ghost]
+            [Type::Ghost, Type::Ghost],
+            false
         ),
         0
     );
+}
+
+/// Trainer AI's `TypeCalc` stops at the chart's Foresight sentinel when the
+/// live defender is identified (`battle_script_commands.c:1562`-`:1567`), so
+/// its Normal and Fighting Ghost immunities drop while every other row stays.
+#[test]
+fn an_identified_defender_folds_over_the_chart_prefix() {
+    let fold = |move_type, defender_types, foresight| {
+        fold_ai_type_effectiveness(
+            AI_EFFECTIVENESS_NEUTRAL,
+            move_type,
+            defender_types,
+            foresight,
+        )
+    };
+    let neutral = AI_EFFECTIVENESS_NEUTRAL;
+    assert_eq!(fold(Type::Normal, [Type::Ghost, Type::Ghost], false), 0);
+    assert_eq!(
+        fold(Type::Normal, [Type::Ghost, Type::Ghost], true),
+        neutral
+    );
+    assert_eq!(fold(Type::Fighting, [Type::Ghost, Type::Dark], false), 0);
+    assert_eq!(
+        fold(Type::Fighting, [Type::Ghost, Type::Dark], true),
+        neutral * 2
+    );
+    // Ghost against Normal and Psychic against Dark are not bypassed.
+    assert_eq!(fold(Type::Ghost, [Type::Normal, Type::Normal], true), 0);
+    assert_eq!(fold(Type::Psychic, [Type::Dark, Type::Dark], true), 0);
+}
+
+#[test]
+fn identification_lifts_the_ai_chart_immunity_for_a_normal_move() {
+    let mut gastly = mon(GASTLY, &[MoveId::POUND]);
+    assert_eq!(prologue(MoveId::POUND, &gastly), (true, MINUS_10));
+    gastly.volatiles_mut().set_foresight();
+    assert_eq!(prologue(MoveId::POUND, &gastly), (false, FULL));
+    // The simulated damage reads the same flag: an immune estimate floors at
+    // one and an identified one is a real hit.
+    let user = mon(TREECKO, &[MoveId::POUND]);
+    let dex = Dex::new();
+    let unflagged = mon(GASTLY, &[MoveId::POUND]);
+    assert_eq!(
+        estimated_damage(&dex, MoveId::POUND, &user, &unflagged, 100),
+        Ok(1)
+    );
+    assert!(estimated_damage(&dex, MoveId::POUND, &user, &gastly, 100).unwrap() > 1);
 }
 
 const MINUS_5: i8 = 95;
@@ -650,7 +756,11 @@ fn status_handler_admission_is_flag_aware_and_exact() {
         );
         assert_eq!(
             ensure_scoreable(&dex, move_id, cbm.union(AiFlags::SETUP_FIRST_TURN)),
-            Err(BattleError::UnscoreableMoveEffect(move_id)),
+            if move_id == MoveId::FOCUS_ENERGY {
+                Ok(())
+            } else {
+                Err(BattleError::UnscoreableMoveEffect(move_id))
+            },
             "{move_id:?}"
         );
     }

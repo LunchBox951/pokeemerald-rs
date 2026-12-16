@@ -3,6 +3,7 @@ use assets::MovementType;
 use crate::overworld::direction::Direction;
 use crate::overworld::object_event::NpcCollision;
 use crate::overworld::object_event::StepKind;
+use crate::overworld::object_event::NORMAL_STEP_FRAMES;
 use crate::overworld::object_event_harness::{template, Rig, ScriptedRng};
 
 use super::Lifecycle;
@@ -70,7 +71,10 @@ fn a_walk_in_place_after_a_recreated_sprite_keeps_the_interrupted_source_tile() 
 
     let state = rig.collection.get_mut(1).unwrap().state_mut();
     state.begin_normal_walk_in_place(Direction::East);
-    while !state.advance_step() {}
+    assert!(
+        (1..=NORMAL_STEP_FRAMES).any(|_| state.advance_step()),
+        "the walk in place finishes within a normal step's {NORMAL_STEP_FRAMES} frames"
+    );
     assert_eq!(state.position(), (21, 20));
     assert_eq!(state.previous_position(), (20, 20));
 }
@@ -100,9 +104,16 @@ fn a_recreated_patrol_that_walks_in_place_still_holds_the_tile_its_interrupted_w
         state.step().map(|step| step.kind()),
         Some(StepKind::WalkInPlace)
     );
-    while rig.collection.get(1).unwrap().state().step().is_some() {
+    for _ in 0..NORMAL_STEP_FRAMES {
+        if rig.collection.get(1).unwrap().state().step().is_none() {
+            break;
+        }
         rig.tick(1);
     }
+    assert!(
+        rig.collection.get(1).unwrap().state().step().is_none(),
+        "the blocked leg's walk in place finishes within a normal step's {NORMAL_STEP_FRAMES} frames"
+    );
 
     let state = *rig.collection.get(1).unwrap().state();
     assert_eq!(state.position(), (20, 19));
