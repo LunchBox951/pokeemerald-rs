@@ -553,6 +553,31 @@ mod tests {
             .expect("a square channel always reaches its next duty step")
     }
 
+    /// Samples `chan` until its duty index first leaves step zero, failing with
+    /// the register value when a stopped phase clock exhausts the budget.
+    fn advance_to_first_duty_step(chan: &mut SquareChannel, frequency: u16) {
+        assert!(
+            (1..=PHASE_ONE).any(|_| {
+                chan.sample();
+                chan.phase / PHASE_ONE != 0
+            }),
+            "a square channel at frequency register {frequency:#05X} never left duty step 0 \
+             within {PHASE_ONE} samples (phase {:#X}, step delta {:#X})",
+            chan.phase,
+            chan.step_delta,
+        );
+    }
+
+    /// A stopped phase clock fails the bounded wait with a message instead of
+    /// hanging.
+    #[test]
+    #[should_panic(expected = "never left duty step 0")]
+    fn a_stopped_phase_clock_fails_the_first_duty_step_wait() {
+        let mut stopped = SquareChannel::new(HALF_DUTY_REGISTER, 0x400, None);
+        stopped.step_delta = 0;
+        advance_to_first_duty_step(&mut stopped, 0x400);
+    }
+
     /// A replacement note's first step lands one new period after the outgoing
     /// note's last step.
     #[test]
@@ -562,9 +587,7 @@ mod tests {
         const ELAPSED_SAMPLES: u32 = 2;
 
         let mut outgoing = SquareChannel::new(HALF_DUTY_REGISTER, OUTGOING_FREQUENCY, None);
-        while outgoing.phase / PHASE_ONE == 0 {
-            outgoing.sample();
-        }
+        advance_to_first_duty_step(&mut outgoing, OUTGOING_FREQUENCY);
         let last_step_index = outgoing.phase / PHASE_ONE;
         for _ in 0..ELAPSED_SAMPLES {
             outgoing.sample();
@@ -597,9 +620,7 @@ mod tests {
         const ELAPSED_SAMPLES: u32 = 13;
 
         let mut outgoing = SquareChannel::new(HALF_DUTY_REGISTER, OUTGOING_FREQUENCY, None);
-        while outgoing.phase / PHASE_ONE == 0 {
-            outgoing.sample();
-        }
+        advance_to_first_duty_step(&mut outgoing, OUTGOING_FREQUENCY);
         let last_step_index = outgoing.phase / PHASE_ONE;
         let overshoot = outgoing.phase % PHASE_ONE;
         for _ in 0..ELAPSED_SAMPLES {
@@ -646,9 +667,7 @@ mod tests {
         const SAMPLES_AFTER_RETUNE: u32 = 5;
 
         let mut outgoing = SquareChannel::new(HALF_DUTY_REGISTER, FIRST_FREQUENCY, None);
-        while outgoing.phase / PHASE_ONE == 0 {
-            outgoing.sample();
-        }
+        advance_to_first_duty_step(&mut outgoing, FIRST_FREQUENCY);
         let last_step_index = outgoing.phase / PHASE_ONE;
         let overshoot = f64::from(outgoing.phase % PHASE_ONE) / f64::from(outgoing.step_delta);
         for _ in 0..SAMPLES_BEFORE_RETUNE {
@@ -691,9 +710,7 @@ mod tests {
         const SAMPLES_BEFORE_RETUNE: u32 = 12;
 
         let mut channel = SquareChannel::new(HALF_DUTY_REGISTER, OLD_FREQUENCY, None);
-        while channel.phase / PHASE_ONE == 0 {
-            channel.sample();
-        }
+        advance_to_first_duty_step(&mut channel, OLD_FREQUENCY);
         for _ in 0..SAMPLES_BEFORE_RETUNE {
             channel.sample();
         }
@@ -724,9 +741,7 @@ mod tests {
         const NEW_FREQUENCY: u16 = 0x1FF;
 
         let mut outgoing = SquareChannel::new(HALF_DUTY_REGISTER, OLD_FREQUENCY, None);
-        while outgoing.phase / PHASE_ONE == 0 {
-            outgoing.sample();
-        }
+        advance_to_first_duty_step(&mut outgoing, OLD_FREQUENCY);
         for _ in 0..12 {
             outgoing.sample();
         }
@@ -743,9 +758,7 @@ mod tests {
         const NEW_FREQUENCY: u16 = 0x1FF;
 
         let mut outgoing = SquareChannel::new(HALF_DUTY_REGISTER, OLD_FREQUENCY, None);
-        while outgoing.phase / PHASE_ONE == 0 {
-            outgoing.sample();
-        }
+        advance_to_first_duty_step(&mut outgoing, OLD_FREQUENCY);
         for _ in 0..12 {
             outgoing.sample();
         }
@@ -768,9 +781,7 @@ mod tests {
     #[test]
     fn the_hardware_off_write_truncates_the_frequency_to_its_low_byte() {
         let mut square = SquareChannel::new(HALF_DUTY_REGISTER, HIGH_FREQUENCY_REGISTER, None);
-        while square.phase / PHASE_ONE == 0 {
-            square.sample();
-        }
+        advance_to_first_duty_step(&mut square, HIGH_FREQUENCY_REGISTER);
         let index_before = square.phase / PHASE_ONE;
 
         square.apply_hardware_off_write();
