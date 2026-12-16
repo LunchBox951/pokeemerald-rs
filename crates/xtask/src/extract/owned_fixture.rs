@@ -135,7 +135,7 @@ impl OwnedDir {
         ))
     }
 
-    fn candidate(base: &Path, prefix: &str, attempt: u64) -> PathBuf {
+    pub(crate) fn candidate(base: &Path, prefix: &str, attempt: u64) -> PathBuf {
         base.join(format!("{prefix}-{}-{attempt}", std::process::id()))
     }
 
