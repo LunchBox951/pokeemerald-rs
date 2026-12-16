@@ -147,6 +147,52 @@ mod tests {
 
     const FULL: u32 = 256;
 
+    /// Samples `wave` until its first wave clock, running `each` on the channel
+    /// before every sample; fails with the register value when a stopped phase
+    /// clock exhausts the budget.
+    fn advance_to_first_wave_clock_with(
+        wave: &mut WaveChannel,
+        register: u16,
+        mut each: impl FnMut(&mut WaveChannel),
+    ) {
+        for _ in 0..PHASE_ONE {
+            if wave.phase / PHASE_ONE != 0 {
+                return;
+            }
+            each(wave);
+        }
+        assert!(
+            wave.phase / PHASE_ONE != 0,
+            "a wave channel at frequency register {register:#05X} never reached its first \
+             wave clock within {PHASE_ONE} samples (phase {:#X}, step delta {:#X})",
+            wave.phase,
+            wave.step_delta,
+        );
+    }
+
+    fn advance_to_first_wave_clock(wave: &mut WaveChannel, register: u16) {
+        advance_to_first_wave_clock_with(wave, register, |wave| {
+            wave.sample(FULL);
+        });
+    }
+
+    /// A stopped phase clock fails the bounded wait with a message instead of
+    /// hanging, including when the cold-start equality assertion keeps passing.
+    #[test]
+    #[should_panic(expected = "never reached its first wave clock")]
+    fn a_stopped_phase_clock_fails_the_first_wave_clock_wait() {
+        let ram = WaveChannel::decode_wave_ram(&[0xF0; WAVE_RAM_BYTES]);
+        let mut stopped = WaveChannel::new(ram, 0x400);
+        let mut twin = WaveChannel::new(ram, 0x400);
+        stopped.step_delta = 0;
+        stopped.first_clock_delay = 0;
+        twin.step_delta = 0;
+        twin.first_clock_delay = 0;
+        advance_to_first_wave_clock_with(&mut stopped, 0x400, |stopped| {
+            assert_eq!(stopped.sample(FULL), twin.sample(FULL));
+        });
+    }
+
     /// Uploaded RAM does not reach the output before the first wave clock;
     /// once clocked the outputs diverge (`mgba/src/gb/audio.c:92-95,513-517`).
     #[test]
@@ -154,9 +200,9 @@ mod tests {
         const LOW_FREQUENCY: u16 = 0x400;
         let mut loud = WaveChannel::new(WaveChannel::decode_wave_ram(&[0xF0; 16]), LOW_FREQUENCY);
         let mut quiet = WaveChannel::new(WaveChannel::decode_wave_ram(&[0x00; 16]), LOW_FREQUENCY);
-        while loud.phase / PHASE_ONE == 0 {
+        advance_to_first_wave_clock_with(&mut loud, LOW_FREQUENCY, |loud| {
             assert_eq!(loud.sample(FULL), quiet.sample(FULL));
-        }
+        });
         assert_ne!(loud.sample(FULL), quiet.sample(FULL));
     }
 
@@ -237,9 +283,7 @@ mod tests {
         let wave_ram = WaveChannel::decode_wave_ram(&[0xF0; WAVE_RAM_BYTES]);
         let mut wave = WaveChannel::new(wave_ram, 0x400);
         assert_eq!(wave.held_output(), 0, "a channel that never rendered");
-        while wave.phase / PHASE_ONE == 0 {
-            wave.sample(FULL);
-        }
+        advance_to_first_wave_clock(&mut wave, 0x400);
         let (phase, held) = (wave.phase, wave.held_output());
         assert_eq!(held, i32::from(wave_ram[0]));
         for _ in 0..4 {
@@ -284,9 +328,7 @@ mod tests {
 
         let wave_ram = WaveChannel::decode_wave_ram(&[0xF0; WAVE_RAM_BYTES]);
         let mut wave = WaveChannel::new(wave_ram, FIRST_FREQUENCY);
-        while wave.phase / PHASE_ONE == 0 {
-            wave.sample(FULL);
-        }
+        advance_to_first_wave_clock(&mut wave, FIRST_FREQUENCY);
         let last_step_index = wave.phase / PHASE_ONE;
         for _ in 0..SAMPLES_BEFORE_RETUNE {
             wave.sample(FULL);
@@ -335,9 +377,7 @@ mod tests {
     fn after_a_wave_clock_the_output_is_the_nibble_removed_from_the_old_head() {
         let wave_ram = WaveChannel::decode_wave_ram(&[0xF0; WAVE_RAM_BYTES]);
         let mut wave = WaveChannel::new(wave_ram, 0x400);
-        while wave.phase / PHASE_ONE == 0 {
-            wave.sample(FULL);
-        }
+        advance_to_first_wave_clock(&mut wave, 0x400);
         assert_eq!(wave.phase / PHASE_ONE, 1, "exactly one wave clock elapsed");
         assert_eq!(
             wave.sample(FULL),
@@ -350,9 +390,7 @@ mod tests {
     fn a_retune_keeps_the_head_and_the_held_latch() {
         let wave_ram = WaveChannel::decode_wave_ram(&[0xF0; WAVE_RAM_BYTES]);
         let mut wave = WaveChannel::new(wave_ram, 0x400);
-        while wave.phase / PHASE_ONE == 0 {
-            wave.sample(FULL);
-        }
+        advance_to_first_wave_clock(&mut wave, 0x400);
         wave.set_frequency(0x200);
         assert_eq!(wave.head(), 1);
         assert_eq!(wave.latch, Some(i32::from(wave_ram[0])));
@@ -372,9 +410,7 @@ mod tests {
     fn continuing_the_rotation_carries_the_latch_but_not_the_fraction() {
         let wave_ram = WaveChannel::decode_wave_ram(&[0xF0; WAVE_RAM_BYTES]);
         let mut previous = WaveChannel::new(wave_ram, 0x400);
-        while previous.phase / PHASE_ONE == 0 {
-            previous.sample(FULL);
-        }
+        advance_to_first_wave_clock(&mut previous, 0x400);
         let mut next = WaveChannel::new(wave_ram, 0x400);
         next.continue_rotation_from(&previous);
         assert_eq!(next.head(), 1);
@@ -392,9 +428,9 @@ mod tests {
         // Every call below holds until the clock-crossing call, which still
         // returns the old latch while latching the next one at quarter volume.
         let mut held = Vec::new();
-        while wave.phase / PHASE_ONE == 0 {
+        advance_to_first_wave_clock_with(&mut wave, 0x400, |wave| {
             held.push(wave.sample(QUARTER));
-        }
+        });
         assert!(held.len() > 1, "the hold must span several samples");
         assert!(
             held.iter().all(|&out| out == -8),
