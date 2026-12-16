@@ -281,6 +281,7 @@ fn failure(base: NarrationContext, by_player: bool, move_id: MoveId) -> Narratio
 }
 
 /// Announcements and failures printed in the user's own name.
+#[expect(clippy::too_many_lines, reason = "one arm per narrated BattleEvent")]
 fn announcements(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
     let base = narrator.context();
     let request = match *event {
