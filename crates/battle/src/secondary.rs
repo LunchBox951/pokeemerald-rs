@@ -20,7 +20,8 @@
 //! `:2528-2544`), [`EFFECT_SPEED_DOWN_HIT`] (the `MOVE_EFFECT_SPD_MINUS_1`
 //! case, `:2666-2683`), [`EFFECT_ACCURACY_DOWN_HIT`] (its
 //! `MOVE_EFFECT_ACC_MINUS_1` sibling) and [`EFFECT_THAW_HIT`] (the
-//! `STATUS1_BURN` case, `:2341-2379`), [`EFFECT_ATTACK_DOWN_HIT`] (its
+//! `STATUS1_BURN` case, `:2341-2379`, shared by [`is_burn_hit_effect`]),
+//! [`EFFECT_ATTACK_DOWN_HIT`] (its
 //! `MOVE_EFFECT_ATK_MINUS_1` sibling), [`EFFECT_SPECIAL_ATTACK_DOWN_HIT`]
 //! (its `MOVE_EFFECT_SP_ATK_MINUS_1` sibling), [`EFFECT_DEFENSE_DOWN_HIT`]
 //! (its `MOVE_EFFECT_DEF_MINUS_1` sibling), [`EFFECT_DEFENSE_UP_HIT`] (the
@@ -64,8 +65,8 @@ pub const EFFECT_ACCURACY_DOWN_HIT: MoveEffect = MoveEffect::ACCURACY_DOWN_HIT;
 /// Move effect shared by Confusion and Psybeam.
 pub const EFFECT_CONFUSE_HIT: MoveEffect = MoveEffect::CONFUSE_HIT;
 /// Move effect shared by Flame Wheel and Sacred Fire: a burn secondary, plus
-/// the user's thaw at `CANCELER_THAW`. `EFFECT_BURN_HIT` prepares the same
-/// byte but stays unported with the rest of the trampolines.
+/// the user's thaw at `CANCELER_THAW`. [`is_burn_hit_effect`] covers the other
+/// two effects that prepare the same byte.
 pub const EFFECT_THAW_HIT: MoveEffect = MoveEffect::THAW_HIT;
 
 /// Metadata for a damaging move-effect script that prepares one
@@ -440,10 +441,33 @@ pub fn is_accuracy_down_hit_effect(effect: MoveEffect) -> bool {
 /// Returns whether `effect` is [`EFFECT_THAW_HIT`], a
 /// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves.
 /// `EFFECT_BURN_HIT` and Blaze Kick share its symbolic `MOVE_EFFECT_BURN`
-/// byte but stay unported.
+/// byte but not its user thaw: see [`is_burn_hit_effect`].
 #[must_use]
 pub fn is_thaw_hit_effect(effect: MoveEffect) -> bool {
     effect == EFFECT_THAW_HIT
+}
+
+/// Returns whether `effect` is `EFFECT_BURN_HIT` (Ember, Fire Punch,
+/// Flamethrower, Fire Blast and Heat Wave) or `EFFECT_BLAZE_KICK`, the
+/// [`SECONDARY_TRAMPOLINES`] entries [`spend_effect_chance_draw`] resolves as
+/// `MOVE_EFFECT_BURN`.
+///
+/// Both dispatch to `BattleScript_EffectBurnHit`, which prepares the burn and
+/// enters the ordinary damage script (`data/battle_scripts_1.s:25`, `:221`,
+/// `:362-364`). Unlike [`EFFECT_THAW_HIT`] they carry no thaw of the user.
+/// Blaze Kick keeps its own effect, which `crate::critical` reads for its extra
+/// critical stage.
+#[must_use]
+pub fn is_burn_hit_effect(effect: MoveEffect) -> bool {
+    effect == MoveEffect::BURN_HIT || effect == MoveEffect::BLAZE_KICK
+}
+
+/// Returns whether `effect`'s secondary is a chance to inflict
+/// `MOVE_EFFECT_BURN` on the target: [`is_thaw_hit_effect`] or
+/// [`is_burn_hit_effect`].
+#[must_use]
+fn resolves_as_chance_burn(effect: MoveEffect) -> bool {
+    is_thaw_hit_effect(effect) || is_burn_hit_effect(effect)
 }
 
 /// `SetMoveEffect`'s silent `STATUS1_BURN` guards on a secondary landing: a
@@ -717,9 +741,9 @@ fn confuse_hit_could_ever_land(defender: &BattlePokemon) -> bool {
 /// battle calculations, or [`BattleError::UnportedAbilityInteraction`] for
 /// the attacker's Serene Grace, when the move's secondary effect could land on
 /// the defender (poison, confusion, a stat drop, a flinch or, for
-/// [`EFFECT_THAW_HIT`], a burn) or is a user-side raise (Steel Wing's Defense,
+/// [`EFFECT_THAW_HIT`] or [`is_burn_hit_effect`], a burn) or is a user-side raise (Steel Wing's Defense,
 /// Ancient Power's and Silver Wind's five stats), which no defender can stop; for the defender's Synchronize, when an
-/// [`EFFECT_THAW_HIT`] burn could land on it; or for the defender's Liquid
+/// [`EFFECT_THAW_HIT`] or [`is_burn_hit_effect`] burn could land on it; or for the defender's Liquid
 /// Ooze, when the move is Leech Seed and the defender is not a Grass type.
 pub fn ensure_admissible(
     dex: &Dex,
@@ -761,8 +785,8 @@ pub fn ensure_admissible(
         }
         return Ok(());
     }
-    if is_thaw_hit_effect(mv.effect) {
-        return ensure_thaw_hit_admissible(mv.secondary_effect_chance, attacker, defender);
+    if resolves_as_chance_burn(mv.effect) {
+        return ensure_burn_secondary_admissible(mv.secondary_effect_chance, attacker, defender);
     }
     let status_could_ever_land = if let Some(row) = stat_drop_hit(mv.effect) {
         stat_drop_can_land(row.stat, defender)
@@ -791,8 +815,8 @@ pub fn ensure_admissible(
     Ok(())
 }
 
-/// Rejects an [`EFFECT_THAW_HIT`] move whose landing would activate an unsupported
-/// ability interaction.
+/// Rejects an [`EFFECT_THAW_HIT`] or [`is_burn_hit_effect`] move whose landing
+/// would activate an unsupported ability interaction.
 ///
 /// A burned Synchronize holder reflects the burn onto the attacker through
 /// `MOVEEND_SYNCHRONIZE_TARGET` (`battle_util.c:2971`-`:2986`), which the
@@ -802,8 +826,9 @@ pub fn ensure_admissible(
 /// calls `SetMoveEffect` with `MOVE_EFFECT_CERTAIN` (`:2923-2930`), which
 /// makes a Water Veil holder print its prevention message
 /// (`:2342-2359`) where the plain chance would be silently discarded, so
-/// Sacred Fire's 50% still needs the refusal against that holder.
-fn ensure_thaw_hit_admissible(
+/// Sacred Fire's 50% still needs the refusal against that holder; the burn-hit
+/// moves' 10% doubles to 20% and stays a silent discard.
+fn ensure_burn_secondary_admissible(
     secondary_effect_chance: u8,
     attacker: &BattlePokemon,
     defender: &BattlePokemon,
@@ -1003,7 +1028,7 @@ fn paralysis_application(effect_chance: u32, defender: &BattlePokemon) -> Second
 /// [`EFFECT_SPEED_DOWN_HIT`], [`EFFECT_ACCURACY_DOWN_HIT`],
 /// [`EFFECT_ATTACK_DOWN_HIT`], [`EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
 /// [`EFFECT_DEFENSE_DOWN_HIT`], [`EFFECT_DEFENSE_UP_HIT`],
-/// [`EFFECT_ALL_STATS_UP_HIT`], [`EFFECT_THAW_HIT`],
+/// [`EFFECT_ALL_STATS_UP_HIT`], [`EFFECT_THAW_HIT`], [`is_burn_hit_effect`],
 /// [`MoveEffect::FLINCH_HIT`], [`MoveEffect::FLINCH_MINIMIZE_HIT`],
 /// [`MoveEffect::FAKE_OUT`] (on a successful hit),
 /// `EFFECT_RECOIL`, [`MoveEffect::OVERHEAT`] or [`MoveEffect::SUPERPOWER`], or
@@ -1111,7 +1136,7 @@ pub fn spend_effect_chance_draw(
         });
     }
 
-    if is_thaw_hit_effect(mv.effect) {
+    if resolves_as_chance_burn(mv.effect) {
         return Ok(if burn_can_land(defender) {
             SecondaryApplication::Burn
         } else {
@@ -1166,6 +1191,10 @@ mod tests;
 #[cfg(test)]
 #[path = "secondary/paralyze_hit_tests.rs"]
 mod paralyze_hit_tests;
+
+#[cfg(test)]
+#[path = "secondary/burn_hit_tests.rs"]
+mod burn_hit_tests;
 
 #[cfg(test)]
 #[path = "secondary/thaw_hit_tests.rs"]

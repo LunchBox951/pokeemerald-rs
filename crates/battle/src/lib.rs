@@ -285,13 +285,14 @@
 //! [`secondary::EFFECT_ATTACK_DOWN_HIT`],
 //! [`secondary::EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
 //! [`secondary::EFFECT_DEFENSE_DOWN_HIT`],
-//! [`secondary::EFFECT_DEFENSE_UP_HIT`], [`secondary::EFFECT_ALL_STATS_UP_HIT`]
-//! and [`secondary::EFFECT_THAW_HIT`],
+//! [`secondary::EFFECT_DEFENSE_UP_HIT`], [`secondary::EFFECT_ALL_STATS_UP_HIT`],
+//! [`secondary::EFFECT_THAW_HIT`] and [`secondary::is_burn_hit_effect`]
+//! (`EFFECT_BURN_HIT` and `EFFECT_BLAZE_KICK`),
 //! the two non-Minimized flinch wrappers
 //! ([`secondary::is_flinch_hit_effect`]), `EFFECT_POISON_TAIL` (resolved with
 //! [`secondary::EFFECT_POISON_HIT`] by [`secondary::is_poison_hit_effect`])
 //! and `EFFECT_RECOIL` ([`secondary::is_recoil_effect`]) are among those
-//! resolved; the others are not, including `EFFECT_BURN_HIT`,
+//! resolved; the others are not, including
 //! `EFFECT_FREEZE_HIT` and `EFFECT_TRI_ATTACK`; [`paralyze::EFFECT_PARALYZE`]'s
 //! on-hit sibling is [`secondary::EFFECT_PARALYZE_HIT`]),
 //! Double-Edge's one-third recoil, the jump-kick crash, OHKO, Counter, Bide and the rest of the end-of-turn
@@ -398,11 +399,11 @@ pub use rollout::{
 };
 pub use secondary::{
     is_accuracy_down_hit_effect, is_all_stats_up_hit_effect, is_attack_down_hit_effect,
-    is_confuse_hit_effect, is_defense_down_hit_effect, is_defense_up_hit_effect,
-    is_flinch_hit_effect, is_paralyze_hit_effect, is_poison_hit_effect, is_recoil_effect,
-    is_secondary_effect, is_special_attack_down_hit_effect, is_speed_down_hit_effect,
-    is_thaw_hit_effect, spend_effect_chance_draw, SecondaryApplication, Trampoline,
-    EFFECT_CONFUSE_HIT, EFFECT_PARALYZE_HIT, EFFECT_POISON_HIT,
+    is_burn_hit_effect, is_confuse_hit_effect, is_defense_down_hit_effect,
+    is_defense_up_hit_effect, is_flinch_hit_effect, is_paralyze_hit_effect, is_poison_hit_effect,
+    is_recoil_effect, is_secondary_effect, is_special_attack_down_hit_effect,
+    is_speed_down_hit_effect, is_thaw_hit_effect, spend_effect_chance_draw, SecondaryApplication,
+    Trampoline, EFFECT_CONFUSE_HIT, EFFECT_PARALYZE_HIT, EFFECT_POISON_HIT,
 };
 pub use stat_change::{
     is_stat_change_effect, stat_change_for_effect, ChangedStat, StatChangeDirection,

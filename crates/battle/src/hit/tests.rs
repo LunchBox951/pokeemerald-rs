@@ -1573,8 +1573,8 @@ fn icicle_spear_into_thick_fat_keeps_a_zero_stage_adjusted_special_attack() {
 
 /// `SPECIES_VULPIX`: Flash Fire in its primary (and only) ability slot.
 const VULPIX: SpeciesId = SpeciesId(37);
-/// `MOVE_EMBER` -- `EFFECT_BURN_HIT`, so `resolve_hit` would refuse it at
-/// admission; the damage entry accepts its move data directly.
+/// `MOVE_EMBER` -- a Fire move, so the damage entry reads Flash Fire's
+/// absorption for it directly.
 const EMBER: MoveId = MoveId::EMBER;
 
 #[test]
