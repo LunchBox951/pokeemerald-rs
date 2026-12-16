@@ -27,9 +27,10 @@
 use assets::{AbilityId, MoveEffect, MoveId, Type};
 
 use crate::accuracy::accuracy_check;
-use crate::damage::{apply_dual_type_effectiveness, BattleRng};
+use crate::damage::{apply_dual_type_effectiveness_for, BattleRng};
 use crate::dex::Dex;
 use crate::error::BattleError;
+use crate::hit::defender_evasion_stage;
 use crate::move_gate::ensure_resolvable_effect;
 use crate::pokemon::BattlePokemon;
 
@@ -57,7 +58,12 @@ pub fn ensure_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> 
 }
 
 fn defender_is_immune(move_type: Type, defender: &BattlePokemon) -> bool {
-    apply_dual_type_effectiveness(TYPE_EFFECTIVENESS_PROBE_DAMAGE, move_type, defender.types()) == 0
+    apply_dual_type_effectiveness_for(
+        TYPE_EFFECTIVENESS_PROBE_DAMAGE,
+        move_type,
+        defender.types(),
+        defender.volatiles().foresight,
+    ) == 0
 }
 
 /// The result of resolving an [`EFFECT_PARALYZE`] move, before any mutation.
@@ -124,7 +130,7 @@ pub fn resolve_paralyze_move(
         move_data.move_type,
         attacker.ability(),
         attacker.stages().accuracy,
-        defender.stages().evasion,
+        defender_evasion_stage(defender),
         rng,
     ) {
         return Ok(ParalyzeOutcome::Miss);

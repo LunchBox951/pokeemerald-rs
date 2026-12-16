@@ -34,7 +34,7 @@
 
 use assets::{AbilityId, Effectiveness, MoveEffect, MoveId, Type};
 
-use crate::damage::{aggregate_type_effectiveness, BattleRng, STRUGGLE};
+use crate::damage::{aggregate_type_effectiveness_for, BattleRng, STRUGGLE};
 use crate::dex::Dex;
 use crate::error::BattleError;
 use crate::leech_seed::is_leech_seed_effect;
@@ -553,7 +553,8 @@ fn poison_can_land_ignoring_status(move_type: Type, defender: &BattlePokemon) ->
     let types = defender.types();
     let is_poison_or_steel_type = types.contains(&Type::Poison) || types.contains(&Type::Steel);
     let wonder_guard_blocks = defender.ability() == AbilityId::WONDER_GUARD
-        && aggregate_type_effectiveness(move_type, types) != Effectiveness::SuperEffective;
+        && aggregate_type_effectiveness_for(move_type, types, defender.volatiles().foresight)
+            != Effectiveness::SuperEffective;
     !is_poison_or_steel_type
         && !wonder_guard_blocks
         && defender.ability() != AbilityId::IMMUNITY

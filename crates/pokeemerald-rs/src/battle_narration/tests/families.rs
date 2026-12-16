@@ -396,6 +396,32 @@ fn tickles_failure_names_the_target_while_every_other_failure_stays_generic() {
     }
 }
 
+/// Mud Sport's success prints `STRINGID_ELECTRICITYWEAKENED` (315) through
+/// `gSportsUsedStringIds[B_MSG_WEAKEN_ELECTRIC]`
+/// (`src/battle_message.c:1126`-`:1128`) from either side, with no battler
+/// named; a repeat is the generic failure line (229).
+#[test]
+fn mud_sport_prints_its_field_line_and_a_repeat_fails_generically() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        let move_id = MoveId::MUD_SPORT;
+
+        let set = narrate(
+            &mut narrator,
+            &[BattleEvent::ElectricityWeakened { by_player, move_id }],
+        );
+        assert_eq!(set.len(), 1, "player={by_player}");
+        assert_eq!(set[0].template, TemplateId::Table(315));
+
+        let repeat = narrate(
+            &mut narrator,
+            &[BattleEvent::ButItFailed { by_player, move_id }],
+        );
+        assert_eq!(repeat.len(), 1, "player={by_player}");
+        assert_eq!(repeat[0].template, TemplateId::Table(229));
+    }
+}
+
 #[test]
 fn a_critical_hit_prints_but_a_plain_hit_prints_nothing() {
     let mut narrator = narrator(BattleKind::Wild);
@@ -632,6 +658,34 @@ fn a_direct_sleep_move_names_its_target_in_each_outcome() {
             Some(AbilityId::VITAL_SPIRIT),
             "player={by_player}"
         );
+    }
+}
+
+/// Foresight and Odor Sleuth print `STRINGID_PKMNIDENTIFIED` (150) naming the
+/// user and the target (`BattleScript_EffectForesight`,
+/// `data/battle_scripts_1.s:1555`-`:1565`), on every landed use from either
+/// side. A miss takes the shared `STRINGID_ATTACKMISSED` (23).
+#[test]
+fn identifying_a_target_names_both_battlers_and_a_miss_stays_shared() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        for move_id in [MoveId::FORESIGHT, MoveId::ODOR_SLEUTH] {
+            let identified = narrate(
+                &mut narrator,
+                &[BattleEvent::Identified { by_player, move_id }],
+            );
+            assert_eq!(identified.len(), 1, "player={by_player} {move_id:?}");
+            assert_eq!(identified[0].template, TemplateId::Table(150));
+            assert_eq!(identified[0].context.attacker, Some(Side::user(by_player)));
+            assert_eq!(
+                identified[0].context.defender,
+                Some(Side::user(by_player).other())
+            );
+
+            let missed = narrate(&mut narrator, &[BattleEvent::Missed { by_player, move_id }]);
+            assert_eq!(missed.len(), 1, "player={by_player} {move_id:?}");
+            assert_eq!(missed[0].template, TemplateId::Table(23));
+        }
     }
 }
 

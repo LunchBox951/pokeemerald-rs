@@ -47,6 +47,7 @@ mod cute_charm;
 mod effect_spore;
 mod fake_out;
 mod flail;
+mod foresight;
 mod pain_split;
 mod pipelines;
 mod poison_move;
@@ -58,6 +59,7 @@ mod sleep;
 mod smellingsalt;
 mod snore;
 mod spite;
+mod sport;
 mod tickle;
 mod yawn;
 use pipelines::hit_failure_event;
@@ -137,6 +139,8 @@ pub(super) enum MovePipeline {
     Snore,
     Spite,
     Sleep,
+    Foresight,
+    MudSport,
     OrdinaryHit,
 }
 
@@ -219,6 +223,10 @@ impl MovePipeline {
             (Self::Spite, spite::ensure_resolvable)
         } else if sleep::is_sleep_effect(effect) {
             (Self::Sleep, sleep::ensure_resolvable)
+        } else if foresight::is_foresight_effect(effect) {
+            (Self::Foresight, foresight::ensure_resolvable)
+        } else if sport::is_mud_sport_effect(effect) {
+            (Self::MudSport, sport::ensure_resolvable)
         } else {
             (Self::OrdinaryHit, crate::hit::ensure_resolvable)
         }
@@ -669,6 +677,13 @@ impl Battle {
             }
             MovePipeline::Sleep => {
                 self.execute_sleep_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::Foresight => {
+                self.execute_foresight_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::MudSport => {
+                self.execute_mud_sport_move(attacker_is_player, move_id, events);
+                Ok(())
             }
             MovePipeline::OrdinaryHit => {
                 self.execute_hit_move(attacker_is_player, move_id, rng, events)
@@ -1301,6 +1316,7 @@ impl Battle {
             // Normal typing never matches a pinch ability's Fire/Water/Grass/Bug
             // gate, so the self-hit can never trigger Overgrow/Blaze/Torrent/Swarm.
             attacker_pinch_boost: false,
+            type_power_halved: false,
         };
         let damage = apply_damage_roll(base_damage(&input), rng);
 
@@ -1764,6 +1780,8 @@ mod pipeline_agreement_tests {
         (&[92], MovePipeline::Snore),
         (&[100], MovePipeline::Spite),
         (&[1], MovePipeline::Sleep),
+        (&[113], MovePipeline::Foresight),
+        (&[201], MovePipeline::MudSport),
         (
             &[
                 0, 2, 6, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 69, 70, 71,
@@ -1819,6 +1837,8 @@ mod pipeline_agreement_tests {
                     || move_id == MoveId::SMELLING_SALT
                     || move_id == MoveId::SNORE
                     || move_id == MoveId::SPITE
+                    || matches!(move_id, MoveId::FORESIGHT | MoveId::ODOR_SLEUTH)
+                    || move_id == MoveId::MUD_SPORT
                     || matches!(
                         move_id,
                         MoveId::HYPNOSIS

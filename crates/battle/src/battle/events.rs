@@ -503,11 +503,31 @@ pub enum BattleEvent {
         /// The target's ability that kept it awake.
         ability: AbilityId,
     },
+    /// Foresight or Odor Sleuth identified its target
+    /// (`BattleScript_EffectForesight`, `data/battle_scripts_1.s:1555`-`:1565`;
+    /// `STRINGID_PKMNIDENTIFIED`). Printed on every landed use, including a
+    /// repeat on an already identified target.
+    Identified {
+        /// Whether the player used the move; the target is the other side.
+        by_player: bool,
+        /// The identifying move.
+        move_id: MoveId,
+    },
     /// A move started or refreshed its user's Charge effect.
     ChargingPower {
         /// Whether the player used the move.
         by_player: bool,
         /// The move that applied the effect.
+        move_id: MoveId,
+    },
+    /// Mud Sport set its user's flag: Electric moves are now weakened while
+    /// either active battler carries it (`gSportsUsedStringIds`,
+    /// `src/battle_message.c:1126`-`:1129`). A repeat by the same user is
+    /// [`BattleEvent::ButItFailed`] instead.
+    ElectricityWeakened {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that set the flag.
         move_id: MoveId,
     },
     /// The wild opponent fled, immediately before the battle ends.
