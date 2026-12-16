@@ -105,6 +105,7 @@ fn move_events() -> Vec<BattleEvent> {
         BattleEvent::ButItFailed { by_player, move_id },
         BattleEvent::ChargingPower { by_player, move_id },
         BattleEvent::ElectricityWeakened { by_player, move_id },
+        BattleEvent::FireWeakened { by_player, move_id },
         BattleEvent::WildFled,
     ]
 }
@@ -340,7 +341,7 @@ fn party_events() -> Vec<BattleEvent> {
 }
 
 /// How many variants `BattleEvent` has.
-const VARIANTS: usize = 119;
+const VARIANTS: usize = 120;
 
 /// A variant's position in `BattleEvent`. The match has no wildcard, so a new
 /// variant stops this file compiling until it is listed here and in the
@@ -467,6 +468,7 @@ const fn variant(event: &BattleEvent) -> usize {
         BattleEvent::SynchronizeFireTypeProtected { .. } => 116,
         BattleEvent::ElectricityWeakened { .. } => 117,
         BattleEvent::Identified { .. } => 118,
+        BattleEvent::FireWeakened { .. } => 119,
     }
 }
 

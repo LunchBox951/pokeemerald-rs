@@ -1,5 +1,5 @@
 //! Focus Energy, Charge, Defense Curl, Confusion, Flash Fire, Leech Seed,
-//! infatuation, Yawn and Mud Sport state carried by one battler.
+//! infatuation, Yawn, Mud Sport and Water Sport state carried by one battler.
 //!
 //! Ordinary switches clear every one of them. Baton Pass preserves Focus Energy but
 //! clears Charge's timer and Defense Curl's flag: its `status2` mask keeps
@@ -93,12 +93,18 @@ pub struct Volatiles {
     /// it with the rest of the battle scratch (`src/battle_main.c:3173`-
     /// `:3192`), and it is never part of saved data.
     pub mud_sport: bool,
+    /// Whether this battler carries Water Sport (`STATUS3_WATERSPORT`, set by
+    /// `Cmd_settypebasedhalvers`, `src/battle_script_commands.c:9771`-
+    /// `:9778`). It is independent of [`Volatiles::mud_sport`], has no timer,
+    /// clears with the rest of the battle scratch on a switch or a faint, and
+    /// is never part of saved data.
+    pub water_sport: bool,
 }
 
 /// Whether a field sport on either active battler halves a move of
 /// `move_type` once. `AbilityBattleEffects(ABILITYEFFECT_FIELD_SPORT)` scans
 /// every battler for the status bit and reports one hit however many carry
-/// it (`src/battle_util.c:3111`-`:3120`), with no HP or attacker/defender
+/// it (`src/battle_util.c:3111`-`:3127`), with no HP or attacker/defender
 /// distinction, so two flags never halve twice. Callers pass the two active
 /// occupants' volatiles.
 #[must_use]
@@ -160,14 +166,24 @@ impl Volatiles {
         first
     }
 
+    /// Latches Water Sport on this battler, reporting whether this activation
+    /// was the first. An already-flagged user fails the move
+    /// (`Cmd_settypebasedhalvers`, `src/battle_script_commands.c:9771`-
+    /// `:9778`); the other battler's flag is not consulted.
+    pub const fn activate_water_sport(&mut self) -> bool {
+        let first = !self.water_sport;
+        self.water_sport = true;
+        first
+    }
+
     /// Whether the field sport this battler carries halves a move of
-    /// `move_type`: Mud Sport halves Electric moves
-    /// (`CalculateBaseDamage`, `src/pokemon.c:3215`-`:3216`). Water Sport's
-    /// matching Fire branch (`:3217`-`:3218`) is a separate move and is not
-    /// modelled yet.
+    /// `move_type`: Mud Sport halves Electric moves and Water Sport halves
+    /// Fire moves (`CalculateBaseDamage`, `src/pokemon.c:3215`-`:3218`). A
+    /// move has one type, so at most one of the two checks can match it.
     #[must_use]
     pub const fn sport_halves_power(self, move_type: Type) -> bool {
-        self.mud_sport && matches!(move_type, Type::Electric)
+        (self.mud_sport && matches!(move_type, Type::Electric))
+            || (self.water_sport && matches!(move_type, Type::Fire))
     }
 
     /// Latches the flinch flag.

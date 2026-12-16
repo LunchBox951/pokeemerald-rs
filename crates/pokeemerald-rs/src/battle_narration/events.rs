@@ -353,6 +353,9 @@ fn announcements(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narrati
         // (`src/battle_message.c:1126`-`:1128`) prints a field line that names
         // no battler.
         BattleEvent::ElectricityWeakened { .. } => table(id::ELECTRICITYWEAKENED, base),
+        // `gSportsUsedStringIds[B_MSG_WEAKEN_FIRE]`
+        // (`src/battle_message.c:1129`) prints the same kind of field line.
+        BattleEvent::FireWeakened { .. } => table(id::FIREWEAKENED, base),
         BattleEvent::Hit {
             is_critical: true, ..
         } => table(id::CRITICALHIT, base),

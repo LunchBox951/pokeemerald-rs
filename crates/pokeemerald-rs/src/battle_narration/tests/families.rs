@@ -422,6 +422,32 @@ fn mud_sport_prints_its_field_line_and_a_repeat_fails_generically() {
     }
 }
 
+/// Water Sport's success prints `STRINGID_FIREWEAKENED` (316) through
+/// `gSportsUsedStringIds[B_MSG_WEAKEN_FIRE]` (`src/battle_message.c:1129`)
+/// from either side, with no battler named; a repeat is the generic failure
+/// line (229).
+#[test]
+fn water_sport_prints_its_field_line_and_a_repeat_fails_generically() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        let move_id = MoveId::WATER_SPORT;
+
+        let set = narrate(
+            &mut narrator,
+            &[BattleEvent::FireWeakened { by_player, move_id }],
+        );
+        assert_eq!(set.len(), 1, "player={by_player}");
+        assert_eq!(set[0].template, TemplateId::Table(316));
+
+        let repeat = narrate(
+            &mut narrator,
+            &[BattleEvent::ButItFailed { by_player, move_id }],
+        );
+        assert_eq!(repeat.len(), 1, "player={by_player}");
+        assert_eq!(repeat[0].template, TemplateId::Table(229));
+    }
+}
+
 #[test]
 fn a_critical_hit_prints_but_a_plain_hit_prints_nothing() {
     let mut narrator = narrator(BattleKind::Wild);

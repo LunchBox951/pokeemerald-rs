@@ -160,5 +160,7 @@ mod truant;
 mod turn_order;
 #[path = "turn_engine/twineedle.rs"]
 mod twineedle;
+#[path = "turn_engine/water_sport.rs"]
+mod water_sport;
 #[path = "turn_engine/yawn.rs"]
 mod yawn;

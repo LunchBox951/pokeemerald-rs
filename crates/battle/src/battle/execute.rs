@@ -141,6 +141,7 @@ pub(super) enum MovePipeline {
     Sleep,
     Foresight,
     MudSport,
+    WaterSport,
     OrdinaryHit,
 }
 
@@ -227,6 +228,8 @@ impl MovePipeline {
             (Self::Foresight, foresight::ensure_resolvable)
         } else if sport::is_mud_sport_effect(effect) {
             (Self::MudSport, sport::ensure_resolvable)
+        } else if sport::is_water_sport_effect(effect) {
+            (Self::WaterSport, sport::ensure_water_sport_resolvable)
         } else {
             (Self::OrdinaryHit, crate::hit::ensure_resolvable)
         }
@@ -683,6 +686,10 @@ impl Battle {
             }
             MovePipeline::MudSport => {
                 self.execute_mud_sport_move(attacker_is_player, move_id, events);
+                Ok(())
+            }
+            MovePipeline::WaterSport => {
+                self.execute_water_sport_move(attacker_is_player, move_id, events);
                 Ok(())
             }
             MovePipeline::OrdinaryHit => {
@@ -1782,6 +1789,7 @@ mod pipeline_agreement_tests {
         (&[1], MovePipeline::Sleep),
         (&[113], MovePipeline::Foresight),
         (&[201], MovePipeline::MudSport),
+        (&[210], MovePipeline::WaterSport),
         (
             &[
                 0, 2, 6, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 69, 70, 71,
@@ -1838,7 +1846,7 @@ mod pipeline_agreement_tests {
                     || move_id == MoveId::SNORE
                     || move_id == MoveId::SPITE
                     || matches!(move_id, MoveId::FORESIGHT | MoveId::ODOR_SLEUTH)
-                    || move_id == MoveId::MUD_SPORT
+                    || matches!(move_id, MoveId::MUD_SPORT | MoveId::WATER_SPORT)
                     || matches!(
                         move_id,
                         MoveId::HYPNOSIS
