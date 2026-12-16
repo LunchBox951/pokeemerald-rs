@@ -117,7 +117,7 @@ fn the_burn_chance_is_strict_and_spends_one_draw_either_way() {
     for (move_id, chance) in BURN_HITS {
         assert_eq!(
             dex.move_data(move_id).unwrap().secondary_effect_chance,
-            chance as u8
+            u8::try_from(chance).unwrap()
         );
         for (roll, expected) in [
             (0, SecondaryApplication::Burn),
