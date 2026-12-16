@@ -884,7 +884,6 @@ fn the_reference_checks_reject_correct_bytes_tagged_as_an_image() {
         let (good_bytes, good_index) = single_entry_pack(id, Some(good.clone()));
         let (image_bytes, image_index) = image_tagged_pack(id, &good);
 
-        // Only the ROM backend's entry is mistagged.
         let rom_image = differences(
             (&image_bytes, &image_index),
             (&good_bytes, &good_index),
@@ -893,7 +892,6 @@ fn the_reference_checks_reject_correct_bytes_tagged_as_an_image() {
         assert_eq!(rom_image.len(), 1, "{id}: {rom_image:?}");
         assert!(rom_image[0].contains("the ROM backend"), "{rom_image:?}");
         assert!(rom_image[0].contains("not raw"), "{rom_image:?}");
-        // Only the checkout pack's entry is mistagged.
         let checkout_image = differences(
             (&good_bytes, &good_index),
             (&image_bytes, &image_index),
