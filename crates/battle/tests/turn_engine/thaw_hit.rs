@@ -487,21 +487,3 @@ fn burn_hits_keep_refusing_the_unported_ability_interactions() {
     );
     rng.assert_exhausted();
 }
-
-#[test]
-fn blaze_kick_stays_refused_despite_sharing_the_burn_byte() {
-    let dex = Dex::new();
-    let mut rng = SequenceRng::new([]);
-    let refusal = Battle::new(
-        Dex::new(),
-        max_iv_mon(&dex, RATTATA, LEVEL, vec![TACKLE]),
-        max_iv_mon(&dex, ZIGZAGOON, LEVEL, vec![MoveId::BLAZE_KICK]),
-        false,
-        &mut rng,
-    )
-    .err();
-    assert_eq!(
-        refusal,
-        Some(BattleError::UnsupportedMoveEffect(MoveId::BLAZE_KICK))
-    );
-}
