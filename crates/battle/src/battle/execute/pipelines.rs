@@ -3,7 +3,7 @@
 
 use assets::{Effectiveness, MoveId};
 
-use crate::damage::{aggregate_type_effectiveness, apply_damage_roll, BattleRng, STRUGGLE};
+use crate::damage::{aggregate_type_effectiveness_for, apply_damage_roll, BattleRng, STRUGGLE};
 use crate::defense_curl::{resolve_defense_curl_move, DefenseCurlOutcome};
 use crate::drain::{resolve_drain, resolve_drain_move};
 use crate::error::BattleError;
@@ -251,8 +251,12 @@ impl Battle {
         else {
             return;
         };
-        let effectiveness =
-            aggregate_type_effectiveness(move_type, self.battlers(attacker_is_player).1.types());
+        let defender = self.battlers(attacker_is_player).1;
+        let effectiveness = aggregate_type_effectiveness_for(
+            move_type,
+            defender.types(),
+            defender.volatiles().foresight,
+        );
         if matches!(
             effectiveness,
             Effectiveness::SuperEffective | Effectiveness::NotVeryEffective

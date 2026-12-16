@@ -281,7 +281,16 @@ impl Player {
 
     /// Stages the fade step that waited on a suspended tick, or pauses on its
     /// terminal step. Runs after the completed frame's mix.
+    ///
+    /// A step still waiting when the player is stopped keeps waiting: a
+    /// paused `MPlayMain` skips `FadeOutBody` and leaves the fade armed
+    /// (`m4a_1.s:1154`..`:1163`, `m4a.c:698`), so it runs once the player
+    /// continues. The controls queued around it wait with it and keep their
+    /// order.
     pub(super) fn apply_pending_fade(&mut self, mixer: &mut Mixer) {
+        if self.paused {
+            return;
+        }
         if let Some(volume) = self.volume_before_fade.take() {
             self.write_volume_x(volume);
         }
@@ -297,8 +306,11 @@ impl Player {
 
     /// Stages the fade step a group handed to this player before its turn,
     /// or pauses on its terminal step. Runs at the player's turn, before it
-    /// advances.
+    /// advances. Like [`Self::apply_pending_fade`], it waits out a stop.
     pub(super) fn apply_turn_fade(&mut self, mixer: &mut Mixer) {
+        if self.paused {
+            return;
+        }
         let step = self.turn_fade.take();
         self.apply_fade_step(mixer, step);
     }
@@ -315,6 +327,14 @@ impl Player {
             Some(FadeStep::Volume(vol_x)) => self.stage_fade_volume(vol_x),
             Some(FadeStep::Idle) | None => {}
         }
+    }
+
+    /// `MPlayContinue` (`m4a.c:48`..`:55`): clears the pause bit and nothing
+    /// else, whether a stop, a fade or a tick without live tracks stored it.
+    /// A fade step still waiting stays armed.
+    pub(super) fn resume(&mut self) {
+        self.paused = false;
+        self.no_tracks_left = false;
     }
 
     /// `m4aMPlayFadeIn`'s side effect on the player: clears the pause bit so

@@ -41,11 +41,13 @@ use super::{Battle, BattleEvent, BattlerSide, BattlerState, LastLandedMove};
 
 mod attract;
 mod burn;
+mod burn_move;
 mod color_change;
 mod cute_charm;
 mod effect_spore;
 mod fake_out;
 mod flail;
+mod foresight;
 mod pain_split;
 mod pipelines;
 mod poison_move;
@@ -57,6 +59,7 @@ mod sleep;
 mod smellingsalt;
 mod snore;
 mod spite;
+mod sport;
 mod tickle;
 mod yawn;
 use pipelines::hit_failure_event;
@@ -120,6 +123,7 @@ pub(super) enum MovePipeline {
     DefenseCurl,
     Paralyze,
     Poison,
+    Burn,
     Confuse,
     LeechSeed,
     Rollout,
@@ -135,6 +139,8 @@ pub(super) enum MovePipeline {
     Snore,
     Spite,
     Sleep,
+    Foresight,
+    MudSport,
     OrdinaryHit,
 }
 
@@ -185,6 +191,8 @@ impl MovePipeline {
             (Self::Paralyze, crate::paralyze::ensure_resolvable)
         } else if crate::poison_move::is_poison_effect(effect) {
             (Self::Poison, crate::poison_move::ensure_resolvable)
+        } else if crate::burn_move::is_burn_move_effect(effect) {
+            (Self::Burn, crate::burn_move::ensure_resolvable)
         } else if is_confuse_effect(effect) {
             (Self::Confuse, crate::confuse::ensure_resolvable)
         } else if is_leech_seed_effect(effect) {
@@ -215,6 +223,10 @@ impl MovePipeline {
             (Self::Spite, spite::ensure_resolvable)
         } else if sleep::is_sleep_effect(effect) {
             (Self::Sleep, sleep::ensure_resolvable)
+        } else if foresight::is_foresight_effect(effect) {
+            (Self::Foresight, foresight::ensure_resolvable)
+        } else if sport::is_mud_sport_effect(effect) {
+            (Self::MudSport, sport::ensure_resolvable)
         } else {
             (Self::OrdinaryHit, crate::hit::ensure_resolvable)
         }
@@ -615,6 +627,7 @@ impl Battle {
             MovePipeline::Poison => {
                 self.execute_poison_move(attacker_is_player, move_id, rng, events)
             }
+            MovePipeline::Burn => self.execute_burn_move(attacker_is_player, move_id, rng, events),
             MovePipeline::Confuse => {
                 self.execute_confuse_move(attacker_is_player, move_id, rng, events)
             }
@@ -664,6 +677,13 @@ impl Battle {
             }
             MovePipeline::Sleep => {
                 self.execute_sleep_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::Foresight => {
+                self.execute_foresight_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::MudSport => {
+                self.execute_mud_sport_move(attacker_is_player, move_id, events);
+                Ok(())
             }
             MovePipeline::OrdinaryHit => {
                 self.execute_hit_move(attacker_is_player, move_id, rng, events)
@@ -1296,6 +1316,7 @@ impl Battle {
             // Normal typing never matches a pinch ability's Fire/Water/Grass/Bug
             // gate, so the self-hit can never trigger Overgrow/Blaze/Torrent/Swarm.
             attacker_pinch_boost: false,
+            type_power_halved: false,
         };
         let damage = apply_damage_roll(base_damage(&input), rng);
 
@@ -1743,6 +1764,7 @@ mod pipeline_agreement_tests {
         (&[156], MovePipeline::DefenseCurl),
         (&[67], MovePipeline::Paralyze),
         (&[66], MovePipeline::Poison),
+        (&[167], MovePipeline::Burn),
         (&[49], MovePipeline::Confuse),
         (&[84], MovePipeline::LeechSeed),
         (&[117], MovePipeline::Rollout),
@@ -1758,6 +1780,8 @@ mod pipeline_agreement_tests {
         (&[92], MovePipeline::Snore),
         (&[100], MovePipeline::Spite),
         (&[1], MovePipeline::Sleep),
+        (&[113], MovePipeline::Foresight),
+        (&[201], MovePipeline::MudSport),
         (
             &[
                 0, 2, 6, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 69, 70, 71,
@@ -1795,6 +1819,7 @@ mod pipeline_agreement_tests {
                     || crate::defense_curl::ensure_resolvable(dex, move_id).is_ok()
                     || crate::paralyze::ensure_resolvable(dex, move_id).is_ok()
                     || crate::poison_move::ensure_resolvable(dex, move_id).is_ok()
+                    || crate::burn_move::ensure_resolvable(dex, move_id).is_ok()
                     || crate::confuse::ensure_resolvable(dex, move_id).is_ok()
                     || crate::leech_seed::ensure_resolvable(dex, move_id).is_ok()
                     || crate::rollout::ensure_resolvable(dex, move_id).is_ok()
@@ -1812,6 +1837,8 @@ mod pipeline_agreement_tests {
                     || move_id == MoveId::SMELLING_SALT
                     || move_id == MoveId::SNORE
                     || move_id == MoveId::SPITE
+                    || matches!(move_id, MoveId::FORESIGHT | MoveId::ODOR_SLEUTH)
+                    || move_id == MoveId::MUD_SPORT
                     || matches!(
                         move_id,
                         MoveId::HYPNOSIS
