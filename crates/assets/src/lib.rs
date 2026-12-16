@@ -57,8 +57,9 @@
 //! entrance positions (see [`secret_base_entrances`]),
 //! the Mauville Gym floor-switch grid coordinates (see
 //! [`mauville_gym_switches`]), the
-//! Roulette per-table motion settings (see [`roulette_tables`]), and the
-//! Low Kick weight-to-power rows (see [`low_kick_power`]); more data follows as
+//! Roulette per-table motion settings (see [`roulette_tables`]), the
+//! Low Kick weight-to-power rows (see [`low_kick_power`]), and the Contest
+//! excitement matrix (see [`contest_excitement`]); more data follows as
 //! the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
@@ -100,6 +101,7 @@ pub mod battle_tent_rewards;
 pub mod berries;
 pub mod blender_npc_berries;
 pub mod bundled_overworld;
+pub mod contest_excitement;
 pub mod credits;
 pub mod decorations;
 pub mod easy_chat;
@@ -214,6 +216,9 @@ pub use battle_pyramid_wild_mons::{
     pyramid_round, pyramid_wild_mon, PyramidAbilitySelector, PyramidLevelMode, PyramidLevelOffset,
     PyramidMonLevel, PyramidRosterPosition, PyramidWildLevel, PyramidWildMon, PyramidWildMonError,
     PYRAMID_WILD_MON_MOVES, PYRAMID_WILD_MON_SLOTS,
+};
+pub use contest_excitement::{
+    excitement_matrix, move_excitement, move_excitement_from_raw, ContestExcitementError,
 };
 pub use easy_chat::{
     EasyChatError, GreetingsGroup, GreetingsWord, GreetingsWordIndex, TrainerGroup, TrainerWord,
