@@ -151,6 +151,7 @@ fn stat_change_events() -> Vec<BattleEvent> {
             move_id,
             stat,
         },
+        BattleEvent::StatChangesEliminated { by_player, move_id },
     ]
 }
 
@@ -174,7 +175,6 @@ fn ability_and_status_events() -> Vec<BattleEvent> {
             healed: 4,
         },
         BattleEvent::HpAlreadyFull { by_player, move_id },
-        BattleEvent::StatChangesEliminated { by_player, move_id },
         BattleEvent::MadeDrowsy { by_player, move_id },
         BattleEvent::StatusNormal { by_player, move_id },
         BattleEvent::CopiedStatChanges { by_player, move_id },
