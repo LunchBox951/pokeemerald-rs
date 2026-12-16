@@ -211,3 +211,69 @@ fn an_overslept_poll_rejects_an_overshoot_that_still_lands_late() {
         Err(DrainError::MeasuredTailTimedOut { target: 4, .. })
     ));
 }
+
+#[test]
+fn an_overslept_poll_keeps_an_in_budget_completion_a_later_reading_regresses() {
+    use std::time::Duration;
+
+    // A 30 ms budget polled every 10 ms; the third sleep oversleeps to 40 ms.
+    // A callback at 25 ms reports the 4-frame target sounded (in budget); a
+    // later callback at 35 ms regresses its own estimate to 3. The snapshot
+    // keeps the monotonic maximum (4) and its 25 ms peak reading beside the
+    // 35 ms latest one.
+    let policy = RetryPolicy {
+        interval: Duration::from_millis(10),
+        max_wait: Duration::from_millis(30),
+    };
+    let started = Instant::now();
+    let clock = Rc::new(RefCell::new(started));
+    let sleeps = Cell::new(0_u32);
+    let first = started + Duration::from_millis(25);
+    let second = started + Duration::from_millis(35);
+    let result = wait_for_measured_tail(
+        4,
+        Duration::from_millis(200),
+        48_000,
+        &policy,
+        || {
+            let now = *clock.borrow();
+            Some(if now >= second {
+                PlaybackProgress {
+                    submitted_frames: 2_000,
+                    sounded_frames: 4,
+                    usable_through_frames: 2_000,
+                    usable_reading: Some(UsableReading {
+                        observed_at: second,
+                        sounded_frames: 3,
+                        startup_delay_frames: 0,
+                    }),
+                    peak_reading: Some(UsableReading {
+                        observed_at: first,
+                        sounded_frames: 4,
+                        startup_delay_frames: 0,
+                    }),
+                }
+            } else if now >= first {
+                progress_reading(4, 1_000, 1_000, first)
+            } else {
+                progress_reading(0, 1_000, 1_000, started)
+            })
+        },
+        || 0,
+        || *clock.borrow(),
+        |duration| {
+            sleeps.set(sleeps.get() + 1);
+            let extra = if sleeps.get() == 3 {
+                Duration::from_millis(10)
+            } else {
+                Duration::ZERO
+            };
+            *clock.borrow_mut() += duration + extra;
+        },
+    );
+    assert_eq!(sleeps.get(), 3);
+    assert!(
+        result.is_ok(),
+        "the 25 ms callback proved the target in budget"
+    );
+}

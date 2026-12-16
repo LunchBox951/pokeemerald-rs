@@ -57,6 +57,15 @@ pub(super) struct PlaybackClock {
     reading_sounded_frames: AtomicU64,
     /// That callback's playback delay beyond the frames submitted before it.
     reading_startup_delay_frames: AtomicU64,
+    /// When the callback whose estimate last strictly raised `sounded_frames`
+    /// was observed, encoded like `reading_stamp`; zero while no estimate has
+    /// risen above zero. A repeated or regressed estimate leaves it alone, so
+    /// it keeps the time the maximum was set (see [`PlaybackProgress::peak_reading`]).
+    peak_reading_stamp: AtomicU64,
+    /// That raising callback's own sounded estimate: `sounded_frames` itself.
+    peak_reading_sounded_frames: AtomicU64,
+    /// That raising callback's startup delay.
+    peak_reading_startup_delay_frames: AtomicU64,
     /// The instant `reading_stamp` counts from.
     origin: Instant,
     /// Two published copies of the counters, each under its own
@@ -77,6 +86,9 @@ struct PublishedSlot {
     reading_stamp: AtomicU64,
     reading_sounded_frames: AtomicU64,
     reading_startup_delay_frames: AtomicU64,
+    peak_reading_stamp: AtomicU64,
+    peak_reading_sounded_frames: AtomicU64,
+    peak_reading_startup_delay_frames: AtomicU64,
 }
 
 impl PublishedSlot {
@@ -89,6 +101,9 @@ impl PublishedSlot {
             reading_stamp: AtomicU64::new(0),
             reading_sounded_frames: AtomicU64::new(0),
             reading_startup_delay_frames: AtomicU64::new(0),
+            peak_reading_stamp: AtomicU64::new(0),
+            peak_reading_sounded_frames: AtomicU64::new(0),
+            peak_reading_startup_delay_frames: AtomicU64::new(0),
         }
     }
 }
@@ -103,6 +118,9 @@ impl PlaybackClock {
             reading_stamp: AtomicU64::new(0),
             reading_sounded_frames: AtomicU64::new(0),
             reading_startup_delay_frames: AtomicU64::new(0),
+            peak_reading_stamp: AtomicU64::new(0),
+            peak_reading_sounded_frames: AtomicU64::new(0),
+            peak_reading_startup_delay_frames: AtomicU64::new(0),
             origin: Instant::now(),
             published: [PublishedSlot::new(), PublishedSlot::new()],
             published_slot: AtomicUsize::new(0),
@@ -144,12 +162,27 @@ impl PlaybackClock {
             clock
                 .reading_startup_delay_frames
                 .store(0, Ordering::Relaxed);
-            clock.sounded_frames.fetch_max(frames, Ordering::Release);
+            clock.raise_sounded_frames(frames, stamp, 0);
             let submitted = clock.submitted_frames.load(Ordering::Acquire);
             clock
                 .usable_through_frames
                 .fetch_max(submitted, Ordering::Release);
         });
+    }
+
+    /// Folds a usable callback's estimate into the monotonic `sounded_frames`.
+    /// Only an estimate that strictly raises it also becomes the peak reading,
+    /// stamped with that callback's own `stamp` (see [`Self::reading_stamp`]):
+    /// a later repeat or regression leaves the time the maximum was set.
+    fn raise_sounded_frames(&self, sounded: u64, stamp: u64, startup_delay_frames: u64) {
+        let previous = self.sounded_frames.fetch_max(sounded, Ordering::Release);
+        if sounded > previous {
+            self.peak_reading_stamp.store(stamp, Ordering::Relaxed);
+            self.peak_reading_sounded_frames
+                .store(sounded, Ordering::Relaxed);
+            self.peak_reading_startup_delay_frames
+                .store(startup_delay_frames, Ordering::Relaxed);
+        }
     }
 
     /// Records `frame_count` frames handed to a null-backed pull, with no
@@ -183,6 +216,11 @@ impl PlaybackClock {
         let reading_stamp = self.reading_stamp.load(Ordering::Relaxed);
         let reading_sounded = self.reading_sounded_frames.load(Ordering::Relaxed);
         let reading_startup = self.reading_startup_delay_frames.load(Ordering::Relaxed);
+        let peak_stamp = self.peak_reading_stamp.load(Ordering::Relaxed);
+        let peak_sounded = self.peak_reading_sounded_frames.load(Ordering::Relaxed);
+        let peak_startup = self
+            .peak_reading_startup_delay_frames
+            .load(Ordering::Relaxed);
         let slot = &self.published[index];
         let start = slot.sequence.load(Ordering::Relaxed);
         slot.sequence
@@ -199,6 +237,11 @@ impl PlaybackClock {
             .store(reading_sounded, Ordering::Relaxed);
         slot.reading_startup_delay_frames
             .store(reading_startup, Ordering::Relaxed);
+        slot.peak_reading_stamp.store(peak_stamp, Ordering::Relaxed);
+        slot.peak_reading_sounded_frames
+            .store(peak_sounded, Ordering::Relaxed);
+        slot.peak_reading_startup_delay_frames
+            .store(peak_startup, Ordering::Relaxed);
         slot.sequence
             .store(start.wrapping_add(2), Ordering::Release);
     }
@@ -210,7 +253,7 @@ impl PlaybackClock {
     }
 
     /// [`Self::snapshot`], calling `between_loads` after the slot index load
-    /// (`0`) and after each field load (`1` to `6`), so a test can interleave
+    /// (`0`) and after each field load (`1` to `9`), so a test can interleave
     /// a callback's stores deterministically. A read counts only if its slot
     /// was neither rewritten nor replaced as the published one meanwhile: a
     /// slot rewritten but not yet published holds counters newer than the
@@ -236,6 +279,14 @@ impl PlaybackClock {
                 between_loads(5);
                 let reading_startup = slot.reading_startup_delay_frames.load(Ordering::Relaxed);
                 between_loads(6);
+                let peak_stamp = slot.peak_reading_stamp.load(Ordering::Relaxed);
+                between_loads(7);
+                let peak_sounded = slot.peak_reading_sounded_frames.load(Ordering::Relaxed);
+                between_loads(8);
+                let peak_startup = slot
+                    .peak_reading_startup_delay_frames
+                    .load(Ordering::Relaxed);
+                between_loads(9);
                 fence(Ordering::Acquire);
                 if slot.sequence.load(Ordering::Relaxed) == before
                     && self.published_slot.load(Ordering::Relaxed) == index
@@ -249,6 +300,7 @@ impl PlaybackClock {
                             reading_sounded,
                             reading_startup,
                         ),
+                        peak_reading: self.reading(peak_stamp, peak_sounded, peak_startup),
                     };
                 }
             }
@@ -337,7 +389,7 @@ impl PlaybackClock {
                 self.reading_startup_delay_frames
                     .store(reading.startup_delay_frames, Ordering::Relaxed);
                 self.reading_stamp.store(stamp, Ordering::Relaxed);
-                self.sounded_frames.fetch_max(sounded, Ordering::Release);
+                self.raise_sounded_frames(sounded, stamp, reading.startup_delay_frames);
                 self.usable_through_frames
                     .store(callback_end_frame, Ordering::Release);
                 usable = true;
@@ -362,7 +414,7 @@ pub struct PlaybackProgress {
     pub submitted_frames: u64,
     /// The most recent conservative estimate of device frames that have
     /// actually sounded, derived from the host's own callback timestamps
-    /// (monotonic non-decreasing; see the audio module docs). All three fields come
+    /// (monotonic non-decreasing; see the audio module docs). All fields come
     /// from the same completed callback, so their relationship within one
     /// snapshot holds as well as each field's history across calls.
     pub sounded_frames: u64,
@@ -380,6 +432,13 @@ pub struct PlaybackProgress {
     /// callback. Unlike `sounded_frames` it moves for every usable callback,
     /// so a reading followed by any number of stale callbacks keeps its time.
     pub usable_reading: Option<UsableReading>,
+    /// The reading of the callback whose estimate last strictly raised
+    /// `sounded_frames`, with when it was observed: the evidence behind the
+    /// monotonic maximum. Unlike `usable_reading` it is not replaced by a
+    /// later callback whose estimate repeats or regresses, so a reader late to
+    /// poll can still date the moment the maximum was reached. `None` while no
+    /// estimate has risen above zero.
+    pub peak_reading: Option<UsableReading>,
 }
 
 /// One usable callback's reading of the playback position, stamped with when

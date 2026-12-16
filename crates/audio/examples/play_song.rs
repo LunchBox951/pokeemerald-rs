@@ -555,7 +555,8 @@ fn usable_callback_in_span(from: u64, to: u64, usable_through: u64) -> bool {
 /// - Measured finish: the target sounding ends the wait. A position still
 ///   short at the deadline is [`DrainError::MeasuredTailTimedOut`], and so is
 ///   a first sight of the target past the deadline unless the latest usable
-///   callback's own stamp, backdated by any overshoot, completes within it.
+///   callback's own stamp, or that of the callback which set the retained
+///   maximum, backdated by any overshoot, completes within it.
 /// - Stream errors: any error is [`DrainError::StreamStoppedDuringTail`], and
 ///   outranks every other outcome. The progress signal disappearing is not a
 ///   failure.
@@ -763,9 +764,10 @@ impl MeasuredTail {
             submitted_frames: submitted,
             usable_through_frames: usable_through,
             usable_reading,
+            peak_reading,
         } = snapshot;
         if sounded >= self.target {
-            return Some(self.target_reached(sounded, usable_reading, current));
+            return Some(self.target_reached(sounded, [usable_reading, peak_reading], current));
         }
         self.note_reading(usable_reading);
         // A mark past the submitted total is a callback in flight, proving
@@ -786,15 +788,17 @@ impl MeasuredTail {
 
     /// The outcome of a poll that sees the target sounded. A poll past the
     /// deadline accepts it only when the callback's own stamp, backdated by
-    /// any overshoot, puts completion inside the budget.
+    /// any overshoot, puts completion inside the budget. `readings` are the
+    /// latest usable callback's and the one that set the retained maximum:
+    /// a later estimate that regressed must not discard the earlier proof.
     fn target_reached(
         &self,
         sounded: u64,
-        usable_reading: Option<UsableReading>,
+        readings: [Option<UsableReading>; 2],
         current: Instant,
     ) -> Result<(), DrainError> {
         if current <= self.deadline
-            || usable_reading.is_some_and(|reading| {
+            || readings.into_iter().flatten().any(|reading| {
                 reading_completes_by(reading, self.target, self.device_sample_rate, self.deadline)
             })
         {

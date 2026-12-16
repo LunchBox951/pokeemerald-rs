@@ -75,6 +75,53 @@ fn every_usable_callback_restamps_the_reading_and_a_stale_one_keeps_it() {
 }
 
 #[test]
+fn the_peak_reading_keeps_the_callback_that_set_the_maximum() {
+    let clock = PlaybackClock::new();
+    assert_eq!(clock.snapshot().peak_reading, None);
+    clock.record_reading(100, at(&clock, 10), usable(60));
+    clock.record_reading(100, at(&clock, 20), usable(60));
+    clock.record_reading(100, at(&clock, 30), usable(40));
+    let snapshot = clock.snapshot();
+    assert_eq!(snapshot.peak_reading, Some(reading(&clock, 10, 60)));
+    assert_eq!(snapshot.usable_reading, Some(reading(&clock, 30, 40)));
+    assert_eq!(snapshot.sounded_frames, 60);
+    clock.record(100, |_| None);
+    assert_eq!(clock.snapshot().peak_reading, Some(reading(&clock, 10, 60)));
+    clock.record_reading(100, at(&clock, 50), usable(70));
+    assert_eq!(clock.snapshot().peak_reading, Some(reading(&clock, 50, 70)));
+}
+
+#[test]
+fn a_zero_estimate_is_not_a_peak_reading() {
+    let clock = PlaybackClock::new();
+    clock.record_reading(100, at(&clock, 10), usable(0));
+    assert_eq!(clock.snapshot().peak_reading, None);
+    assert_eq!(
+        clock.snapshot().usable_reading,
+        Some(reading(&clock, 10, 0))
+    );
+}
+
+#[test]
+fn a_snapshot_retries_when_callbacks_overtake_it_among_the_peak_loads() {
+    for pause_at in [7_u32, 8, 9] {
+        let clock = PlaybackClock::new();
+        clock.record_reading(100, at(&clock, 10), usable(10));
+        clock.record(100, |_| None);
+        let mut interleaved = false;
+        let snapshot = clock.snapshot_observing(|loads| {
+            if loads == pause_at && !std::mem::replace(&mut interleaved, true) {
+                clock.record_reading(100, at(&clock, 150), usable(150));
+                clock.record_reading(100, at(&clock, 160), usable(100));
+            }
+        });
+        assert!(interleaved);
+        assert_eq!(snapshot.peak_reading, Some(reading(&clock, 150, 150)));
+        assert_eq!(snapshot.usable_reading, Some(reading(&clock, 160, 100)));
+    }
+}
+
+#[test]
 fn a_callback_observed_before_the_origin_is_stale() {
     let clock = PlaybackClock::new();
     let Some(before) = clock.origin.checked_sub(Duration::from_millis(1)) else {
@@ -216,6 +263,7 @@ fn a_snapshot_never_pairs_a_new_estimate_with_an_older_mark() {
             sounded_frames: 150,
             usable_through_frames: 300,
             usable_reading: Some(reading(&clock, 150, 150)),
+            peak_reading: Some(reading(&clock, 150, 150)),
         },
         "the retried read takes the new callback whole"
     );
@@ -244,6 +292,7 @@ fn a_snapshot_two_callbacks_overtake_is_retried_whole() {
             sounded_frames: 160,
             usable_through_frames: 400,
             usable_reading: Some(reading(&clock, 160, 160)),
+            peak_reading: Some(reading(&clock, 160, 160)),
         }
     );
 }
@@ -257,7 +306,7 @@ fn a_snapshot_during_a_callback_mid_store_reads_the_last_completed_one() {
     clock.record(100, |_| None);
     let mut during = None;
     clock.write(|| {
-        clock.sounded_frames.fetch_max(150, Ordering::Release);
+        clock.raise_sounded_frames(150, 150_000_001, 0); // 150 ms after the origin
         during = Some(clock.snapshot());
         clock.usable_through_frames.store(300, Ordering::Release);
         clock.submitted_frames.store(300, Ordering::Release);
@@ -270,6 +319,7 @@ fn a_snapshot_during_a_callback_mid_store_reads_the_last_completed_one() {
             sounded_frames: 10,
             usable_through_frames: 100,
             usable_reading: Some(reading(&clock, 10, 10)),
+            peak_reading: Some(reading(&clock, 10, 10)),
         })
     );
     assert_eq!(
@@ -279,6 +329,7 @@ fn a_snapshot_during_a_callback_mid_store_reads_the_last_completed_one() {
             sounded_frames: 150,
             usable_through_frames: 300,
             usable_reading: Some(reading(&clock, 10, 10)),
+            peak_reading: Some(reading(&clock, 150, 150)),
         }
     );
 }
@@ -315,6 +366,7 @@ fn a_snapshot_never_takes_a_rewritten_slot_before_it_is_published() {
                 sounded_frames: 20,
                 usable_through_frames: 200,
                 usable_reading: Some(reading(&clock, 20, 20)),
+                peak_reading: Some(reading(&clock, 20, 20)),
             },
             "pause at {pause_at}: only the published callback is read"
         );
