@@ -71,6 +71,9 @@ const PARALYZE_FASTER_BONUS: i8 = 3;
 const PARALYZE_USER_HP_THRESHOLD: u32 = 70;
 /// The tie-break draw is `Random() & 1` (`src/battle_main.c:4745`).
 const SPEED_TIE_DRAW_MASK: u16 = 1;
+/// `AI_CV_Refresh` (`data/battle_ai_scripts.s:2514`-`:2520`): a target below
+/// this truncated HP percentage costs the move one point.
+const REFRESH_TARGET_HP_THRESHOLD: u32 = 50;
 /// `AI_CV_SpeedUp` (`data/battle_ai_scripts.s:956`-`:965`): a slower target
 /// costs three points; a faster one rolls `if_random_less_than 70` for +3.
 const SPEED_UP_BONUS_THRESHOLD: u16 = 70;
@@ -264,6 +267,11 @@ enum ScoreableEffect {
     /// `AI_CheckViability` branch and is absent from the first-turn setup
     /// list, so only `CHECK_BAD_MOVE` scores it.
     Attract,
+    /// `AI_CBM_Refresh` (`data/battle_ai_scripts.s:205`, `:563`-`:565`) and
+    /// `AI_CV_Refresh` (`:764`, `:2514`-`:2520`). Refresh is absent from the
+    /// first-turn setup list (`:2649`-`:2705`); its other list entry (`:1759`)
+    /// belongs to `AI_CV_Encore`, which is not scoreable.
+    Refresh,
     /// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom
     /// (`data/battle_ai_scripts.s:177,368-376`).
     HighRiskForDamage,
@@ -298,6 +306,8 @@ impl ScoreableEffect {
             Some(Self::LeechSeed)
         } else if effect == MoveEffect::ATTRACT {
             Some(Self::Attract)
+        } else if effect == MoveEffect::REFRESH {
+            Some(Self::Refresh)
         } else if effect == MoveEffect::SONICBOOM {
             Some(Self::HighRiskForDamage)
         } else if let Some(label) = ai_stat_label(effect) {
@@ -312,21 +322,27 @@ impl ScoreableEffect {
     /// Of the four, only Leech Seed still has an unported `AI_CheckViability`
     /// branch (`data/battle_ai_scripts.s:711`): Confuse's (`:687`) and Paralyze's
     /// (`:704`) are ported and Focus Energy has none. `AI_SetupFirstTurn`
-    /// rolls for all four (`:2667,2668,2685,2687`) and is not ported.
+    /// rolls for Paralyze, Confuse and Leech Seed (`:2668,2685,2687`), none of
+    /// them ported; Focus Energy's setup roll (`:2667`) is ported.
     const fn supported_with_status_handler(self, flags: AiFlags) -> bool {
         let viability_branch = !matches!(self, Self::FocusEnergy | Self::Confuse | Self::Paralyze);
-        !(flags.contains(AiFlags::SETUP_FIRST_TURN)
+        let setup_roll = !matches!(self, Self::FocusEnergy);
+        !(flags.contains(AiFlags::SETUP_FIRST_TURN) && setup_roll
             || viability_branch && flags.contains(AiFlags::CHECK_VIABILITY))
     }
 
     /// Whether `AI_SetupFirstTurn` takes its roll for this effect: the two
-    /// dedicated stat drops and Agility (`EFFECT_SPEED_UP_2`,
-    /// `data/battle_ai_scripts.s:2649`-`:2679`, `:2671`). Every other label is
-    /// refused under `SETUP_FIRST_TURN` by [`Self::supported_by`].
+    /// dedicated stat drops, Focus Energy (`:2667`) and Agility
+    /// (`EFFECT_SPEED_UP_2`, `data/battle_ai_scripts.s:2649`-`:2679`, `:2671`).
+    /// Every other listed effect is refused under `SETUP_FIRST_TURN` by
+    /// [`Self::supported_by`].
     fn rolls_first_turn_setup(self) -> bool {
         matches!(
             self,
-            Self::AttackDown | Self::DefenseDown | Self::StatLabel(MoveEffect::SPEED_UP_2, _)
+            Self::AttackDown
+                | Self::DefenseDown
+                | Self::FocusEnergy
+                | Self::StatLabel(MoveEffect::SPEED_UP_2, _)
         )
     }
 
@@ -361,7 +377,8 @@ impl ScoreableEffect {
             | Self::Hit
             | Self::AttackDown
             | Self::DefenseDown
-            | Self::Attract => true,
+            | Self::Attract
+            | Self::Refresh => true,
         }
     }
 }
@@ -587,11 +604,24 @@ fn random_roll_is_at_least(rng: &mut impl BattleRng, threshold: u16) -> bool {
 /// Preserves Emerald's dual non-immunity glitch: its AI type command folds
 /// rows without carrying an immunity flag, so a later non-immune row can lift
 /// zero damage back to one (`src/battle_ai_script_commands.c:1515`-`:1556`).
-fn fold_ai_type_effectiveness(damage: u32, move_type: Type, defender_types: [Type; 2]) -> u32 {
+/// A defender carrying Foresight (`foresight`) is folded over the chart prefix
+/// that omits the Normal and Fighting Ghost immunities (`TypeCalc`,
+/// `src/battle_script_commands.c:1562`-`:1567`).
+fn fold_ai_type_effectiveness(
+    damage: u32,
+    move_type: Type,
+    defender_types: [Type; 2],
+    foresight: bool,
+) -> u32 {
     let defender_has_two_types = defender_types[1] != defender_types[0];
     let mut damage = damage;
+    let rows = if foresight {
+        TypeChart::rows_with_foresight()
+    } else {
+        TypeChart::rows()
+    };
 
-    for &(attacker_type, defender_type, effectiveness) in TypeChart::rows() {
+    for &(attacker_type, defender_type, effectiveness) in rows {
         if attacker_type != move_type {
             continue;
         }
@@ -622,6 +652,7 @@ fn ai_type_effectiveness(
         neutral_with_stab,
         move_type,
         defender.types(),
+        defender.volatiles().foresight,
     )))
 }
 
@@ -873,6 +904,13 @@ fn estimated_damage(
             attacker.current_hp(),
             attacker.stats().max_hp,
         ),
+        // `CalculateBaseDamage` halves Electric power under either active
+        // battler's Mud Sport in every simulated read too (`pokemon.c:3215`).
+        type_power_halved: crate::volatile::field_sport_halves_power(
+            move_type,
+            attacker.volatiles(),
+            defender.volatiles(),
+        ),
     };
     // `CalculateBaseDamage` applies the attacker's Flash Fire latch to a Fire
     // move in every simulated read too (`pokemon.c:3366-3371`).
@@ -895,7 +933,12 @@ fn estimated_damage(
     let damage = if defender_levitate_blocked(move_type, defender.ability()) {
         damage
     } else {
-        fold_ai_type_effectiveness(damage, move_type, defender.types())
+        fold_ai_type_effectiveness(
+            damage,
+            move_type,
+            defender.types(),
+            defender.volatiles().foresight,
+        )
     };
     Ok(scale_by_simulated_percent(damage, simulated_damage_percent).max(MINIMUM_DAMAGE))
 }
@@ -999,6 +1042,7 @@ fn score_bad_move(
         }
         ScoreableEffect::LeechSeed => leech_seed_penalty(target),
         ScoreableEffect::Attract => attract_penalty(user, target)?,
+        ScoreableEffect::Refresh => refresh_penalty(user),
         ScoreableEffect::HighRiskForDamage => {
             high_risk_for_damage_penalty(dex, move_id, user, target)?
         }
@@ -1096,6 +1140,15 @@ fn confuse_penalty(target: &BattlePokemon) -> Result<Option<i8>, BattleError> {
 fn leech_seed_penalty(target: &BattlePokemon) -> Option<i8> {
     (target.volatiles().seeded() || target.types().contains(&Type::Grass))
         .then_some(STRONGLY_DISCOURAGE)
+}
+
+/// `AI_CBM_Refresh`: a user with none of poison, burn, paralysis or toxic
+/// ends at `-10` (`data/battle_ai_scripts.s:563`-`:565`). Sleep and freeze are
+/// outside that mask. It draws nothing.
+fn refresh_penalty(user: &BattlePokemon) -> Option<i8> {
+    let status = user.status1();
+    let curable = status.is_poisoned_any() || status.is_burned() || status.is_paralysed();
+    (!curable).then_some(STRONGLY_DISCOURAGE)
 }
 
 /// `AI_CBM_Attract`: an already-infatuated target ends at `-10`, then an
@@ -1218,6 +1271,7 @@ fn score_viability(
         ScoreableEffect::StatLabel(effect, _) if effect == MoveEffect::DEFENSE_CURL => {}
         ScoreableEffect::Confuse => score_confuse_viability(scores, slot, target, rng),
         ScoreableEffect::Paralyze => score_paralyze_viability(scores, slot, user, target, rng),
+        ScoreableEffect::Refresh => score_refresh_viability(scores, slot, target),
         ScoreableEffect::LeechSeed | ScoreableEffect::StatLabel(..) => {
             return Err(BattleError::UnscoreableMoveEffect(move_id));
         }
@@ -1358,6 +1412,15 @@ fn score_paralyze_viability(
             scores.adjust(slot, PARALYZE_FASTER_BONUS);
         }
     } else if current_hp_percent(user) <= PARALYZE_USER_HP_THRESHOLD {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+}
+
+/// `AI_CV_Refresh` (`data/battle_ai_scripts.s:764`, `:2514`-`:2520`): a target
+/// whose truncated HP percentage is below 50 costs one point. Upstream reads
+/// `AI_TARGET` here, not the user; it draws nothing.
+fn score_refresh_viability(scores: &mut MoveScores, slot: usize, target: &BattlePokemon) {
+    if current_hp_percent(target) < REFRESH_TARGET_HP_THRESHOLD {
         scores.adjust(slot, SLIGHTLY_DISCOURAGE);
     }
 }
@@ -2965,15 +3028,21 @@ mod drain_viability_tests;
 #[cfg(test)]
 mod evasion_down_viability_tests;
 #[cfg(test)]
+mod focus_energy_setup_tests;
+#[cfg(test)]
 mod high_critical_viability_tests;
 #[cfg(test)]
 mod leech_seed_tests;
+#[cfg(test)]
+mod mud_sport_tests;
 #[cfg(test)]
 mod paralyze_viability_tests;
 #[cfg(test)]
 mod prologue_tests;
 #[cfg(test)]
 mod quick_attack_tests;
+#[cfg(test)]
+mod refresh_tests;
 #[cfg(test)]
 mod sp_def_down_viability_tests;
 #[cfg(test)]
