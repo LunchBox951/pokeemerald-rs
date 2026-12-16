@@ -33,6 +33,7 @@ fn progress(sounded_frames: u64, submitted_frames: u64) -> PlaybackProgress {
         sounded_frames,
         usable_through_frames: 0,
         usable_reading: None,
+        peak_reading: None,
     }
 }
 
@@ -94,14 +95,17 @@ fn progress_started(
     observed_at: Instant,
     startup_delay_frames: u64,
 ) -> PlaybackProgress {
+    let usable_reading = (usable_through_frames > 0).then_some(UsableReading {
+        observed_at,
+        sounded_frames,
+        startup_delay_frames,
+    });
     PlaybackProgress {
         submitted_frames,
         sounded_frames,
         usable_through_frames,
-        usable_reading: (usable_through_frames > 0).then_some(UsableReading {
-            observed_at,
-            sounded_frames,
-            startup_delay_frames,
-        }),
+        usable_reading,
+        // The one reading raised the maximum unless it never rose above zero.
+        peak_reading: usable_reading.filter(|_| sounded_frames > 0),
     }
 }
