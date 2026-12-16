@@ -568,7 +568,10 @@ fn a_raw_fade_step_after_a_natural_end_is_not_taken_by_a_single_player() {
     seq.render_frame(&mut out);
     assert!(!seq.is_paused());
     seq.render_frame_with_fade(&mut out, Some(0));
-    assert!(!seq.is_paused(), "the natural end stays distinct from a stop");
+    assert!(
+        !seq.is_paused(),
+        "the natural end stays distinct from a stop"
+    );
     seq.render_frame_with_fade(&mut out, Some(60));
     assert!(!seq.is_paused());
 }
