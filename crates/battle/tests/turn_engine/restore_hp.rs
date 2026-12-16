@@ -261,3 +261,99 @@ fn a_pressure_holder_does_not_double_the_self_targeted_pp_cost() {
     assert_eq!(battle.player().moves()[0].pp, pp - 1);
     rng.assert_exhausted();
 }
+
+const SOFT_BOILED: MoveId = MoveId::SOFT_BOILED;
+const MILK_DRINK: MoveId = MoveId::MILK_DRINK;
+
+/// `BattleScript_EffectSoftboiled` (`data/battle_scripts_1.s:2027`-`:2040`)
+/// runs the same half-heal as Recover for both of its moves, which carry
+/// different accuracy fields (100 and none) and still draw nothing.
+#[test]
+fn soft_boiled_and_milk_drink_heal_either_side_by_half_and_draw_nothing() {
+    for move_id in [SOFT_BOILED, MILK_DRINK] {
+        for (start_hp, gained) in [(5, 52), (104, 1)] {
+            for by_player in [true, false] {
+                let dex = Dex::new();
+                let mut healer = at_hp(healer(&dex, vec![move_id]), start_hp);
+                healer.set_status1(Status1::Poisoned);
+                let pp = healer.moves()[0].pp;
+                assert_eq!(pp, 10, "{move_id:?}");
+                let mut rng = rng_for(&[&C, &W]);
+                let (player, enemy) = if by_player {
+                    (healer, slow(&dex, ZIGZAGOON))
+                } else {
+                    (slow(&dex, ZIGZAGOON), healer)
+                };
+                let mut battle = start(player, enemy, &mut rng);
+                let (other_hp, other_status) = if by_player {
+                    (battle.enemy().current_hp(), battle.enemy().status1())
+                } else {
+                    (battle.player().current_hp(), battle.player().status1())
+                };
+
+                let events = battle
+                    .take_turn(PlayerAction::UseMove(0), &mut rng)
+                    .unwrap();
+
+                let (user, other) = if by_player {
+                    (battle.player(), battle.enemy())
+                } else {
+                    (battle.enemy(), battle.player())
+                };
+                let ctx = format!("{move_id:?} from {start_hp}, player {by_player}");
+                assert!(
+                    events.contains(&used(by_player, move_id)),
+                    "{ctx}: {events:?}"
+                );
+                assert!(
+                    events.contains(&regained(by_player, move_id, gained)),
+                    "{ctx}: {events:?}"
+                );
+                // The end-of-turn poison tick is the only other HP change.
+                assert_eq!(user.current_hp(), start_hp + gained - 105 / 8, "{ctx}");
+                assert_eq!(user.status1(), Status1::Poisoned, "{ctx}");
+                assert_eq!(user.moves()[0].pp, pp - 1, "{ctx}");
+                assert_eq!(other.current_hp(), other_hp, "{ctx}");
+                assert_eq!(other.status1(), other_status, "{ctx}");
+                rng.assert_exhausted();
+            }
+        }
+    }
+}
+
+#[test]
+fn soft_boiled_and_milk_drink_report_the_full_hp_failure_and_spend_pp() {
+    for move_id in [SOFT_BOILED, MILK_DRINK] {
+        for by_player in [true, false] {
+            let dex = Dex::new();
+            let healer = healer(&dex, vec![move_id]);
+            let pp = healer.moves()[0].pp;
+            let mut rng = rng_for(&[&C, &W]);
+            let (player, enemy) = if by_player {
+                (healer, slow(&dex, ZIGZAGOON))
+            } else {
+                (slow(&dex, ZIGZAGOON), healer)
+            };
+            let mut battle = start(player, enemy, &mut rng);
+
+            let events = battle
+                .take_turn(PlayerAction::UseMove(0), &mut rng)
+                .unwrap();
+
+            let user = if by_player {
+                battle.player()
+            } else {
+                battle.enemy()
+            };
+            let ctx = format!("{move_id:?}, player {by_player}");
+            assert!(events.contains(&used(by_player, move_id)), "{ctx}");
+            assert!(
+                events.contains(&BattleEvent::HpAlreadyFull { by_player, move_id }),
+                "{ctx}: {events:?}"
+            );
+            assert_eq!(user.current_hp(), 105, "{ctx}");
+            assert_eq!(user.moves()[0].pp, pp - 1, "{ctx}");
+            rng.assert_exhausted();
+        }
+    }
+}

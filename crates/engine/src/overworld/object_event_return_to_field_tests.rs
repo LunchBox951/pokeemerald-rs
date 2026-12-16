@@ -1,6 +1,9 @@
 use assets::MovementType;
 
 use crate::overworld::direction::Direction;
+use crate::overworld::object_event::NpcCollision;
+use crate::overworld::object_event::StepKind;
+use crate::overworld::object_event::NORMAL_STEP_FRAMES;
 use crate::overworld::object_event_harness::{template, Rig, ScriptedRng};
 
 use super::Lifecycle;
@@ -51,4 +54,74 @@ fn a_recreated_sprite_drops_the_walk_in_progress_and_keeps_the_objects_tiles() {
     assert_eq!(state.position(), (21, 20));
     assert_eq!(state.previous_position(), (20, 20));
     assert_eq!(state.facing(), Direction::East);
+}
+
+/// `MovementAction_WalkInPlace_Step1` (`:5704-5713`) only counts down; it never calls
+/// `ShiftStillObjectEventCoords`, so an interrupted walk's source tile stays held.
+#[test]
+fn a_walk_in_place_after_a_recreated_sprite_keeps_the_interrupted_source_tile() {
+    let mut rig = Rig::new(
+        vec![template(1, 20, 20, MovementType::FaceDown, "0")],
+        (20, 20),
+    );
+    rig.tick(1);
+    let state = rig.collection.get_mut(1).unwrap().state_mut();
+    state.begin_normal_walk(Direction::East);
+    rig.collection.recreate_sprites_on_return_to_field();
+
+    let state = rig.collection.get_mut(1).unwrap().state_mut();
+    state.begin_normal_walk_in_place(Direction::East);
+    assert!(
+        (1..=NORMAL_STEP_FRAMES).any(|_| state.advance_step()),
+        "the walk in place finishes within a normal step's {NORMAL_STEP_FRAMES} frames"
+    );
+    assert_eq!(state.position(), (21, 20));
+    assert_eq!(state.previous_position(), (20, 20));
+}
+
+/// A patrol interrupted mid-walk restarts through `PATROL_START` (`ClearObjectEventMovement`
+/// shifts no coordinates, `:4486-4493`); when its next leg is blocked it walks in place, which
+/// does not release the tile the interrupted walk left, so that tile still refuses a neighbour.
+#[test]
+fn a_recreated_patrol_that_walks_in_place_still_holds_the_tile_its_interrupted_walk_left() {
+    let mut patrol = template(1, 20, 20, MovementType::WalkUpAndDown, "0");
+    patrol.movement_range_x = 2;
+    patrol.movement_range_y = 2;
+    let neighbour = template(2, 20, 21, MovementType::FaceDown, "0");
+    let mut rig = Rig::new(vec![patrol, neighbour], (20, 25));
+    // The first leg starts walking north on the first frame.
+    rig.tick(2);
+    let state = *rig.collection.get(1).unwrap().state();
+    assert_eq!(state.position(), (20, 19));
+    assert_eq!(state.previous_position(), (20, 20));
+
+    rig.collection.recreate_sprites_on_return_to_field();
+    rig.terrain.set_wall((20, 18));
+    // The restart frame, then the blocked leg's first frame of walking in place.
+    rig.tick(2);
+    let state = *rig.collection.get(1).unwrap().state();
+    assert_eq!(
+        state.step().map(|step| step.kind()),
+        Some(StepKind::WalkInPlace)
+    );
+    for _ in 0..NORMAL_STEP_FRAMES {
+        if rig.collection.get(1).unwrap().state().step().is_none() {
+            break;
+        }
+        rig.tick(1);
+    }
+    assert!(
+        rig.collection.get(1).unwrap().state().step().is_none(),
+        "the blocked leg's walk in place finishes within a normal step's {NORMAL_STEP_FRAMES} frames"
+    );
+
+    let state = *rig.collection.get(1).unwrap().state();
+    assert_eq!(state.position(), (20, 19));
+    assert_eq!(state.previous_position(), (20, 20));
+    let neighbour_id = rig.collection.get(2).unwrap().id();
+    assert_eq!(
+        rig.collection
+            .collision_in_direction(neighbour_id, Direction::North, None, &rig.context()),
+        Some(NpcCollision::ObjectEvent)
+    );
 }
