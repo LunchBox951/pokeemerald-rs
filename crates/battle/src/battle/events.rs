@@ -530,6 +530,16 @@ pub enum BattleEvent {
         /// The move that set the flag.
         move_id: MoveId,
     },
+    /// Water Sport set its user's flag: Fire moves are now weakened while
+    /// either active battler carries it (`gSportsUsedStringIds`,
+    /// `src/battle_message.c:1126`-`:1130`). A repeat by the same user is
+    /// [`BattleEvent::ButItFailed`] instead.
+    FireWeakened {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that set the flag.
+        move_id: MoveId,
+    },
     /// The wild opponent fled, immediately before the battle ends.
     WildFled,
     /// A move lowered its target's stat stage.

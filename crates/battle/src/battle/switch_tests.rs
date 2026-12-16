@@ -374,7 +374,9 @@ fn a_switch_resets_the_outgoing_battlers_scratch_and_history_only() {
     battle.enemy.volatiles_mut().activate_flash_fire();
     battle.enemy.volatiles_mut().set_yawn();
     battle.enemy.volatiles_mut().activate_mud_sport();
+    battle.enemy.volatiles_mut().activate_water_sport();
     battle.player.volatiles_mut().activate_mud_sport();
+    battle.player.volatiles_mut().activate_water_sport();
     battle.last_move_used = MoveId::TACKLE;
     let enemy = BattlerSide::Enemy.index();
     let player = BattlerSide::Player.index();
@@ -411,6 +413,10 @@ fn a_switch_resets_the_outgoing_battlers_scratch_and_history_only() {
     assert!(
         battle.player().volatiles().mud_sport,
         "the other battler keeps its Mud Sport flag"
+    );
+    assert!(
+        battle.player().volatiles().water_sport,
+        "the other battler keeps its Water Sport flag"
     );
     assert_eq!(battle.last_move_used, MOVE_NONE);
     assert_eq!(

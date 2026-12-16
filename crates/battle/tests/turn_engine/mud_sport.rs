@@ -438,23 +438,6 @@ fn flagged_if(mon: BattlePokemon, flag: bool) -> BattlePokemon {
 }
 
 #[test]
-fn water_sport_stays_refused() {
-    let dex = Dex::new();
-    // A wild opponent's whole moveset is screened at construction, before
-    // the one seed draw.
-    let mut rng = SequenceRng::new([]);
-    let result = Battle::new(
-        dex.clone(),
-        rattata(&dex, vec![SPLASH], FAST),
-        zigzagoon(&dex, vec![MoveId::WATER_SPORT], SLOW),
-        false,
-        &mut rng,
-    );
-    assert!(result.is_err(), "Water Sport is not admitted by this slice");
-    assert_eq!(rng.draws(), 0);
-}
-
-#[test]
 fn a_knocked_out_flag_owner_keeps_no_flag() {
     // The switch seams are pinned in the crate's own tests.
     let dex = Dex::new();

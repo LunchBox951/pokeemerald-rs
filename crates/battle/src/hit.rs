@@ -867,3 +867,6 @@ mod mud_sport_tests;
 #[cfg(test)]
 #[path = "hit/tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "hit/water_sport_tests.rs"]
+mod water_sport_tests;

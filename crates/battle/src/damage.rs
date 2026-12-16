@@ -97,8 +97,9 @@ pub struct DamageInput {
     pub attacker_pinch_boost: bool,
     /// Whether a field sport on either active battler halves this move's
     /// power once, before the pinch ability's boost (`CalculateBaseDamage`,
-    /// `src/pokemon.c:3215`-`:3226`). Callers resolve it from the effective
-    /// move type with [`crate::volatile::field_sport_halves_power`].
+    /// `src/pokemon.c:3215`-`:3226`): Mud Sport for Electric moves, Water
+    /// Sport for Fire moves. Callers resolve it from the effective move type
+    /// with [`crate::volatile::field_sport_halves_power`].
     pub type_power_halved: bool,
 }
 
