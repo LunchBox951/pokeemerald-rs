@@ -492,16 +492,16 @@ impl OverworldPhase {
         // The runtime borrow ends here: the drain mutates the party and may
         // white the player out.
         let poison_step = poison_step_map_type(&runtime, landed, door_warp);
-        // Ahead of the poison gate: `UpdateFriendshipStepCounter` takes every landing the
-        // step scripts reach (`field_control_avatar.c:536-545`).
-        self.update_friendship_step_counter(landed, door_warp);
+        // Ahead of the poison gate: `IncrementRematchStepCounter` and
+        // `UpdateFriendshipStepCounter` take every landing the step scripts reach
+        // (`field_control_avatar.c:536-545`).
+        self.count_rematch_and_friendship_step(landed, door_warp);
         if poison_step.is_some_and(|map_type| self.update_poison_step_counter(map_type)) {
             self.sync_saved_position();
             return;
         }
-        // After the poison drain, which a nonlethal tick leaves in the party: the screen
-        // judges the members as the roll finds them. It needs `&mut self`, so it runs ahead
-        // of `runtime`'s scene borrow; a memo hit is a map-id comparison.
+        // The map screen needs `&mut self`, so it runs ahead of `runtime`'s scene borrow; a
+        // memo hit is a map-id comparison.
         let wild_table_fightable = self.wild_table_fightable();
         let wild_lead_admissible = self.wild_lead_admissible();
         let runtime = self.scene.runtime().with_object_events(&self.object_events);
@@ -858,7 +858,9 @@ impl OverworldPhase {
                 Some(InteractionOutcome::Dialog(script)) => {
                     let tokens = self.start_script_dialog(script);
                     let text_speed = self.field_dialog_text_speed();
-                    match NpcDialog::open_at_speed(&self.pack_source, tokens, text_speed) {
+                    match tokens.and_then(|tokens| {
+                        NpcDialog::open_at_speed(&self.pack_source, tokens, text_speed)
+                    }) {
                         Ok(dialog) => self.dialog = Some(dialog),
                         Err(err) => eprintln!("npc dialog: {err} -- staying in the overworld"),
                     }

@@ -16,6 +16,7 @@ use crate::accuracy::accuracy_check;
 use crate::damage::BattleRng;
 use crate::dex::Dex;
 use crate::error::BattleError;
+use crate::hit::defender_evasion_stage;
 use crate::move_gate::ensure_resolvable_effect;
 use crate::pokemon::BattlePokemon;
 
@@ -84,7 +85,7 @@ pub fn resolve_leech_seed_move(
         move_data.move_type,
         attacker.ability(),
         attacker.stages().accuracy,
-        defender.stages().evasion,
+        defender_evasion_stage(defender),
         rng,
     ) {
         return Ok(LeechSeedOutcome::Miss);
