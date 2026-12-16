@@ -288,7 +288,7 @@ impl Player {
     /// continues. The controls queued around it wait with it and keep their
     /// order.
     pub(super) fn apply_pending_fade(&mut self, mixer: &mut Mixer) {
-        if self.paused {
+        if !self.takes_fade_step() {
             return;
         }
         if let Some(volume) = self.volume_before_fade.take() {
@@ -308,17 +308,28 @@ impl Player {
     /// or pauses on its terminal step. Runs at the player's turn, before it
     /// advances. Like [`Self::apply_pending_fade`], it waits out a stop.
     pub(super) fn apply_turn_fade(&mut self, mixer: &mut Mixer) {
-        if self.paused {
+        if !self.takes_fade_step() {
             return;
         }
         let step = self.turn_fade.take();
         self.apply_fade_step(mixer, step);
     }
 
+    /// Whether `FadeOutBody` can run for this player: neither the explicit
+    /// stop latch nor the pause bit a tick without live tracks stores is set.
+    /// `MPlayMain` returns on either before `FadeOutBody`
+    /// (`m4a_1.s:1154`..`:1163`, `:1345`..`:1349`). The two stay distinct
+    /// fields: a natural end is not a stop, so the paused status and a
+    /// finite-song restart never see it as one.
+    pub(super) fn takes_fade_step(&self) -> bool {
+        !self.paused && !self.no_tracks_left
+    }
+
     /// `FadeOutBody` runs inside `MPlayMain` after its pause-bit return
-    /// (`m4a_1.s:1154`..`:1163`), so a paused player takes no step at all.
+    /// (`m4a_1.s:1154`..`:1163`), so a paused player, or one whose song ended
+    /// on its own, takes no step at all.
     pub(super) fn apply_fade_step(&mut self, mixer: &mut Mixer, step: Option<FadeStep>) {
-        if self.paused {
+        if !self.takes_fade_step() {
             return;
         }
         match step {
