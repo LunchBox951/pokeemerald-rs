@@ -835,6 +835,84 @@ fn the_reference_checks_catch_an_absent_corrupt_or_identically_wrong_entry() {
     }
 }
 
+/// A pack holding just `id` with `payload` tagged as an 8-bit image instead
+/// of raw, the tag the runtime's `AssetPack::raw` rejects with `WrongKind`.
+fn image_tagged_pack(id: &str, payload: &[u8]) -> (Vec<u8>, BTreeMap<String, DirectoryEntry>) {
+    let width = u32::try_from(payload.len()).expect("a small payload");
+    let mut writer = pack_format::PackWriter::new();
+    writer.push(
+        pack_format::image_entry(id.to_owned(), width, 1, 8, payload.to_vec())
+            .expect("a valid image entry"),
+    );
+    let bytes = writer.finish().expect("a valid pack");
+    let entries = index(&bytes, "the image-tagged fixture pack");
+    assert!(matches!(entries[id].kind, EntryKind::Image { .. }));
+    (bytes, entries)
+}
+
+#[test]
+fn the_reference_checks_reject_correct_bytes_tagged_as_an_image() {
+    let cases: [(&str, Vec<u8>, PackDifferences); 5] = [
+        (
+            TRAINER_CLASS_NAME_PACK_ID,
+            synthetic_class_name_table(),
+            trainer_class_name_differences,
+        ),
+        (
+            TRAINER_DEFEAT_SPEECH_PACK_ID,
+            synthetic_speech_table(),
+            trainer_defeat_speech_differences,
+        ),
+        (
+            SIGHT_TRAINER_INTRO_SPEECH_PACK_ID,
+            synthetic_sight_trainer_table(),
+            sight_trainer_intro_speech_differences,
+        ),
+        (
+            INTRO_SPEECH_PACK_ID,
+            synthetic_intro_speech_table(),
+            intro_speech_differences,
+        ),
+        (
+            MOM_FRESH_SAVE_MESSAGE_PACK_ID,
+            synthetic_mom_table(),
+            mom_fresh_save_message_differences,
+        ),
+    ];
+    for (id, good, differences) in cases {
+        let reference = Ok(good.clone());
+        let (good_bytes, good_index) = single_entry_pack(id, Some(good.clone()));
+        let (image_bytes, image_index) = image_tagged_pack(id, &good);
+
+        let rom_image = differences(
+            (&image_bytes, &image_index),
+            (&good_bytes, &good_index),
+            &reference,
+        );
+        assert_eq!(rom_image.len(), 1, "{id}: {rom_image:?}");
+        assert!(rom_image[0].contains("the ROM backend"), "{rom_image:?}");
+        assert!(rom_image[0].contains("not raw"), "{rom_image:?}");
+        let checkout_image = differences(
+            (&good_bytes, &good_index),
+            (&image_bytes, &image_index),
+            &reference,
+        );
+        assert_eq!(checkout_image.len(), 1, "{id}: {checkout_image:?}");
+        assert!(
+            checkout_image[0].contains("the checkout pack"),
+            "{checkout_image:?}"
+        );
+        assert!(checkout_image[0].contains("not raw"), "{checkout_image:?}");
+        // Both backends mistag it the same way, so `compare` would agree.
+        let both_image = differences(
+            (&image_bytes, &image_index),
+            (&image_bytes, &image_index),
+            &reference,
+        );
+        assert_eq!(both_image.len(), 2, "{id}: {both_image:?}");
+    }
+}
+
 /// Ids the two backends are known and accepted to disagree on, each with
 /// the reason it was signed off.
 ///
@@ -2569,9 +2647,10 @@ fn intro_speech_structure(payload: &[u8]) -> Result<(), String> {
 }
 
 /// Each backend's `id` payload checked against `reference`, derived from the
-/// local checkout, and against `structure`: named by id and bytes so a
-/// record both backends drop, merge, reorder, or misencode together still
-/// fails. An unreadable reference fails closed.
+/// local checkout, and against `structure`, and required to be a raw entry:
+/// named by id and bytes so a record both backends drop, merge, reorder, or
+/// misencode together, or tag as another kind, still fails. An unreadable
+/// reference fails closed.
 fn reference_differences(
     id: &str,
     imported: (&[u8], &BTreeMap<String, DirectoryEntry>),
@@ -2596,6 +2675,15 @@ fn reference_differences(
             differences.push(format!("{id}: {what} wrote no such entry"));
             continue;
         };
+        // The runtime reads these tables through `AssetPack::raw`, which
+        // rejects any other kind with `WrongKind`.
+        if entry.kind != EntryKind::Raw {
+            differences.push(format!(
+                "{id}: {what} wrote a {} entry, not raw",
+                describe(entry.kind)
+            ));
+            continue;
+        }
         let payload = &bytes[entry.offset..entry.offset + entry.length];
         if let Err(problem) = structure(payload) {
             differences.push(format!("{id}: {what} wrote a malformed table: {problem}"));
