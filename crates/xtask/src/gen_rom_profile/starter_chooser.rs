@@ -19,6 +19,13 @@
 //! stray copy at a lower address cannot displace the one the record names. The
 //! bag/grass sheet has no record and is found from its pixels alone.
 //!
+//! A sheet's shape is not read from the ROM: `AssetPack::starter_chooser`
+//! (`crates/assets/src/pack/starter_chooser.rs`) takes each at one fixed
+//! raster and 4 bits per pixel, and refuses anything else with
+//! `MalformedStarterAsset`. [`check_image_shapes`] refuses the same shapes
+//! first, since the search would otherwise plan the entry's own width,
+//! height, and depth for a ROM that holds the right tiles.
+//!
 //! Linkage is read from the same file. A linker map lists only global
 //! symbols, so a root upstream declares `static` is marked
 //! [`SymbolExpectation::Local`] ([`local_symbol`]) and the rest keep the
@@ -35,6 +42,20 @@ use super::Context;
 const IMAGE_PREFIX: &str = "starter-chooser/image/";
 const PALETTE_PREFIX: &str = "starter-chooser/palette/";
 const TILEMAP_PREFIX: &str = "starter-chooser/raw/";
+
+/// Bits per pixel the runtime reads every chooser sheet at
+/// (`assets`' `BANK_BIT_DEPTH`).
+const SHEET_BIT_DEPTH: u8 = 4;
+
+/// Each chooser sheet with the `(width, height)` the runtime takes it at:
+/// the tiles `TILES_SIDE` square, the pokeball-selection sheet
+/// `POKEBALL_WIDTH` x `POKEBALL_HEIGHT`, and the starter circle
+/// `CIRCLE_SIDE` square (`assets::pack::starter_chooser`).
+const SHEET_SHAPES: [(&str, (u32, u32)); 3] = [
+    ("starter-chooser/image/tiles", (128, 128)),
+    ("starter-chooser/image/pokeball_selection", (32, 128)),
+    ("starter-chooser/image/starter_circle", (64, 64)),
+];
 
 /// A `CompressedSpriteSheet` is `{data: u32, size: u16, tag: u16}`.
 const SHEET_SIZE_FIELD: u32 = 4;
@@ -54,6 +75,24 @@ const fn sheet_tag(id: &str) -> Option<u16> {
         b"starter-chooser/image/starter_circle" => Some(STARTER_CIRCLE_TAG),
         _ => None,
     }
+}
+
+/// Refuse a chooser sheet whose dimensions or depth `AssetPack::starter_chooser`
+/// rejects, before any sheet is located.
+fn check_image_shapes(ctx: &Context<'_>) -> Result<(), GenRomProfileError> {
+    for (id, (want_width, want_height)) in SHEET_SHAPES {
+        let (width, height, depth) = ctx.pack.get(id)?.image_shape(id)?;
+        if (width, height, depth) != (want_width, want_height, SHEET_BIT_DEPTH) {
+            return Err(GenRomProfileError::EntryShape {
+                id: id.to_owned(),
+                reason: format!(
+                    "is {width}x{height} at {depth} bits: the runtime takes \
+                     {want_width}x{want_height} at {SHEET_BIT_DEPTH} bits"
+                ),
+            });
+        }
+    }
+    Ok(())
 }
 
 fn is_sheet_record(ctx: &Context<'_>, record: u32, tag: u16) -> bool {
@@ -134,7 +173,8 @@ fn local_symbol(id: &str) -> Option<&'static str> {
 /// lacks, [`GenRomProfileError::StructMismatch`] for a surplus
 /// `starter-chooser/` pack entry or a sheet that no sprite-sheet record (or
 /// more than one copy's record) names, [`GenRomProfileError::WrongPackEntryKind`]
-/// or [`GenRomProfileError::EntryShape`] for a malformed entry, and
+/// or [`GenRomProfileError::EntryShape`] for a malformed entry or a sheet whose
+/// dimensions or depth the runtime rejects, and
 /// [`GenRomProfileError::NotFound`] or [`GenRomProfileError::Ambiguous`]
 /// for a root the ROM does not hold as expected.
 pub fn locate(
@@ -142,6 +182,7 @@ pub fn locate(
     report: &mut Vec<ReportLine>,
 ) -> Result<StarterChooserPlan, GenRomProfileError> {
     super::inventory::require_starter_chooser(ctx.pack)?;
+    check_image_shapes(ctx)?;
     let first = report.len();
     let plan = StarterChooserPlan {
         images: locate_sheets(ctx, report)?,

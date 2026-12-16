@@ -1,17 +1,21 @@
 //! Starter-chooser locator tests over a synthetic ROM and pack.
 
-use pack_format::{image_entry_from_tiles, palette_entry, raw_entry, PackEntry};
+use assets::pack::AssetPack;
+use pack_format::{
+    image_entry, image_entry_from_tiles, palette_entry, raw_entry, PackEntry, PackWriter,
+};
 use rom_import::fixture::RomFixture;
 use rom_import::Encoding;
 
 use super::{
-    locate, POKEBALL_SELECT_TAG, SHEET_SIZE, SHEET_SIZE_FIELD, SHEET_TAG_FIELD, STARTER_CIRCLE_TAG,
+    ids_under, locate, IMAGE_PREFIX, POKEBALL_SELECT_TAG, SHEET_SHAPES, SHEET_SIZE,
+    SHEET_SIZE_FIELD, SHEET_TAG_FIELD, STARTER_CIRCLE_TAG,
 };
 use crate::extract::scope::starter_chooser_ids;
 use crate::gen_rom_profile::error::GenRomProfileError;
 use crate::gen_rom_profile::plan::{Resolution, SymbolExpectation};
 use crate::gen_rom_profile::tests::{
-    cross_check_ld_map, distinctive_tiles, lz77_literals, with_context,
+    cross_check_ld_map, distinctive_tiles, lz77_literals, scratch, with_context,
 };
 
 fn palette_bytes(seed: u16, colors: u16) -> (Vec<u16>, Vec<u8>) {
@@ -20,16 +24,45 @@ fn palette_bytes(seed: u16, colors: u16) -> (Vec<u16>, Vec<u8>) {
     (colors, bytes)
 }
 
-fn sheet(id: &str, tiles: &[u8]) -> PackEntry {
-    image_entry_from_tiles(id.to_owned(), tiles, 4, 16, 16, None).expect("sheet entry")
+/// Tiles in each runtime-shaped sheet: 128x128, 32x128, and 64x64 at 4bpp.
+const TILES_TILE_COUNT: usize = 256;
+const BALL_TILE_COUNT: usize = 64;
+const CIRCLE_TILE_COUNT: usize = 64;
+
+/// The tiles of the sheet `id`, at the runtime's tile count for it.
+fn sheet_tiles(id: &str) -> Vec<u8> {
+    let (count, xor) = match id {
+        POKEBALL_SHEET => (BALL_TILE_COUNT, 0x11),
+        CIRCLE_SHEET => (CIRCLE_TILE_COUNT, 0x22),
+        _ => (TILES_TILE_COUNT, 0),
+    };
+    distinctive_tiles(count).iter().map(|b| b ^ xor).collect()
 }
 
-fn tilemap(seed: u8) -> Vec<u8> {
-    (0..64u8)
-        .map(|n| n.wrapping_mul(7).wrapping_add(seed))
+/// The sheet `id` at the shape the runtime takes it at.
+fn sheet(id: &str, tiles: &[u8]) -> PackEntry {
+    let (width, height) = match id {
+        POKEBALL_SHEET => (32, 128),
+        CIRCLE_SHEET => (64, 64),
+        _ => (128, 128),
+    };
+    image_entry_from_tiles(id.to_owned(), tiles, 4, width, height, None).expect("sheet entry")
+}
+
+fn tilemap(seed: u8, len: u32) -> Vec<u8> {
+    (0..len)
+        .map(|n| {
+            let n = u8::try_from(n % 256).expect("mod 256 fits in u8");
+            n.wrapping_mul(7).wrapping_add(seed)
+        })
         .collect()
 }
 
+/// `birch_bag.bin` and `birch_grass.bin` at the byte lengths the runtime takes.
+const BAG_TILEMAP_LEN: u32 = 32 * 20 * 2;
+const GRASS_TILEMAP_LEN: u32 = 32 * 32 * 2;
+
+const TILES_SHEET: &str = "starter-chooser/image/tiles";
 const POKEBALL_SHEET: &str = "starter-chooser/image/pokeball_selection";
 const CIRCLE_SHEET: &str = "starter-chooser/image/starter_circle";
 const POKEBALL_ADDR: u32 = 0x0811_0000;
@@ -51,17 +84,14 @@ fn sheet_record(data: u32, size: u16, tag: u16) -> Vec<u8> {
 /// and the records upstream names the two sprite sheets by.
 fn fixture() -> (Vec<u8>, Vec<PackEntry>) {
     let tiles = [
-        distinctive_tiles(4),
-        distinctive_tiles(4).iter().map(|b| b ^ 0x11).collect(),
-        distinctive_tiles(4)
-            .iter()
-            .map(|b| b ^ 0x22)
-            .collect::<Vec<u8>>(),
+        sheet_tiles(TILES_SHEET),
+        sheet_tiles(POKEBALL_SHEET),
+        sheet_tiles(CIRCLE_SHEET),
     ];
     let (tiles_colors, tiles_bytes) = palette_bytes(0x1111, 32);
     let (ball_colors, ball_bytes) = palette_bytes(0x2222, 16);
     let (circle_colors, circle_bytes) = palette_bytes(0x3333, 16);
-    let (bag_map, grass_map) = (tilemap(3), tilemap(9));
+    let (bag_map, grass_map) = (tilemap(3, BAG_TILEMAP_LEN), tilemap(9, GRASS_TILEMAP_LEN));
     let rom = RomFixture::new()
         .emerald_header()
         .write(0x10_0000, &lz77_literals(&tiles[0]))
@@ -82,9 +112,9 @@ fn fixture() -> (Vec<u8>, Vec<PackEntry>) {
         )
         .finish();
     let entries = vec![
-        sheet("starter-chooser/image/tiles", &tiles[0]),
-        sheet("starter-chooser/image/pokeball_selection", &tiles[1]),
-        sheet("starter-chooser/image/starter_circle", &tiles[2]),
+        sheet(TILES_SHEET, &tiles[0]),
+        sheet(POKEBALL_SHEET, &tiles[1]),
+        sheet(CIRCLE_SHEET, &tiles[2]),
         palette_entry("starter-chooser/palette/tiles".into(), &tiles_colors).expect("palette"),
         palette_entry(
             "starter-chooser/palette/pokeball_selection".into(),
@@ -197,13 +227,13 @@ fn every_chooser_family_is_located_with_its_own_encoding() {
                     "starter-chooser/raw/birch_bag",
                     0x0816_0000,
                     Encoding::Lz77,
-                    64
+                    BAG_TILEMAP_LEN
                 ),
                 (
                     "starter-chooser/raw/birch_grass",
                     0x0817_0000,
                     Encoding::Lz77,
-                    64
+                    GRASS_TILEMAP_LEN
                 ),
             ]
         );
@@ -233,7 +263,7 @@ fn a_compressed_palette_is_not_a_raw_chooser_palette() {
 fn a_tilemap_present_twice_is_ambiguous() {
     let (rom, entries) = fixture();
     let mut rom = rom;
-    let packed = lz77_literals(&tilemap(3));
+    let packed = lz77_literals(&tilemap(3, BAG_TILEMAP_LEN));
     rom[0x18_0000..0x18_0000 + packed.len()].copy_from_slice(&packed);
     with_context("chooser-tilemap-twice", &rom, entries, |ctx| {
         let err = locate(ctx, &mut Vec::new()).unwrap_err();
@@ -354,9 +384,7 @@ fn a_global_chooser_root_still_needs_its_map_symbol() {
 /// lower file offset than the copy the record names.
 fn with_stray(id: &str, stray: usize) -> (Vec<u8>, Vec<PackEntry>) {
     let (mut rom, entries) = fixture();
-    let xor = if id == POKEBALL_SHEET { 0x11 } else { 0x22 };
-    let art: Vec<u8> = distinctive_tiles(4).iter().map(|b| b ^ xor).collect();
-    let packed = lz77_literals(&art);
+    let packed = lz77_literals(&sheet_tiles(id));
     rom[stray..stray + packed.len()].copy_from_slice(&packed);
     (rom, entries)
 }
@@ -369,8 +397,7 @@ fn image_addr(plan: &super::StarterChooserPlan, id: &str) -> u32 {
 fn a_lower_identical_stray_does_not_displace_the_sheet_record_copy() {
     let (rom, entries) = fixture();
     let mut rom = rom;
-    let ball: Vec<u8> = distinctive_tiles(4).iter().map(|b| b ^ 0x11).collect();
-    let packed = lz77_literals(&ball);
+    let packed = lz77_literals(&sheet_tiles(POKEBALL_SHEET));
     rom[0x0F_0000..0x0F_0000 + packed.len()].copy_from_slice(&packed);
     // `sSpriteSheet_PokeballSelect[0]` (`starter_choose.c:284-292`).
     let mut record = Vec::new();
@@ -514,4 +541,112 @@ fn the_sheet_record_layout_is_the_one_upstream_writes() {
     assert_eq!((POKEBALL_SELECT_TAG, STARTER_CIRCLE_TAG), (0x1000, 0x1001));
     assert_eq!(SHEET_SIZE, 0x0800);
     assert_eq!((SHEET_SIZE_FIELD, SHEET_TAG_FIELD), (4, 6));
+}
+
+/// Load `entries` as the runtime's pack and ask it for the chooser, so a case
+/// can be held against `AssetPack::starter_chooser` itself.
+fn runtime_accepts(name: &str, entries: Vec<PackEntry>) -> bool {
+    let dir = scratch(name);
+    let path = dir.join("runtime.pack");
+    let mut writer = PackWriter::new();
+    for entry in entries {
+        writer.push(entry);
+    }
+    std::fs::write(&path, writer.finish().expect("pack")).expect("write pack");
+    let pack = AssetPack::load(&path).expect("load pack");
+    let accepted = pack.starter_chooser().is_ok();
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_dir(&dir);
+    accepted
+}
+
+#[test]
+fn the_shape_table_names_exactly_the_chooser_sheets() {
+    let mut table: Vec<&str> = SHEET_SHAPES.iter().map(|(id, _)| *id).collect();
+    table.sort_unstable();
+    assert_eq!(table, ids_under(IMAGE_PREFIX));
+}
+
+#[test]
+fn the_runtime_shapes_are_still_located() {
+    // The fixture's pack is the one the runtime accepts, so the generator's
+    // shapes cannot drift from `AssetPack::starter_chooser`.
+    assert!(runtime_accepts("chooser-runtime-ok", fixture().1));
+    let (rom, entries) = fixture();
+    with_context("chooser-shapes-ok", &rom, entries, |ctx| {
+        let plan = locate(ctx, &mut Vec::new()).expect("located");
+        let shapes: Vec<_> = plan
+            .images
+            .iter()
+            .map(|i| (i.id.as_str(), i.width, i.height, i.pack_bit_depth))
+            .collect();
+        assert_eq!(
+            shapes,
+            [
+                (POKEBALL_SHEET, 32, 128, 4),
+                (CIRCLE_SHEET, 64, 64, 4),
+                (TILES_SHEET, 128, 128, 4),
+            ]
+        );
+    });
+}
+
+/// Sheet `id` re-declared at another shape. A 4bpp case keeps the ROM's bytes
+/// and only reflows them; an 8bpp case keeps the pixels the valid entry holds.
+fn reshaped(entries: &[PackEntry], id: &str, (width, height): (u32, u32), depth: u8) -> PackEntry {
+    if depth == 4 {
+        image_entry_from_tiles(id.to_owned(), &sheet_tiles(id), 4, width, height, None)
+    } else {
+        let pixels = entries
+            .iter()
+            .find(|entry| entry.id == id)
+            .expect("sheet entry")
+            .payload
+            .clone();
+        image_entry(id.to_owned(), width, height, depth, pixels)
+    }
+    .expect("reshaped sheet")
+}
+
+#[test]
+fn a_chooser_sheet_the_runtime_would_reject_is_refused() {
+    // (label, id, size, depth): the same ROM tiles, laid out or typed the
+    // way `AssetPack::starter_chooser` does not take them.
+    let cases = [
+        ("pokeball 16x256", POKEBALL_SHEET, (16, 256), 4),
+        ("pokeball 64x64", POKEBALL_SHEET, (64, 64), 4),
+        ("pokeball 8bpp", POKEBALL_SHEET, (32, 128), 8),
+        ("circle 32x128", CIRCLE_SHEET, (32, 128), 4),
+        ("circle 128x32", CIRCLE_SHEET, (128, 32), 4),
+        ("circle 8bpp", CIRCLE_SHEET, (64, 64), 8),
+        ("tiles 64x256", TILES_SHEET, (64, 256), 4),
+        ("tiles 256x64", TILES_SHEET, (256, 64), 4),
+        ("tiles 8bpp", TILES_SHEET, (128, 128), 8),
+    ];
+    for (label, id, size, depth) in cases {
+        let name = format!("chooser-shape-{}", label.replace(' ', "-"));
+        // `PackEntry` is not `Clone`: build the same pack once for each side.
+        let build = || {
+            let (rom, mut entries) = fixture();
+            let replacement = reshaped(&entries, id, size, depth);
+            entries.retain(|entry| entry.id != id);
+            entries.push(replacement);
+            (rom, entries)
+        };
+        assert!(
+            !runtime_accepts(&name, build().1),
+            "{label}: the runtime accepts it, so the case proves nothing"
+        );
+        let (rom, entries) = build();
+        with_context(&name, &rom, entries, |ctx| {
+            let mut report = Vec::new();
+            let result = locate(ctx, &mut report);
+            assert!(
+                matches!(&result, Err(GenRomProfileError::EntryShape { id: bad, .. }) if bad == id),
+                "{label}: {:?}",
+                result.map(|plan| plan.images.len())
+            );
+            assert!(report.is_empty(), "{label}: refused before any report line");
+        });
+    }
 }

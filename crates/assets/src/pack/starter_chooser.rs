@@ -16,6 +16,9 @@ const CIRCLE_PALETTE_ID: &str = "starter-chooser/palette/starter_circle";
 const BAG_TILEMAP_ID: &str = "starter-chooser/raw/birch_bag";
 const GRASS_TILEMAP_ID: &str = "starter-chooser/raw/birch_grass";
 
+// The shapes below are mirrored by `xtask`'s ROM-profile generator
+// (`gen_rom_profile/starter_chooser.rs`, `SHEET_SHAPES`), which refuses a pack
+// whose sheet this module would reject; change both together.
 const TILES_SIDE: u32 = 128;
 const TILES_PALETTE_COLORS: u16 = 32;
 const POKEBALL_WIDTH: u32 = 32;
