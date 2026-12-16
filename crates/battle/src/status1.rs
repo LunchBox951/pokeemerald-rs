@@ -103,8 +103,8 @@ impl Status1 {
     /// Whether this status is either poison: `STATUS1_PSN_ANY`
     /// (`pokeemerald/include/constants/battle.h:124`), ordinary
     /// [`Status1::Poisoned`] or [`Status1::BadPoisoned`]. Only the field
-    /// poison and Immunity checks read this; the two end-turn residuals stay
-    /// separate (`ENDTURN_POISON`, `ENDTURN_BAD_POISON`).
+    /// poison, Immunity and direct-poison already-poisoned checks read this;
+    /// the two end-turn residuals stay separate (`ENDTURN_POISON`, `ENDTURN_BAD_POISON`).
     #[must_use]
     pub const fn is_poisoned_any(self) -> bool {
         matches!(self, Self::Poisoned | Self::BadPoisoned { .. })

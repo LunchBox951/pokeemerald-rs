@@ -401,15 +401,12 @@ fn ensure_wild_startable_refuses_a_species_with_any_always_refused_slot() {
 }
 
 /// Color Change is modelled, so its holder is no longer refused by the ability
-/// screen: Kecleon's level-1 moveset stops at Lick instead, and a level whose
-/// moves are all executable starts.
+/// screen. Kecleon's level-1 moveset, Lick included, is executable, so it
+/// starts at every level.
 #[test]
 fn ensure_wild_startable_admits_a_color_change_species_by_its_moves() {
     let dex = Dex::new();
-    assert_eq!(
-        ensure_wild_startable(&dex, SpeciesId::KECLEON, 1),
-        Err(BattleError::UnsupportedMoveEffect(assets::MoveId::LICK)),
-    );
+    assert_eq!(ensure_wild_startable(&dex, SpeciesId::KECLEON, 1), Ok(()));
     assert_eq!(ensure_wild_startable(&dex, SpeciesId::KECLEON, 31), Ok(()));
 }
 
