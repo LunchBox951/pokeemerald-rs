@@ -134,10 +134,10 @@ fn every_scoring_flag_combination_admits_take_down_and_submission() {
             );
         }
     }
-    // Supersonic's `AI_CV_Confuse` is still unported, so admission stays selective.
+    // Leech Seed's `AI_CheckViability` handler is still unported, so admission stays selective.
     assert_eq!(
-        ensure_scoreable(&dex, MoveId::SUPERSONIC, AiFlags::CHECK_VIABILITY),
-        Err(BattleError::UnscoreableMoveEffect(MoveId::SUPERSONIC))
+        ensure_scoreable(&dex, MoveId::LEECH_SEED, AiFlags::CHECK_VIABILITY),
+        Err(BattleError::UnscoreableMoveEffect(MoveId::LEECH_SEED))
     );
 }
 
