@@ -669,6 +669,19 @@ fn a_temporary_type_is_battle_scratch_apart_from_species_typing() {
     );
 }
 
+/// `FaintClearSetData` zeroes `status2` (`battle_main.c:3272`), so the faint
+/// itself drops `STATUS2_FORESIGHT`, before any battle-end cleanup runs.
+#[test]
+fn a_faint_clears_the_foresight_flag_before_battle_end() {
+    let dex = Dex::new();
+    let mut mon = sample_mon(&dex);
+    mon.volatiles_mut().set_foresight();
+    assert!(mon.volatiles().foresight);
+
+    mon.clear_fainted_scratch();
+    assert!(!mon.volatiles().foresight);
+}
+
 #[test]
 fn ivs_validate_zero_through_max_iv() {
     assert!(Ivs::default().is_valid());

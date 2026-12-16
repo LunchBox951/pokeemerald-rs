@@ -1,7 +1,8 @@
 use super::{
-    ensure_resolvable, fixed_damage_for_effect, is_fixed_damage_effect, resolve_fixed_damage_move,
-    FixedDamage, DRAGON_RAGE_DAMAGE, EFFECT_DRAGON_RAGE, EFFECT_LEVEL_DAMAGE, EFFECT_PSYWAVE,
-    EFFECT_SONICBOOM, EFFECT_SUPER_FANG, FIXED_DAMAGE_EFFECTS, SONIC_BOOM_DAMAGE,
+    ensure_endeavor_resolvable, ensure_resolvable, fixed_damage_for_effect, is_endeavor_effect,
+    is_fixed_damage_effect, resolve_endeavor_move, resolve_fixed_damage_move, EndeavorOutcome,
+    FixedDamage, DRAGON_RAGE_DAMAGE, EFFECT_DRAGON_RAGE, EFFECT_ENDEAVOR, EFFECT_LEVEL_DAMAGE,
+    EFFECT_PSYWAVE, EFFECT_SONICBOOM, EFFECT_SUPER_FANG, FIXED_DAMAGE_EFFECTS, SONIC_BOOM_DAMAGE,
 };
 use crate::dex::Dex;
 use crate::error::BattleError;
@@ -28,6 +29,7 @@ const DRAGON_RAGE: MoveId = MoveId::DRAGON_RAGE;
 const NIGHT_SHADE: MoveId = MoveId::NIGHT_SHADE;
 const PSYWAVE: MoveId = MoveId::PSYWAVE;
 const SUPER_FANG: MoveId = MoveId::SUPER_FANG;
+const ENDEAVOR: MoveId = MoveId::ENDEAVOR;
 
 const HARDY_PERSONALITY: u32 = 0;
 const ACCURACY_HIT_DRAW: u16 = 0;
@@ -695,4 +697,131 @@ fn a_super_fang_miss_consumes_only_the_accuracy_draw() {
 
     assert_eq!(outcome, HitOutcome::Miss);
     assert_eq!(rng.draws(), 1);
+}
+
+/// Endeavor is admitted by its own validator and stays out of the
+/// damage-source table: its failure comes before accuracy.
+#[test]
+fn endeavor_has_its_own_admission_and_no_fixed_damage_entry() {
+    let dex = Dex::new();
+    assert_eq!(dex.move_data(ENDEAVOR).unwrap().effect, EFFECT_ENDEAVOR);
+    assert!(is_endeavor_effect(EFFECT_ENDEAVOR));
+    assert!(!is_fixed_damage_effect(EFFECT_ENDEAVOR));
+    assert_eq!(ensure_endeavor_resolvable(&dex, ENDEAVOR), Ok(()));
+    assert_eq!(
+        ensure_resolvable(&dex, ENDEAVOR),
+        Err(BattleError::UnsupportedMoveEffect(ENDEAVOR))
+    );
+    assert_eq!(
+        ensure_endeavor_resolvable(&dex, TACKLE),
+        Err(BattleError::UnsupportedMoveEffect(TACKLE))
+    );
+}
+
+/// Upstream's HP command fails on `target HP <= user HP` before accuracy
+/// (`battle_script_commands.c:9366-9377`): no draw is made.
+#[test]
+fn endeavor_fails_its_hp_check_without_a_draw() {
+    let dex = Dex::new();
+    let attacker = with_current_hp(mon(&dex, RATTATA, 50, vec![ENDEAVOR]), 30);
+    for target_hp in [30, 20, 1] {
+        let defender = with_current_hp(mon(&dex, SQUIRTLE, 50, vec![TACKLE]), target_hp);
+        let mut rng = SequenceRng::new([]);
+
+        let outcome = resolve_endeavor_move(&dex, ENDEAVOR, &attacker, &defender, &mut rng);
+
+        assert_eq!(outcome, Ok(EndeavorOutcome::FailedHpCheck));
+        assert_eq!(rng.draws(), 0);
+    }
+}
+
+/// A Ghost target with too little HP fails the check, not the type check.
+#[test]
+fn endeavor_hp_check_precedes_the_type_verdict() {
+    let dex = Dex::new();
+    let attacker = with_current_hp(mon(&dex, RATTATA, 50, vec![ENDEAVOR]), 30);
+    let ghost = with_current_hp(mon(&dex, GASTLY, 50, vec![TACKLE]), 20);
+    let mut rng = SequenceRng::new([]);
+
+    assert_eq!(
+        resolve_endeavor_move(&dex, ENDEAVOR, &attacker, &ghost, &mut rng),
+        Ok(EndeavorOutcome::FailedHpCheck)
+    );
+    assert_eq!(rng.draws(), 0);
+}
+
+/// The damage is the HP difference regardless of level, stats and type; the
+/// only draws are accuracy and the discarded effect chance.
+#[test]
+fn endeavor_deals_the_hp_difference_with_two_draws() {
+    let dex = Dex::new();
+    let attacker = with_current_hp(mon(&dex, RATTATA, 50, vec![ENDEAVOR]), 30);
+    // Squirtle (neutral) and Geodude (resists Normal) take the same amount.
+    for species in [SQUIRTLE, GEODUDE] {
+        for (target_hp, damage) in [(100, 70), (31, 1)] {
+            let defender = with_current_hp(mon(&dex, species, 50, vec![TACKLE]), target_hp);
+            let mut rng = SequenceRng::new(LANDED_FIXED_DAMAGE_DRAWS);
+
+            let outcome =
+                resolve_endeavor_move(&dex, ENDEAVOR, &attacker, &defender, &mut rng).unwrap();
+
+            assert_eq!(
+                outcome,
+                EndeavorOutcome::Resolved(HitOutcome::Hit {
+                    damage,
+                    is_critical: false,
+                })
+            );
+            assert_eq!(rng.draws(), 2);
+        }
+    }
+}
+
+/// A miss draws accuracy only and reports the shared miss verdict.
+#[test]
+fn an_endeavor_miss_consumes_only_the_accuracy_draw() {
+    let dex = Dex::new();
+    let mut attacker = with_current_hp(mon(&dex, RATTATA, 50, vec![ENDEAVOR]), 30);
+    attacker.stages_mut().accuracy = crate::stat_stage::StatStage::new(-1).unwrap();
+    let defender = with_current_hp(mon(&dex, SQUIRTLE, 50, vec![TACKLE]), 100);
+    let mut rng = SequenceRng::new([75]);
+
+    assert_eq!(
+        resolve_endeavor_move(&dex, ENDEAVOR, &attacker, &defender, &mut rng),
+        Ok(EndeavorOutcome::Resolved(HitOutcome::Miss))
+    );
+    assert_eq!(rng.draws(), 1);
+}
+
+/// A Ghost target that passes the HP check is immune after both draws.
+#[test]
+fn endeavor_against_a_ghost_target_reports_no_effect_after_two_draws() {
+    let dex = Dex::new();
+    let attacker = with_current_hp(mon(&dex, RATTATA, 50, vec![ENDEAVOR]), 30);
+    let ghost = with_current_hp(mon(&dex, GASTLY, 50, vec![TACKLE]), 100);
+    let mut rng = SequenceRng::new(LANDED_FIXED_DAMAGE_DRAWS);
+
+    assert_eq!(
+        resolve_endeavor_move(&dex, ENDEAVOR, &attacker, &ghost, &mut rng),
+        Ok(EndeavorOutcome::Resolved(HitOutcome::NoEffect))
+    );
+    assert_eq!(rng.draws(), 2);
+}
+
+/// Wonder Guard keeps the shared fixed-damage verdict. A living user never
+/// holds less than Shedinja's single HP, so this fixture drops the user to
+/// zero HP to reach the branch past the HP check.
+#[test]
+fn endeavor_against_wonder_guard_keeps_the_fixed_damage_verdict() {
+    let dex = Dex::new();
+    let attacker = with_current_hp(mon(&dex, RATTATA, 50, vec![ENDEAVOR]), 0);
+    let shedinja_defender = mon(&dex, SHEDINJA, 5, vec![TACKLE]);
+    assert_eq!(shedinja_defender.current_hp(), 1);
+    let mut rng = SequenceRng::new(LANDED_FIXED_DAMAGE_DRAWS);
+
+    assert_eq!(
+        resolve_endeavor_move(&dex, ENDEAVOR, &attacker, &shedinja_defender, &mut rng),
+        Ok(EndeavorOutcome::Resolved(HitOutcome::WonderGuardBlocked))
+    );
+    assert_eq!(rng.draws(), 2);
 }

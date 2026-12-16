@@ -2,8 +2,8 @@
 //! move slots.
 //!
 //! [`BattlePokemon`] carries its held item ([`BattlePokemon::held_item`]); a
-//! battle admits it only when the item's hold effect is none or it is Oran
-//! Berry ([`crate::ensure_held_item_playable`]). It carries primary status
+//! battle admits it only under the screen [`crate::ensure_held_item_playable`]
+//! documents. It carries primary status
 //! ([`Status1`]) distinct from [`Volatiles`] — see that type's own docs for
 //! what is and is not modelled. Shedinja's 1-HP special case *is* modelled —
 //! see `calc_max_hp`.
@@ -1060,6 +1060,12 @@ impl BattlePokemon {
     /// itself is never touched.
     pub fn clear_battle_scratch(&mut self) {
         self.clear_fainted_scratch();
+        self.clear_traced_ability();
+    }
+
+    /// Drops a Trace copy so [`BattlePokemon::ability`] reads the native
+    /// ability again: a copy lasts only until its holder leaves the field.
+    pub(crate) const fn clear_traced_ability(&mut self) {
         self.traced_ability = None;
     }
 
