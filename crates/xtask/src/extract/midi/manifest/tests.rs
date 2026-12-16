@@ -145,6 +145,64 @@ fn players_follow_the_song_table_not_the_song_name_or_call() {
     }
 }
 
+/// `pokeemerald-rs`'s fanfare table, read as text: `xtask` does not link the playback crate
+/// outside the `scenes` feature, so the table is parsed from its source instead.
+const FANFARE_TABLE_SOURCE: &str =
+    include_str!("../../../../../pokeemerald-rs/src/music/fanfare.rs");
+
+/// The packed song name of every `row(song_num, "name", frames)` line of the fanfare table.
+fn fanfare_row_songs() -> Vec<&'static str> {
+    FANFARE_TABLE_SOURCE
+        .lines()
+        .filter_map(|line| {
+            let args = line.trim().strip_prefix("row(")?;
+            let name = args.split('"').nth(1)?;
+            Some(name)
+        })
+        .collect()
+}
+
+/// The fanfare songs `sources` does not extract.
+fn fanfare_songs_missing_from(sources: &[SongSource]) -> Vec<&'static str> {
+    fanfare_row_songs()
+        .into_iter()
+        .filter(|name| !sources.iter().any(|source| source.symbol == *name))
+        .collect()
+}
+
+#[test]
+fn every_fanfare_row_names_a_song_the_manifest_extracts() {
+    let songs = fanfare_row_songs();
+    assert_eq!(
+        songs.len(),
+        18,
+        "the fanfare table has 18 rows (`sound.c:37`-`:55`)"
+    );
+    assert_eq!(
+        fanfare_songs_missing_from(&CHECKPOINT_SONGS),
+        Vec::<&str>::new()
+    );
+    // The fanfare task starts each song on the second effect player (`SessionSlot::Se2`).
+    for name in songs {
+        let source = CHECKPOINT_SONGS
+            .iter()
+            .find(|source| source.symbol == name)
+            .expect("listed");
+        assert_eq!(source.player, 2, "{name}");
+    }
+}
+
+#[test]
+fn a_fanfare_song_dropped_from_the_manifest_is_reported() {
+    for name in fanfare_row_songs() {
+        assert_eq!(
+            fanfare_songs_missing_from(&without(name)),
+            vec![name],
+            "dropping {name}"
+        );
+    }
+}
+
 #[test]
 fn a_malformed_symbol_is_rejected() {
     for symbol in [
@@ -478,24 +536,14 @@ fn every_audited_call_site_and_table_row_matches_the_pinned_checkout() {
     }
 }
 
-/// Songs a checkpoint map script names that the checkpoint cannot reach, and why.
-const UNREACHABLE_MAP_SCRIPT_SONGS: [(&str, &str); 1] = [(
-    "MUS_REGISTER_MATCH_CALL",
-    "guarded by FLAG_HAS_MATCH_CALL, which the Pokenav-less checkpoint never sets",
-)];
-
 #[test]
 #[ignore = "needs a local `./init.sh`-fetched pokeemerald/ checkout"]
-fn every_song_the_checkpoint_maps_name_is_listed_or_excluded() {
+fn every_song_the_checkpoint_maps_name_is_listed() {
     assert!(upstream_present(), "run ./init.sh first");
     let upstream = repo_root().join("pokeemerald");
     let listed: BTreeSet<String> = CHECKPOINT_SONGS
         .iter()
         .map(|source| source.symbol.to_ascii_uppercase())
-        .collect();
-    let excluded: BTreeSet<&str> = UNREACHABLE_MAP_SCRIPT_SONGS
-        .iter()
-        .map(|(c, _)| *c)
         .collect();
 
     let mut named = BTreeSet::new();
@@ -521,8 +569,8 @@ fn every_song_the_checkpoint_maps_name_is_listed_or_excluded() {
             &constant
         };
         assert!(
-            listed.contains(song) || excluded.contains(song),
-            "{constant} is named by a checkpoint map but is neither listed nor excluded"
+            listed.contains(song),
+            "{constant} is named by a checkpoint map but is not listed"
         );
     }
 }
@@ -610,4 +658,13 @@ fn every_manifest_song_reaches_the_pack_with_the_metadata_its_source_gives() {
         assert_eq!(song.tracks().len(), count, "{symbol}");
     }
     assert!(pack.song("mus_dummy").expect("silence").tracks().is_empty());
+
+    // Every fanfare cue loads from the pack, as `MusicSession::play_fanfare` needs.
+    for name in fanfare_row_songs() {
+        let song = pack
+            .song(name)
+            .unwrap_or_else(|error| panic!("fanfare {name} does not load: {error:?}"));
+        assert_eq!(song.player(), MusicPlayerId(2), "{name}");
+        assert!(!song.tracks().is_empty(), "{name} has no tracks");
+    }
 }

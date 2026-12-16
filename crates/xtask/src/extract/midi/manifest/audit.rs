@@ -1,13 +1,15 @@
 //! The upstream call sites that justify each manifest song, as `(constant, [(file, line)])`.
 //!
 //! Every site is a line of the pinned checkout (`pokeemerald/`) that names the constant: a
-//! `PlaySE`, `PlayBGM`, `PlayFanfare`, or `playse` call, a map's `"music"`, or an animation
-//! script's `playsewithpan`. `MUS_NONE`, which `PlayBGM` turns into song 0
+//! `PlaySE`, `PlayBGM`, `PlayFanfare`, or `playse` call, a map's `"music"`, an animation
+//! script's `playsewithpan`, or a row of the `sFanfares` table (`src/sound.c:38`-`:55`), which
+//! justifies a fanfare song whether or not the checkpoint reaches its caller. `MUS_NONE`, which `PlayBGM` turns into song 0
 //! (`src/sound.c:563-569`), is audited as `MUS_DUMMY`. A constant may be called from more sites
 //! than are listed; each entry lists the first line in each file the audit relied on.
 
 /// Constants paired with the upstream lines that reach them.
-pub(super) const AUDITED_CALL_SITES: [(&str, &[(&str, u32)]); 150] = [
+pub(super) const AUDITED_CALL_SITES: [(&str, &[(&str, u32)]); 164] = [
+    ("MUS_AWAKEN_LEGEND", &[("src/sound.c", 46)]),
     (
         "MUS_BIRCH_LAB",
         &[("data/maps/LittlerootTown_ProfessorBirchsLab/map.json", 5)],
@@ -63,6 +65,10 @@ pub(super) const AUDITED_CALL_SITES: [(&str, &[(&str, u32)]); 150] = [
             ("data/maps/LittlerootTown_MaysHouse_2F/map.json", 5),
         ],
     ),
+    ("MUS_MOVE_DELETED", &[("src/sound.c", 44)]),
+    ("MUS_OBTAIN_BADGE", &[("src/sound.c", 43)]),
+    ("MUS_OBTAIN_BERRY", &[("src/sound.c", 45)]),
+    ("MUS_OBTAIN_B_POINTS", &[("src/sound.c", 53)]),
     (
         "MUS_OBTAIN_ITEM",
         &[
@@ -74,6 +80,8 @@ pub(super) const AUDITED_CALL_SITES: [(&str, &[(&str, u32)]); 150] = [
             ),
         ],
     ),
+    ("MUS_OBTAIN_SYMBOL", &[("src/sound.c", 54)]),
+    ("MUS_OBTAIN_TMHM", &[("src/sound.c", 41)]),
     (
         "MUS_OLDALE",
         &[
@@ -93,7 +101,11 @@ pub(super) const AUDITED_CALL_SITES: [(&str, &[(&str, u32)]); 150] = [
         "MUS_POKE_MART",
         &[("data/maps/OldaleTown_Mart/map.json", 5)],
     ),
+    ("MUS_REGISTER_MATCH_CALL", &[("src/sound.c", 55)]),
     ("MUS_RG_CAUGHT_INTRO", &[("src/battle_anim_throw.c", 1332)]),
+    ("MUS_RG_DEX_RATING", &[("src/sound.c", 52)]),
+    ("MUS_RG_OBTAIN_KEY_ITEM", &[("src/sound.c", 51)]),
+    ("MUS_RG_POKE_FLUTE", &[("src/sound.c", 50)]),
     (
         "MUS_ROUTE101",
         &[
@@ -102,7 +114,10 @@ pub(super) const AUDITED_CALL_SITES: [(&str, &[(&str, u32)]); 150] = [
         ],
     ),
     ("MUS_ROUTE122", &[("src/main_menu.c", 1293)]),
+    ("MUS_SLOTS_JACKPOT", &[("src/sound.c", 47)]),
+    ("MUS_SLOTS_WIN", &[("src/sound.c", 48)]),
     ("MUS_TITLE", &[("src/title_screen.c", 661)]),
+    ("MUS_TOO_BAD", &[("src/sound.c", 49)]),
     ("MUS_VICTORY_TRAINER", &[("src/battle_main.c", 4981)]),
     (
         "MUS_VICTORY_WILD",

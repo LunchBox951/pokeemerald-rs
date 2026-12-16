@@ -9,8 +9,10 @@
 //! The checkpoint is Littleroot, Oldale, Route 101, and the western part of Route 103, with
 //! the systems upstream makes available there: the title, intro, and naming screens, the field,
 //! menus, shops, Pokemon Center, PC, battles, captures, growth, and the move animations the
-//! local species can reach. Cries are not song rows and are excluded, as are the multiplayer
-//! and later-story songs, Route 103's eastern trainers, and the Match Call registration.
+//! local species can reach. Every song of the `sFanfares` table (`src/sound.c:37`-`:55`) is
+//! listed too, reachable or not, so each `FanfareId` row has its song in the pack. Cries are not
+//! song rows and are excluded, as are the multiplayer and later-story songs and Route 103's
+//! eastern trainers.
 
 #[cfg(test)]
 mod audit;
@@ -100,8 +102,9 @@ pub(super) fn check_manifest(sources: &[SongSource]) -> Result<(), MidiError> {
 
 /// Every checkpoint song: music and silence, then menu, field, and battle sounds, then move,
 /// status, and evolution animation sounds.
-pub(super) const CHECKPOINT_SONGS: [SongSource; 150] = [
+pub(super) const CHECKPOINT_SONGS: [SongSource; 164] = [
     // Map music, title and intro, fanfares, battle themes, and the rival and TV encounters.
+    SongSource::new("mus_awaken_legend", 2),
     SongSource::new("mus_birch_lab", 0),
     SongSource::new("mus_caught", 0),
     SongSource::silent_default_group("mus_dummy", 0),
@@ -118,14 +121,27 @@ pub(super) const CHECKPOINT_SONGS: [SongSource; 150] = [
     SongSource::new("mus_intro_battle", 0),
     SongSource::new("mus_level_up", 2),
     SongSource::new("mus_littleroot", 0),
+    SongSource::new("mus_move_deleted", 2),
+    SongSource::new("mus_obtain_b_points", 2),
+    SongSource::new("mus_obtain_badge", 2),
+    SongSource::new("mus_obtain_berry", 2),
     SongSource::new("mus_obtain_item", 2),
+    SongSource::new("mus_obtain_symbol", 2),
+    SongSource::new("mus_obtain_tmhm", 2),
     SongSource::new("mus_oldale", 0),
     SongSource::new("mus_poke_center", 0),
     SongSource::new("mus_poke_mart", 0),
+    SongSource::new("mus_register_match_call", 2),
     SongSource::new("mus_rg_caught_intro", 2),
+    SongSource::new("mus_rg_dex_rating", 2),
+    SongSource::new("mus_rg_obtain_key_item", 2),
+    SongSource::new("mus_rg_poke_flute", 2),
     SongSource::new("mus_route101", 0),
     SongSource::new("mus_route122", 0),
+    SongSource::new("mus_slots_jackpot", 2),
+    SongSource::new("mus_slots_win", 2),
     SongSource::new("mus_title", 0),
+    SongSource::new("mus_too_bad", 2),
     SongSource::new("mus_victory_trainer", 0),
     SongSource::new("mus_victory_wild", 0),
     SongSource::new("mus_vs_rival", 0),

@@ -296,8 +296,8 @@ mod real_checkout {
     const SAMPLE_PREFIX: &str = "audio/sample/";
     /// The distinct voicegroups and samples (88 `DirectSound`, 8 programmable-wave) the pinned
     /// checkout's checkpoint songs reach.
-    const CHECKPOINT_VOICEGROUP_COUNT: usize = 35;
-    const CHECKPOINT_SAMPLE_COUNT: usize = 96;
+    const CHECKPOINT_VOICEGROUP_COUNT: usize = 41;
+    const CHECKPOINT_SAMPLE_COUNT: usize = 100;
 
     fn extract_audio_pack() -> Result<Vec<u8>, ExtractError> {
         let upstream = repo_root().join("pokeemerald");

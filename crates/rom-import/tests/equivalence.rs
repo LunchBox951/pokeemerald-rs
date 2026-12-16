@@ -136,7 +136,7 @@ const BATTLER_SPECIES: [&str; 14] = [
 
 /// How many songs the checkpoint manifest selects
 /// (`crates/xtask/src/extract/midi/manifest.rs`).
-const CHECKPOINT_SONG_COUNT: usize = 150;
+const CHECKPOINT_SONG_COUNT: usize = 164;
 
 /// Songs both backends must carry whatever else changes: the title, the silent
 /// dummy (no tracks, the default voicegroup), looping music, and sound effects
