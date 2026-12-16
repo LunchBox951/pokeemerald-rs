@@ -71,9 +71,10 @@ pub(super) fn extract_interface_palettes(
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
     use super::{extract_interface_images, ExtractError};
+    use crate::extract::owned_fixture::OwnedDir;
     use crate::extract::png::tests::indexed_png_from_raw_with_plte;
     use crate::extract::scope::{
         DARK_DOWN_ARROW_IMAGE_ID, DARK_DOWN_ARROW_PNG, DOWN_ARROW_IMAGE_ID, DOWN_ARROW_PNG,
@@ -107,30 +108,62 @@ mod tests {
         indexed_png_from_raw_with_plte(bit_depth, width, height, &raw, &[7; 16 * 3])
     }
 
-    /// A scratch upstream tree holding the two arrow sources, removed on drop.
-    struct ArrowTree(PathBuf);
+    /// A scratch upstream tree holding the two arrow sources. The directory is
+    /// claimed exclusively and only that claimed tree is removed on drop.
+    struct ArrowTree(OwnedDir);
 
     impl ArrowTree {
         fn new(name: &str, light: &[u8], dark: &[u8]) -> Self {
-            let dir = std::env::temp_dir().join(format!(
-                "pokeemerald-rs-arrow-{name}-{}",
-                std::process::id()
-            ));
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(dir.join("graphics/fonts")).unwrap();
-            std::fs::write(dir.join(DOWN_ARROW_PNG), light).unwrap();
-            std::fs::write(dir.join(DARK_DOWN_ARROW_PNG), dark).unwrap();
+            Self::new_in(&std::env::temp_dir(), name, light, dark)
+        }
+
+        fn new_in(base: &Path, name: &str, light: &[u8], dark: &[u8]) -> Self {
+            let dir = OwnedDir::create_in(base, &format!("pokeemerald-rs-arrow-{name}")).unwrap();
+            std::fs::create_dir_all(dir.path().join("graphics/fonts")).unwrap();
+            std::fs::write(dir.path().join(DOWN_ARROW_PNG), light).unwrap();
+            std::fs::write(dir.path().join(DARK_DOWN_ARROW_PNG), dark).unwrap();
             Self(dir)
         }
 
         fn path(&self) -> &Path {
-            &self.0
+            self.0.path()
         }
     }
 
-    impl Drop for ArrowTree {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
+    #[test]
+    fn arrow_tree_leaves_a_preexisting_tree_at_its_candidate_path_alone() {
+        let base = OwnedDir::create("pokeemerald-rs-arrow-base").unwrap();
+        // The claimed name, and the unsuffixed name the fixture used to
+        // delete: a tree at either must survive setup and cleanup.
+        let occupied = [
+            OwnedDir::candidate(base.path(), "pokeemerald-rs-arrow-preexisting", 0),
+            base.path().join(format!(
+                "pokeemerald-rs-arrow-preexisting-{}",
+                std::process::id()
+            )),
+        ];
+        for dir in &occupied {
+            std::fs::create_dir(dir).unwrap();
+            std::fs::write(dir.join("sentinel"), "precious").unwrap();
+        }
+        let good = arrow_png(8, 48, 4);
+
+        let tree = ArrowTree::new_in(base.path(), "preexisting", &good, &good);
+        let mut writer = PackWriter::new();
+        extract_interface_images(tree.path(), &mut writer).unwrap();
+        assert!(
+            !occupied.iter().any(|dir| dir == tree.path()),
+            "the fixture reused an occupied path"
+        );
+        drop(tree);
+
+        for dir in &occupied {
+            assert_eq!(
+                std::fs::read(dir.join("sentinel")).unwrap(),
+                b"precious",
+                "the fixture deleted the pre-existing tree at {}",
+                dir.display()
+            );
         }
     }
 
