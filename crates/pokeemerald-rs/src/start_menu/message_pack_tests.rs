@@ -273,3 +273,44 @@ fn the_bag_full_field_message_is_the_packed_one_without_its_pause() {
     expected.push(Token::End);
     assert_eq!(messages.bag_full_for_field_message(), expected);
 }
+
+#[test]
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn the_real_packed_messages_keep_the_upstream_page_and_pause_structure() {
+    let menu = open(&crate::pack_source::PackSource::Repo, 0, 0).unwrap();
+    let warning = menu.messages.save(SaveMessage::DifferentSaveFile);
+    assert_eq!(
+        warning.iter().filter(|t| **t == Token::PromptClear).count(),
+        3
+    );
+    assert_eq!(
+        warning
+            .iter()
+            .filter(|t| **t == Token::PromptScroll)
+            .count(),
+        1
+    );
+    assert_eq!(
+        menu.messages.save(SaveMessage::PlayerSavedGame).first(),
+        Some(&Token::Placeholder(PLACEHOLDER_PLAYER))
+    );
+    for (message, _) in SAVE_MESSAGES {
+        let tokens = menu.messages.save(message);
+        assert_eq!(tokens.last(), Some(&Token::End), "{message:?}");
+    }
+    for (message, _) in MAIL_MESSAGES {
+        let tokens = menu.messages.mail(message);
+        assert_eq!(tokens.last(), Some(&Token::End), "{message:?}");
+        let pauses = tokens.iter().any(
+            |t| matches!(t, Token::ExtCtrl { sub, .. } if *sub == EXT_CTRL_CODE_PAUSE_UNTIL_PRESS),
+        );
+        assert_eq!(
+            pauses,
+            !matches!(
+                message,
+                MailMessage::SendMailToPc | MailMessage::MessageWillBeLost
+            ),
+            "{message:?}: only the results wait for a press"
+        );
+    }
+}
