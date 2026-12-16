@@ -33,6 +33,7 @@ pub(crate) use take_mail_dialog::{ReturnMailToBag, SendMailToPc, TakeMailTarget}
 use take_mail_dialog::{TakeMailDialog, TakeMailOutcome};
 #[cfg(test)]
 pub(crate) use text::MailMessage;
+use text::StartMenuMessages;
 
 /// An action selectable from the field start menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,11 +84,13 @@ const ITEMS: [StartMenuItem; 4] = [
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum StartMenuError {
     /// The pack failed to load (missing file, bad magic, unsupported
-    /// version, truncated directory) or a required entry was missing or
-    /// malformed.
+    /// version, truncated directory) or a required entry was missing,
+    /// of the wrong kind, or malformed (the message inventory included).
     Pack(PackError),
     /// The font glyph sheet fetched from the pack didn't decode.
     Font(assets::AssetError),
+    /// A packed start-menu message is not printable Gen-3 text.
+    Text(engine::text::TextError),
 }
 
 impl std::fmt::Display for StartMenuError {
@@ -95,6 +98,7 @@ impl std::fmt::Display for StartMenuError {
         match self {
             Self::Pack(err) => write!(f, "start menu: {err}"),
             Self::Font(err) => write!(f, "start menu: {err}"),
+            Self::Text(err) => write!(f, "start menu: a packed message does not decode: {err}"),
         }
     }
 }
@@ -104,6 +108,12 @@ impl std::error::Error for StartMenuError {}
 impl From<PackError> for StartMenuError {
     fn from(err: PackError) -> Self {
         Self::Pack(err)
+    }
+}
+
+impl From<engine::text::TextError> for StartMenuError {
+    fn from(err: engine::text::TextError) -> Self {
+        Self::Text(err)
     }
 }
 
@@ -136,6 +146,9 @@ pub(crate) enum StartMenuOutcome {
 #[derive(Debug)]
 pub(crate) struct StartMenu {
     chrome: StartMenuChrome,
+    /// The save and take-mail messages, decoded from the pack when the menu
+    /// opened.
+    messages: StartMenuMessages,
     items: Vec<StartMenuItem>,
     /// Rendered labels, one per [`Self::items`] entry in that order.
     labels: Vec<Vec<RevealedGlyph>>,
@@ -153,10 +166,10 @@ pub(crate) struct StartMenu {
 }
 
 impl StartMenu {
-    /// Builds the menu around already-decoded `chrome`, with `cursor`
-    /// clamped to the item list so a retained position can never index out
-    /// of bounds.
-    fn assemble(chrome: StartMenuChrome, cursor: usize) -> Self {
+    /// Builds the menu around already-decoded `chrome` and `messages`, with
+    /// `cursor` clamped to the item list so a retained position can never index
+    /// out of bounds.
+    fn assemble(chrome: StartMenuChrome, messages: StartMenuMessages, cursor: usize) -> Self {
         let items = ITEMS.to_vec();
         let labels = items
             .iter()
@@ -167,6 +180,7 @@ impl StartMenu {
         let cursor = cursor.min(items.len() - 1);
         Self {
             chrome,
+            messages,
             items,
             labels,
             cursor_glyphs,
@@ -200,7 +214,7 @@ impl StartMenu {
             return StartMenuOutcome::Closed;
         }
         if let Some(dialog) = &mut self.mail {
-            return match dialog.run(buttons, &self.chrome, target) {
+            return match dialog.run(buttons, &self.chrome, &self.messages, target) {
                 TakeMailOutcome::InProgress => StartMenuOutcome::Open,
                 TakeMailOutcome::Done => {
                     self.mail = None;
@@ -209,7 +223,7 @@ impl StartMenu {
             };
         }
         if let Some(dialog) = &mut self.save {
-            return match dialog.run(buttons, &self.chrome, target) {
+            return match dialog.run(buttons, &self.chrome, &self.messages, target) {
                 SaveDialogOutcome::InProgress => StartMenuOutcome::Open,
                 SaveDialogOutcome::Canceled => {
                     self.save = None;
@@ -261,6 +275,12 @@ impl StartMenu {
     /// holds mail, and keeps the menu open.
     pub(crate) fn begin_take_mail(&mut self) {
         self.mail = Some(TakeMailDialog::new());
+    }
+
+    /// The bag-full refusal for the ordinary TAKE ITEM field message
+    /// ([`StartMenuMessages::bag_full_for_field_message`]).
+    pub(crate) fn bag_full_field_message(&self) -> Vec<engine::text::Token> {
+        self.messages.bag_full_for_field_message()
     }
 
     /// The TAKE MAIL messages opened so far, in order; empty with no flow.
@@ -395,7 +415,9 @@ impl StartMenu {
 /// # Errors
 ///
 /// Returns [`StartMenuError`] when the pack fails to load, a required entry
-/// is missing, or the font glyph sheet fails to decode.
+/// is missing or of the wrong kind, the start-menu message inventory is
+/// malformed, a packed message does not decode, or the font glyph sheet fails
+/// to decode. No text is substituted for a message the pack cannot supply.
 pub(crate) fn open(
     source: &crate::pack_source::PackSource,
     cursor: usize,
@@ -404,6 +426,7 @@ pub(crate) fn open(
     let pack = source.load()?;
     Ok(StartMenu::assemble(
         StartMenuChrome::from_pack(&pack, window_frame)?,
+        StartMenuMessages::from_pack(&pack)?,
         cursor,
     ))
 }
@@ -411,13 +434,24 @@ pub(crate) fn open(
 /// Builds a [`StartMenu`] over blank chrome, with the cursor on BAG.
 #[cfg(test)]
 pub(crate) fn synthetic_start_menu() -> StartMenu {
-    StartMenu::assemble(StartMenuChrome::synthetic(), 0)
+    synthetic_start_menu_at(0)
+}
+
+/// The invented start-menu messages of
+/// [`crate::pack_test_support::invented_start_menu_messages`], decoded the way
+/// [`open`] decodes the pack's.
+#[cfg(test)]
+pub(crate) fn invented_messages() -> StartMenuMessages {
+    let bytes = crate::pack_test_support::invented_start_menu_message_payload();
+    let table = assets::pack::StartMenuMessageTable::decode(&bytes)
+        .expect("the invented inventory is a valid table");
+    StartMenuMessages::from_table(&table).expect("the invented messages decode")
 }
 
 /// [`synthetic_start_menu`], with the cursor seeded at a chosen position.
 #[cfg(test)]
 pub(crate) fn synthetic_start_menu_at(cursor: usize) -> StartMenu {
-    StartMenu::assemble(StartMenuChrome::synthetic(), cursor)
+    StartMenu::assemble(StartMenuChrome::synthetic(), invented_messages(), cursor)
 }
 
 #[cfg(test)]
@@ -425,7 +459,9 @@ mod dialog_timing_tests;
 #[cfg(test)]
 mod framebuffer_tests;
 #[cfg(test)]
-mod pack_fixture;
+mod message_pack_tests;
+#[cfg(test)]
+pub(crate) mod pack_fixture;
 #[cfg(test)]
 mod palette_tests;
 #[cfg(test)]

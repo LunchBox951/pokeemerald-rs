@@ -57,6 +57,14 @@ impl Drop for TempPackFile {
 /// (red) -- plus the fixed message box and the normal font sheet, so which
 /// frame a menu drew is readable from a single border pixel.
 pub(super) fn synthetic_start_menu_pack_bytes() -> Vec<u8> {
+    let mut entries = synthetic_start_menu_chrome_entries();
+    entries.push(crate::pack_test_support::invented_start_menu_message_entry());
+    crate::pack_test_support::pack_bytes_with_fonts(entries)
+}
+
+/// [`synthetic_start_menu_pack_bytes`]'s entries without the message
+/// inventory, so a test can supply, damage, or omit it.
+pub(crate) fn synthetic_start_menu_chrome_entries() -> Vec<pack_format::PackEntry> {
     use crate::pack_test_support::{image_entry, palette_entry, palette_entry_with_color};
     use rendering::Bgr555;
 
@@ -68,7 +76,7 @@ pub(super) fn synthetic_start_menu_pack_bytes() -> Vec<u8> {
     const MESSAGE_BOX_HEIGHT: u32 = 16;
     const FONT_BIT_DEPTH: u8 = 2;
 
-    crate::pack_test_support::pack_bytes_with_fonts(vec![
+    vec![
         image_entry(
             "text-window/image/1",
             FRAME_SIDE,
@@ -110,7 +118,7 @@ pub(super) fn synthetic_start_menu_pack_bytes() -> Vec<u8> {
             FONT_BIT_DEPTH,
             0,
         ),
-    ])
+    ]
 }
 
 #[cfg(unix)]

@@ -481,6 +481,144 @@ pub(crate) fn mom_message_entry(tokens: &[engine::text::Token]) -> PackEntry {
     mom_message_raw_entry(mom_message_payload(tokens))
 }
 
+/// The pack id the start-menu message inventory is stored under. Fixtures name
+/// it literally so a runtime lookup of a wrong id fails a test.
+pub(crate) const START_MENU_MESSAGE_PACK_ID: &str = "start-menu-message/table";
+
+/// The raw entry holding `payload` as the start-menu message inventory, with
+/// no validation, so a test can store damaged bytes.
+pub(crate) fn start_menu_message_raw_entry(payload: Vec<u8>) -> PackEntry {
+    pack_format::raw_entry(START_MENU_MESSAGE_PACK_ID.into(), payload)
+}
+
+/// The canonical inventory holding `streams`, raw Gen-3 bytes. The table
+/// validates structure, not glyphs, so a test can store an undecodable stream.
+pub(crate) fn start_menu_message_payload_from_streams(
+    streams: &[(assets::pack::StartMenuMessage, Vec<u8>)],
+) -> Vec<u8> {
+    assets::pack::StartMenuMessageTable::from_entries(
+        streams
+            .iter()
+            .map(|(message, stream)| (message.symbol(), stream.as_slice())),
+    )
+    .expect("the invented inventory is a valid table")
+    .encode()
+}
+
+/// The canonical inventory holding `messages` (invented text; each must end in
+/// [`engine::text::Token::End`], and the player-name message must hold the
+/// placeholder).
+pub(crate) fn start_menu_message_payload(
+    messages: &[(assets::pack::StartMenuMessage, Vec<engine::text::Token>)],
+) -> Vec<u8> {
+    let streams: Vec<_> = messages
+        .iter()
+        .map(|(message, tokens)| {
+            let stream =
+                engine::text::encode(tokens).expect("the invented message is Gen-3 encodable");
+            (*message, stream)
+        })
+        .collect();
+    start_menu_message_payload_from_streams(&streams)
+}
+
+/// A valid inventory entry holding `messages` ([`start_menu_message_payload`]).
+pub(crate) fn start_menu_message_entry(
+    messages: &[(assets::pack::StartMenuMessage, Vec<engine::text::Token>)],
+) -> PackEntry {
+    start_menu_message_raw_entry(start_menu_message_payload(messages))
+}
+
+/// The invented inventory's canonical bytes
+/// ([`invented_start_menu_messages`]).
+pub(crate) fn invented_start_menu_message_payload() -> Vec<u8> {
+    start_menu_message_payload(&invented_start_menu_messages())
+}
+
+/// A valid entry holding [`invented_start_menu_messages`].
+pub(crate) fn invented_start_menu_message_entry() -> PackEntry {
+    start_menu_message_entry(&invented_start_menu_messages())
+}
+
+/// Invented text for the twelve start-menu messages, in inventory order. Only
+/// the control structure follows what the dialogs sequence: the warning is
+/// three page clears and one scroll, the completion message opens with the
+/// player placeholder, and the four mail results end in a pause-until-press.
+pub(crate) fn invented_start_menu_messages(
+) -> Vec<(assets::pack::StartMenuMessage, Vec<engine::text::Token>)> {
+    use assets::pack::StartMenuMessage as M;
+    use engine::text::{Token, EXT_CTRL_CODE_PAUSE_UNTIL_PRESS, PLACEHOLDER_PLAYER};
+
+    // `/` is a line break, `|` a page clear, `^` a scroll, `~` a pause.
+    fn parse(text: &str, name: bool) -> Vec<Token> {
+        let mut tokens: Vec<Token> = text
+            .chars()
+            .map(|c| match c {
+                '/' => Token::Newline,
+                '|' => Token::PromptClear,
+                '^' => Token::PromptScroll,
+                '~' => Token::ExtCtrl {
+                    sub: EXT_CTRL_CODE_PAUSE_UNTIL_PRESS,
+                    args: Vec::new(),
+                },
+                other => Token::Char(other),
+            })
+            .collect();
+        if name {
+            tokens.insert(0, Token::Placeholder(PLACEHOLDER_PLAYER));
+        }
+        tokens.push(Token::End);
+        tokens
+    }
+    let texts: [(M, &str, bool); 12] = [
+        (
+            M::AlreadySavedFile,
+            "A prior record exists./Replace that record?",
+            false,
+        ),
+        (
+            M::BagFullCouldNotRemoveItem,
+            "Satchel filled./Leave the parcel.~",
+            false,
+        ),
+        (M::ConfirmSave, "Archive this run?", false),
+        (
+            M::DifferentSaveFile,
+            "Caution!|A separate route/occupies this slot.|New steps replace/older routes.^\
+             Items move with them.|Keep the new route/instead of the old one?",
+            false,
+        ),
+        (
+            M::MailMessageWillBeLost,
+            "Erase the note/and keep its shell?",
+            false,
+        ),
+        (M::MailSentToPc, "Note filed.~", false),
+        (
+            M::MailTakenFromPkmn,
+            "Note lifted/from the courier.~",
+            false,
+        ),
+        (M::PcMailboxFull, "Desk slots filled.~", false),
+        (M::PlayerSavedGame, " logged a route.", true),
+        (
+            M::SaveError,
+            "Write failed.|Try another/storage slot.",
+            false,
+        ),
+        (
+            M::SavingDontTurnOff,
+            "Writing.../Keep this window open.",
+            false,
+        ),
+        (M::SendMailToPc, "Store the note/in the desk?", false),
+    ];
+    texts
+        .into_iter()
+        .map(|(message, text, name)| (message, parse(text, name)))
+        .collect()
+}
+
 /// The entries the field message box loads, so the real `step` can open a
 /// dialog from a pack built with [`pack_bytes_with_fonts`].
 pub(crate) fn dialog_box_entries() -> Vec<PackEntry> {

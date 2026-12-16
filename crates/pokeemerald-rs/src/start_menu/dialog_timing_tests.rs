@@ -1,19 +1,14 @@
 //! Frame-exact SAVE dispatch and result transitions against a reference printer.
 
-use super::test_support::{pressed, FakeTarget, FRAME_BUDGET};
-use super::text::SaveMessage;
+use super::invented_messages;
+use super::test_support::{held, pressed, FakeTarget, FRAME_BUDGET};
+use super::text::{SaveMessage, StartMenuMessages};
 use super::{SaveDialog, SaveDialogOutcome, SaveMode, SaveTarget, StartMenuChrome};
 use crate::game_save::SaveFileStatus;
 use crate::overworld::dialog::confirm_printer_input;
 use crate::overworld::DialogOutcome;
 use engine::text::Token;
 use platform::{ButtonState, Buttons};
-
-fn held(button: Buttons) -> ButtonState {
-    let mut state = pressed(button);
-    state.update(button);
-    state
-}
 
 /// Ticks `dialog` and a plain reference `NpcDialog` copy of the same message
 /// in lockstep, pinning the exact tick the message finishes printing without
@@ -22,6 +17,7 @@ fn held(button: Buttons) -> ButtonState {
 fn finish_message_in_lockstep(
     dialog: &mut SaveDialog,
     chrome: &StartMenuChrome,
+    messages: &StartMenuMessages,
     target: &mut FakeTarget,
     tokens: Vec<Token>,
     buttons: ButtonState,
@@ -32,7 +28,7 @@ fn finish_message_in_lockstep(
         let reference_finished =
             reference.tick(confirm_printer_input(buttons)) == DialogOutcome::Closed;
         assert_eq!(
-            dialog.run(buttons, chrome, target),
+            dialog.run(buttons, chrome, messages, target),
             SaveDialogOutcome::InProgress
         );
         if reference_finished {
@@ -44,14 +40,19 @@ fn finish_message_in_lockstep(
 }
 
 /// Drives a fresh [`SaveDialog`] up to its first Yes/No window.
-fn open_initial_choice(dialog: &mut SaveDialog, chrome: &StartMenuChrome, target: &mut FakeTarget) {
+fn open_initial_choice(
+    dialog: &mut SaveDialog,
+    chrome: &StartMenuChrome,
+    messages: &StartMenuMessages,
+    target: &mut FakeTarget,
+) {
     assert_eq!(
-        dialog.run(ButtonState::new(), chrome, target),
+        dialog.run(ButtonState::new(), chrome, messages, target),
         SaveDialogOutcome::InProgress
     );
     for _ in 0..FRAME_BUDGET {
         assert_eq!(
-            dialog.run(pressed(Buttons::A), chrome, target),
+            dialog.run(pressed(Buttons::A), chrome, messages, target),
             SaveDialogOutcome::InProgress
         );
         if dialog.yes_no().is_some() {
@@ -67,15 +68,16 @@ fn open_initial_choice(dialog: &mut SaveDialog, chrome: &StartMenuChrome, target
 fn begin_unprompted_saving_message(
     dialog: &mut SaveDialog,
     chrome: &StartMenuChrome,
+    messages: &StartMenuMessages,
     target: &mut FakeTarget,
 ) {
-    open_initial_choice(dialog, chrome, target);
+    open_initial_choice(dialog, chrome, messages, target);
     assert_eq!(
-        dialog.run(pressed(Buttons::A), chrome, target),
+        dialog.run(pressed(Buttons::A), chrome, messages, target),
         SaveDialogOutcome::InProgress
     );
     assert_eq!(
-        dialog.run(ButtonState::new(), chrome, target),
+        dialog.run(ButtonState::new(), chrome, messages, target),
         SaveDialogOutcome::InProgress
     );
 }
@@ -83,11 +85,12 @@ fn begin_unprompted_saving_message(
 #[test]
 fn initial_yes_no_opens_on_the_confirm_message_finish_tick() {
     let chrome = StartMenuChrome::synthetic();
+    let messages = invented_messages();
     let mut target = FakeTarget::new(SaveFileStatus::Ok, false);
     let mut dialog = SaveDialog::new();
 
     assert_eq!(
-        dialog.run(ButtonState::new(), &chrome, &mut target),
+        dialog.run(ButtonState::new(), &chrome, &messages, &mut target),
         SaveDialogOutcome::InProgress
     );
     assert!(
@@ -95,7 +98,7 @@ fn initial_yes_no_opens_on_the_confirm_message_finish_tick() {
         "the install tick builds no message"
     );
     assert_eq!(
-        dialog.run(ButtonState::new(), &chrome, &mut target),
+        dialog.run(ButtonState::new(), &chrome, &messages, &mut target),
         SaveDialogOutcome::InProgress
     );
     assert!(
@@ -103,7 +106,7 @@ fn initial_yes_no_opens_on_the_confirm_message_finish_tick() {
         "the init tick builds no message"
     );
     assert_eq!(
-        dialog.run(ButtonState::new(), &chrome, &mut target),
+        dialog.run(ButtonState::new(), &chrome, &messages, &mut target),
         SaveDialogOutcome::InProgress
     );
     assert!(
@@ -113,8 +116,9 @@ fn initial_yes_no_opens_on_the_confirm_message_finish_tick() {
     finish_message_in_lockstep(
         &mut dialog,
         &chrome,
+        &messages,
         &mut target,
-        SaveMessage::ConfirmSave.tokens(),
+        messages.save(SaveMessage::ConfirmSave).to_vec(),
         ButtonState::new(),
         |dialog, _| assert!(dialog.yes_no().is_none(), "nothing is queued yet"),
     );
@@ -128,25 +132,27 @@ fn initial_yes_no_opens_on_the_confirm_message_finish_tick() {
 #[test]
 fn overwrite_yes_no_opens_on_the_overwrite_message_finish_tick() {
     let chrome = StartMenuChrome::synthetic();
+    let messages = invented_messages();
     let mut target = FakeTarget::new(SaveFileStatus::Ok, false);
     let mut dialog = SaveDialog::new();
 
-    open_initial_choice(&mut dialog, &chrome, &mut target);
+    open_initial_choice(&mut dialog, &chrome, &messages, &mut target);
     assert_eq!(
-        dialog.run(pressed(Buttons::A), &chrome, &mut target),
+        dialog.run(pressed(Buttons::A), &chrome, &messages, &mut target),
         SaveDialogOutcome::InProgress,
         "YES on the first prompt queues the overwrite prompt"
     );
     assert_eq!(
-        dialog.run(ButtonState::new(), &chrome, &mut target),
+        dialog.run(ButtonState::new(), &chrome, &messages, &mut target),
         SaveDialogOutcome::InProgress,
         "this tick only starts the overwrite message printing"
     );
     finish_message_in_lockstep(
         &mut dialog,
         &chrome,
+        &messages,
         &mut target,
-        SaveMessage::AlreadySavedFile.tokens(),
+        messages.save(SaveMessage::AlreadySavedFile).to_vec(),
         ButtonState::new(),
         |dialog, _| assert!(dialog.yes_no().is_none(), "nothing is queued yet"),
     );
@@ -162,15 +168,17 @@ fn overwrite_yes_no_opens_on_the_overwrite_message_finish_tick() {
 #[test]
 fn store_runs_on_the_saving_message_finish_tick() {
     let chrome = StartMenuChrome::synthetic();
+    let messages = invented_messages();
     let mut target = FakeTarget::new(SaveFileStatus::Empty, true);
     let mut dialog = SaveDialog::new();
 
-    begin_unprompted_saving_message(&mut dialog, &chrome, &mut target);
+    begin_unprompted_saving_message(&mut dialog, &chrome, &messages, &mut target);
     finish_message_in_lockstep(
         &mut dialog,
         &chrome,
+        &messages,
         &mut target,
-        SaveMessage::Saving.tokens(),
+        messages.save(SaveMessage::Saving).to_vec(),
         ButtonState::new(),
         |_, target| assert!(target.writes.is_empty(), "nothing is stored yet"),
     );
@@ -192,16 +200,19 @@ fn store_runs_on_the_saving_message_finish_tick() {
 /// already-held button.
 #[test]
 fn held_a_does_not_skip_the_result_transition_on_the_finish_tick() {
-    for write_succeeds in [true, false] {
+    // A short and a long saved name, the second not the fixture's default.
+    for (write_succeeds, name) in [(true, "STU"), (true, "JUNIPER"), (false, "STU")] {
         let chrome = StartMenuChrome::synthetic();
+        let messages = invented_messages();
         let mut target = FakeTarget::new(SaveFileStatus::Empty, true);
+        target.name = name.to_owned();
         target.write_succeeds = write_succeeds;
         let mut dialog = SaveDialog::new();
 
-        begin_unprompted_saving_message(&mut dialog, &chrome, &mut target);
+        begin_unprompted_saving_message(&mut dialog, &chrome, &messages, &mut target);
         for _ in 0..FRAME_BUDGET {
             assert_eq!(
-                dialog.run(pressed(Buttons::A), &chrome, &mut target),
+                dialog.run(pressed(Buttons::A), &chrome, &messages, &mut target),
                 SaveDialogOutcome::InProgress
             );
             if !target.writes.is_empty() {
@@ -215,13 +226,13 @@ fn held_a_does_not_skip_the_result_transition_on_the_finish_tick() {
         );
 
         let result_tokens: Vec<Token> = if write_succeeds {
-            "STU saved the game."
+            format!("{name} logged a route.")
                 .chars()
                 .map(Token::Char)
                 .chain(std::iter::once(Token::End))
                 .collect()
         } else {
-            SaveMessage::SaveError.tokens()
+            messages.save(SaveMessage::SaveError).to_vec()
         };
         // `finish_message_in_lockstep` asserts `InProgress` on every tick up
         // to and including the finish tick, which is the load-bearing check
@@ -229,6 +240,7 @@ fn held_a_does_not_skip_the_result_transition_on_the_finish_tick() {
         finish_message_in_lockstep(
             &mut dialog,
             &chrome,
+            &messages,
             &mut target,
             result_tokens,
             pressed(Buttons::A),
@@ -237,14 +249,14 @@ fn held_a_does_not_skip_the_result_transition_on_the_finish_tick() {
 
         if write_succeeds {
             assert_eq!(
-                dialog.run(held(Buttons::A), &chrome, &mut target),
+                dialog.run(held(Buttons::A), &chrome, &messages, &mut target),
                 SaveDialogOutcome::Success,
                 "the tick after completion must honor the already-held A"
             );
         } else {
             let mut outcome = SaveDialogOutcome::InProgress;
             for _ in 0..FRAME_BUDGET {
-                outcome = dialog.run(held(Buttons::A), &chrome, &mut target);
+                outcome = dialog.run(held(Buttons::A), &chrome, &messages, &mut target);
                 if outcome != SaveDialogOutcome::InProgress {
                     break;
                 }

@@ -15,7 +15,7 @@ use crate::game_save::SaveFileStatus;
 use crate::overworld::dialog::confirm_printer_input;
 use crate::overworld::{DialogOutcome, NpcDialog};
 
-use super::text::SaveMessage;
+use super::text::{SaveMessage, StartMenuMessages};
 use super::{StartMenuChrome, YesNoMenu};
 
 /// Selects how the save medium handles an existing file.
@@ -168,6 +168,7 @@ impl SaveDialog {
         &mut self,
         buttons: ButtonState,
         chrome: &StartMenuChrome,
+        messages: &StartMenuMessages,
         target: &mut impl SaveTarget,
     ) -> SaveDialogOutcome {
         if self.message_is_printing {
@@ -187,7 +188,7 @@ impl SaveDialog {
                 SaveDialogOutcome::InProgress
             }
             SaveDialogState::ShowInitialPrompt => {
-                self.show_message(SaveMessage::ConfirmSave, chrome, target);
+                self.show_message(SaveMessage::ConfirmSave, chrome, messages, target);
                 self.state = SaveDialogState::OpenInitialChoice;
                 SaveDialogOutcome::InProgress
             }
@@ -206,7 +207,7 @@ impl SaveDialog {
             },
             SaveDialogState::ShowOverwritePrompt => {
                 let prompt = OverwritePrompt::for_target(target);
-                self.show_message(prompt.message(), chrome, target);
+                self.show_message(prompt.message(), chrome, messages, target);
                 self.state = SaveDialogState::OpenOverwriteChoice(prompt);
                 SaveDialogOutcome::InProgress
             }
@@ -225,11 +226,11 @@ impl SaveDialog {
                 None => SaveDialogOutcome::InProgress,
             },
             SaveDialogState::ShowSavingMessage => {
-                self.show_message(SaveMessage::Saving, chrome, target);
+                self.show_message(SaveMessage::Saving, chrome, messages, target);
                 self.state = SaveDialogState::Store;
                 SaveDialogOutcome::InProgress
             }
-            SaveDialogState::Store => self.store(chrome, target),
+            SaveDialogState::Store => self.store(chrome, messages, target),
             SaveDialogState::AwaitSuccessDismissal => self.await_success_dismissal(buttons),
             SaveDialogState::AwaitErrorDismissal => self.await_error_dismissal(buttons),
         }
@@ -271,13 +272,10 @@ impl SaveDialog {
         &mut self,
         message: SaveMessage,
         chrome: &StartMenuChrome,
+        messages: &StartMenuMessages,
         target: &impl SaveTarget,
     ) {
-        let resolver = PlayerNameResolver {
-            name: target.player_name(),
-        };
-        let tokens =
-            expand_placeholders(&message.tokens(), &resolver).unwrap_or_else(|_| message.tokens());
+        let tokens = with_player_name(messages.save(message), target.player_name());
         self.message = Some(chrome.message_box(tokens, target.player_text_speed()));
         self.message_is_printing = true;
     }
@@ -285,6 +283,7 @@ impl SaveDialog {
     fn store(
         &mut self,
         chrome: &StartMenuChrome,
+        messages: &StartMenuMessages,
         target: &mut impl SaveTarget,
     ) -> SaveDialogOutcome {
         let mode = if target.different_save_file() {
@@ -300,7 +299,7 @@ impl SaveDialog {
         } else {
             SaveMessage::SaveError
         };
-        self.show_message(result_message, chrome, target);
+        self.show_message(result_message, chrome, messages, target);
         self.result_message_frames_remaining = RESULT_MESSAGE_FRAMES;
         self.state = if saved {
             SaveDialogState::AwaitSuccessDismissal
@@ -371,6 +370,12 @@ fn next_state_after_initial_confirmation(target: &impl SaveTarget) -> SaveDialog
     } else {
         SaveDialogState::ShowOverwritePrompt
     }
+}
+
+/// `packed` with each player placeholder replaced by `name`, as it shows when
+/// the message opens. A stream the expansion refuses is shown as packed.
+pub(super) fn with_player_name(packed: &[Token], name: Vec<Token>) -> Vec<Token> {
+    expand_placeholders(packed, &PlayerNameResolver { name }).unwrap_or_else(|_| packed.to_vec())
 }
 
 struct PlayerNameResolver {

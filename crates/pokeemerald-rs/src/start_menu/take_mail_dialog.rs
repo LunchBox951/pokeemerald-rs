@@ -23,7 +23,7 @@ use platform::ButtonState;
 use crate::overworld::dialog::confirm_printer_input;
 use crate::overworld::{DialogOutcome, NpcDialog};
 
-use super::text::MailMessage;
+use super::text::{MailMessage, StartMenuMessages};
 use super::{StartMenuChrome, YesNoMenu};
 
 /// What [`TakeMailTarget::send_mail_to_pc`] did
@@ -115,6 +115,7 @@ impl TakeMailDialog {
         &mut self,
         buttons: ButtonState,
         chrome: &StartMenuChrome,
+        messages: &StartMenuMessages,
         target: &mut impl TakeMailTarget,
     ) -> TakeMailOutcome {
         if self.message_is_printing {
@@ -125,7 +126,7 @@ impl TakeMailDialog {
         }
         match self.state {
             State::ShowSendPrompt => {
-                self.show_message(MailMessage::SendMailToPc, chrome, target);
+                self.show_message(MailMessage::SendMailToPc, chrome, messages, target);
                 self.state = State::OpenSendChoice;
             }
             State::OpenSendChoice => {
@@ -139,13 +140,13 @@ impl TakeMailDialog {
                         SendMailToPc::MailboxFull => MailMessage::MailboxFull,
                         SendMailToPc::NothingToSend => return self.finish_without_message(),
                     };
-                    self.show_result(result, chrome, target);
+                    self.show_result(result, chrome, messages, target);
                 }
                 Some(false) => self.state = State::ShowLosePrompt,
                 None => {}
             },
             State::ShowLosePrompt => {
-                self.show_message(MailMessage::MessageWillBeLost, chrome, target);
+                self.show_message(MailMessage::MessageWillBeLost, chrome, messages, target);
                 self.state = State::OpenLoseChoice;
             }
             State::OpenLoseChoice => {
@@ -159,7 +160,7 @@ impl TakeMailDialog {
                         ReturnMailToBag::BagFull => MailMessage::BagFull,
                         ReturnMailToBag::NothingToReturn => return self.finish_without_message(),
                     };
-                    self.show_result(result, chrome, target);
+                    self.show_result(result, chrome, messages, target);
                 }
                 Some(false) => return self.finish_without_message(),
                 None => {}
@@ -202,11 +203,13 @@ impl TakeMailDialog {
         &mut self,
         message: MailMessage,
         chrome: &StartMenuChrome,
+        messages: &StartMenuMessages,
         target: &impl TakeMailTarget,
     ) {
         #[cfg(test)]
         self.shown.push(message);
-        self.message = Some(chrome.message_box(message.tokens(), target.mail_text_speed()));
+        self.message =
+            Some(chrome.message_box(messages.mail(message).to_vec(), target.mail_text_speed()));
         self.message_is_printing = true;
     }
 
@@ -214,9 +217,10 @@ impl TakeMailDialog {
         &mut self,
         message: MailMessage,
         chrome: &StartMenuChrome,
+        messages: &StartMenuMessages,
         target: &impl TakeMailTarget,
     ) {
-        self.show_message(message, chrome, target);
+        self.show_message(message, chrome, messages, target);
         self.state = State::Finish;
     }
 

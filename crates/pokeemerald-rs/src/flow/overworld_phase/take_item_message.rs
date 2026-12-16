@@ -40,7 +40,10 @@ pub(super) fn nickname_tokens(
 ///
 /// - [`TakeHeldItem::NotHolding`] prints `gText_PkmnNotHolding`.
 /// - [`TakeHeldItem::BagFull`] prints `BufferBagFullCantTakeItemMessage`'s
-///   `gText_BagFullCouldNotRemoveItem`.
+///   `gText_BagFullCouldNotRemoveItem`: `bag_full`, the start menu's packed
+///   message without its pause control
+///   ([`crate::start_menu::StartMenu::bag_full_field_message`]), already
+///   ending in [`Token::End`].
 /// - [`TakeHeldItem::Took`] prints `DisplayTookHeldItemMessage`'s
 ///   `gText_ReceivedItemFromPkmn`, with `gStringVar2` the item's name.
 /// - [`TakeHeldItem::HoldsMail`] has no `CursorCb_TakeItem` text: upstream
@@ -48,7 +51,11 @@ pub(super) fn nickname_tokens(
 ///   to `CursorCb_TakeMail`'s flow (`start_menu::take_mail_dialog`) before this
 ///   runs. The outcome cannot arise from the menu; it prints nothing.
 /// - No lead prints `gText_NoPokemon`.
-pub(super) fn take_item_message(outcome: Option<TakeHeldItem>, nickname: Vec<Token>) -> Vec<Token> {
+pub(super) fn take_item_message(
+    outcome: Option<TakeHeldItem>,
+    nickname: Vec<Token>,
+    bag_full: Vec<Token>,
+) -> Vec<Token> {
     let mut tokens = match outcome {
         None => plain("There is no\nPOKéMON."),
         Some(TakeHeldItem::NotHolding) => {
@@ -57,9 +64,7 @@ pub(super) fn take_item_message(outcome: Option<TakeHeldItem>, nickname: Vec<Tok
             tokens
         }
         Some(TakeHeldItem::HoldsMail(_)) => Vec::new(),
-        Some(TakeHeldItem::BagFull(_)) => {
-            plain("The BAG is full. The POKéMON's\nitem could not be removed.")
-        }
+        Some(TakeHeldItem::BagFull(_)) => return bag_full,
         Some(TakeHeldItem::Took(item)) => {
             let mut tokens = plain("Received the ");
             tokens.extend(plain(item_name(item)));
@@ -108,13 +113,20 @@ mod tests {
             .collect()
     }
 
+    /// An invented stand-in for the packed bag-full message.
+    fn bag_full() -> Vec<Token> {
+        let mut tokens = plain("Satchel filled.\nLeave the parcel.");
+        tokens.push(Token::End);
+        tokens
+    }
+
     fn nick() -> Vec<Token> {
         plain("TREECKO")
     }
 
     #[test]
     fn each_outcome_prints_its_upstream_text() {
-        let message = |outcome| rendered(&take_item_message(outcome, nick()));
+        let message = |outcome| rendered(&take_item_message(outcome, nick(), bag_full()));
         assert_eq!(
             message(Some(TakeHeldItem::NotHolding)),
             "TREECKO isn't holding/anything.$"
@@ -126,7 +138,7 @@ mod tests {
         );
         assert_eq!(
             message(Some(TakeHeldItem::BagFull(ItemId::ORAN_BERRY))),
-            "The BAG is full. The POKéMON's/item could not be removed.$"
+            "Satchel filled./Leave the parcel.$"
         );
         assert_eq!(
             message(Some(TakeHeldItem::Took(ItemId::ORAN_BERRY))),

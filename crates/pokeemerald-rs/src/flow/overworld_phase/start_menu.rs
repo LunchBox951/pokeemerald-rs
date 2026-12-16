@@ -91,9 +91,12 @@ impl OverworldPhase {
                 menu.begin_take_mail();
                 self.start_menu = Some(menu);
             }
-            // The menu is dropped first, so the take runs with field control
-            // already back; the message box then takes it again.
-            StartMenuOutcome::TakeItem => self.show_take_item_outcome(),
+            // The menu is no longer the open one, so the take runs with field
+            // control already back; the message box then takes it again. Its
+            // packed bag-full refusal is read before the menu is dropped.
+            StartMenuOutcome::TakeItem => {
+                self.show_take_item_outcome(menu.bag_full_field_message());
+            }
             // The menu stays up, drawn, while the field fades out under it.
             StartMenuOutcome::Bag => {
                 self.start_menu = Some(menu);
@@ -275,13 +278,14 @@ impl OverworldPhase {
     /// Runs the TAKE entry and puts what `CursorCb_TakeItem` tells the player
     /// in the field message box, which holds field input until it is dismissed.
     /// The texts and the cases without an upstream text are
-    /// [`take_item_message`]'s.
+    /// [`take_item_message`]'s; `bag_full` is the menu's packed bag-full
+    /// refusal.
     ///
     /// The message box opens before the take commits: a box that cannot be
     /// built (an unreadable pack) leaves the lead, the bag and the save as
     /// they were, so the player is never left with a transfer they were not
     /// told about.
-    fn show_take_item_outcome(&mut self) {
+    fn show_take_item_outcome(&mut self, bag_full: Vec<Token>) {
         let staged = self.stage_take_lead_held_item();
         let outcome = staged.as_ref().map(|staged| staged.outcome);
         if matches!(outcome, Some(party::TakeHeldItem::HoldsMail(_))) {
@@ -294,7 +298,9 @@ impl OverworldPhase {
             .as_ref()
             .map(|lead| take_item_message::nickname_tokens(lead.record(), lead.battler().species()))
             .unwrap_or_default();
-        if !self.show_field_message(take_item_message::take_item_message(outcome, nickname)) {
+        if !self.show_field_message(take_item_message::take_item_message(
+            outcome, nickname, bag_full,
+        )) {
             return;
         }
         if let Some(staged) = staged {

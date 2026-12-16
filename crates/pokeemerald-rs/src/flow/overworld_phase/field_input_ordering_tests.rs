@@ -203,6 +203,57 @@ fn a_failed_pack_load_on_start_does_not_cost_the_frames_movement() {
     );
 }
 
+/// The start-menu message inventory is part of the pack load: a pack that
+/// lacks it, or holds a damaged one, leaves START as inert as any failed load,
+/// and the menu shows no text of its own.
+#[test]
+fn a_pack_without_a_usable_message_inventory_leaves_start_inert() {
+    use crate::pack_test_support::{start_menu_message_raw_entry, ScratchPack};
+    use crate::start_menu::pack_fixture::synthetic_start_menu_chrome_entries;
+
+    let mut damaged = crate::pack_test_support::invented_start_menu_message_payload();
+    damaged.truncate(damaged.len() - 1);
+    let inventories = [
+        ("start-no-messages", None),
+        (
+            "start-bad-messages",
+            Some(start_menu_message_raw_entry(damaged)),
+        ),
+    ];
+    // Positive control: the same chrome with a valid inventory opens the menu.
+    let mut entries = synthetic_start_menu_chrome_entries();
+    entries.push(crate::pack_test_support::invented_start_menu_message_entry());
+    let pack = ScratchPack::new("start-valid-messages", entries);
+    let mut phase = synthetic_phase(PlayerState::new((4, 6), 3, Direction::West), None);
+    phase.pack_source = pack.source();
+    let mut start = ButtonState::new();
+    start.update(Buttons::START);
+    phase.step(start);
+    assert!(
+        phase.start_menu().is_some(),
+        "the fixture must open a menu with a valid inventory"
+    );
+
+    for (label, inventory) in inventories {
+        let mut entries = synthetic_start_menu_chrome_entries();
+        entries.extend(inventory);
+        let pack = ScratchPack::new(label, entries);
+        let mut phase = synthetic_phase(PlayerState::new((4, 6), 3, Direction::West), None);
+        phase.pack_source = pack.source();
+
+        let mut buttons = ButtonState::new();
+        buttons.update(Buttons::LEFT);
+        buttons.update(Buttons::LEFT | Buttons::START);
+        phase.step(buttons);
+
+        assert!(phase.start_menu().is_none(), "{label}: no menu may open");
+        assert!(
+            phase.player.in_transit(),
+            "{label}: START must be as inert as a refused gate"
+        );
+    }
+}
+
 /// Issue #908, end to end: the ordering
 /// [`start_does_not_preempt_a_same_frame_npc_interaction`] pins at the gate
 /// directly, driven through the real [`OverworldPhase::step`] instead, with

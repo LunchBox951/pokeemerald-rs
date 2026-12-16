@@ -52,9 +52,9 @@ use platform::Buttons;
 const FLAG_RECEIVED_RUNNING_SHOES: u16 = 0x112;
 
 /// How many frames a save flow gets before the fixture calls it wedged.
-/// Deliberately generous: `gText_DifferentSaveFile`'s four-page WARNING is
-/// ~200 glyphs, and `TextSpeed::Mid` reveals one every four frames, so the
-/// longest flow here is well over a thousand frames before the success
+/// Deliberately generous: the four-page overwrite warning of a real pack is
+/// hundreds of glyphs, and `TextSpeed::Mid` reveals one every four frames, so
+/// the longest flow there is well over a thousand frames before the success
 /// message's own `SaveStartTimer` 60 even starts.
 pub(super) const SAVE_FLOW_FRAME_BUDGET: usize = 4_000;
 
