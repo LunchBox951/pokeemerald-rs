@@ -22,6 +22,8 @@ mod bad_poison;
 mod badge_boosts;
 #[path = "turn_engine/burn.rs"]
 mod burn;
+#[path = "turn_engine/burn_move.rs"]
+mod burn_move;
 #[path = "turn_engine/color_change.rs"]
 mod color_change;
 #[path = "turn_engine/confusion.rs"]
@@ -56,6 +58,8 @@ mod flail;
 mod flame_body_contact;
 #[path = "turn_engine/flinch.rs"]
 mod flinch;
+#[path = "turn_engine/foresight.rs"]
+mod foresight;
 #[path = "turn_engine/freeze.rs"]
 mod freeze;
 #[path = "turn_engine/leech_seed/mod.rs"]
@@ -66,6 +70,8 @@ mod lifecycle;
 mod move_resolution;
 #[path = "turn_engine/move_selection.rs"]
 mod move_selection;
+#[path = "turn_engine/mud_sport.rs"]
+mod mud_sport;
 #[path = "turn_engine/obedience.rs"]
 mod obedience;
 #[path = "turn_engine/oran_berry.rs"]

@@ -14,11 +14,12 @@ use super::{convert_packed_song, MusicError};
 /// One music player of the session, in `gMPlayTable` order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SessionSlot {
-    /// `gMPlayInfo_BGM`: background music, fanfares and jingles.
+    /// `gMPlayInfo_BGM`: background music.
     Bgm,
     /// `gMPlayInfo_SE1`: ordinary sound effects.
     Se1,
-    /// `gMPlayInfo_SE2`: ordinary sound effects, with room for more tracks.
+    /// `gMPlayInfo_SE2`: ordinary sound effects and fanfares, with room for
+    /// more tracks (`sound/song_table.inc` assigns every fanfare player 2).
     Se2,
     /// `gMPlayInfo_SE3`: the special effect player.
     Se3,
