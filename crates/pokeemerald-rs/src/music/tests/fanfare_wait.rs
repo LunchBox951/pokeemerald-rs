@@ -71,7 +71,6 @@ fn a_fanfare_without_the_task_suspends_the_bgm_and_runs_no_task() {
         SlotActivity::Stopped,
         "frames alone never continue the music"
     );
-    // The frames did not use up the count either: two waits still count.
     assert_eq!(wait(&mut live, &mut context, false), FanfareWait::Waiting);
     assert_eq!(wait(&mut live, &mut context, false), FanfareWait::Waiting);
     assert_eq!(wait(&mut live, &mut context, false), FanfareWait::Finished);
@@ -129,7 +128,6 @@ fn the_counter_boundary_with_stop_replaces_the_suspended_song() {
             FanfareWait::Finished,
             "count {count}"
         );
-        // The silent song waits for its first tick, then has nothing to run.
         assert_eq!(live.slot_activity(SessionSlot::Bgm), SlotActivity::Playing);
         advance(&mut live, 2);
         assert_eq!(live.slot_activity(SessionSlot::Bgm), SlotActivity::Complete);
@@ -166,7 +164,6 @@ fn the_audio_after_the_wait_matches_a_continue_or_a_replacement() {
         let mut actual = Vec::new();
         for frame in 0..40 {
             if frame == 3 {
-                // Two counting calls, then the one that ends the wait.
                 assert_eq!(wait(&mut live, &mut context, stop), FanfareWait::Waiting);
                 assert_eq!(wait(&mut live, &mut context, stop), FanfareWait::Waiting);
                 assert_eq!(wait(&mut live, &mut context, stop), FanfareWait::Finished);
@@ -245,7 +242,6 @@ fn the_task_and_the_wait_share_one_counter() {
     let _ = live.start_fanfare_cue(&mut context, cue(SessionSlot::Se2, held(9, 67, 50)), 5);
     assert_eq!(wait(&mut live, &mut context, false), FanfareWait::Waiting);
     assert_eq!(wait(&mut live, &mut context, false), FanfareWait::Waiting);
-    // Three counts remain: three frames count down, the fourth completes.
     advance(&mut live, 3);
     assert!(!live.is_fanfare_task_inactive());
     advance(&mut live, 1);
@@ -287,7 +283,6 @@ fn only_a_finishing_stop_wait_needs_the_silent_song() {
     assert_eq!(outcome, StartOutcome::Started);
     assert!(live.is_fanfare_task_inactive());
 
-    // Counting with `stop` asks for nothing, and `stop` off never does.
     assert_eq!(
         live.wait_fanfare(&mut context, &pack, true)
             .expect("the pack resolves it"),
