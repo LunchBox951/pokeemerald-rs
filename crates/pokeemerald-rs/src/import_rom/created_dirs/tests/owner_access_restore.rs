@@ -5,6 +5,14 @@
 use super::creation::created_paths;
 use super::*;
 
+/// The walk's restore routes with the `/proc/self/fd` fallback gone, as
+/// where procfs is not mounted; only a walk given these loses it.
+#[cfg(all(unix, any(target_os = "linux", target_os = "android")))]
+const WITHOUT_PROCFS: Restorers<'static> = Restorers {
+    set_mode: &dest::set_held_directory_mode_without_procfs,
+    open_readable: &dest::open_readable_created_at,
+};
+
 #[test]
 fn a_created_level_keeps_owner_access_and_every_other_bit_as_the_umask_left_it() {
     use std::os::unix::fs::PermissionsExt as _;
@@ -89,7 +97,6 @@ fn a_level_without_owner_search_but_with_read_is_restored_without_procfs() {
     // gone the held descriptor cannot restore it, so the real-descriptor
     // route must; a privileged runner passes either way, an unprivileged
     // one fails at the next level without it.
-    let _no_procfs = super::dest::procfs_unavailable::make_unavailable();
     let dir = TempDir::new("owner-access-no-procfs");
     let levels: Vec<PathBuf> = ["a", "b", "c"]
         .iter()
@@ -107,12 +114,13 @@ fn a_level_without_owner_search_but_with_read_is_restored_without_procfs() {
         None
     };
 
-    super::create_directories_with_hooks(
+    super::create_directories_with_restorers(
         levels.last().unwrap(),
         super::MAX_PINNED_LEVELS,
         &mut || {},
         &mut hook,
         &mut || None,
+        &WITHOUT_PROCFS,
     )
     .expect("every level is created without procfs");
 
@@ -133,7 +141,6 @@ fn a_recovery_open_out_of_descriptors_sheds_a_pin_and_retries() {
         );
         return;
     }
-    let _no_procfs = super::dest::procfs_unavailable::make_unavailable();
     let dir = TempDir::new("recovery-open-emfile");
     if running_privileged(&dir) {
         eprintln!("RECOVERY-EMFILE: privileged run, not exercised");
@@ -154,12 +161,13 @@ fn a_recovery_open_out_of_descriptors_sheds_a_pin_and_retries() {
         None
     };
     let fillers = fill_descriptor_table_leaving(4);
-    let outcome = super::create_directories_with_hooks(
+    let outcome = super::create_directories_with_restorers(
         levels.last().unwrap(),
         super::MAX_PINNED_LEVELS,
         &mut || {},
         &mut hook,
         &mut || None,
+        &WITHOUT_PROCFS,
     );
     drop(fillers);
     for level in &levels {
@@ -178,7 +186,6 @@ fn a_level_without_owner_search_or_read_fails_closed_without_procfs() {
 
     // `0000` is what umask `0777` leaves: with procfs gone nothing bound to
     // the inode reaches it. It is refused, not `chmod`ed by name.
-    let _no_procfs = super::dest::procfs_unavailable::make_unavailable();
     let dir = TempDir::new("owner-access-fails-closed");
     let privileged = running_privileged(&dir);
     let level = dir.join("closed");
@@ -187,12 +194,13 @@ fn a_level_without_owner_search_or_read_fails_closed_without_procfs() {
         None
     };
 
-    let outcome = super::create_directories_with_hooks(
+    let outcome = super::create_directories_with_restorers(
         &level,
         super::MAX_PINNED_LEVELS,
         &mut || {},
         &mut hook,
         &mut || None,
+        &WITHOUT_PROCFS,
     );
 
     if privileged {

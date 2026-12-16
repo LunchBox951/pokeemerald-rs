@@ -27,6 +27,22 @@ impl TextColors {
         background: 1,
         shadow: 3,
     };
+
+    /// These colours with each index kept to its low four bits, as upstream's
+    /// `u8:4` bitfields store them (`pokeemerald/include/text.h:76-78`).
+    #[must_use]
+    pub const fn narrowed(self) -> Self {
+        Self {
+            foreground: narrow(self.foreground),
+            background: narrow(self.background),
+            shadow: narrow(self.shadow),
+        }
+    }
+}
+
+/// Keeps the low four bits of one palette index.
+pub(super) const fn narrow(index: u8) -> u8 {
+    index & 0x0F
 }
 
 impl Default for TextColors {
