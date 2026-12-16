@@ -37286,7 +37286,7 @@
     "src/sound.c": {
       "artifacts": {
         "CreateFanfareTask": {
-          "reason": "CreateFanfareTask (sound.c:258-262) is modelled as the single MusicSession fanfare_task value: a request while the task exists restarts its count on that task and creates no second one. The session owns the task because no application task scheduler exists for it; the observable lifecycle is Task_Fanfare's. Not modelled: the task's priority 80 and its ordering among other application tasks.",
+          "reason": "CreateFanfareTask (sound.c:258-262) is modelled as the session's single fanfare_task flag: a request while the task exists restarts the shared fanfare counter and creates no second task, and a fanfare started without the task (play_fanfare_without_task) creates none (an existing task is left running). The session owns the task because no application task scheduler exists for it; the observable lifecycle is Task_Fanfare's. Not modelled: the task's priority 80 and its ordering among other application tasks.",
           "rust_target": "crates/pokeemerald-rs/src/music/session.rs",
           "spec": "S-3",
           "status": "stubbed"
@@ -37358,10 +37358,10 @@
           "status": "rewritten"
         },
         "PlayFanfareByFanfareNum": {
-          "reason": "PlayFanfareByFanfareNum (sound.c:180-187) is modelled only as the first half of MusicSession::play_fanfare and start_fanfare_cue: stop the background player, set the counter to the row's duration, then request the row's song through the packed player routing and MPlayStart admission; a refused song still leaves the music stopped and the counter set. Not modelled: the standalone call that leaves the counter to a caller without creating the task (the WaitFanfare consumer, sound.c:189-205); the session always creates the task, as PlayFanfare does.",
+          "reason": "PlayFanfareByFanfareNum (sound.c:180-187) reimplemented as MusicSession::play_fanfare_without_task (the standalone call that creates no task and leaves the count to the caller's wait_fanfare) and, as the first half of PlayFanfare, MusicSession::play_fanfare: stop the background player, set the shared fanfare counter to the row's duration, then request the row's song through the packed player routing and MPlayStart admission; a refused song still leaves the music stopped and the counter set, and a pack missing the song fails with MusicError::MissingCue and changes nothing. The caller supplies the FanfareId; no script command or map-music policy is modelled.",
           "rust_target": "crates/pokeemerald-rs/src/music/session.rs",
           "spec": "S-3",
-          "status": "stubbed"
+          "status": "rewritten"
         },
         "PlaySE": {
           "reason": "PlaySE (sound.c:572-575) is m4aSongNumStart; MusicSession::play_sound_effect resolves a typed SoundEffectCue (se_select, se_failure, se_ledge, se_win_open, se_ball, packed audio/song/<name>) through load_cue_from_pack and starts it on its packed player under MPlayStart's admission test. Covers only the named cues, not an arbitrary numeric song number; wiring each caller's request to it belongs to the screens.",
@@ -37398,6 +37398,12 @@
           "rust_target": "crates/pokeemerald-rs/src/music/session.rs",
           "spec": "S-3",
           "status": "stubbed"
+        },
+        "WaitFanfare": {
+          "reason": "WaitFanfare (sound.c:189-205) reimplemented as MusicSession::wait_fanfare(context, pack, stop) returning FanfareWait: a nonzero shared fanfare counter drops by one and reports Waiting (FALSE); at zero it reports Finished (TRUE) and, without stop, continues the background player from where PlayFanfareByFanfareNum stopped it, or with stop starts the packed mus_dummy (MUS_DUMMY, song 0, the background player) so the suspended song is replaced and never plays again. Past zero every call finishes and repeats its effect. The counter is the one Task_Fanfare also decrements, so mixing the two counts both. The silent song is resolved only on a finishing stop call; a missing mus_dummy is MusicError::MissingCue and changes nothing. Not modelled: script-command scheduling of the wait and map music policy.",
+          "rust_target": "crates/pokeemerald-rs/src/music/session.rs",
+          "spec": "S-3",
+          "status": "rewritten"
         },
         "sFanfares": {
           "reason": "sFanfares (sound.c:36-56) reimplemented as the FanfareId table in music/fanfare.rs: the 18 rows in FANFARE_* order with each MUS_* song number (songs.h), its packed name and its duration in frames. Row values are checked against the upstream table in music/tests/fanfare.rs.",

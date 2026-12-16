@@ -21,7 +21,11 @@
 //! starts the song, and the frame after the counter reaches zero continues
 //! the music where it stopped (`sound.c:180`-`:255`). Task activity
 //! ([`MusicSession::is_fanfare_task_inactive`]) is neither the fanfare
-//! song's activity nor [`MusicSession::drained`].
+//! song's activity nor [`MusicSession::drained`]. A caller that waits the
+//! fanfare out itself starts it without the task
+//! ([`MusicSession::play_fanfare_without_task`]) and counts the shared
+//! counter down with [`MusicSession::wait_fanfare`], which continues the
+//! suspended music or, with `stop`, replaces it with silence.
 //!
 //! The background player carries one fade schedule (`fadeOC`, `fadeOI` and
 //! `fadeOV`, `m4a.c:692`-`:776`): an ordinary fade-out
@@ -53,6 +57,21 @@ pub enum StartOutcome {
     /// `MPlayStart`'s admission test refused it: the player's song is
     /// guarded by priority and outranks the request. Nothing changed.
     Rejected,
+}
+
+/// The packed name of `MUS_DUMMY`, the silent song `WaitFanfare(TRUE)` starts
+/// on the background player (`song_table.inc:9`).
+const SILENCE_SONG: &str = "mus_dummy";
+
+/// What one [`MusicSession::wait_fanfare`] call found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use]
+pub enum FanfareWait {
+    /// The counter was nonzero and dropped by one (`FALSE`).
+    Waiting,
+    /// The counter was zero, and the background music was continued or
+    /// replaced (`TRUE`).
+    Finished,
 }
 
 /// What one music player is doing, from its status.
@@ -122,12 +141,14 @@ pub struct MusicSession {
     pump: OutputPump,
     /// The fade schedule of the background player.
     bgm_fade: Option<FadeOut>,
-    /// `Task_Fanfare` and `sFanfareCounter` in one value (`sound.c:24`,
-    /// `:240`-`:262`): `None` is no task, `Some(n)` a task with `n` frames
-    /// left. At `Some(0)` the task still exists and completes on its next
-    /// call. The application's task list holds no other state of it, so the
-    /// session owns the lifecycle.
-    fanfare_task: Option<u16>,
+    /// `sFanfareCounter` (`sound.c:24`): the one count both `Task_Fanfare`
+    /// and [`MusicSession::wait_fanfare`] decrement. At zero the next call
+    /// completes instead of counting.
+    fanfare_counter: u16,
+    /// Whether `Task_Fanfare` exists (`sound.c:238`-`:262`). The application's
+    /// task list holds no other state of it, so the session owns the
+    /// lifecycle. A fanfare started without the task leaves it `false`.
+    fanfare_task: bool,
 }
 
 impl MusicSession {
@@ -192,7 +213,8 @@ impl MusicSession {
             mixer,
             pump,
             bgm_fade: None,
-            fanfare_task: None,
+            fanfare_counter: 0,
+            fanfare_task: false,
         })
     }
 
@@ -272,29 +294,120 @@ impl MusicSession {
         cue: ResolvedCue,
         frames: u16,
     ) -> StartOutcome {
+        let outcome = self.start_fanfare_cue_without_task(context, cue, frames);
+        self.fanfare_task = true;
+        outcome
+    }
+
+    /// Starts `fanfare` the way `PlayFanfareByFanfareNum` does and creates no
+    /// task (`sound.c:180`-`:187`): stops the background music where it is,
+    /// sets the counter to the fanfare's duration and requests the song
+    /// through the same routing and admission as every cue. The caller then
+    /// counts the wait out with [`Self::wait_fanfare`]; no frame does it.
+    /// Renders nothing and opens no output.
+    ///
+    /// A request while a task runs restarts the count the task reads too, as
+    /// both use one counter. A refused song still leaves the music suspended
+    /// and the counter set.
+    ///
+    /// # Errors
+    ///
+    /// [`MusicError::MissingCue`] when the pack lacks the fanfare's song, and
+    /// the other [`MusicError`]s of [`load_cue_from_pack`]. The session is
+    /// unchanged on error.
+    pub fn play_fanfare_without_task(
+        &mut self,
+        context: &mut MusicContext,
+        pack: &AssetPack,
+        fanfare: FanfareId,
+    ) -> Result<StartOutcome, MusicError> {
+        let cue = load_cue_from_pack(pack, fanfare.name())?;
+        Ok(self.start_fanfare_cue_without_task(context, cue, fanfare.frames()))
+    }
+
+    /// The body of [`Self::play_fanfare_without_task`] for an already resolved
+    /// song.
+    pub(super) fn start_fanfare_cue_without_task(
+        &mut self,
+        context: &mut MusicContext,
+        cue: ResolvedCue,
+        frames: u16,
+    ) -> StartOutcome {
         let _ = self.mixer.stop(SessionSlot::Bgm.owner());
-        self.fanfare_task = Some(frames);
+        self.fanfare_counter = frames;
         self.start_cue(context, cue)
+    }
+
+    /// One call of `WaitFanfare` (`sound.c:189`-`:205`), for a caller that
+    /// started its fanfare with [`Self::play_fanfare_without_task`]. A nonzero
+    /// counter drops by one and the call reports [`FanfareWait::Waiting`].
+    /// At zero the call reports [`FanfareWait::Finished`] and settles the
+    /// suspended background music: without `stop` it continues from where the
+    /// fanfare stopped it; with `stop` it starts the silent `MUS_DUMMY` on the
+    /// background player instead, which replaces the song, so the old one
+    /// never plays again.
+    ///
+    /// Past the end every call finishes again and repeats its effect. The
+    /// counter is shared with the fanfare task, if one runs. Renders nothing
+    /// and opens no output; the silent song is looked up only when a call
+    /// with `stop` finishes.
+    ///
+    /// # Errors
+    ///
+    /// [`MusicError::MissingCue`] when a finishing call with `stop` finds no
+    /// `mus_dummy` in the pack, and the other [`MusicError`]s of
+    /// [`load_cue_from_pack`]. The session is unchanged on error.
+    pub fn wait_fanfare(
+        &mut self,
+        context: &mut MusicContext,
+        pack: &AssetPack,
+        stop: bool,
+    ) -> Result<FanfareWait, MusicError> {
+        self.wait_fanfare_with(context, stop, || load_cue_from_pack(pack, SILENCE_SONG))
+    }
+
+    /// The body of [`Self::wait_fanfare`] for a silent song resolved on
+    /// demand.
+    pub(super) fn wait_fanfare_with(
+        &mut self,
+        context: &mut MusicContext,
+        stop: bool,
+        silence: impl FnOnce() -> Result<ResolvedCue, MusicError>,
+    ) -> Result<FanfareWait, MusicError> {
+        if self.fanfare_counter > 0 {
+            self.fanfare_counter -= 1;
+            return Ok(FanfareWait::Waiting);
+        }
+        if stop {
+            // The background player is not guarded by priority, so the
+            // silent song always replaces the suspended one; the request
+            // outcome carries nothing the caller can act on.
+            let _ = self.start_cue(context, silence()?);
+        } else {
+            let _ = self.mixer.resume(SessionSlot::Bgm.owner());
+        }
+        Ok(FanfareWait::Finished)
     }
 
     /// `IsFanfareTaskInactive` (`sound.c:231`-`:236`): whether no fanfare
     /// task is waiting to continue the background music.
     #[must_use]
     pub fn is_fanfare_task_inactive(&self) -> bool {
-        self.fanfare_task.is_none()
+        !self.fanfare_task
     }
 
     /// One call of `Task_Fanfare` (`sound.c:238`-`:252`): a nonzero count
     /// drops by one; at zero the background music continues and the task
     /// ends.
     fn run_fanfare_task(&mut self) {
-        match self.fanfare_task {
-            None => {}
-            Some(0) => {
-                let _ = self.mixer.resume(SessionSlot::Bgm.owner());
-                self.fanfare_task = None;
-            }
-            Some(left) => self.fanfare_task = Some(left - 1),
+        if !self.fanfare_task {
+            return;
+        }
+        if self.fanfare_counter > 0 {
+            self.fanfare_counter -= 1;
+        } else {
+            let _ = self.mixer.resume(SessionSlot::Bgm.owner());
+            self.fanfare_task = false;
         }
     }
 
@@ -587,7 +700,7 @@ impl MusicSession {
     /// short while this holds truncates what the player is still saying.
     #[must_use]
     pub fn is_busy(&self) -> bool {
-        self.fanfare_task.is_some()
+        self.fanfare_task
             || SessionSlot::ALL
                 .into_iter()
                 .any(|slot| self.slot_activity(slot) == SlotActivity::Playing)
