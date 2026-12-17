@@ -177,20 +177,30 @@ fn the_opening_text_holds_a_random_wild_battles_first_turn_until_its_prompt_is_a
         _ => unreachable!(),
     };
     assert_eq!(enemy, WURMPLE);
-    let rng_at_start = phase.rng.state();
+    assert_eq!(phase.battle_engine_advances_for_test(), Some(0));
 
     wait_without_answering(&mut phase);
 
+    assert_eq!(
+        phase.battle_engine_advances_for_test(),
+        Some(0),
+        "no turn has run"
+    );
     assert!(phase.is_wild_battle_active());
-    assert_eq!(phase.rng.state(), rng_at_start, "no turn has run");
     assert_eq!(engine_outcome(&phase), None);
 
     let mut frame = 0;
-    while engine_outcome(&phase).is_none() {
+    while phase.battle_engine_advances_for_test() == Some(0) {
         phase.step(tapping(frame));
         frame += 1;
         assert!(frame < FRAME_LIMIT, "an answered prompt lets the turn run");
     }
+    assert_eq!(
+        phase.battle_engine_advances_for_test(),
+        Some(1),
+        "the first turn ran, not an aborted battle"
+    );
+    assert_eq!(engine_outcome(&phase), Some(BattleOutcome::PlayerRan));
 }
 
 #[test]
