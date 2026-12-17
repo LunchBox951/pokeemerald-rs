@@ -949,59 +949,87 @@ fn cancelling_a_fade_drops_the_step_waiting_on_a_suspended_tick() {
     assert_eq!(volumes, full, "the note plays at the restored full volume");
 }
 
+fn voice_volumes(seq: &Sequencer) -> Vec<(u8, u8)> {
+    seq.mixer.voices().iter().map(|v| v.base_volume()).collect()
+}
+
+fn unfaded_volumes(track: impl Fn() -> Vec<Event>, bpm: u16, frames: usize) -> Vec<(u8, u8)> {
+    let mut seq = Sequencer::new(test_song(vec![track()], bpm));
+    let mut out = vec![0.0; Sequencer::FRAME_SAMPLES];
+    for _ in 0..frames {
+        seq.render_frame(&mut out);
+    }
+    voice_volumes(&seq)
+}
+
+/// Proves the restore, not the song, set the volume: the same run without
+/// the restore must leave the notes attenuated, and with it must match the
+/// unfaded song.
+fn assert_restore_changes_attenuation(
+    full: &[(u8, u8)],
+    run: impl Fn(bool) -> Vec<(u8, u8)>,
+    restored_message: &str,
+) {
+    assert_eq!(full.len(), 2);
+    assert_ne!(
+        run(false),
+        full,
+        "the fade attenuates the notes unless the restore lands"
+    );
+    assert_eq!(run(true), full, "{restored_message}");
+}
+
 /// A restore while a tick is suspended waits for the tick: staged mid-tick,
 /// the `Note` ahead in the run would consume the dirty flag and leave the
-/// first note at the cancelled fade's volume.
+/// first note at the cancelled fade's volume. The player is initialised
+/// first so the fade survives the first tick's `START` reset and the restore
+/// has attenuation to undo.
 #[test]
 fn cancelling_a_fade_mid_tick_restores_every_note_of_that_tick() {
-    let mut seq = Sequencer::new(test_song(vec![burst_then_second_note(true, 1)], 150));
-    let mut out = vec![0.0; Sequencer::FRAME_SAMPLES];
-    seq.render_frame_with_fade(&mut out, Some(32));
-    assert!(seq.suspended_tick.is_some(), "tick yielded");
-    seq.restore_full_volume();
-    seq.render_frame_with_fade(&mut out, None);
-    assert!(seq.suspended_tick.is_none(), "tick completed");
-    seq.render_frame_with_fade(&mut out, None);
-    let volumes: Vec<_> = seq.mixer.voices().iter().map(|v| v.base_volume()).collect();
-    let mut unfaded = Sequencer::new(test_song(vec![burst_then_second_note(true, 1)], 150));
-    for _ in 0..3 {
-        unfaded.render_frame(&mut out);
-    }
-    let full: Vec<_> = unfaded
-        .mixer
-        .voices()
-        .iter()
-        .map(|v| v.base_volume())
-        .collect();
-    assert_eq!(volumes.len(), 2);
-    assert_eq!(volumes, full, "both notes play at the restored full volume");
+    let run = |restore: bool| {
+        let mut seq = Sequencer::new(test_song(vec![burst_then_second_note(true, 1)], 150));
+        let mut out = vec![0.0; Sequencer::FRAME_SAMPLES];
+        seq.init_immediately();
+        seq.render_frame_with_fade(&mut out, Some(32));
+        assert!(seq.suspended_tick.is_some(), "tick yielded");
+        if restore {
+            seq.restore_full_volume();
+        }
+        seq.render_frame_with_fade(&mut out, None);
+        assert!(seq.suspended_tick.is_none(), "tick completed");
+        seq.render_frame_with_fade(&mut out, None);
+        voice_volumes(&seq)
+    };
+    assert_restore_changes_attenuation(
+        &unfaded_volumes(|| burst_then_second_note(true, 1), 150, 3),
+        run,
+        "both notes play at the restored full volume",
+    );
 }
 
 /// The waiting restore drains at the tick boundary itself, so a caller that
 /// cancels a fade and goes back to plain `render_frame` still gets it.
 #[test]
 fn a_waiting_restore_drains_through_plain_render_frame() {
-    let mut seq = Sequencer::new(test_song(vec![burst_then_second_note(true, 1)], 150));
-    let mut out = vec![0.0; Sequencer::FRAME_SAMPLES];
-    seq.render_frame_with_fade(&mut out, Some(32));
-    assert!(seq.suspended_tick.is_some(), "tick yielded");
-    seq.restore_full_volume();
-    seq.render_frame(&mut out);
-    assert!(seq.suspended_tick.is_none(), "tick completed");
-    seq.render_frame(&mut out);
-    let volumes: Vec<_> = seq.mixer.voices().iter().map(|v| v.base_volume()).collect();
-    let mut unfaded = Sequencer::new(test_song(vec![burst_then_second_note(true, 1)], 150));
-    for _ in 0..3 {
-        unfaded.render_frame(&mut out);
-    }
-    let full: Vec<_> = unfaded
-        .mixer
-        .voices()
-        .iter()
-        .map(|v| v.base_volume())
-        .collect();
-    assert_eq!(volumes.len(), 2);
-    assert_eq!(volumes, full, "plain rendering applies the waiting restore");
+    let run = |restore: bool| {
+        let mut seq = Sequencer::new(test_song(vec![burst_then_second_note(true, 1)], 150));
+        let mut out = vec![0.0; Sequencer::FRAME_SAMPLES];
+        seq.init_immediately();
+        seq.render_frame_with_fade(&mut out, Some(32));
+        assert!(seq.suspended_tick.is_some(), "tick yielded");
+        if restore {
+            seq.restore_full_volume();
+        }
+        seq.render_frame(&mut out);
+        assert!(seq.suspended_tick.is_none(), "tick completed");
+        seq.render_frame(&mut out);
+        voice_volumes(&seq)
+    };
+    assert_restore_changes_attenuation(
+        &unfaded_volumes(|| burst_then_second_note(true, 1), 150, 3),
+        run,
+        "plain rendering applies the waiting restore",
+    );
 }
 
 /// At two ticks a frame, the restore that waited on the yielded first tick
@@ -1018,28 +1046,23 @@ fn a_waiting_restore_follows_the_frames_remaining_ticks() {
         t.extend([Event::Wait(1), tied_note(64), Event::Wait(48), Event::Fine]);
         t
     };
-    let mut seq = Sequencer::new(test_song(vec![track()], 300));
-    let mut out = vec![0.0; Sequencer::FRAME_SAMPLES];
-    seq.render_frame_with_fade(&mut out, Some(32));
-    assert!(seq.suspended_tick.is_some(), "first tick yielded");
-    seq.restore_full_volume();
-    seq.render_frame(&mut out);
-    assert!(seq.suspended_tick.is_none(), "frame completed");
-    seq.render_frame(&mut out);
-    let volumes: Vec<_> = seq.mixer.voices().iter().map(|v| v.base_volume()).collect();
-    let mut unfaded = Sequencer::new(test_song(vec![track()], 300));
-    for _ in 0..3 {
-        unfaded.render_frame(&mut out);
-    }
-    let full: Vec<_> = unfaded
-        .mixer
-        .voices()
-        .iter()
-        .map(|v| v.base_volume())
-        .collect();
-    assert_eq!(volumes.len(), 2);
-    assert_eq!(
-        volumes, full,
-        "both ticks' notes play at the restored volume"
+    let run = |restore: bool| {
+        let mut seq = Sequencer::new(test_song(vec![track()], 300));
+        let mut out = vec![0.0; Sequencer::FRAME_SAMPLES];
+        seq.init_immediately();
+        seq.render_frame_with_fade(&mut out, Some(32));
+        assert!(seq.suspended_tick.is_some(), "first tick yielded");
+        if restore {
+            seq.restore_full_volume();
+        }
+        seq.render_frame(&mut out);
+        assert!(seq.suspended_tick.is_none(), "frame completed");
+        seq.render_frame(&mut out);
+        voice_volumes(&seq)
+    };
+    assert_restore_changes_attenuation(
+        &unfaded_volumes(track, 300, 3),
+        run,
+        "both ticks' notes play at the restored volume",
     );
 }
