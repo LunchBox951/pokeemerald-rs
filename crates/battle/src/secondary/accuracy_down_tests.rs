@@ -63,7 +63,7 @@ fn mud_slap_reports_an_accuracy_drop_on_every_roll_and_always_draws_once() {
     for roll in [0, 99] {
         let mut rng = SequenceRng::new([roll]);
         assert_eq!(
-            spend_effect_chance_draw(&dex, MUD_SLAP, true, &defender, &mut rng),
+            spend_effect_chance_draw(&dex, MUD_SLAP, AbilityId::NONE, true, &defender, &mut rng),
             Ok(SecondaryApplication::AccuracyDown),
             "roll {roll}: a 100% chance is not the draw-free certain branch"
         );
@@ -71,7 +71,7 @@ fn mud_slap_reports_an_accuracy_drop_on_every_roll_and_always_draws_once() {
     }
     let mut rng = SequenceRng::new([0]);
     assert_eq!(
-        spend_effect_chance_draw(&dex, MUD_SLAP, false, &defender, &mut rng),
+        spend_effect_chance_draw(&dex, MUD_SLAP, AbilityId::NONE, false, &defender, &mut rng),
         Ok(SecondaryApplication::None),
         "an ineffective hit never carries the secondary"
     );
@@ -88,7 +88,7 @@ fn octazooka_lands_only_under_its_fifty_percent_chance() {
     ] {
         let mut rng = SequenceRng::new([roll]);
         assert_eq!(
-            spend_effect_chance_draw(&dex, OCTAZOOKA, true, &defender, &mut rng),
+            spend_effect_chance_draw(&dex, OCTAZOOKA, AbilityId::NONE, true, &defender, &mut rng),
             Ok(expected),
             "roll {roll}"
         );
@@ -108,7 +108,7 @@ fn keen_eye_clear_body_white_smoke_and_shield_dust_stop_the_drop_but_still_draw(
     for defender in guards {
         let mut rng = SequenceRng::new([0]);
         assert_eq!(
-            spend_effect_chance_draw(&dex, MUD_SLAP, true, &defender, &mut rng),
+            spend_effect_chance_draw(&dex, MUD_SLAP, AbilityId::NONE, true, &defender, &mut rng),
             Ok(SecondaryApplication::None),
             "{:?}",
             defender.ability()
@@ -126,6 +126,7 @@ fn keen_eye_does_not_stop_the_speed_drop() {
         spend_effect_chance_draw(
             &dex,
             MoveId::CONSTRICT,
+            AbilityId::NONE,
             true,
             &mon(&dex, SpeciesId(HITMONCHAN)),
             &mut rng

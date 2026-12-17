@@ -9,6 +9,12 @@
 //! CGB voices apply the same priority and track test to their one fixed hardware
 //! slot (`m4a_1.s:1647..1668`).
 //!
+//! Upstream compares `MusicPlayerTrack` addresses, so every music player shares
+//! one channel pool and one track order. A track here is a [`TrackKey`]: its
+//! [`TrackOwner`] (the player) and its index within that player. Track-keyed
+//! operations reach only voices with the same key, and the allocation tie
+//! orders by owner rank first, then index.
+//!
 //! Reverb seeds an `i32` accumulator before DirectSound voices render and
 //! commits only that frame, wrapped to a signed byte per sample, to the delay
 //! before CGB voices add their own signal (ring contract: `crate::reverb`).
@@ -46,6 +52,76 @@ const MAX_LENGTH_TICKS_PER_FRAME: usize =
 const MAX_ENVELOPE_TICKS_PER_FRAME: usize =
     (SAMPLES_PER_FRAME * 64).div_ceil(crate::pitch::MIXER_RATE as usize);
 
+/// Rank of one music player's track array in upstream's address order.
+///
+/// Upstream breaks an equal-priority allocation tie by comparing the
+/// addresses of the two `MusicPlayerTrack` structs (`m4a_1.s:1665-1666`,
+/// `:1703-1709`). Tracks of one player are consecutive and index-ordered, so
+/// two players order exactly as their track arrays do, which is the order of
+/// this rank. A caller must therefore number its players by the address order
+/// of their track arrays, never by an arbitrary id. For the music player
+/// table that is `BGM < SE1 < SE2 < SE3` (`sound/music_player_table.inc`
+/// emits the four arrays consecutively into `.bss`, which `ld_script.ld`
+/// places ahead of the `COMMON` data holding the cry tracks).
+///
+/// A mixer driven by one player never sees a second rank, so the default
+/// owner reproduces single-player ordering exactly.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TrackOwner(u32);
+
+impl TrackOwner {
+    /// The owner at address rank `rank`; a lower rank orders first.
+    #[must_use]
+    pub const fn new(rank: u32) -> Self {
+        Self(rank)
+    }
+
+    /// This owner's address rank.
+    #[must_use]
+    pub const fn rank(self) -> u32 {
+        self.0
+    }
+}
+
+/// A track's identity across the whole mixer: its owning player and its index
+/// within that player.
+///
+/// Ordering is owner rank first, then track index, matching upstream's
+/// comparison of track addresses for a [`TrackOwner`] numbered as documented.
+/// A bare `usize` converts to a key under the default owner, which is how a
+/// single-player caller addresses its tracks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TrackKey {
+    owner: TrackOwner,
+    track: usize,
+}
+
+impl TrackKey {
+    /// The track at index `track` of `owner`.
+    #[must_use]
+    pub const fn new(owner: TrackOwner, track: usize) -> Self {
+        Self { owner, track }
+    }
+
+    /// The owning player.
+    #[must_use]
+    pub const fn owner(self) -> TrackOwner {
+        self.owner
+    }
+
+    /// The track's index within its player.
+    #[must_use]
+    pub const fn track(self) -> usize {
+        self.track
+    }
+}
+
+impl From<usize> for TrackKey {
+    fn from(track: usize) -> Self {
+        Self::new(TrackOwner::default(), track)
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 enum VoiceSlot {
     DirectSound(usize),
@@ -56,7 +132,13 @@ enum VoiceSlot {
 #[derive(Debug)]
 pub struct Mixer {
     direct_sound_slots: Vec<Option<Voice>>,
+    /// The owner of each DirectSound slot's voice, meaningful only while the
+    /// slot is occupied.
+    direct_sound_owners: Vec<TrackOwner>,
     cgb_slots: [Option<CgbVoice>; 4],
+    /// The owner of each CGB slot's voice, meaningful only while the slot is
+    /// occupied.
+    cgb_owners: [TrackOwner; 4],
     /// Each channel's committed hardware state once a voice has really
     /// triggered it (Square1/Square2's duty position, frequency, and sweep;
     /// Wave's RAM rotation and asset identity; Noise's output latch), retained across the slot emptying or a pending
@@ -86,7 +168,9 @@ impl Mixer {
     pub fn new(master_volume: u8, max_voices: usize) -> Self {
         Self {
             direct_sound_slots: std::iter::repeat_with(|| None).take(max_voices).collect(),
+            direct_sound_owners: vec![TrackOwner::default(); max_voices],
             cgb_slots: [None, None, None, None],
+            cgb_owners: [TrackOwner::default(); 4],
             // `MPlayExtender` triggers both squares at frequency 0 before any
             // note (`pokeemerald/src/m4a.c:268-273`), so their duty index
             // already free-runs when the first note arrives.
@@ -119,6 +203,12 @@ impl Mixer {
     pub(crate) fn with_reverb_level(mut self, level: u8) -> Self {
         self.reverb = Reverb::new(level);
         self
+    }
+
+    /// Sets the DirectSound reverb level of the one shared ring, keeping the
+    /// samples it already holds. Zero disables reverb.
+    pub(crate) fn set_reverb_level(&mut self, level: u8) {
+        self.reverb.set_level(level);
     }
 
     fn take_note_on_ordinal(&mut self) -> u64 {
@@ -215,17 +305,31 @@ impl Mixer {
         self.direct_sound_slots.len()
     }
 
-    /// Start a DirectSound voice if a free, released, or lower-ranked slot is available.
-    pub fn add_voice(&mut self, mut voice: Voice) -> bool {
-        let Some(slot) = self.select_direct_sound_slot(voice.priority(), voice.track()) else {
+    /// Start a DirectSound voice for the default owner if a free, released, or
+    /// lower-ranked slot is available.
+    pub fn add_voice(&mut self, voice: Voice) -> bool {
+        self.add_voice_for(TrackOwner::default(), voice)
+    }
+
+    /// Start a DirectSound voice whose track belongs to `owner` if a free,
+    /// released, or lower-ranked slot is available.
+    pub fn add_voice_for(&mut self, owner: TrackOwner, mut voice: Voice) -> bool {
+        let key = voice.track().map(|track| TrackKey::new(owner, track));
+        let Some(slot) = self.select_direct_sound_slot(voice.priority(), key) else {
             return false;
         };
         voice.set_seq(self.take_note_on_ordinal());
         self.direct_sound_slots[slot] = Some(voice);
+        self.direct_sound_owners[slot] = owner;
         true
     }
 
-    fn select_direct_sound_slot(&self, priority: u8, track: Option<usize>) -> Option<usize> {
+    fn direct_sound_key(&self, index: usize) -> Option<TrackKey> {
+        let track = self.direct_sound_slots[index].as_ref()?.track()?;
+        Some(TrackKey::new(self.direct_sound_owners[index], track))
+    }
+
+    fn select_direct_sound_slot(&self, priority: u8, track: Option<TrackKey>) -> Option<usize> {
         let mut candidate_priority = priority;
         let mut candidate_track = track;
         let mut candidate_slot = None;
@@ -239,7 +343,7 @@ impl Mixer {
                 if !only_released_voices_compete {
                     only_released_voices_compete = true;
                     candidate_priority = voice.priority();
-                    candidate_track = voice.track();
+                    candidate_track = self.direct_sound_key(index);
                     candidate_slot = Some(index);
                     continue;
                 }
@@ -248,11 +352,12 @@ impl Mixer {
             }
 
             let voice_priority = voice.priority();
+            let voice_track = self.direct_sound_key(index);
             if voice_priority < candidate_priority
-                || (voice_priority == candidate_priority && voice.track() >= candidate_track)
+                || (voice_priority == candidate_priority && voice_track >= candidate_track)
             {
                 candidate_priority = voice_priority;
-                candidate_track = voice.track();
+                candidate_track = voice_track;
                 candidate_slot = Some(index);
             }
         }
@@ -260,13 +365,22 @@ impl Mixer {
         candidate_slot
     }
 
-    /// Start a CGB voice if its fixed hardware slot is reusable.
-    pub fn add_cgb_voice(&mut self, mut voice: CgbVoice) -> bool {
+    /// Start a CGB voice for the default owner if its fixed hardware slot is
+    /// reusable.
+    pub fn add_cgb_voice(&mut self, voice: CgbVoice) -> bool {
+        self.add_cgb_voice_for(TrackOwner::default(), voice)
+    }
+
+    /// Start a CGB voice whose track belongs to `owner` if its fixed hardware
+    /// slot is reusable.
+    pub fn add_cgb_voice_for(&mut self, owner: TrackOwner, mut voice: CgbVoice) -> bool {
         let slot = voice.channel().slot();
         if let Some(occupant) = &self.cgb_slots[slot] {
+            let incoming = voice.track().map(|track| TrackKey::new(owner, track));
             let reusable = occupant.is_stopping()
                 || occupant.priority() < voice.priority()
-                || (occupant.priority() == voice.priority() && occupant.track() >= voice.track());
+                || (occupant.priority() == voice.priority()
+                    && Self::owned_key(self.cgb_owners[slot], occupant.track()) >= incoming);
             if !reusable {
                 return false;
             }
@@ -283,7 +397,32 @@ impl Mixer {
         }
         voice.set_seq(self.take_note_on_ordinal());
         self.cgb_slots[slot] = Some(voice);
+        self.cgb_owners[slot] = owner;
         true
+    }
+
+    fn owned_key(owner: TrackOwner, track: Option<usize>) -> Option<TrackKey> {
+        track.map(|track| TrackKey::new(owner, track))
+    }
+
+    fn direct_sound_voices_on(&mut self, key: TrackKey) -> impl Iterator<Item = &mut Voice> {
+        self.direct_sound_slots
+            .iter_mut()
+            .zip(&self.direct_sound_owners)
+            .filter_map(move |(slot, &owner)| {
+                slot.as_mut()
+                    .filter(|voice| Self::owned_key(owner, voice.track()) == Some(key))
+            })
+    }
+
+    fn cgb_voices_on(&mut self, key: TrackKey) -> impl Iterator<Item = &mut CgbVoice> {
+        self.cgb_slots
+            .iter_mut()
+            .zip(&self.cgb_owners)
+            .filter_map(move |(slot, &owner)| {
+                slot.as_mut()
+                    .filter(|voice| Self::owned_key(owner, voice.track()) == Some(key))
+            })
     }
 
     /// Tick the note-off gate of every voice currently owned by `track` down
@@ -293,17 +432,15 @@ impl Mixer {
     /// of that track's pass (`m4a_1.s:1191`-`:1212`), so a later track's gate
     /// cannot expire before an earlier track allocates. Ownership is the
     /// voice's current track: a voice stolen by an earlier track is no longer
-    /// on this track's chain.
-    pub fn tick_gates(&mut self, track: usize) {
-        for voice in self.direct_sound_slots.iter_mut().flatten() {
-            if voice.track() == Some(track) {
-                voice.tick_gate();
-            }
+    /// on this track's chain. A track of another [`TrackOwner`] is never on
+    /// this chain, whatever its index.
+    pub fn tick_gates(&mut self, track: impl Into<TrackKey>) {
+        let key = track.into();
+        for voice in self.direct_sound_voices_on(key) {
+            voice.tick_gate();
         }
-        for voice in self.cgb_slots.iter_mut().flatten() {
-            if voice.track() == Some(track) {
-                voice.tick_gate();
-            }
+        for voice in self.cgb_voices_on(key) {
+            voice.tick_gate();
         }
     }
 
@@ -312,27 +449,36 @@ impl Mixer {
     /// A CGB candidate must pass [`CgbVoice`]'s end-tie eligibility rather
     /// than merely be non-stopping; DirectSound has no such divergence and
     /// keeps the plain `!is_stopping()` test.
-    pub fn note_off_track(&mut self, track: usize, key: u8) {
+    pub fn note_off_track(&mut self, track: impl Into<TrackKey>, key: u8) {
+        let track = track.into();
         let direct_sound_matches = self
             .direct_sound_slots
             .iter()
+            .zip(&self.direct_sound_owners)
             .enumerate()
-            .filter_map(|(index, voice)| voice.as_ref().map(|voice| (index, voice)))
-            .filter(|(_, voice)| {
-                voice.track() == Some(track) && !voice.is_stopping() && voice.midi_key() == key
+            .filter_map(|(index, (voice, &owner))| {
+                voice.as_ref().map(|voice| (index, owner, voice))
             })
-            .map(|(index, voice)| (voice.seq(), VoiceSlot::DirectSound(index)));
+            .filter(|(_, owner, voice)| {
+                Self::owned_key(*owner, voice.track()) == Some(track)
+                    && !voice.is_stopping()
+                    && voice.midi_key() == key
+            })
+            .map(|(index, _, voice)| (voice.seq(), VoiceSlot::DirectSound(index)));
         let cgb_matches = self
             .cgb_slots
             .iter()
+            .zip(&self.cgb_owners)
             .enumerate()
-            .filter_map(|(index, voice)| voice.as_ref().map(|voice| (index, voice)))
-            .filter(|(_, voice)| {
-                voice.track() == Some(track)
+            .filter_map(|(index, (voice, &owner))| {
+                voice.as_ref().map(|voice| (index, owner, voice))
+            })
+            .filter(|(_, owner, voice)| {
+                Self::owned_key(*owner, voice.track()) == Some(track)
                     && voice.is_end_tie_eligible()
                     && voice.midi_key() == key
             })
-            .map(|(index, voice)| (voice.seq(), VoiceSlot::Cgb(index)));
+            .map(|(index, _, voice)| (voice.seq(), VoiceSlot::Cgb(index)));
 
         let newest_match = direct_sound_matches
             .chain(cgb_matches)
@@ -355,39 +501,42 @@ impl Mixer {
     }
 
     /// Release every voice on `track` and give up its allocation ownership.
-    pub fn release_track(&mut self, track: usize) {
-        for voice in self.direct_sound_slots.iter_mut().flatten() {
-            if voice.track() == Some(track) {
-                if !voice.is_stopping() {
-                    voice.note_off();
-                }
-                voice.detach_track();
+    pub fn release_track(&mut self, track: impl Into<TrackKey>) {
+        let key = track.into();
+        for voice in self.direct_sound_voices_on(key) {
+            if !voice.is_stopping() {
+                voice.note_off();
             }
+            voice.detach_track();
         }
-        for voice in self.cgb_slots.iter_mut().flatten() {
-            if voice.track() == Some(track) {
-                if !voice.is_stopping() {
-                    voice.note_off();
-                }
-                voice.detach_track();
+        for voice in self.cgb_voices_on(key) {
+            if !voice.is_stopping() {
+                voice.note_off();
             }
+            voice.detach_track();
         }
     }
 
     /// Stop every voice on `track` and vacate its slot immediately, matching
     /// `TrackStop`'s channel clears (`m4a_1.s:1480`-`:1500`) rather than
     /// [`Self::release_track`]'s graceful note-off.
-    pub fn stop_track(&mut self, track: usize) {
-        for slot in &mut self.direct_sound_slots {
-            if let Some(voice) = slot {
-                if voice.track() == Some(track) {
-                    *slot = None;
-                }
+    pub fn stop_track(&mut self, track: impl Into<TrackKey>) {
+        let key = track.into();
+        for (slot, &owner) in self
+            .direct_sound_slots
+            .iter_mut()
+            .zip(&self.direct_sound_owners)
+        {
+            if slot
+                .as_ref()
+                .is_some_and(|voice| Self::owned_key(owner, voice.track()) == Some(key))
+            {
+                *slot = None;
             }
         }
-        for (index, slot) in self.cgb_slots.iter_mut().enumerate() {
+        for (index, (slot, &owner)) in self.cgb_slots.iter_mut().zip(&self.cgb_owners).enumerate() {
             if let Some(voice) = slot {
-                if voice.track() == Some(track) {
+                if Self::owned_key(owner, voice.track()) == Some(key) {
                     Self::off_write_cgb_hardware(voice, &mut self.idle_cgb_hardware[index]);
                     *slot = None;
                 }
@@ -409,30 +558,24 @@ impl Mixer {
     }
 
     /// Apply updated track volume and panning to every live voice on `track`.
-    pub fn set_track_volume(&mut self, track: usize, vol_mr: u8, vol_ml: u8) {
-        for voice in self.direct_sound_slots.iter_mut().flatten() {
-            if voice.track() == Some(track) {
-                voice.set_track_volume(vol_mr, vol_ml);
-            }
+    pub fn set_track_volume(&mut self, track: impl Into<TrackKey>, vol_mr: u8, vol_ml: u8) {
+        let key = track.into();
+        for voice in self.direct_sound_voices_on(key) {
+            voice.set_track_volume(vol_mr, vol_ml);
         }
-        for voice in self.cgb_slots.iter_mut().flatten() {
-            if voice.track() == Some(track) {
-                voice.set_track_volume(vol_mr, vol_ml);
-            }
+        for voice in self.cgb_voices_on(key) {
+            voice.set_track_volume(vol_mr, vol_ml);
         }
     }
 
     /// Apply updated track pitch to every live voice on `track`.
-    pub fn set_track_pitch(&mut self, track: usize, key_m: i32, pit_m: u8) {
-        for voice in self.direct_sound_slots.iter_mut().flatten() {
-            if voice.track() == Some(track) {
-                voice.set_track_pitch(key_m, pit_m);
-            }
+    pub fn set_track_pitch(&mut self, track: impl Into<TrackKey>, key_m: i32, pit_m: u8) {
+        let key = track.into();
+        for voice in self.direct_sound_voices_on(key) {
+            voice.set_track_pitch(key_m, pit_m);
         }
-        for voice in self.cgb_slots.iter_mut().flatten() {
-            if voice.track() == Some(track) {
-                voice.set_track_pitch(key_m, pit_m);
-            }
+        for voice in self.cgb_voices_on(key) {
+            voice.set_track_pitch(key_m, pit_m);
         }
     }
 
@@ -604,3 +747,7 @@ mod length_tests;
 #[cfg(test)]
 #[path = "mixer_hardware_envelope.rs"]
 mod hardware_envelope_tests;
+
+#[cfg(test)]
+#[path = "mixer_owners.rs"]
+mod owner_tests;

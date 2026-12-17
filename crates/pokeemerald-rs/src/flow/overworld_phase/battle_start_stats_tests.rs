@@ -319,6 +319,13 @@ fn a_sight_approach_counts_only_when_it_hands_off_to_the_battle() {
     }
 
     phase.step(pressed(Buttons::A));
+    assert!(
+        !phase.is_sight_trainer_battle_active(),
+        "the confirm frame only ends `waitbuttonpress`"
+    );
+    assert_eq!(counts(&phase), (0, 0, 0), "confirm frame: still uncounted");
+
+    phase.step(ButtonState::new());
     assert!(phase.is_sight_trainer_battle_active(), "setup: handed off");
     assert_eq!(counts(&phase), (1, 0, 1), "trainer, not wild (:462-463)");
 
@@ -335,22 +342,9 @@ fn a_sight_approach_counts_only_when_it_hands_off_to_the_battle() {
 fn a_lost_sight_battle_keeps_the_start_count() {
     let mut phase = synthetic_phase(PlayerState::new((10, 6), 3, Direction::North), None);
     phase.rng = engine::rng::Rng::new(2024);
-    let battle = crate::flow::npc_trainer_battle::start_npc_trainer_battle(
-        overmatched_treecko_lead(),
-        assets::trainers::TrainerId(532),
-        &mut phase.rng,
-    )
-    .expect("the stand-in trainer's party is constructible");
     phase.set_fresh_lead_for_test(overmatched_treecko_lead());
     phase.begin_synthetic_sight_approach_for_test();
-    let mut approach = SightApproach::new(
-        1,
-        None,
-        1,
-        "Whoa!",
-        battle,
-        assets::trainers::TrainerId(703),
-    );
+    let mut approach = SightApproach::new(1, None, 1, "Whoa!", assets::trainers::TrainerId(532));
     approach.skip_to_open_intro_message();
     phase.sight_approach = Some(approach);
     phase.dialog = Some(
@@ -371,6 +365,7 @@ fn a_lost_sight_battle_keeps_the_start_count() {
     );
 
     phase.step(pressed(Buttons::A));
+    phase.step(ButtonState::new());
     assert!(phase.is_sight_trainer_battle_active(), "setup: handed off");
     assert_eq!(counts(&phase), (1, 0, 1));
     play_out_active_battle(&mut phase);

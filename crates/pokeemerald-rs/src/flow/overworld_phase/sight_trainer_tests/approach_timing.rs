@@ -17,8 +17,7 @@ use super::support::*;
 // `begin_sight_trainer_approach_if_seen` can never *reach* the approach with
 // a real party -- but the sequence it would run is real, and so is the
 // object event it runs on. `seed_approach` therefore builds the approach the
-// trigger would build, from Rhett's own real extracted object event, around
-// the same proven-constructible stand-in battle.
+// trigger would build, from Rhett's own real extracted object event.
 
 /// The approach's tile-by-tile timing, through the real
 /// [`OverworldPhase::step`], with a direction held down the whole way: the
@@ -520,6 +519,42 @@ fn a_locked_frame_cancels_a_standing_players_wall_bump() {
     assert!(!phase.player.bump_active());
 }
 
+/// A standing player's turn in place ends on a locked frame, as the lock's
+/// forced face action does (`PlayerFreeze`, `field_player_avatar.c:1039-1046`).
+#[test]
+fn a_locked_frame_cancels_a_standing_players_turn() {
+    let (rx, ry) = RHETT_TILE;
+    let mut phase = route_103_phase(PlayerState::new((rx, ry + 2), 3, Direction::South));
+    phase.step(held(Buttons::LEFT));
+    assert!(
+        !phase.player.in_transit(),
+        "setup: LEFT turns, it does not step"
+    );
+    assert!(
+        phase.player.turn_frames_remaining() > 1,
+        "setup: the turn's busy window is running"
+    );
+
+    phase.tick_player_under_approach_lock();
+
+    assert_eq!(phase.player.turn_frames_remaining(), 0);
+}
+
+/// A player mid tile-crossing keeps crossing under the lock: the freeze waits
+/// for `IsPlayerStandingStill` (`event_object_lock.c:11-17`).
+#[test]
+fn a_locked_frame_does_not_interrupt_a_crossing_in_flight() {
+    let (rx, ry) = RHETT_TILE;
+    let mut phase = route_103_phase(PlayerState::new((rx, ry + 2), 3, Direction::South));
+    phase.step(held(Buttons::DOWN));
+    assert!(phase.player.in_transit(), "setup: DOWN starts a crossing");
+
+    phase.tick_player_under_approach_lock();
+
+    assert!(phase.player.in_transit());
+    assert_eq!(phase.player.step_progress(), 2);
+}
+
 /// The trigger frame itself drains the last tick of the player's step: the
 /// drain frame is `step.rs`'s trigger path, not the approach driver, so the
 /// two after-drain handoff frames must still be spent before the icon.
@@ -722,4 +757,53 @@ fn a_zero_tile_approach_retires_the_departed_tiles_grass_effect_as_the_icon_goes
     );
     assert_eq!(approaching_trainer(&phase).previous_position(), RHETT_TILE);
     assert_eq!(phase.scene.tall_grass_effect_count(), 0);
+}
+
+/// A patrolling trainer that spots the player partway through its own step finishes that step
+/// before the icon: `FreezeForApproachingTrainers` leaves the approaching trainer running until
+/// its `singleMovementActive` clears (`event_object_lock.c:130-147,151-190`), and
+/// `DoTrainerApproach` starts the icon only after `lockfortrainer`'s poll ends
+/// (`trainer_battle.inc:1-7`).
+#[test]
+fn a_patrolling_trainer_spotting_the_player_mid_step_finishes_it_before_the_icon() {
+    let (ax, ay) = ANDREW_TILE;
+    // Four tiles south: outside Andrew's range-3 cone from his own tile, inside it once his
+    // outbound `WALK_DOWN_AND_UP` step has committed (ax, ay + 1).
+    let mut phase = route_103_phase(PlayerState::new((ax, ay + 4), 3, Direction::North));
+    phase.rng = engine::rng::Rng::new(7);
+    phase.set_fresh_lead_for_test(overwhelming_lead());
+    phase.synthetic_sight_trainer = Some(assets::trainers::TrainerId(STAND_IN_TRAINER));
+    let mut frames = 0;
+    while phase.sight_approach.is_none() {
+        phase.step(ButtonState::new());
+        frames += 1;
+        assert!(
+            frames < 600,
+            "setup: Andrew's patrol brings the player into his cone"
+        );
+    }
+    let step = approaching_trainer(&phase)
+        .step()
+        .expect("setup: Andrew spotted the player while his step was in flight");
+    let remaining = usize::from(WALK_FRAMES_PER_TILE - step.frames_elapsed());
+    assert!(
+        remaining > 1,
+        "setup: the step has more than one frame left ({remaining})"
+    );
+
+    let mut handoff_frames = 0;
+    while format!("{:?}", phase.sight_approach).contains("LockHandoff") {
+        phase.step(ButtonState::new());
+        handoff_frames += 1;
+    }
+    assert!(
+        handoff_frames >= remaining,
+        "the icon started {handoff_frames} frame(s) after the trigger, but Andrew's step had \
+         {remaining} frame(s) left to run"
+    );
+    assert_eq!(
+        approaching_trainer(&phase).step(),
+        None,
+        "Andrew's step finished before the icon"
+    );
 }

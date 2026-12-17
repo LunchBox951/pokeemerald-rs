@@ -18,7 +18,7 @@ use super::search::{Lz77Search, PointerIndex, RawSearch};
 use super::Context;
 
 /// A scratch directory unique to one test.
-fn scratch(name: &str) -> PathBuf {
+pub(super) fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "pokeemerald-rs-gen-rom-profile-{name}-{}",
         std::process::id()
