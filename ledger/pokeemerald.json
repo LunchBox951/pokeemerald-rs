@@ -30820,10 +30820,22 @@
           "spec": "S-4",
           "status": "ported"
         },
+        "sEnvironmentToType": {
+          "reason": "src/battle_script_commands.c:826-838 sEnvironmentToType, transcribed as the type Camouflage gives the user in each of the ten BATTLE_ENVIRONMENT_* values (include/constants/battle.h:313-322), behind BattleEnvironment::camouflage_type over the checked BattleEnvironment::new, which refuses 10 and above instead of clamping to Plain. Returns the existing Type identity. Pinned for all ten environments by unit tests and an ignored test that re-parses src/battle_script_commands.c. Data only: its consumer Cmd_settypetoenvironment (:9831-9843), deciding gBattleEnvironment, the type change and its text buffer are NOT modelled.",
+          "rust_target": "crates/assets/src/battle_environment_moves.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
         "sFlailHpScaleToPowerTable": {
           "reason": "src/battle_script_commands.c:749-757. All six (fraction bound, power) rows are carried as flail::POWER_TABLE in upstream order: 1/200, 4/150, 9/100, 16/80, 32/40, 48/20.",
           "rust_target": "crates/battle/src/flail.rs",
           "spec": "S-6",
+          "status": "ported"
+        },
+        "sNaturePowerMoves": {
+          "reason": "src/battle_script_commands.c:759-771 sNaturePowerMoves, transcribed as the move Nature Power calls in each of the ten BATTLE_ENVIRONMENT_* values (include/constants/battle.h:313-322), behind BattleEnvironment::nature_power_move over the checked BattleEnvironment::new, which refuses 10 and above instead of clamping to Plain. Returns the existing MoveId identities. Pinned for all ten environments by unit tests and an ignored test that re-parses src/battle_script_commands.c. Data only: its consumer Cmd_callenvironmentattack (:9108-9115), deciding gBattleEnvironment, move targeting and execution are NOT modelled.",
+          "rust_target": "crates/assets/src/battle_environment_moves.rs",
+          "spec": "S-4",
           "status": "ported"
         },
         "sPickupItems": {
