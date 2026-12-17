@@ -1691,6 +1691,21 @@ fn a_latched_flash_fire_boosts_ember_before_the_final_plus_two() {
     assert_eq!(with_boost, (plain - 2) * 15 / 10 + 2);
     assert!(with_boost > plain);
     assert!(boosted > unboosted, "{boosted} vs {unboosted}");
+    // The pipeline must pass the latch into the helper, not boost after +2.
+    let pipeline = |base: u32| {
+        apply_dual_type_effectiveness(
+            crate::damage::apply_stab(base, true),
+            Type::Fire,
+            defender.types(),
+        )
+    };
+    assert_eq!(boosted, pipeline(with_boost), "pipeline vs pre-+2 order");
+    assert_eq!(unboosted, pipeline(plain), "unboosted pipeline");
+    assert_ne!(
+        boosted,
+        pipeline(plain * 15 / 10),
+        "post-+2 order is distinct"
+    );
 
     // Only Fire moves are boosted.
     let tackle_control = damage_before_roll(
