@@ -187,7 +187,7 @@ fn is_ignored_powerful_move_effect(effect: MoveEffect) -> bool {
 /// passes: none appears in its `if_effect` chain
 /// (`data/battle_ai_scripts.s:105-214`). `EFFECT_HIT` has its own variant. Any
 /// other effect is never an implicit no-op.
-const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 19] = [
+const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 20] = [
     MoveEffect::ABSORB,
     MoveEffect::POISON_HIT,
     MoveEffect::THAW_HIT,
@@ -207,6 +207,7 @@ const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 19] = [
     MoveEffect::FLINCH_MINIMIZE_HIT,
     MoveEffect::ROLLOUT,
     MoveEffect::RECOIL,
+    MoveEffect::SMELLINGSALT,
 ];
 
 /// AI-only: effects `AI_CheckBadMove` routes to an `AI_CBM_*Up` / `*Down` label
@@ -1235,6 +1236,13 @@ fn score_viability(
         }
         ScoreableEffect::UnchangedAfterPrologue(MoveEffect::VITAL_THROW) => {
             score_vital_throw_viability(scores, slot, user, target, rng);
+        }
+        // `AI_CV_SmellingSalt` (`data/battle_ai_scripts.s:2313`-`:2319`): one
+        // point for a paralysed target, with no draw and no HP or Speed test.
+        ScoreableEffect::UnchangedAfterPrologue(MoveEffect::SMELLINGSALT) => {
+            if target.status1().is_paralysed() {
+                scores.adjust(slot, SLIGHTLY_ENCOURAGE);
+            }
         }
         ScoreableEffect::Hit
         | ScoreableEffect::UnchangedAfterPrologue(_)
@@ -3046,6 +3054,8 @@ mod quick_attack_tests;
 mod recoil_tests;
 #[cfg(test)]
 mod refresh_tests;
+#[cfg(test)]
+mod smellingsalt_viability_tests;
 #[cfg(test)]
 mod sp_def_down_viability_tests;
 #[cfg(test)]
