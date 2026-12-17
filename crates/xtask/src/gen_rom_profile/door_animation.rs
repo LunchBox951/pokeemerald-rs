@@ -41,7 +41,7 @@ use super::locate::{only_one_matching, to_addr, u16_at_addr, u32_at_addr};
 use super::pack_source::image_tiles;
 use super::plan::{DoorAnimationPlan, DoorRowPlan, ImagePlan, ReportLine, Resolution};
 use super::Context;
-use crate::extract::door_animation::{records, TABLE_ID};
+use crate::extract::door_animation::{records, sheet_height, TABLE_ID};
 
 const TILE_BYTES: u32 = 32;
 /// A `DoorGraphics` row, in bytes.
@@ -195,20 +195,24 @@ fn find_sheets(
     Ok(sheets)
 }
 
-/// The pack sheet's size, refused unless it is the 4-bit raster of whole tiles
-/// the record's size class gives it.
+/// The pack sheet's size, refused unless it is the 4-bit raster the checkout
+/// gives the sheet: the record's size-class width and the sheet's own height.
+/// A shorter sheet would still match the start of the ROM's copy, yet lacks the
+/// opened frame's tiles the runtime reads (`DoorGraphic::load`).
 fn shape(
     ctx: &Context<'_>,
     id: &str,
     record: &DoorAnimationRecord,
 ) -> Result<(u32, u32), GenRomProfileError> {
     let (width, height, depth) = ctx.pack.get(id)?.image_shape(id)?;
-    if width != record.size.sheet_width() || height == 0 || height % 8 != 0 || depth != 4 {
+    let expected_height =
+        sheet_height(&record.sheet).expect("the table's rows name only manifest sheets");
+    if width != record.size.sheet_width() || height != expected_height || depth != 4 {
         return Err(GenRomProfileError::EntryShape {
             id: id.to_owned(),
             reason: format!(
-                "is {width}x{height} at {depth} bits: a door sheet is {} pixels wide, a whole \
-                 number of tile rows tall, at 4 bits",
+                "is {width}x{height} at {depth} bits: this door sheet is {} pixels wide and \
+                 {expected_height} tall, at 4 bits",
                 record.size.sheet_width()
             ),
         });
