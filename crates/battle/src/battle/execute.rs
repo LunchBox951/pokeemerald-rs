@@ -48,6 +48,7 @@ mod effect_spore;
 mod fake_out;
 mod flail;
 mod foresight;
+mod haze;
 mod pain_split;
 mod pipelines;
 mod poison_move;
@@ -131,6 +132,7 @@ pub(super) enum MovePipeline {
     FakeOut,
     Attract,
     Yawn,
+    Haze,
     RestoreHp,
     Refresh,
     PsychUp,
@@ -207,6 +209,8 @@ impl MovePipeline {
             (Self::Attract, crate::attract::ensure_resolvable)
         } else if yawn::is_yawn_effect(effect) {
             (Self::Yawn, yawn::ensure_resolvable)
+        } else if haze::is_haze_effect(effect) {
+            (Self::Haze, haze::ensure_resolvable)
         } else if restore_hp::is_restore_hp_effect(effect) {
             (Self::RestoreHp, restore_hp::ensure_resolvable)
         } else if refresh::is_refresh_effect(effect) {
@@ -648,6 +652,10 @@ impl Battle {
             }
             MovePipeline::Yawn => {
                 self.execute_yawn_move(attacker_is_player, move_id, events);
+                Ok(())
+            }
+            MovePipeline::Haze => {
+                self.execute_haze_move(attacker_is_player, move_id, events);
                 Ok(())
             }
             MovePipeline::RestoreHp => {
@@ -1772,7 +1780,8 @@ mod pipeline_agreement_tests {
         (&[158], MovePipeline::FakeOut),
         (&[120], MovePipeline::Attract),
         (&[187], MovePipeline::Yawn),
-        (&[32], MovePipeline::RestoreHp),
+        (&[25], MovePipeline::Haze),
+        (&[32, 157], MovePipeline::RestoreHp),
         (&[193], MovePipeline::Refresh),
         (&[143], MovePipeline::PsychUp),
         (&[91], MovePipeline::PainSplit),
@@ -1828,9 +1837,14 @@ mod pipeline_agreement_tests {
                     || crate::attract::ensure_resolvable(dex, move_id).is_ok()
                     || move_id == MoveId::TICKLE
                     || move_id == MoveId::YAWN
+                    || move_id == MoveId::HAZE
                     || matches!(
                         move_id,
-                        MoveId::RECOVER | MoveId::SLACK_OFF | MoveId::REFRESH
+                        MoveId::RECOVER
+                            | MoveId::SLACK_OFF
+                            | MoveId::SOFT_BOILED
+                            | MoveId::MILK_DRINK
+                            | MoveId::REFRESH
                     )
                     || move_id == MoveId::PSYCH_UP
                     || move_id == MoveId::PAIN_SPLIT
