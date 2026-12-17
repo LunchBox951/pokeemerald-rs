@@ -329,7 +329,11 @@ fn a_changed_holder_that_later_faints_is_back_to_its_species_typing() {
 
     assert!(battle.enemy().is_fainted());
     assert_eq!(battle.enemy().types(), [Type::Normal, Type::Normal]);
-    assert_eq!(battle.enemy().ability(), AbilityId::COLOR_CHANGE);
+    // `Cmd_getexp` case 6 zeroes the corpse's battle-copy ability once the
+    // reward script ends (`pokeemerald/src/battle_script_commands.c:3519`-
+    // `:3526`); the party record keeps it.
+    assert_eq!(battle.enemy().ability(), AbilityId::NONE);
+    assert_eq!(battle.enemy().native_ability(), AbilityId::COLOR_CHANGE);
     rng.assert_exhausted();
 }
 

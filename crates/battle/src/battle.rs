@@ -291,7 +291,7 @@ fn refresh_carried_speed_forme_stats(
 fn restore_entrant_native_state<'a>(mons: impl IntoIterator<Item = &'a mut BattlePokemon>) {
     for mon in mons {
         mon.reset_temporary_types();
-        mon.clear_traced_ability();
+        mon.reload_battle_identity();
     }
 }
 
@@ -803,7 +803,9 @@ impl Battle {
             *self = staged;
             return Ok(events);
         }
-        staged.settle_fainted_enemy(&mut events)?;
+        // The same completion boundary as an unprompted faint: the reward
+        // script's end clears the corpse before the replacement is chosen.
+        staged.send_out_replacements(&mut events)?;
         staged.resolve_trace_queue(&mut events)?;
         *self = staged;
         // The released pass draws from the caller's `rng`, which cannot be
@@ -1624,6 +1626,10 @@ impl Battle {
         // `:3577`); an exhausted player party sets the loss regardless of
         // the enemy's own total, so this precedes any enemy-side handling.
         if self.player.is_fainted() && self.usable_player_reserves() == 0 {
+            // A double faint's `Cmd_getexp` still ends at case 6, award or not.
+            if self.enemy.is_fainted() {
+                self.enemy.clear_reward_identity();
+            }
             self.finish(events, BattleOutcome::PlayerLost);
             return Ok(());
         }
@@ -1642,6 +1648,9 @@ impl Battle {
         if self.player.pending_move_learn().is_some() {
             return Ok(());
         }
+        // `Cmd_getexp` case 6 clears the corpse's battle-copy ability and item,
+        // award or not (`src/battle_script_commands.c:3519`-`:3526`).
+        self.enemy.clear_reward_identity();
         // `HandleFaintedMonActions` case 4 walks battlers from 0
         // (`src/battle_util.c:1924`-`:1935`), so the player's replacement is
         // out before the trainer picks its own against it. A battle the

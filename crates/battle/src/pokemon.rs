@@ -436,6 +436,11 @@ pub struct BattlePokemon {
     /// the species slot on every send-out). Never part of a save: see
     /// [`BattlePokemon::native_ability`].
     traced_ability: Option<AbilityId>,
+    /// `Cmd_getexp` case 6 has zeroed this battler's battle-copy ability and
+    /// item (`src/battle_script_commands.c:3519`-`:3526`). Battle scratch
+    /// only: the party record's ability slot and [`Self::held_item`] are
+    /// untouched, and it ends with the rest of the scratch.
+    reward_identity_cleared: bool,
 }
 
 // Manual, rather than derived, so `created_at_level` (its own doc comment)
@@ -472,6 +477,7 @@ impl PartialEq for BattlePokemon {
             stat_badges: _,
             pending_move_learn,
             traced_ability,
+            reward_identity_cleared,
         } = self;
         *species == other.species
             && *level == other.level
@@ -499,6 +505,7 @@ impl PartialEq for BattlePokemon {
             && *toxic_turns == other.toxic_turns
             && *pending_move_learn == other.pending_move_learn
             && *traced_ability == other.traced_ability
+            && *reward_identity_cleared == other.reward_identity_cleared
     }
 }
 
@@ -619,6 +626,7 @@ impl BattlePokemon {
             stat_badges: BadgeBoosts::NONE,
             pending_move_learn: None,
             traced_ability: None,
+            reward_identity_cleared: false,
         })
     }
 
@@ -698,9 +706,13 @@ impl BattlePokemon {
     }
 
     /// The ability battle mechanics read: the one Trace copied this turn on
-    /// the field, else [`BattlePokemon::native_ability`].
+    /// the field, else [`BattlePokemon::native_ability`]; `ABILITY_NONE` once
+    /// [`BattlePokemon::clear_reward_identity`] has run.
     #[must_use]
     pub const fn ability(&self) -> AbilityId {
+        if self.reward_identity_cleared {
+            return AbilityId::NONE;
+        }
         match self.traced_ability {
             Some(traced) => traced,
             None => self.native_ability(),
@@ -829,6 +841,17 @@ impl BattlePokemon {
     #[must_use]
     pub const fn held_item(&self) -> ItemId {
         self.held_item
+    }
+
+    /// The item battle effects read: [`BattlePokemon::held_item`], or
+    /// [`ItemId::NONE`] once [`BattlePokemon::clear_reward_identity`] has run.
+    #[must_use]
+    pub(crate) const fn battle_held_item(&self) -> ItemId {
+        if self.reward_identity_cleared {
+            ItemId::NONE
+        } else {
+            self.held_item
+        }
     }
 
     /// Give this Pokémon `held_item` at the boundary that creates or restores
@@ -1061,6 +1084,23 @@ impl BattlePokemon {
     pub fn clear_battle_scratch(&mut self) {
         self.clear_fainted_scratch();
         self.clear_traced_ability();
+        self.reward_identity_cleared = false;
+    }
+
+    /// `Cmd_getexp` case 6: zeroes the fainted battler's battle-copy item and
+    /// ability once the reward and move-learning sequence is done, award or
+    /// not (`src/battle_script_commands.c:3519`-`:3526`). The party record's
+    /// ability slot and held item stay as they were.
+    pub(crate) const fn clear_reward_identity(&mut self) {
+        self.reward_identity_cleared = true;
+    }
+
+    /// Reloads the battle-copy ability and item from the party record, as a
+    /// battle entry does (`Cmd_switchindataupdate`,
+    /// `src/battle_script_commands.c:4630`-`:4639`).
+    pub(crate) fn reload_battle_identity(&mut self) {
+        self.clear_traced_ability();
+        self.reward_identity_cleared = false;
     }
 
     /// Drops a Trace copy so [`BattlePokemon::ability`] reads the native
@@ -1072,7 +1112,9 @@ impl BattlePokemon {
     /// [`BattlePokemon::clear_battle_scratch`] for a battler that just fainted
     /// but is still on the field: `FaintClearSetData` clears stages and
     /// volatiles, not `gBattleMons[].ability` (`battle_main.c:3269`-`:3289`),
-    /// and the corpse's contact abilities and replacement scoring still read it.
+    /// so the corpse's contact abilities still read it. `Cmd_getexp` zeroes it
+    /// later ([`BattlePokemon::clear_reward_identity`]), ahead of replacement
+    /// scoring.
     pub(crate) fn clear_fainted_scratch(&mut self) {
         self.reset_temporary_types();
         self.stages = StatStages::default();
