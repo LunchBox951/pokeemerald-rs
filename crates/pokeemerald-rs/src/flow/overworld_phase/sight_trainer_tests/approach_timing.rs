@@ -808,3 +808,63 @@ fn a_patrolling_trainer_spotting_the_player_mid_step_finishes_it_before_the_icon
         "Andrew's step finished before the icon"
     );
 }
+
+/// A patrolling trainer that spots a player mid turn-in-place cancels the turn on the trigger
+/// frame itself, through the real `step` sight-trigger path (`PlayerFreeze`,
+/// `field_player_avatar.c:1039-1046`).
+#[test]
+fn a_patrolling_trainer_spotting_a_turning_player_cancels_the_turn_on_the_trigger_frame() {
+    fn andrew_phase() -> OverworldPhase {
+        let (ax, ay) = ANDREW_TILE;
+        let mut phase = route_103_phase(PlayerState::new((ax, ay + 4), 3, Direction::North));
+        phase.rng = engine::rng::Rng::new(7);
+        phase.set_fresh_lead_for_test(overwhelming_lead());
+        phase.synthetic_sight_trainer = Some(assets::trainers::TrainerId(STAND_IN_TRAINER));
+        phase
+    }
+    let mut probe = andrew_phase();
+    let mut trigger = 0;
+    while probe.sight_approach.is_none() {
+        probe.step(ButtonState::new());
+        trigger += 1;
+        assert!(
+            trigger < 600,
+            "setup: Andrew's patrol brings the player into his cone"
+        );
+    }
+
+    let mut phase = andrew_phase();
+    for _ in 0..trigger - 3 {
+        phase.step(ButtonState::new());
+    }
+    assert!(
+        phase.sight_approach.is_none(),
+        "setup: not yet spotted before the turn"
+    );
+    phase.step(held(Buttons::LEFT));
+    assert!(
+        phase.sight_approach.is_none(),
+        "setup: not yet spotted on the turn frame"
+    );
+    assert!(
+        !phase.player.in_transit(),
+        "setup: LEFT turned, it did not step"
+    );
+    let mut before_trigger = phase.player.turn_frames_remaining();
+    while phase.sight_approach.is_none() {
+        before_trigger = phase.player.turn_frames_remaining();
+        phase.step(ButtonState::new());
+    }
+    assert!(
+        before_trigger > 1,
+        "setup: the turn's busy window is still running when the cone reaches the player \
+         ({before_trigger})"
+    );
+    assert!(!phase.player.in_transit());
+    assert_eq!(phase.player.facing(), Direction::West);
+    assert_eq!(
+        phase.player.turn_frames_remaining(),
+        0,
+        "the trigger frame ends the turn, leaving the standing frame"
+    );
+}
