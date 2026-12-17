@@ -181,6 +181,37 @@ fn gain_evs_alone_does_not_recompute_the_stat_cache() {
     );
 }
 
+#[test]
+fn gain_evs_alone_leaves_the_cache_even_when_recomputing_would_change_it() {
+    let dex = Dex::new();
+    let mut mon = sample_mon(&dex);
+    let before = mon.stats();
+    let before_cache = mon.cached_stats();
+    mon.gain_evs(EvYield {
+        hp: 255,
+        attack: 0,
+        defense: 0,
+        speed: 0,
+        sp_attack: 0,
+        sp_defense: 0,
+    });
+    let bulbasaur = dex.species(mon.species()).unwrap();
+    let recomputed = compute_stats_with_evs(
+        mon.species(),
+        bulbasaur,
+        mon.level(),
+        mon.nature(),
+        mon.ivs(),
+        mon.evs(),
+    );
+    assert_ne!(
+        recomputed.max_hp, before_cache.max_hp,
+        "fixture sanity: an eager recalculation would change max HP"
+    );
+    assert_eq!(mon.stats(), before, "live stats stay put");
+    assert_eq!(mon.cached_stats(), before_cache, "the cache stays put");
+}
+
 /// A loaded EV-trained mon: its cache is the EV-aware block, not the zero-EV
 /// one, with three points of damage taken.
 fn trained_bulbasaur(dex: &Dex) -> BattlePokemon {
