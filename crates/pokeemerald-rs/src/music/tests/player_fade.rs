@@ -62,13 +62,21 @@ fn a_cancelled_fade_renders_at_the_unfaded_level_again() {
     };
     let mut reference = start();
     let mut cancelled = start();
-    for _ in 0..FADE_FRAMES {
-        cancelled.fade_out(TITLE_FADE_OUT_SPEED);
-        advance_and_peak(&mut cancelled);
-        advance_and_peak(&mut reference);
-    }
-    cancelled.cancel_fade();
+    // One fade, started once: `fade_out` replaces the schedule, so
+    // reinstalling it each frame would restart its countdown and never
+    // reach a volume step.
+    cancelled.fade_out(TITLE_FADE_OUT_SPEED);
     let (mut reference_peak, mut cancelled_peak) = (0.0, 0.0);
+    for _ in 0..FADE_FRAMES {
+        cancelled_peak = advance_and_peak(&mut cancelled);
+        reference_peak = advance_and_peak(&mut reference);
+    }
+    assert!(
+        cancelled_peak < reference_peak * 0.99,
+        "sanity: the fade must attenuate before the cancel, or the restore \
+         check below decides nothing: peak {cancelled_peak} vs {reference_peak}"
+    );
+    cancelled.cancel_fade();
     for _ in 0..SETTLE_FRAMES {
         cancelled_peak = advance_and_peak(&mut cancelled);
         reference_peak = advance_and_peak(&mut reference);
