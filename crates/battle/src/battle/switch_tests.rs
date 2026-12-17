@@ -1202,7 +1202,12 @@ fn a_prompted_reward_clears_the_corpse_only_after_the_answer() {
         &dex,
         SpeciesId::PORYGON2,
         19,
-        &[MoveId::TACKLE, MoveId::SPLASH, MoveId::AGILITY, MoveId::PSYBEAM],
+        &[
+            MoveId::TACKLE,
+            MoveId::SPLASH,
+            MoveId::AGILITY,
+            MoveId::PSYBEAM,
+        ],
     );
     assert!(player
         .apply_experience(&dex, level_20 - 1 - player.experience())
