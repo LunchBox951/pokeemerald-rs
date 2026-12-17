@@ -17,10 +17,15 @@
 //!
 //! # Nothing is built before the whole party is screened
 //!
-//! Every rejection occurs before the first RNG draw, the Trace copies `Battle::new_trainer`
-//! projects included ([`battle::ensure_trainer_party_startable`] screens them on the fixed
-//! personalities). This keeps repeated sight-cone checks from changing the shared stream while
-//! a trainer party remains unsupported.
+//! Every rejection a caller can predict occurs before the first RNG draw, the Trace copies
+//! `Battle::new_trainer` projects included ([`battle::ensure_trainer_party_startable`] screens
+//! them on the fixed personalities, one player member at a time). This keeps repeated
+//! sight-cone checks from changing the shared stream while a trainer party remains
+//! unsupported. [`preflight_npc_trainer_battle`] and [`ensure_reserve_can_enter`] run that
+//! screen without building anything, so a caller can admit a fight now and build it later.
+//! The battle crate also screens the whole player side together once the party is built; a
+//! refusal from that step restores the stream, so no error from
+//! [`start_npc_trainer_battle_with_reserves`] leaves a draw behind.
 //!
 //! # Player reserves
 //!
@@ -340,7 +345,7 @@ pub fn start_npc_trainer_battle(
 /// replaces fainted members ([`battle::Battle::new_trainer_with_player_reserves`]).
 ///
 /// All validation finishes before party construction, so every error leaves `rng`
-/// unchanged. The lead and every healthy reserve get the same pre-flight, so a reserve the
+/// unchanged (a refusal that only the built party can raise restores it). The lead and every healthy reserve get the same pre-flight, so a reserve the
 /// battle would refuse leaves `rng` untouched like a refused lead does. That pre-flight
 /// includes `Battle::new_trainer`'s Trace-copy screen, run for each member on its own
 /// against the trainer's party. Successful construction draws each party member's OT ID
@@ -368,12 +373,30 @@ pub fn start_npc_trainer_battle_with_reserves(
     {
         plan.ensure_startable_against(&dex, trainer, reserve)?;
     }
+    // The screen above is per player member. The battle crate also screens the whole player
+    // side together (Trace copies relayed between members), which runs after the party's
+    // draws, so a refusal from there still hands back the stream it was given.
+    let before = rng.state();
+    let built = build_party_battle(dex, plan, player_lead, player_reserves, trainer, rng);
+    if built.is_err() {
+        *rng = Rng::new(before);
+    }
+    built
+}
+
+fn build_party_battle(
+    dex: Dex,
+    plan: TrainerPlan,
+    player_lead: BattlePokemon,
+    player_reserves: Vec<BattlePokemon>,
+    trainer: TrainerId,
+    rng: &mut Rng,
+) -> Result<Battle, NpcTrainerBattleError> {
     let TrainerPlan {
         entries,
         personalities,
         movesets,
     } = plan;
-
     let mut party = Vec::with_capacity(entries.len());
     for ((entry, personality), moves) in entries.iter().zip(personalities).zip(movesets) {
         party.push(
@@ -1003,6 +1026,27 @@ mod tests {
                 .flat_map(BattlePokemon::moves)
                 .any(|slot| slot.move_id == MoveId::HEADBUTT),
             "the move that used to refuse the party is on it"
+        );
+    }
+
+    #[test]
+    fn a_name_without_a_gen_3_byte_is_refused_by_the_screen_that_precedes_every_draw() {
+        // The name hash is part of `TrainerPlan::new`, which both the pre-flight and the
+        // constructor run before any draw, so an unencodable name is refused up front.
+        let mut hash = 0;
+        assert_eq!(
+            add_encoded_name_to_hash(&mut hash, "AB\u{2603}"),
+            Err(NpcTrainerBattleError::UnnamedCharacter {
+                name: "AB\u{2603}",
+                character: '\u{2603}',
+            })
+        );
+        let mut hash = 0;
+        add_encoded_name_to_hash(&mut hash, "AB").expect("plain letters encode");
+        assert_eq!(
+            hash,
+            u32::from(engine::text::char_to_byte('A').unwrap())
+                + u32::from(engine::text::char_to_byte('B').unwrap())
         );
     }
 }

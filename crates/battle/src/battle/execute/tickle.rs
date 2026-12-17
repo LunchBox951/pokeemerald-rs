@@ -24,6 +24,7 @@ use crate::accuracy::accuracy_check;
 use crate::damage::BattleRng;
 use crate::dex::Dex;
 use crate::error::BattleError;
+use crate::hit::defender_evasion_stage;
 use crate::move_gate::ensure_resolvable_effect;
 use crate::stat_change::{
     resolve_stage_change, set_stage, stage_of, ChangedStat, StatChangeDirection, StatChangeEffect,
@@ -86,7 +87,7 @@ impl Battle {
             move_type,
             attacker.ability(),
             attacker.stages().accuracy,
-            defender.stages().evasion,
+            defender_evasion_stage(defender),
             rng,
         ) {
             events.push(BattleEvent::Missed {

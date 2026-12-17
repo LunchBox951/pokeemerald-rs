@@ -11,6 +11,11 @@ use platform::Buttons;
 const TITLE_INIT_FRAMES: usize = 35;
 const MUSIC_FRAME: usize = 4;
 
+/// `song` as the background music cue of a session.
+fn bgm_cue(song: audio::Song) -> crate::music::ResolvedCue {
+    crate::music::ResolvedCue::new(crate::music::SessionSlot::Bgm, song)
+}
+
 /// S-3 (issue #185): a synthetic, pack-free song that loops forever via its
 /// own `Goto` -- exactly like a real BGM (see `crate::music`'s module docs
 /// on why continuous playback needs no extra restart logic beyond a song's
@@ -36,7 +41,7 @@ fn looping_song_for_test() -> audio::Song {
 
 /// The App's own "stop" cue for its title BGM (Discussion #227's owner
 /// decision, S-3 issue #185): [`App::step`]'s `advance_music` **fades** an
-/// attached [`crate::music::MusicPlayer`] out once [`AppScene::Title`] is no
+/// attached [`crate::music::MusicSession`] out once [`AppScene::Title`] is no
 /// longer the active scene -- upstream's `FadeOutBGM(4)`
 /// (`pokeemerald/src/title_screen.c:784`) -- and drops it (stopping the
 /// stream) only once that fade has completed AND the ring has drained
@@ -63,7 +68,7 @@ fn leaving_the_title_scene_fades_the_attached_music_player_out_before_stopping_i
 
     let mut app = App::new_headless();
     let output = platform::AudioOutput::null(crate::music::RING_CAPACITY_FRAMES);
-    let music = crate::music::MusicPlayer::start(looping_song_for_test(), output)
+    let music = crate::music::MusicSession::start(bgm_cue(looping_song_for_test()), output)
         .expect("null backend never errors");
     app.attach_music_for_test(music);
     assert!(app.has_music_for_test());
@@ -139,7 +144,7 @@ fn sustained_reverbed_song_for_test(reverb_level: u8) -> audio::Song {
 /// ring still holds the `DirectSound` frames it delayed, and upstream's mixer
 /// keeps running through the paused player (`SoundMain` and
 /// `SoundMainRAM_Reverb`, `m4a_1.s:20`-`:119`). So [`App::advance_music`]
-/// must keep rendering frames past [`crate::music::MusicPlayer::fade_finished`]
+/// must keep rendering frames past [`crate::music::MusicSession::bgm_fade_finished`]
 /// until that tail has rung down, instead of polling `drained` the instant
 /// the fade reports finished and cutting the wet tail short (issue #1281).
 ///
@@ -158,9 +163,11 @@ fn a_faded_reverbed_songs_tail_keeps_sounding_past_the_terminal_fade_step() {
 
     let mut app = App::new_headless();
     let output = platform::AudioOutput::null(crate::music::RING_CAPACITY_FRAMES);
-    let music =
-        crate::music::MusicPlayer::start(sustained_reverbed_song_for_test(REVERB_LEVEL), output)
-            .expect("null backend never errors");
+    let music = crate::music::MusicSession::start(
+        bgm_cue(sustained_reverbed_song_for_test(REVERB_LEVEL)),
+        output,
+    )
+    .expect("null backend never errors");
     app.attach_music_for_test(music);
 
     let mut drained = vec![
@@ -225,8 +232,9 @@ fn scan_post_terminal_tail(
 fn a_first_post_terminal_drop_is_not_scored_as_an_audible_tail() {
     let mut app = App::new_headless();
     let output = platform::AudioOutput::null(crate::music::RING_CAPACITY_FRAMES);
-    let music = crate::music::MusicPlayer::start(sustained_reverbed_song_for_test(50), output)
-        .expect("null backend never errors");
+    let music =
+        crate::music::MusicSession::start(bgm_cue(sustained_reverbed_song_for_test(50)), output)
+            .expect("null backend never errors");
     app.attach_music_for_test(music);
 
     let mut drained = vec![1.0_f32; 16];
@@ -258,7 +266,7 @@ fn every_queued_fade_frame_reaches_the_consumer_before_the_player_is_dropped() {
 
     let mut app = App::new_headless();
     let output = platform::AudioOutput::null(RING_CAPACITY_FRAMES);
-    let music = crate::music::MusicPlayer::start(looping_song_for_test(), output)
+    let music = crate::music::MusicSession::start(bgm_cue(looping_song_for_test()), output)
         .expect("null backend never errors");
     app.attach_music_for_test(music);
 
@@ -307,7 +315,7 @@ fn the_fading_player_outlives_its_empty_ring_by_the_device_tail() {
 
     let mut app = App::new_headless();
     let output = platform::AudioOutput::null(RING_CAPACITY_FRAMES);
-    let music = crate::music::MusicPlayer::start(looping_song_for_test(), output)
+    let music = crate::music::MusicSession::start(bgm_cue(looping_song_for_test()), output)
         .expect("null backend never errors");
     app.attach_music_for_test(music);
 
@@ -416,7 +424,7 @@ fn failed_menu_load_after_title_fade_wait_leaves_title_music_playing() {
         crate::pack_source::PackSource::Test(missing),
     );
     let output = platform::AudioOutput::null(crate::music::RING_CAPACITY_FRAMES);
-    let music = crate::music::MusicPlayer::start(looping_song_for_test(), output)
+    let music = crate::music::MusicSession::start(bgm_cue(looping_song_for_test()), output)
         .expect("null backend never errors");
 
     let mut drained = vec![0.0_f32; audio::Sequencer::FRAME_SAMPLES];
@@ -447,10 +455,10 @@ fn failed_menu_load_after_title_fade_wait_leaves_title_music_playing() {
     assert!(matches!(app.scene, Some(crate::flow::AppScene::Title(_))));
     let music = app.music.as_ref();
     assert!(
-        music.is_some_and(|m| !m.fade_finished()),
+        music.is_some_and(|m| !m.bgm_fade_finished()),
         "the recovered title must still have audible title music, got music present={} faded={:?}",
         music.is_some(),
-        music.map(crate::music::MusicPlayer::fade_finished)
+        music.map(crate::music::MusicSession::bgm_fade_finished)
     );
 }
 
@@ -520,7 +528,7 @@ fn main_menu_b_restarts_the_title_music_on_the_returning_title() {
     }
     assert!(matches!(app.scene, Some(AppScene::Title(_))));
     assert!(
-        app.music.as_ref().is_some_and(|m| !m.fade_finished()),
+        app.music.as_ref().is_some_and(|m| !m.bgm_fade_finished()),
         "the returning title must have its music playing again"
     );
 }
@@ -555,7 +563,7 @@ fn the_title_music_restarts_on_the_fifth_initializer_frame() {
     app.title_audio = crate::app::TitleAudio::Null;
     let output = platform::AudioOutput::null(crate::music::RING_CAPACITY_FRAMES);
     app.attach_music_for_test(
-        crate::music::MusicPlayer::start(looping_song_for_test(), output)
+        crate::music::MusicSession::start(bgm_cue(looping_song_for_test()), output)
             .expect("null backend never errors"),
     );
 
@@ -572,4 +580,75 @@ fn the_title_music_restarts_on_the_fifth_initializer_frame() {
         "S{MUSIC_FRAME}: the title music replaces it"
     );
     drop(std::fs::remove_file(&path));
+}
+
+/// A song the title's fade does not own: an effect started on the shared
+/// session keeps sounding while the title music fades out and the session
+/// outlives the fade until that effect completes (S-3, issue #3993).
+#[test]
+fn an_effect_outlives_the_title_fade_and_holds_the_session_open() {
+    use crate::music::{MusicContext, MusicSession, SessionSlot, SlotActivity, StartOutcome};
+
+    const EFFECT_TICKS: usize = 400;
+    let mut app = App::new_headless();
+    let output = platform::AudioOutput::null(crate::music::RING_CAPACITY_FRAMES);
+    let mut session = MusicSession::start(bgm_cue(looping_song_for_test()), output)
+        .expect("null backend never errors");
+    let wave = std::sync::Arc::new(audio::WaveData::looping(1 << 20, 0, vec![40; 16]));
+    let voices = vec![audio::Instrument::DirectSound(audio::ToneData::new(
+        wave,
+        audio::Adsr::flat(),
+    ))];
+    let mut track = vec![
+        audio::Event::Voice(0),
+        audio::Event::Note {
+            key: 60,
+            velocity: 127,
+            gate: 0,
+        },
+    ];
+    track.extend(std::iter::repeat_n(audio::Event::Wait(1), EFFECT_TICKS));
+    track.push(audio::Event::Fine);
+    let effect = audio::Song::new(voices, vec![track], 150);
+    let started = session.start_cue(
+        &mut MusicContext::new(),
+        crate::music::ResolvedCue::new(SessionSlot::Se1, effect),
+    );
+    assert_eq!(started, StartOutcome::Started);
+    app.attach_music_for_test(session);
+
+    let mut drained = vec![0.0_f32; audio::Sequencer::FRAME_SAMPLES];
+    // The title fade ends by frame 64; the effect runs far past it.
+    for _ in 0..(EFFECT_TICKS / 2) {
+        app.step().expect("headless step never errors");
+        app.drain_music_for_test(&mut drained);
+        assert!(
+            app.has_music_for_test(),
+            "the effect keeps the session open"
+        );
+    }
+    let session = app.music.as_ref().expect("still open");
+    assert!(session.bgm_fade_finished());
+    assert_eq!(
+        session.slot_activity(SessionSlot::Bgm),
+        SlotActivity::Stopped
+    );
+    assert_eq!(
+        session.slot_activity(SessionSlot::Se1),
+        SlotActivity::Playing
+    );
+
+    let mut dropped = false;
+    for _ in 0..(EFFECT_TICKS + 400) {
+        app.step().expect("headless step never errors");
+        if !app.has_music_for_test() {
+            dropped = true;
+            break;
+        }
+        app.drain_music_for_test(&mut drained);
+    }
+    assert!(
+        dropped,
+        "the session closes once the effect and tails are done"
+    );
 }
