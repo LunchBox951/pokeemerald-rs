@@ -22,6 +22,7 @@
 //! and connections (see [`map_headers`]), the per-map object/warp/coord/
 //! bg events (see [`map_events`]), and the fresh-save object-hide flag set
 //! `EventScript_ResetAllMapFlags` applies (see [`new_game_flags`]), the
+//! five favorite-Pokéblock reference recipes (see [`favorite_pokeblocks`]), the
 //! Pokénav city-map selector entries (see [`pokenav_city_maps`]), and the
 //! normal-ribbon description lines (see [`ribbon_descriptions`]), the Battle
 //! Factory move-style lists and required counts (see
@@ -57,8 +58,9 @@
 //! entrance positions (see [`secret_base_entrances`]),
 //! the Mauville Gym floor-switch grid coordinates (see
 //! [`mauville_gym_switches`]), the
-//! Roulette per-table motion settings (see [`roulette_tables`]), and the
-//! Low Kick weight-to-power rows (see [`low_kick_power`]); more data follows as
+//! Roulette per-table motion settings (see [`roulette_tables`]), the
+//! Low Kick weight-to-power rows (see [`low_kick_power`]), and the Contest
+//! excitement matrix (see [`contest_excitement`]); more data follows as
 //! the crate fills out.
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
@@ -100,6 +102,7 @@ pub mod battle_tent_rewards;
 pub mod berries;
 pub mod blender_npc_berries;
 pub mod bundled_overworld;
+pub mod contest_excitement;
 pub mod credits;
 pub mod decorations;
 pub mod easy_chat;
@@ -111,6 +114,7 @@ pub mod event_scripts;
 pub mod evolution;
 pub mod experience;
 pub mod facility_classes;
+pub mod favorite_pokeblocks;
 pub mod fonts;
 pub mod frontier_banned_species;
 pub mod frontier_brain_ids;
@@ -215,6 +219,9 @@ pub use battle_pyramid_wild_mons::{
     PyramidMonLevel, PyramidRosterPosition, PyramidWildLevel, PyramidWildMon, PyramidWildMonError,
     PYRAMID_WILD_MON_MOVES, PYRAMID_WILD_MON_SLOTS,
 };
+pub use contest_excitement::{
+    excitement_matrix, move_excitement, move_excitement_from_raw, ContestExcitementError,
+};
 pub use easy_chat::{
     EasyChatError, GreetingsGroup, GreetingsWord, GreetingsWordIndex, TrainerGroup, TrainerWord,
     TrainerWordIndex, GREETINGS_WORD_COUNT, TRAINER_WORD_COUNT,
@@ -230,6 +237,10 @@ pub use experience::{experience_for_level, MAX_LEVEL};
 pub use facility_classes::{
     facility_class_to_pic_index, facility_class_to_trainer_class, FacilityClass,
     FacilityClassError, FACILITY_CLASSES_COUNT,
+};
+pub use favorite_pokeblocks::{
+    favorite_pokeblock, favorite_pokeblock_at, favorite_pokeblocks, FavoritePokeblock,
+    FavoritePokeblockError,
 };
 pub use fonts::{
     FontGlyphSheet, FontId, FontImageRef, Glyph, GlyphSource, GlyphSources, OwnedFontGlyphSheet,

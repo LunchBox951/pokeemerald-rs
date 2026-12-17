@@ -374,8 +374,9 @@ pub enum BattleEvent {
         /// The move that applied the effect.
         move_id: MoveId,
     },
-    /// A restore-HP move healed its user (`STRINGID_PKMNREGAINEDHEALTH`,
-    /// `BattleScript_EffectRestoreHp`, `data/battle_scripts_1.s:672`-`:684`).
+    /// A restore-HP or Soft-Boiled move healed its user (`STRINGID_PKMNREGAINEDHEALTH`,
+    /// `BattleScript_EffectRestoreHp`, `data/battle_scripts_1.s:672`-`:684`;
+    /// `BattleScript_EffectSoftboiled`, `:2027`-`:2040`).
     RegainedHealth {
         /// Whether the player used the move.
         by_player: bool,
@@ -384,13 +385,21 @@ pub enum BattleEvent {
         /// HP the user actually regained, after the cap at maximum HP.
         healed: u32,
     },
-    /// A restore-HP move found its user at maximum HP and healed nothing
+    /// A restore-HP or Soft-Boiled move found its user at maximum HP and healed nothing
     /// (`STRINGID_PKMNHPFULL`, `BattleScript_AlreadyAtFullHp`,
     /// `data/battle_scripts_1.s:2042`-`:2046`). The move still spent its PP.
     HpAlreadyFull {
         /// Whether the player used the move.
         by_player: bool,
         /// The move that failed to heal.
+        move_id: MoveId,
+    },
+    /// Haze reset both battlers' stages (`STRINGID_STATCHANGESGONE`,
+    /// `data/battle_scripts_1.s:562`-`:571`), even when none had changed.
+    StatChangesEliminated {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that reset the stages.
         move_id: MoveId,
     },
     /// Refresh cleared its user's burn, paralysis, poison or bad poison
