@@ -89,6 +89,7 @@ pub mod bard_events;
 pub mod battle_anim;
 pub mod battle_arena_prizes;
 pub mod battle_dome_matches;
+pub mod battle_environment_moves;
 pub mod battle_factory_rentals;
 pub mod battle_factory_styles;
 pub mod battle_moves;
@@ -187,6 +188,9 @@ pub use bard_events::{BardEventsError, BardSlot, BardSoundTemplate, EventsBardTe
 pub use battle_dome_matches::{
     match_number, match_number_at, match_numbers, DomeMatchError, DomeRound, TournamentPosition,
     DOME_ROUND_COUNT, TOURNAMENT_POSITION_COUNT,
+};
+pub use battle_environment_moves::{
+    BattleEnvironment, BattleEnvironmentError, BATTLE_ENVIRONMENT_COUNT,
 };
 pub use battle_factory_rentals::{
     fixed_iv_row, initial_rental_range, FactoryIvRow, FactoryLevelMode, FactoryRentalRange,
