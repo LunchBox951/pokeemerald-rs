@@ -220,7 +220,10 @@ mod tests {
     fn header_bad_egg_bit_with_valid_checksum_is_not_an_egg() {
         let record = with_header_bad_egg(plain());
         assert!(record.box_data.is_bad_egg());
-        assert!(record.box_data.substructures().is_ok(), "checksum stays valid");
+        assert!(
+            record.box_data.substructures().is_ok(),
+            "checksum stays valid"
+        );
         assert!(!SlotFacts::read(&record).is_egg);
     }
 
@@ -239,7 +242,10 @@ mod tests {
         // Flip a bit of the checksum field so the secure region no longer matches it.
         bytes[28] ^= 1;
         record.box_data = engine::save::BoxPokemon::from_bytes(bytes);
-        assert!(record.box_data.substructures().is_err(), "checksum must fail");
+        assert!(
+            record.box_data.substructures().is_err(),
+            "checksum must fail"
+        );
         assert!(SlotFacts::read(&record).is_egg);
     }
 }
