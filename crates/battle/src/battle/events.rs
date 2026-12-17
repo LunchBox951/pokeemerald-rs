@@ -394,6 +394,14 @@ pub enum BattleEvent {
         /// The move that failed to heal.
         move_id: MoveId,
     },
+    /// Haze reset both battlers' stages (`STRINGID_STATCHANGESGONE`,
+    /// `data/battle_scripts_1.s:562`-`:571`), even when none had changed.
+    StatChangesEliminated {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that reset the stages.
+        move_id: MoveId,
+    },
     /// Refresh cleared its user's burn, paralysis, poison or bad poison
     /// (`STRINGID_PKMNSTATUSNORMAL`, `BattleScript_EffectRefresh`,
     /// `data/battle_scripts_1.s:2520`-`:2530`). Any other primary status fails

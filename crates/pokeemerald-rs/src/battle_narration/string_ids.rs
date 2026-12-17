@@ -104,6 +104,7 @@ pub(super) const SHAREDPAIN: u16 = 252;
 pub(super) const POOF123: u16 = 219;
 pub(super) const ANDELLIPSIS: u16 = 220;
 pub(super) const GOTAWAYSAFELY: u16 = 223;
+pub(super) const STATCHANGESGONE: u16 = 249;
 pub(super) const WILDPKMNFLED: u16 = 224;
 pub(super) const CANTESCAPE: u16 = 226;
 pub(super) const BUTNOTHINGHAPPENED: u16 = 228;
