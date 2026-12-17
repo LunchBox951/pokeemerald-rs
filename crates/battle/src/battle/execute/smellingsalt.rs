@@ -64,6 +64,7 @@ impl Battle {
         rng: &mut impl BattleRng,
         events: &mut Vec<BattleEvent>,
     ) -> Result<(), BattleError> {
+        let power = self.script_base_power(move_id)?;
         let (attacker, defender) = self.battlers(attacker_is_player);
         let multiplier = if defender.status1().is_paralysed() {
             PARALYSED_DAMAGE_MULTIPLIER
@@ -78,6 +79,7 @@ impl Battle {
         let outcome = damage_core_with_multiplier(
             &self.dex,
             move_id,
+            power,
             multiplier,
             attacker,
             defender,

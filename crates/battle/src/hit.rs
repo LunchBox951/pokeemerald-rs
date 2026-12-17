@@ -621,9 +621,9 @@ pub(crate) fn damage_core_with_power(
     )
 }
 
-/// [`damage_core`] with the move script's calculated-damage multiplier
-/// (`gBattleScripting.dmgMultiplier`) applied to the damage, not to the base
-/// power; see [`damage_before_roll_scaled`] for where it lands.
+/// [`damage_core_with_power`] with the move script's calculated-damage
+/// multiplier (`gBattleScripting.dmgMultiplier`) applied to the damage, not
+/// to the base power; see [`damage_before_roll_scaled`] for where it lands.
 ///
 /// # Errors
 ///
@@ -632,13 +632,13 @@ pub(crate) fn damage_core_with_power(
 pub(crate) fn damage_core_with_multiplier(
     dex: &Dex,
     move_id: MoveId,
+    power: u32,
     multiplier: u32,
     attacker: &BattlePokemon,
     defender: &BattlePokemon,
     critical_hits_suppressed: bool,
     rng: &mut impl BattleRng,
 ) -> Result<HitOutcome, BattleError> {
-    let power = u32::from(dex.move_data(move_id)?.power);
     damage_core_scaled(
         dex,
         move_id,
@@ -758,6 +758,36 @@ pub fn resolve_hit(
 ) -> Result<HitResolution, BattleError> {
     ensure_resolvable(dex, move_id)?;
     let power = u32::from(dex.move_data(move_id)?.power);
+    resolve_hit_with_power(
+        dex,
+        move_id,
+        power,
+        attacker,
+        defender,
+        critical_hits_suppressed,
+        rng,
+    )
+}
+
+/// [`resolve_hit`] for an ordinary-hit move run at the base power a script
+/// carried in `gDynamicBasePower` rather than its table power
+/// (`battle_script_commands.c:1290`-`:1296`): a disobedient Flail's
+/// replacement keeps the power Flail's script already computed.
+///
+/// # Errors
+///
+/// Returns the errors of [`resolve_hit`]; admission completes before any
+/// draw.
+pub(crate) fn resolve_hit_with_power(
+    dex: &Dex,
+    move_id: MoveId,
+    power: u32,
+    attacker: &BattlePokemon,
+    defender: &BattlePokemon,
+    critical_hits_suppressed: bool,
+    rng: &mut impl BattleRng,
+) -> Result<HitResolution, BattleError> {
+    ensure_resolvable(dex, move_id)?;
     resolve_admitted_hit(
         dex,
         move_id,
