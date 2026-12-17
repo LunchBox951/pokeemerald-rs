@@ -280,9 +280,19 @@ impl PokemonSummaryScreen {
         }
     }
 
+    /// Upstream's `summary->isEgg` (`:1415-1420`): an egg, or a record whose
+    /// header `isBadEgg` bit is set even under a valid checksum.
+    fn shows_as_egg(&self, index: usize) -> bool {
+        self.is_egg(index)
+            || self
+                .records
+                .get(index)
+                .is_some_and(|record| record.box_data.is_bad_egg())
+    }
+
     /// `ChangePage` (`:1761-1782`): an egg stays on INFO; the ends do not wrap.
     fn change_page(&mut self, toward: fn(SummaryPage) -> Option<SummaryPage>) {
-        if self.is_egg(self.index) {
+        if self.shows_as_egg(self.index) {
             return;
         }
         if let Some(page) = toward(self.page) {
