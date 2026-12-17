@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use assets::{AssetPack, DoorSize, DoorSound};
 use pack_format::PackWriter;
 
+use super::super::owned_fixture::OwnedDir;
 use super::super::png::tests::{grayscale_png_from_raw, indexed_png_from_raw_with_plte};
 use super::super::{png, repo_root, upstream_present};
 use super::{
@@ -14,13 +15,15 @@ use crate::extract::ExtractError;
 /// The one sheet upstream saves as a 4-bit grayscale PNG.
 const GRAYSCALE_STEM: &str = "unused_battle_frontier";
 
-fn scratch_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "pokeemerald-rs-door-animation-{name}-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join(DIRECTORY)).unwrap();
+/// A fresh upstream-shaped checkout root claimed under the temp directory. The
+/// owner removes it, and only it, when dropped.
+fn scratch_dir(name: &str) -> OwnedDir {
+    scratch_dir_in(&std::env::temp_dir(), name)
+}
+
+fn scratch_dir_in(base: &Path, name: &str) -> OwnedDir {
+    let dir = OwnedDir::create_in(base, &format!("pokeemerald-rs-door-animation-{name}")).unwrap();
+    std::fs::create_dir_all(dir.path().join(DIRECTORY)).unwrap();
     dir
 }
 
@@ -155,8 +158,8 @@ fn the_checkpoint_doors_carry_upstreams_values() {
 #[test]
 fn a_complete_checkout_yields_every_sheet_narrowed_and_a_table_the_pack_reads() {
     let dir = scratch_dir("valid");
-    write_valid_checkout(&dir);
-    let pack = load(&dir);
+    write_valid_checkout(dir.path());
+    let pack = load(dir.path());
     assert_eq!(pack.entries().count(), 52);
 
     let littleroot = pack.door_animation(0x248).unwrap().unwrap();
@@ -176,25 +179,23 @@ fn a_complete_checkout_yields_every_sheet_narrowed_and_a_table_the_pack_reads() 
     let tent = pack.door_animation(0x393).unwrap().unwrap();
     assert_eq!((tent.sheet.width, tent.sheet.height), (16, 128));
     assert!(pack.door_animation(0x100).unwrap().is_none());
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
 fn extraction_is_deterministic() {
     let dir = scratch_dir("determinism");
-    write_valid_checkout(&dir);
-    assert_eq!(extracted(&dir), extracted(&dir));
-    std::fs::remove_dir_all(dir).unwrap();
+    write_valid_checkout(dir.path());
+    assert_eq!(extracted(dir.path()), extracted(dir.path()));
 }
 
 #[test]
 fn a_missing_source_fails_naming_it_and_queues_nothing() {
     for sheet in &SHEETS {
         let dir = scratch_dir("missing");
-        write_valid_checkout(&dir);
-        std::fs::remove_file(source_path(&dir, sheet.stem)).unwrap();
+        write_valid_checkout(dir.path());
+        std::fs::remove_file(source_path(dir.path(), sheet.stem)).unwrap();
         let mut writer = PackWriter::new();
-        let err = extract_door_animation(&dir, &mut writer).unwrap_err();
+        let err = extract_door_animation(dir.path(), &mut writer).unwrap_err();
         let expected = format!("{}.png", sheet.stem);
         assert!(
             matches!(err, ExtractError::ReadFailed(path, _) if path.ends_with(&expected)),
@@ -202,7 +203,6 @@ fn a_missing_source_fails_naming_it_and_queues_nothing() {
             sheet.stem
         );
         assert_eq!(writer.len(), 0);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }
 
@@ -216,28 +216,26 @@ fn a_sheet_of_the_wrong_size_or_depth_is_rejected_before_anything_is_queued() {
     ];
     for (stem, bytes) in cases {
         let dir = scratch_dir("shape");
-        write_valid_checkout(&dir);
-        std::fs::write(source_path(&dir, stem), bytes).unwrap();
+        write_valid_checkout(dir.path());
+        std::fs::write(source_path(dir.path(), stem), bytes).unwrap();
         let mut writer = PackWriter::new();
-        let err = extract_door_animation(&dir, &mut writer).unwrap_err();
+        let err = extract_door_animation(dir.path(), &mut writer).unwrap_err();
         assert!(
             matches!(err, ExtractError::DoorAnimationAssetMismatch { path, .. } if path.ends_with(format!("{stem}.png"))),
             "{stem}"
         );
         assert_eq!(writer.len(), 0);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }
 
 #[test]
 fn a_file_the_manifest_does_not_name_changes_nothing() {
     let dir = scratch_dir("extra");
-    write_valid_checkout(&dir);
-    let before = extracted(&dir);
-    std::fs::write(source_path(&dir, "unused_top"), b"not a png").unwrap();
-    std::fs::write(dir.join(DIRECTORY).join("notes.txt"), b"x").unwrap();
-    assert_eq!(extracted(&dir), before);
-    std::fs::remove_dir_all(dir).unwrap();
+    write_valid_checkout(dir.path());
+    let before = extracted(dir.path());
+    std::fs::write(source_path(dir.path(), "unused_top"), b"not a png").unwrap();
+    std::fs::write(dir.path().join(DIRECTORY).join("notes.txt"), b"x").unwrap();
+    assert_eq!(extracted(dir.path()), before);
 }
 
 #[test]
@@ -246,7 +244,7 @@ fn the_real_checkout_yields_every_door_sheet_pixel_for_pixel() {
     assert!(upstream_present(), "run ./init.sh first");
     let upstream = repo_root().join("pokeemerald");
     let dir = scratch_dir("real");
-    let pack = load_into(&dir, &upstream);
+    let pack = load_into(dir.path(), &upstream);
     for sheet in &SHEETS {
         let source = std::fs::read(source_path(&upstream, sheet.stem)).unwrap();
         let decoded = png::decode(&source).unwrap();
@@ -270,5 +268,39 @@ fn the_real_checkout_yields_every_door_sheet_pixel_for_pixel() {
         assert_eq!(door.palette_slots, record.palette_slots);
         assert_eq!(door.size, record.size);
         assert_eq!(door.sound, record.sound);
+    }
+}
+
+/// Populated directories already sitting at the names the fixture would try
+/// are skipped and left intact; only the directory it claimed is removed.
+#[test]
+fn scratch_setup_leaves_foreign_directories_alone() {
+    let base = OwnedDir::create("pokeemerald-rs-door-animation-base").unwrap();
+    let name = |attempt: u64| {
+        base.path().join(format!(
+            "pokeemerald-rs-door-animation-adjudicate-{}-{attempt}",
+            std::process::id()
+        ))
+    };
+    for attempt in 0..2 {
+        std::fs::create_dir(name(attempt)).unwrap();
+        std::fs::write(name(attempt).join("sentinel"), b"someone else's").unwrap();
+    }
+
+    let scratch = scratch_dir_in(base.path(), "adjudicate");
+    assert_eq!(scratch.path(), name(2));
+    write_valid_checkout(scratch.path());
+    let claimed = scratch.path().to_path_buf();
+    drop(scratch);
+
+    assert!(
+        !claimed.exists(),
+        "the claimed scratch tree was not removed"
+    );
+    for attempt in 0..2 {
+        assert_eq!(
+            std::fs::read(name(attempt).join("sentinel")).unwrap(),
+            b"someone else's"
+        );
     }
 }
