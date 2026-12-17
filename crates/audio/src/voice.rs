@@ -26,7 +26,7 @@ const SAMPLE_GAIN_BITS: u32 = 8;
 const CHANNEL_VOLUME_BITS: u32 = 14;
 const CENTRED_RIGHT_PAN: i32 = 128;
 const CENTRED_LEFT_PAN: i32 = 127;
-const MIDI_KEY_COUNT: i32 = 256;
+const MIDI_KEY_COUNT: i64 = 256;
 
 /// Signed pre-clip accumulators for one `(left, right)` output sample.
 pub type StereoAcc = (i32, i32);
@@ -355,8 +355,12 @@ impl Voice {
 
     /// Update the stored frequency from track pitch. Fixed-rate playback keeps
     /// advancing one source sample regardless of this value.
+    ///
+    /// Accepts any `key_m`: the sum is formed in 64 bits, a negative result
+    /// clamps to key 0, and a result past the key byte wraps modulo 256.
     pub fn set_track_pitch(&mut self, key_m: i32, pit_m: u8) {
-        let translated_key = (i32::from(self.identity.pitch_key) + key_m).max(0) % MIDI_KEY_COUNT;
+        let translated_key =
+            (i64::from(self.identity.pitch_key) + i64::from(key_m)).max(0) % MIDI_KEY_COUNT;
         let note_key = u8::try_from(translated_key).unwrap_or(0);
         self.frequency = pitch::midi_key_to_freq(self.wave.freq(), note_key, pit_m);
     }
@@ -775,6 +779,43 @@ mod tests {
         assert_eq!(
             voice.frequency(),
             pitch::midi_key_to_freq(wave_frequency, TEST_KEY + one_octave, 0)
+        );
+    }
+
+    #[test]
+    fn set_track_pitch_wraps_extreme_positive_offsets_like_the_key_byte() {
+        let wave_frequency = 1 << 20;
+        let mut voice = voice(
+            wave(wave_frequency, vec![50; 16]),
+            approximately_unity_frequency(),
+            u8::MAX,
+            u8::MAX,
+            0,
+        );
+        voice.set_track_pitch(i32::MAX, 0);
+        let expected_key =
+            u8::try_from((i64::from(TEST_KEY) + i64::from(i32::MAX)) % MIDI_KEY_COUNT)
+                .expect("a key byte");
+        assert_eq!(
+            voice.frequency(),
+            pitch::midi_key_to_freq(wave_frequency, expected_key, 0)
+        );
+    }
+
+    #[test]
+    fn set_track_pitch_clamps_extreme_negative_offsets_to_key_zero() {
+        let wave_frequency = 1 << 20;
+        let mut voice = voice(
+            wave(wave_frequency, vec![50; 16]),
+            approximately_unity_frequency(),
+            u8::MAX,
+            u8::MAX,
+            0,
+        );
+        voice.set_track_pitch(i32::MIN, 0);
+        assert_eq!(
+            voice.frequency(),
+            pitch::midi_key_to_freq(wave_frequency, 0, 0)
         );
     }
 
