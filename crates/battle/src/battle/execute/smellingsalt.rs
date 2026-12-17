@@ -20,6 +20,7 @@ use crate::dex::Dex;
 use crate::error::BattleError;
 use crate::hit::{
     accuracy_roll, classify_accuracy_failure, damage_core_with_multiplier, HitOutcome,
+    ScriptedDamage,
 };
 use crate::move_gate::ensure_resolvable_effect;
 use crate::secondary::spend_effect_chance_draw;
@@ -79,8 +80,7 @@ impl Battle {
         let outcome = damage_core_with_multiplier(
             &self.dex,
             move_id,
-            power,
-            multiplier,
+            ScriptedDamage { power, multiplier },
             attacker,
             defender,
             self.is_first_battle(),

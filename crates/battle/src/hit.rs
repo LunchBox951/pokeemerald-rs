@@ -444,9 +444,9 @@ pub(crate) fn damage_before_roll_with_power(
 /// The base power and calculated-damage multiplier a move script hands to
 /// `Cmd_damagecalc` (`battle_script_commands.c:1290`-`:1303`).
 #[derive(Debug, Clone, Copy)]
-struct ScriptedDamage {
-    power: u32,
-    multiplier: u32,
+pub(crate) struct ScriptedDamage {
+    pub(crate) power: u32,
+    pub(crate) multiplier: u32,
 }
 
 /// [`damage_before_roll_with_power`] with the script's calculated-damage
@@ -632,8 +632,7 @@ pub(crate) fn damage_core_with_power(
 pub(crate) fn damage_core_with_multiplier(
     dex: &Dex,
     move_id: MoveId,
-    power: u32,
-    multiplier: u32,
+    scripted: ScriptedDamage,
     attacker: &BattlePokemon,
     defender: &BattlePokemon,
     critical_hits_suppressed: bool,
@@ -642,7 +641,7 @@ pub(crate) fn damage_core_with_multiplier(
     damage_core_scaled(
         dex,
         move_id,
-        ScriptedDamage { power, multiplier },
+        scripted,
         attacker,
         defender,
         critical_hits_suppressed,
