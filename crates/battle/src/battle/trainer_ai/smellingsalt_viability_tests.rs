@@ -285,8 +285,8 @@ fn admission_covers_every_supported_flag() {
     }
     // Neighbouring unported effects stay refused.
     assert_eq!(
-        ensure_scoreable(&dex, MoveId::SLASH, AiFlags::CHECK_VIABILITY),
-        Err(BattleError::UnscoreableMoveEffect(MoveId::SLASH))
+        ensure_scoreable(&dex, MoveId::TOXIC, AiFlags::CHECK_VIABILITY),
+        Err(BattleError::UnscoreableMoveEffect(MoveId::TOXIC))
     );
 }
 

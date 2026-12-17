@@ -439,6 +439,13 @@ pub fn ensure_trainer_party_startable(
         return Err(BattleError::EmptyTrainerParty(trainer));
     }
     let data = trainer_data(trainer)?;
+    // `Battle::new_trainer` screens the lead as it enters: a battle never
+    // starts holding a type change or Trace copy carried from an earlier one
+    // (`restore_entrant_native_state`). Every check below reads that lead.
+    let mut entrant = player_lead.clone();
+    entrant.reset_temporary_types();
+    entrant.clear_traced_ability();
+    let player_lead = &entrant;
     super::held_item::ensure_trainer_bag_unused(&data.items)?;
     for mon in party {
         BattlePokemon::validate(dex, mon.species, mon.level, mon.moves)?;
@@ -471,15 +478,11 @@ pub fn ensure_trainer_party_startable(
     if data.ai_flags.contains(AiFlags::CHECK_BAD_MOVE) {
         super::trainer_ai::ensure_target_ability_unambiguous(player_lead)?;
     }
-    // `Battle::new_trainer` screens the Trace copies last, against the lead as
-    // it enters: a battle never starts holding a type change carried from an
-    // earlier one (`restore_entrant_species_types`). Every fact the screen
+    // The Trace screen runs last, as `Battle::new_trainer` does. Every fact it
     // reads (species, level, moves, personality-selected ability) is fixed in
     // `party` and the lead, so the verdict is known before any OT-ID draw.
-    let mut entrant = player_lead.clone();
-    entrant.reset_temporary_types();
     let usable_party: Vec<&BattlePokemon> = built.iter().filter(|mon| !mon.is_fainted()).collect();
-    super::trace::ensure_copies_admissible(dex, &usable_party, &entrant, &[])?;
+    super::trace::ensure_copies_admissible(dex, &usable_party, player_lead, &[])?;
     Ok(())
 }
 
@@ -1160,6 +1163,55 @@ mod tests {
         assert_eq!(rng.draws(), 0);
     }
 
+    /// The pre-flight screens a lead as it enters battle, native types restored.
+    #[test]
+    fn the_pre_flight_screens_a_temporary_typed_lead_as_it_enters_battle() {
+        let dex = Dex::new();
+        let moves = [MoveId::POISON_STING];
+        let party = [TrainerPartyMon {
+            species: SpeciesId::DUNSPARCE,
+            level: ROUTE_103_RIVAL_LEVEL,
+            moves: &moves,
+            personality: SLOT_0,
+            held_item: ItemId::NONE,
+        }];
+        let dunsparce = || {
+            crate::pokemon::BattlePokemon::new(
+                &Dex::new(),
+                SpeciesId::DUNSPARCE,
+                ROUTE_103_RIVAL_LEVEL,
+                fixed_ivs(0),
+                SLOT_0,
+                moves.to_vec(),
+            )
+            .expect("a valid party member")
+        };
+        let refusal = Err(crate::error::BattleError::UnportedAbilityInteraction(
+            assets::AbilityId::SERENE_GRACE,
+        ));
+        for temporary in [None, Some(assets::Type::Poison)] {
+            let mut kecleon = lead(SpeciesId::KECLEON);
+            if let Some(temporary) = temporary {
+                kecleon.set_temporary_type(temporary);
+            }
+            assert_eq!(
+                ensure_trainer_party_startable(&dex, &kecleon, MAY_ROUTE_103_MUDKIP, &party),
+                refusal,
+                "{temporary:?}"
+            );
+            let mut rng = SequenceRng::new([0; 16]);
+            let constructed = crate::battle::Battle::new_trainer(
+                Dex::new(),
+                kecleon,
+                MAY_ROUTE_103_MUDKIP,
+                vec![dunsparce()],
+                &mut rng,
+            );
+            assert_eq!(constructed.map(|_| ()), refusal, "{temporary:?}");
+            assert_eq!(rng.draws(), 0, "{temporary:?}");
+        }
+    }
+
     /// A Trace lead copies the member's Water Veil only when burned, and the
     /// pre-flight then agrees with `Battle::new_trainer` in both directions.
     #[test]
@@ -1213,6 +1265,59 @@ mod tests {
             );
             assert_eq!(constructed.map(|_| ()), verdict, "{status:?}");
         }
+    }
+
+    /// A restored slot-1 single-ability lead holds `ABILITY_NONE`
+    /// (`GetAbilityBySpecies`, `pokemon.c:4546-4554`), so a Trace member has
+    /// nothing to copy from it: the pre-flight must not project the species'
+    /// primary Intimidate, and must agree with `Battle::new_trainer`. The slot-0
+    /// control still projects Intimidate and is refused.
+    #[test]
+    fn the_pre_flight_trace_screen_reads_a_saved_slot_one_leads_empty_ability() {
+        let dex = Dex::new();
+        let moves = [MoveId::TACKLE];
+        let party = [TrainerPartyMon {
+            species: SpeciesId::PORYGON2,
+            level: 20,
+            moves: &moves,
+            personality: SLOT_0,
+            held_item: ItemId::NONE,
+        }];
+        let porygon2 = || {
+            crate::pokemon::BattlePokemon::new(
+                &Dex::new(),
+                SpeciesId::PORYGON2,
+                20,
+                fixed_ivs(0),
+                SLOT_0,
+                moves.to_vec(),
+            )
+            .expect("a valid Trace member")
+        };
+        let gyarados = lead(SpeciesId::GYARADOS);
+        assert_eq!(gyarados.ability(), assets::AbilityId::INTIMIDATE);
+        assert_eq!(
+            ensure_trainer_party_startable(&dex, &gyarados, TrainerId::JANI, &party),
+            Err(crate::error::BattleError::UnportedAbilityInteraction(
+                assets::AbilityId::INTIMIDATE
+            ))
+        );
+
+        let restored = gyarados.with_ability_slot(1);
+        assert_eq!(restored.ability(), assets::AbilityId::NONE);
+        assert_eq!(
+            ensure_trainer_party_startable(&dex, &restored, TrainerId::JANI, &party),
+            Ok(())
+        );
+        let mut rng = SequenceRng::new([0; 16]);
+        let constructed = crate::battle::Battle::new_trainer(
+            Dex::new(),
+            restored,
+            TrainerId::JANI,
+            vec![porygon2()],
+            &mut rng,
+        );
+        assert_eq!(constructed.map(|_| ()), Ok(()));
     }
 
     #[test]
