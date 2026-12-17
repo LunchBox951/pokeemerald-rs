@@ -36,7 +36,7 @@ const SAMPLE_GAIN_BITS: u32 = 8;
 // full `+-1` sample contribute `+-volume * PSG_LEVEL_FIFO_UNITS / 2`.
 const BIPOLAR_SAMPLE_SCALE: i32 =
     (PSG_LEVEL_FIFO_UNITS << SAMPLE_GAIN_BITS) / (2 * LINEAR_ENVELOPE_SCALE.cast_signed());
-const MIDI_KEY_COUNT: i32 = 256;
+const MIDI_KEY_COUNT: i64 = 256;
 const CGB_FREQUENCY_REGISTER_BITS: u32 = 11;
 const EVEN_FREQUENCY_REGISTER_MASK: u16 = (1 << CGB_FREQUENCY_REGISTER_BITS) - 2;
 const NOISE_WIDTH_BIT: u8 = 1 << 3;
@@ -727,8 +727,12 @@ impl CgbVoice {
     /// Request a retune, held until [`Self::begin_frame`] commits it; a frame
     /// that retires the voice discards it (`m4a.c:1053-1056`). Noise ignores
     /// `pit_m` (`m4a.c:810-826`).
+    ///
+    /// Accepts any `key_m`: the sum is formed in 64 bits, a negative result
+    /// clamps to key 0, and a result past the key byte wraps modulo 256.
     pub fn set_track_pitch(&mut self, key_m: i32, pit_m: u8) {
-        let translated_key = (i32::from(self.identity.pitch_key) + key_m).max(0) % MIDI_KEY_COUNT;
+        let translated_key =
+            (i64::from(self.identity.pitch_key) + i64::from(key_m)).max(0) % MIDI_KEY_COUNT;
         let note_key = u8::try_from(translated_key).unwrap_or(0);
         self.pending_pitch = Some((note_key, pit_m));
     }

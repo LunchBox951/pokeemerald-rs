@@ -116,3 +116,19 @@ fn set_track_pitch_reapplies_the_dac_correction_for_a_fixed_rate_channel() {
     retuned.render(&mut acc_retuned, &[]);
     assert_eq!(acc_direct, acc_retuned);
 }
+
+#[test]
+fn set_track_pitch_wraps_an_extreme_positive_offset_like_the_key_byte() {
+    let mut voice = square_voice(CgbChannelNumber::Square1, None, TestNote::default());
+    voice.set_track_pitch(i32::MAX, 0);
+    let expected_key = u8::try_from((i64::from(TEST_KEY) + i64::from(i32::MAX)) % MIDI_KEY_COUNT)
+        .expect("a key byte");
+    assert_eq!(voice.pending_pitch, Some((expected_key, 0)));
+}
+
+#[test]
+fn set_track_pitch_clamps_an_extreme_negative_offset_to_key_zero() {
+    let mut voice = square_voice(CgbChannelNumber::Square1, None, TestNote::default());
+    voice.set_track_pitch(i32::MIN, 0);
+    assert_eq!(voice.pending_pitch, Some((0, 0)));
+}

@@ -796,9 +796,10 @@ fn a_stopped_squares_final_pitch_store_leaves_its_elapsed_time_for_a_later_sweep
         *elapsed -= steps * one / rate(frequency);
     };
     let written_frequency = |voice: &CgbVoice, key_m: i32| {
-        let key =
-            u8::try_from((i32::from(voice.identity.pitch_key) + key_m).max(0) % MIDI_KEY_COUNT)
-                .expect("a MIDI key");
+        let key = u8::try_from(
+            (i64::from(voice.identity.pitch_key) + i64::from(key_m)).max(0) % MIDI_KEY_COUNT,
+        )
+        .expect("a MIDI key");
         voice.dac_correction.apply(midi_key_to_cgb_freq_reg(key, 0))
     };
     let (mut compared, mut eager_differs) = (0, 0);
