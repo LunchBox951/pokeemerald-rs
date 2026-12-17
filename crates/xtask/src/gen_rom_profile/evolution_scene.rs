@@ -83,12 +83,7 @@ fn locate_palettes(
     ctx: &Context<'_>,
     report: &mut Vec<ReportLine>,
 ) -> Result<Vec<super::plan::PalettePlan>, GenRomProfileError> {
-    let mut plans = locate_unique(
-        ctx,
-        &ids_under(PALETTE_PREFIX),
-        &symbol_expectation,
-        report,
-    )?;
+    let mut plans = locate_unique(ctx, &ids_under(PALETTE_PREFIX), &symbol_expectation, report)?;
     plans.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(plans)
 }
