@@ -426,3 +426,44 @@ fn a_pack_with_a_missing_or_surplus_door_entry_is_refused() {
         );
     });
 }
+
+#[test]
+fn a_sheet_cropped_short_of_the_opened_frame_is_refused() {
+    let rom = fixture().finish();
+    let mut pack: Vec<PackEntry> = entries()
+        .into_iter()
+        .filter(|entry| entry.id != "door-animation/image/littleroot")
+        .collect();
+    // The first frame only: 16x32, 8 tiles, a prefix of the ROM's sheet.
+    pack.push(
+        image_entry_from_tiles(
+            "door-animation/image/littleroot".to_owned(),
+            &sheet_tiles("littleroot")[..256],
+            4,
+            16,
+            32,
+            Some((1, 1)),
+        )
+        .unwrap(),
+    );
+    let result = with_context("door-animation-cropped", &rom, pack, |ctx| {
+        locate(ctx, &mut Vec::new())
+    });
+    match result {
+        Err(GenRomProfileError::EntryShape { id, .. }) => {
+            assert_eq!(id, "door-animation/image/littleroot");
+        }
+        Err(other) => panic!("refused for another reason: {other:?}"),
+        Ok(plan) => {
+            let image = plan
+                .images
+                .iter()
+                .find(|image| image.id == "door-animation/image/littleroot")
+                .unwrap();
+            panic!(
+                "a 16x32 sheet was located and planned: {}x{} {} tiles at {:#x}",
+                image.width, image.height, image.tile_count, image.addr
+            );
+        }
+    }
+}

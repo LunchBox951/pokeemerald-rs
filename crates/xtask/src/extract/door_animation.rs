@@ -583,6 +583,15 @@ fn extract_sheet(dir: &Path, sheet: &Sheet) -> Result<PackEntry, ExtractError> {
     build_image_entry(&path, image_id(sheet.stem), image)
 }
 
+/// The height of `stem`'s sheet, as the checkout gives it, or `None` for a stem
+/// the manifest does not name.
+pub(crate) fn sheet_height(stem: &str) -> Option<u32> {
+    SHEETS
+        .iter()
+        .find(|sheet| sheet.stem == stem)
+        .map(|sheet| sheet.height)
+}
+
 /// The width of `stem`'s sheet: its size class's. Every door sharing a sheet
 /// has the same class.
 fn sheet_width(stem: &str) -> u32 {
