@@ -13,8 +13,12 @@ const MOVE: MoveId = MoveId::TACKLE;
 
 fn every_event() -> Vec<BattleEvent> {
     let mut events = move_events();
+    events.extend(stat_change_events());
     events.extend(ability_and_status_events());
+    events.extend(burn_move_events());
     events.extend(party_events());
+    events.extend(sleep_events());
+    events.extend(identified_events());
     events.extend(disobedience_events());
     events
 }
@@ -25,6 +29,7 @@ fn disobedience_events() -> Vec<BattleEvent> {
             message: LoafMessage::TurnedAway,
         },
         BattleEvent::IgnoredOrders,
+        BattleEvent::IgnoredOrdersWhileAsleep,
         BattleEvent::DisobedientNap,
         BattleEvent::DisobedientSelfHit {
             by_player: BY_PLAYER,
@@ -35,8 +40,6 @@ fn disobedience_events() -> Vec<BattleEvent> {
 
 fn move_events() -> Vec<BattleEvent> {
     let (by_player, move_id) = (BY_PLAYER, MOVE);
-    let stage = StatStage::new(-1).unwrap();
-    let stat = ChangedStat::Attack;
     vec![
         BattleEvent::Missed { by_player, move_id },
         BattleEvent::FailedNoPp { by_player, move_id },
@@ -101,13 +104,29 @@ fn move_events() -> Vec<BattleEvent> {
         BattleEvent::GettingPumped { by_player, move_id },
         BattleEvent::ButItFailed { by_player, move_id },
         BattleEvent::ChargingPower { by_player, move_id },
+        BattleEvent::ElectricityWeakened { by_player, move_id },
         BattleEvent::WildFled,
+    ]
+}
+
+fn stat_change_events() -> Vec<BattleEvent> {
+    let (by_player, move_id) = (BY_PLAYER, MOVE);
+    let stage = StatStage::new(-1).unwrap();
+    let stat = ChangedStat::Attack;
+    vec![
         BattleEvent::StatFell {
             by_player,
             move_id,
             stat,
             new_stage: stage,
             magnitude: 1,
+        },
+        BattleEvent::UserStatFell {
+            by_player,
+            move_id,
+            stat,
+            new_stage: stage,
+            magnitude: 2,
         },
         BattleEvent::StatWontGoLower {
             by_player,
@@ -132,6 +151,18 @@ fn move_events() -> Vec<BattleEvent> {
             move_id,
             stat,
         },
+        BattleEvent::StatChangesEliminated { by_player, move_id },
+    ]
+}
+
+fn burn_move_events() -> Vec<BattleEvent> {
+    let (by_player, move_id) = (BY_PLAYER, MOVE);
+    vec![
+        BattleEvent::AlreadyBurned { by_player, move_id },
+        BattleEvent::WaterVeilProtected { by_player, move_id },
+        BattleEvent::BurnedBySynchronize { by_player, move_id },
+        BattleEvent::SynchronizeWaterVeilProtected { by_player, move_id },
+        BattleEvent::SynchronizeFireTypeProtected { by_player, move_id },
     ]
 }
 
@@ -146,6 +177,20 @@ fn ability_and_status_events() -> Vec<BattleEvent> {
         BattleEvent::HpAlreadyFull { by_player, move_id },
         BattleEvent::MadeDrowsy { by_player, move_id },
         BattleEvent::StatusNormal { by_player, move_id },
+        BattleEvent::CopiedStatChanges { by_player, move_id },
+        BattleEvent::PpReduced {
+            by_player,
+            move_id,
+            reduced_move: MoveId::SPLASH,
+            amount: 3,
+        },
+        BattleEvent::PainSplitHpChanged {
+            by_player,
+            move_id,
+            battler_is_player: !by_player,
+            hp_before: 4,
+            hp_after: 3,
+        },
         BattleEvent::YawnAbilityProtected {
             by_player,
             move_id,
@@ -155,6 +200,9 @@ fn ability_and_status_events() -> Vec<BattleEvent> {
         BattleEvent::SoundproofProtected { by_player, move_id },
         BattleEvent::Paralyzed { by_player, move_id },
         BattleEvent::AlreadyParalyzed { by_player, move_id },
+        BattleEvent::AlreadyPoisoned { by_player, move_id },
+        BattleEvent::ImmunityProtected { by_player, move_id },
+        BattleEvent::InnerFocusProtected { by_player, move_id },
         BattleEvent::LimberProtected { by_player, move_id },
         BattleEvent::SynchronizeLimberProtected { by_player, move_id },
         BattleEvent::ParalyzedBySynchronize { by_player, move_id },
@@ -221,6 +269,26 @@ fn ability_and_status_events() -> Vec<BattleEvent> {
     ]
 }
 
+fn sleep_events() -> Vec<BattleEvent> {
+    let (by_player, move_id) = (BY_PLAYER, MOVE);
+    vec![
+        BattleEvent::SleepInflicted { by_player, move_id },
+        BattleEvent::AlreadyAsleep { by_player, move_id },
+        BattleEvent::SleepAbilityProtected {
+            by_player,
+            move_id,
+            ability: AbilityId::INSOMNIA,
+        },
+    ]
+}
+
+fn identified_events() -> Vec<BattleEvent> {
+    vec![BattleEvent::Identified {
+        by_player: BY_PLAYER,
+        move_id: MOVE,
+    }]
+}
+
 fn party_events() -> Vec<BattleEvent> {
     let (by_player, move_id) = (BY_PLAYER, MOVE);
     vec![
@@ -273,7 +341,7 @@ fn party_events() -> Vec<BattleEvent> {
 }
 
 /// How many variants `BattleEvent` has.
-const VARIANTS: usize = 101;
+const VARIANTS: usize = 120;
 
 /// A variant's position in `BattleEvent`. The match has no wildcard, so a new
 /// variant stops this file compiling until it is listed here and in the
@@ -382,6 +450,25 @@ const fn variant(event: &BattleEvent) -> usize {
         BattleEvent::HpAlreadyFull { .. } => 98,
         BattleEvent::StatusNormal { .. } => 99,
         BattleEvent::TargetParalysisCured { .. } => 100,
+        BattleEvent::UserStatFell { .. } => 101,
+        BattleEvent::CopiedStatChanges { .. } => 102,
+        BattleEvent::AlreadyPoisoned { .. } => 103,
+        BattleEvent::ImmunityProtected { .. } => 104,
+        BattleEvent::InnerFocusProtected { .. } => 105,
+        BattleEvent::IgnoredOrdersWhileAsleep => 106,
+        BattleEvent::PpReduced { .. } => 107,
+        BattleEvent::PainSplitHpChanged { .. } => 108,
+        BattleEvent::SleepInflicted { .. } => 109,
+        BattleEvent::AlreadyAsleep { .. } => 110,
+        BattleEvent::SleepAbilityProtected { .. } => 111,
+        BattleEvent::AlreadyBurned { .. } => 112,
+        BattleEvent::WaterVeilProtected { .. } => 113,
+        BattleEvent::BurnedBySynchronize { .. } => 114,
+        BattleEvent::SynchronizeWaterVeilProtected { .. } => 115,
+        BattleEvent::SynchronizeFireTypeProtected { .. } => 116,
+        BattleEvent::ElectricityWeakened { .. } => 117,
+        BattleEvent::Identified { .. } => 118,
+        BattleEvent::StatChangesEliminated { .. } => 119,
     }
 }
 
@@ -478,6 +565,26 @@ fn restore_hp_outcomes_print_the_regained_and_full_hp_strings() {
     assert_eq!(regained[0].template, TemplateId::Table(75));
     assert_eq!(full.len(), 1);
     assert_eq!(full[0].template, TemplateId::Table(76));
+}
+
+/// Haze prints `STRINGID_STATCHANGESGONE` once, with no battler or buffer
+/// substitution (`BattleScript_EffectHaze`, `data/battle_scripts_1.s:562`-`:571`).
+#[test]
+fn haze_prints_the_stat_changes_gone_string_once() {
+    for by_player in [true, false] {
+        let requests = narrator(BattleKind::Wild)
+            .requests(
+                &AssetNames,
+                &BattleEvent::StatChangesEliminated {
+                    by_player,
+                    move_id: MoveId::HAZE,
+                },
+            )
+            .unwrap();
+
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].template, TemplateId::Table(249));
+    }
 }
 
 /// Refresh's cure prints `STRINGID_PKMNSTATUSNORMAL` naming the user, and its

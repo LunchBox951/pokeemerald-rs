@@ -342,23 +342,9 @@ fn a_sight_approach_counts_only_when_it_hands_off_to_the_battle() {
 fn a_lost_sight_battle_keeps_the_start_count() {
     let mut phase = synthetic_phase(PlayerState::new((10, 6), 3, Direction::North), None);
     phase.rng = engine::rng::Rng::new(2024);
-    let battle = crate::flow::npc_trainer_battle::start_npc_trainer_battle(
-        overmatched_treecko_lead(),
-        assets::trainers::TrainerId(532),
-        &mut phase.rng,
-    )
-    .expect("the stand-in trainer's party is constructible");
     phase.set_fresh_lead_for_test(overmatched_treecko_lead());
     phase.begin_synthetic_sight_approach_for_test();
-    let mut approach = SightApproach::new(
-        1,
-        None,
-        1,
-        "Whoa!",
-        battle,
-        assets::trainers::TrainerId(703),
-        super::PartyReserves::default(),
-    );
+    let mut approach = SightApproach::new(1, None, 1, "Whoa!", assets::trainers::TrainerId(532));
     approach.skip_to_open_intro_message();
     phase.sight_approach = Some(approach);
     phase.dialog = Some(
