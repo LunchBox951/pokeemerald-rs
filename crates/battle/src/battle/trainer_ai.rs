@@ -277,6 +277,11 @@ enum ScoreableEffect {
     /// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom
     /// (`data/battle_ai_scripts.s:177,368-376`).
     HighRiskForDamage,
+    /// `AI_CBM_Haze`, reached from both `EFFECT_HAZE` and `EFFECT_PSYCH_UP`
+    /// (`data/battle_ai_scripts.s:122,181,314-332`). Both effects also have an
+    /// unported `AI_CheckViability` row (`:674,737`), so `CHECK_VIABILITY`
+    /// refuses them.
+    Haze,
     /// One of [`UNCHANGED_AFTER_PROLOGUE_EFFECTS`].
     UnchangedAfterPrologue(MoveEffect),
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
@@ -312,6 +317,8 @@ impl ScoreableEffect {
             Some(Self::Refresh)
         } else if effect == MoveEffect::SONICBOOM {
             Some(Self::HighRiskForDamage)
+        } else if effect == MoveEffect::HAZE || effect == MoveEffect::PSYCH_UP {
+            Some(Self::Haze)
         } else if let Some(label) = ai_stat_label(effect) {
             Some(Self::StatLabel(effect, label))
         } else {
@@ -373,6 +380,7 @@ impl ScoreableEffect {
                         || !flags.contains(AiFlags::CHECK_VIABILITY))
             }
             Self::HighRiskForDamage => flags == AiFlags::CHECK_BAD_MOVE,
+            Self::Haze => !flags.contains(AiFlags::CHECK_VIABILITY),
             // Every unchanged-after-prologue row either has no `AI_CheckViability` branch
             // or has its branch ported (`data/battle_ai_scripts.s:686,706,708`).
             Self::UnchangedAfterPrologue(_)
@@ -1048,6 +1056,7 @@ fn score_bad_move(
         ScoreableEffect::HighRiskForDamage => {
             high_risk_for_damage_penalty(dex, move_id, user, target)?
         }
+        ScoreableEffect::Haze => haze_penalty(user, target),
     };
     if let Some(penalty) = penalty {
         scores.adjust(slot, penalty);
@@ -1121,6 +1130,29 @@ fn high_risk_for_damage_penalty(
     let blocked = has_no_effect(dex, move_id, user, target)?
         || ai_wonder_guard_blocks(dex, move_id, user, target, ai_get_ability(target)?)?;
     Ok(blocked.then_some(STRONGLY_DISCOURAGE))
+}
+
+/// `AI_CBM_Haze`: the script leaves the score alone when any of the user's
+/// seven stages is below neutral or any of the target's is above it, and
+/// otherwise ends at `-10` (`data/battle_ai_scripts.s:314-332`). It draws
+/// nothing, and it never reads what Psych Up would copy.
+fn haze_penalty(user: &BattlePokemon, target: &BattlePokemon) -> Option<i8> {
+    let stat_is_worth_resetting = |stat| {
+        stage_of(user, stat).offset() < StatStage::NEUTRAL.offset()
+            || stage_of(target, stat).offset() > StatStage::NEUTRAL.offset()
+    };
+    let worth_using = [
+        ChangedStat::Attack,
+        ChangedStat::Defense,
+        ChangedStat::Speed,
+        ChangedStat::SpAttack,
+        ChangedStat::SpDefense,
+        ChangedStat::Accuracy,
+        ChangedStat::Evasion,
+    ]
+    .into_iter()
+    .any(stat_is_worth_resetting);
+    (!worth_using).then_some(STRONGLY_DISCOURAGE)
 }
 
 /// `AI_CBM_Confuse`: active confusion ends at `-5` before any ability read;
@@ -1281,7 +1313,7 @@ fn score_viability(
         ScoreableEffect::Confuse => score_confuse_viability(scores, slot, target, rng),
         ScoreableEffect::Paralyze => score_paralyze_viability(scores, slot, user, target, rng),
         ScoreableEffect::Refresh => score_refresh_viability(scores, slot, target),
-        ScoreableEffect::LeechSeed | ScoreableEffect::StatLabel(..) => {
+        ScoreableEffect::LeechSeed | ScoreableEffect::Haze | ScoreableEffect::StatLabel(..) => {
             return Err(BattleError::UnscoreableMoveEffect(move_id));
         }
         ScoreableEffect::AttackDown => {
@@ -3038,6 +3070,8 @@ mod drain_viability_tests;
 mod evasion_down_viability_tests;
 #[cfg(test)]
 mod focus_energy_setup_tests;
+#[cfg(test)]
+mod haze_psych_up_tests;
 #[cfg(test)]
 mod high_critical_viability_tests;
 #[cfg(test)]
