@@ -237,14 +237,7 @@ fn check_viability_admits_sweet_scent_but_not_first_turn_setup_or_other_stat_eff
             "{setup:?}"
         );
     }
-    for move_id in [
-        MoveId::SAND_ATTACK,
-        MoveId::DOUBLE_TEAM,
-        MoveId::MINIMIZE,
-        MoveId::HARDEN,
-        MoveId::STRING_SHOT,
-        MoveId::FAKE_TEARS,
-    ] {
+    for move_id in [MoveId::DOUBLE_TEAM, MoveId::MINIMIZE, MoveId::HARDEN] {
         assert_eq!(
             ensure_scoreable(&dex, move_id, viability),
             Err(BattleError::UnscoreableMoveEffect(move_id)),
@@ -264,7 +257,7 @@ fn the_two_stage_evasion_drop_row_shares_the_branch_admission() {
             "{effect:?}"
         );
     }
-    assert!(!ScoreableEffect::from_raw(MoveEffect::ACCURACY_DOWN_2)
+    assert!(!ScoreableEffect::from_raw(MoveEffect::ACCURACY_UP_2)
         .unwrap()
         .supported_by(flags));
 }

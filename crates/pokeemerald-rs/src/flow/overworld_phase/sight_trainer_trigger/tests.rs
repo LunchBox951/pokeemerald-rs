@@ -1,5 +1,6 @@
 use super::*;
 use crate::flow::overworld_phase::test_support::admitted_objects;
+use engine::overworld::NoConnectedMaps;
 
 /// [`SIGHT_TRAINERS`] must cover exactly Route 103's own nine
 /// `TRAINER_TYPE_NORMAL` object events, by script name -- pinned against
@@ -45,6 +46,19 @@ fn every_sight_trainer_id_resolves_with_the_expected_double_battle_flag() {
             "{} -> {:?} double_battle mismatch",
             entry.script, entry.id
         );
+    }
+}
+
+/// The name-encoding refusal cannot surface at the end of an approach: every sight trainer's
+/// name and every party species name encodes, so the personality screen that runs before the
+/// approach commits ([`crate::flow::npc_trainer_battle::trainer_party_personalities`]) never
+/// refuses a listed trainer.
+#[test]
+fn every_sight_trainer_party_name_encodes_before_the_approach_commits() {
+    for entry in SIGHT_TRAINERS {
+        let personalities = crate::flow::npc_trainer_battle::trainer_party_personalities(entry.id)
+            .unwrap_or_else(|error| panic!("{} -> {:?}: {error}", entry.script, entry.id));
+        assert!(!personalities.is_empty(), "{}", entry.script);
     }
 }
 
@@ -122,7 +136,7 @@ fn find_sight_trainer_matches_rhett_and_is_gated_by_the_defeated_flag() {
     let objects = admitted_objects(scene.map_events().object_events, &player, &EventData::new());
 
     let event_data = EventData::new();
-    let scan = find_sight_trainer(&objects, &runtime, &player, &event_data);
+    let scan = find_sight_trainer(&objects, &runtime, &NoConnectedMaps, &player, &event_data);
     let (_, entry) = scan
         .selected
         .expect("Rhett's own south-facing cone must reach a player one tile south of him");
@@ -133,7 +147,7 @@ fn find_sight_trainer_matches_rhett_and_is_gated_by_the_defeated_flag() {
     defeated
         .flag_set(TRAINER_FLAGS_START + 703)
         .expect("TRAINER_FLAGS_START + 703 is an ordinary ranged flag id");
-    let scan = find_sight_trainer(&objects, &runtime, &player, &defeated);
+    let scan = find_sight_trainer(&objects, &runtime, &NoConnectedMaps, &player, &defeated);
     assert!(
         scan.selected.is_none(),
         "an already-defeated trainer must not be selected even though the geometry \
@@ -158,7 +172,13 @@ fn a_double_battle_cone_is_reported_as_reached_but_never_selected() {
     let player = PlayerState::new((64, 13), 3, engine::overworld::Direction::North);
     let objects = admitted_objects(scene.map_events().object_events, &player, &EventData::new());
 
-    let scan = find_sight_trainer(&objects, &runtime, &player, &EventData::new());
+    let scan = find_sight_trainer(
+        &objects,
+        &runtime,
+        &NoConnectedMaps,
+        &player,
+        &EventData::new(),
+    );
     assert_eq!(
         scan.doubles_refused,
         vec![TrainerId(481)],
@@ -182,7 +202,13 @@ fn a_second_cone_on_the_player_is_reported_beside_the_selected_trainer() {
     let player = PlayerState::new((67, 7), 3, engine::overworld::Direction::North);
     let objects = admitted_objects(scene.map_events().object_events, &player, &EventData::new());
 
-    let scan = find_sight_trainer(&objects, &runtime, &player, &EventData::new());
+    let scan = find_sight_trainer(
+        &objects,
+        &runtime,
+        &NoConnectedMaps,
+        &player,
+        &EventData::new(),
+    );
     let (_, first) = scan.selected.expect("the two cones cover (67, 7)");
     let second = scan.second.expect("the other cone is the second trainer");
     let ids = [first.id, second.id];
@@ -194,7 +220,7 @@ fn a_second_cone_on_the_player_is_reported_beside_the_selected_trainer() {
 
     let mut one_defeated = EventData::new();
     one_defeated.flag_set(TRAINER_FLAGS_START + 702).unwrap();
-    let scan = find_sight_trainer(&objects, &runtime, &player, &one_defeated);
+    let scan = find_sight_trainer(&objects, &runtime, &NoConnectedMaps, &player, &one_defeated);
     assert_eq!(
         scan.selected.map(|(_, entry)| entry.id),
         Some(TrainerId(703))
@@ -231,7 +257,13 @@ fn a_double_battle_cone_after_the_selected_trainer_is_the_second_trainer() {
     }
     state.face(Direction::North);
 
-    let scan = find_sight_trainer(&objects, &runtime, &player, &EventData::new());
+    let scan = find_sight_trainer(
+        &objects,
+        &runtime,
+        &NoConnectedMaps,
+        &player,
+        &EventData::new(),
+    );
     assert_eq!(
         scan.selected.map(|(_, entry)| entry.id),
         Some(TrainerId(36))
@@ -335,8 +367,10 @@ fn refused_sight_trainers_real_parties_fail_to_construct_for_exactly_these_reaso
     // refusal its real extracted party currently produces. The move ids
     // are the first move in that trainer's own level-up-derived moveset
     // that some screen refuses. Miguel's Skitty no longer stops at its
-    // selected Cute Charm, which the battle crate now models; it stops at Sing
-    // instead, ahead of the later screens.
+    // selected Cute Charm, which the battle crate now models, nor at Sing's
+    // execution admission, which the direct sleep pipeline now passes; it
+    // stops at Sing's trainer-AI scoring screen instead, because the CHECK_BAD_MOVE
+    // scorer has no row for the sleep effect.
     let expected = [
         (
             "Amy & Liv",
@@ -346,7 +380,7 @@ fn refused_sight_trainers_real_parties_fail_to_construct_for_exactly_these_reaso
         (
             "Miguel",
             TrainerId(293),
-            Battle(BattleError::NonDamagingMove(assets::MoveId::SING)),
+            Battle(BattleError::UnscoreableMoveEffect(assets::MoveId::SING)),
         ),
     ];
 

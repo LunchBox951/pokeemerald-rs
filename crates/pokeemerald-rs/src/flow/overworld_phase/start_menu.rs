@@ -305,7 +305,7 @@ impl OverworldPhase {
     /// Opens `tokens` in the field message box (`ShowFieldMessage`), at the
     /// saved text speed. A box that cannot be built is logged and the field
     /// carries on without it; the return says whether it opened.
-    fn show_field_message(&mut self, tokens: Vec<Token>) -> bool {
+    pub(super) fn show_field_message(&mut self, tokens: Vec<Token>) -> bool {
         #[cfg(test)]
         if matches!(self.synthetic_start_menu, super::SyntheticStartMenu::Builds) {
             self.dialog =
@@ -353,6 +353,10 @@ impl OverworldPhase {
             current_elevation: self.player.elevation(),
             previous_elevation: self.player.previous_elevation(),
         };
+        // `SaveObjectEvents` (`src/load_save.c:180-186`) copies every object slot; a map holding
+        // more active objects than the array has slots (or a tile no `s16` holds) saves none, and
+        // a continue seeds the templates.
+        self.save1.npc_objects = super::saved_objects::capture(self.map_id, &self.object_events);
     }
 }
 

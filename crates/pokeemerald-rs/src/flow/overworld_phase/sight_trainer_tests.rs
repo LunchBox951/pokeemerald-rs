@@ -57,7 +57,7 @@
 //! # Layout
 //!
 //! - `support`: the shared fixtures (Route 103 phase, stand-in battle and
-//!   approach seeds).
+//!   approach seeds; an approach carries no battle, the handoff builds it).
 //! - `real_parties`: the four fighting trainers, cone to conclusion.
 //! - `live_selection`: selection from the live object-event collection.
 //! - `live_writeback`: the approach's write-back to the live collection,
