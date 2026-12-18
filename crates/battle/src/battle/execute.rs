@@ -71,6 +71,7 @@ use pipelines::hit_failure_event;
 enum SynchronizeReflection {
     Poison,
     Paralysis,
+    Burn,
 }
 
 /// Confusion's fixed self-hit power (`MOVE_POUND`'s override at
@@ -943,7 +944,8 @@ impl Battle {
                 }
             }
             SecondaryApplication::Burn => {
-                self.apply_secondary_burn(attacker_is_player, move_id, events);
+                synchronize_reflection =
+                    self.apply_secondary_burn(attacker_is_player, move_id, events);
             }
             SecondaryApplication::Flinch => {
                 self.apply_secondary_flinch(attacker_is_player, move_id, false, events);
@@ -1014,6 +1016,9 @@ impl Battle {
             }
             Some(SynchronizeReflection::Paralysis) => {
                 self.reflect_synchronize_paralysis(attacker_is_player, move_id, events);
+            }
+            Some(SynchronizeReflection::Burn) => {
+                self.reflect_synchronize_burn(attacker_is_player, move_id, events);
             }
         }
     }

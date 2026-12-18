@@ -738,8 +738,9 @@ pub enum BattleEvent {
         /// The move the ability blocked.
         move_id: MoveId,
     },
-    /// A burn a direct burn move put on a Synchronize holder was reflected
-    /// onto the original attacker (`MOVEEND_SYNCHRONIZE_TARGET`,
+    /// A burn a direct burn move or a thaw-hit secondary (Flame Wheel, Sacred
+    /// Fire) put on a Synchronize holder was reflected onto the original
+    /// attacker (`MOVEEND_SYNCHRONIZE_TARGET`,
     /// `battle_util.c:2971`-`:2986`). It follows the [`BattleEvent::Burned`]
     /// event it reflects and consumes no RNG.
     BurnedBySynchronize {

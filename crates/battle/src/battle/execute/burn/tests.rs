@@ -162,24 +162,21 @@ fn refresh_battle(
 }
 
 #[test]
-fn a_refresh_user_keeps_a_synchronize_burn_refused_whatever_its_status() {
+fn a_refresh_user_no_longer_makes_a_synchronize_burn_refused() {
     for status in [
         Status1::Burned,
         Status1::Paralysed,
         Status1::Poisoned,
         Status1::BadPoisoned { counter: 0 },
     ] {
-        assert_eq!(
+        assert!(
             refresh_battle(
                 SpeciesId::RALTS,
                 status,
                 SpeciesId::ZIGZAGOON,
                 MoveId::FLAME_WHEEL
             )
-            .err(),
-            Some(crate::error::BattleError::UnportedAbilityInteraction(
-                AbilityId::SYNCHRONIZE
-            )),
+            .is_ok(),
             "{status:?}"
         );
     }
@@ -207,4 +204,153 @@ fn a_refresh_user_keeps_a_serene_grace_burn_or_poison_refused() {
             "{enemy_move:?} against {status:?}"
         );
     }
+}
+
+/// A level-50 battle between `player` (the attacker) and a Synchronize Ralts.
+fn synchronize_battle(player: BattlePokemon) -> (Battle, SequenceRng) {
+    let dex = Dex::new();
+    let enemy = mon(&dex, SpeciesId::RALTS, 50);
+    assert_eq!(enemy.ability(), AbilityId::SYNCHRONIZE);
+    let mut rng = SequenceRng::new([0; 32]);
+    let battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    (battle, rng)
+}
+
+/// Runs Flame Wheel's landed burn secondary and its move-end settlement for the
+/// player as attacker, the order `execute_hit_move` uses.
+fn flame_wheel_burn(battle: &mut Battle, rng: &mut SequenceRng) -> Vec<BattleEvent> {
+    let mut events = Vec::new();
+    let reflection = battle.apply_hit_secondary_effect(
+        true,
+        MoveId::FLAME_WHEEL,
+        crate::secondary::SecondaryApplication::Burn,
+        rng,
+        &mut events,
+    );
+    battle.settle_synchronize_reflection(reflection, true, MoveId::FLAME_WHEEL, &mut events);
+    events
+}
+
+#[test]
+fn a_thaw_hit_secondary_burn_on_a_synchronize_holder_is_reflected_onto_the_attacker() {
+    let dex = Dex::new();
+    let player = mon(&dex, SpeciesId::ZIGZAGOON, 50);
+    let (mut battle, mut rng) = synchronize_battle(player);
+    let draws_before = rng.draws();
+    let events = flame_wheel_burn(&mut battle, &mut rng);
+    assert_eq!(battle.enemy().status1(), Status1::Burned, "{events:?}");
+    assert_eq!(battle.player().status1(), Status1::Burned, "{events:?}");
+    assert_eq!(
+        events,
+        [
+            BattleEvent::Burned {
+                by_player: true,
+                move_id: MoveId::FLAME_WHEEL,
+            },
+            BattleEvent::BurnedBySynchronize {
+                by_player: true,
+                move_id: MoveId::FLAME_WHEEL,
+            },
+        ],
+        "the holder's burn is announced before the reflection"
+    );
+    assert_eq!(rng.draws(), draws_before, "the reflection draws nothing");
+}
+
+#[test]
+fn a_fire_type_attacker_gets_the_synchronize_prevention_event_instead_of_a_burn() {
+    let dex = Dex::new();
+    let (mut battle, mut rng) = synchronize_battle(mon(&dex, SpeciesId::CHARMANDER, 50));
+    let events = flame_wheel_burn(&mut battle, &mut rng);
+    assert_eq!(battle.enemy().status1(), Status1::Burned, "{events:?}");
+    assert_eq!(battle.player().status1(), Status1::Healthy, "{events:?}");
+    assert_eq!(
+        events[1],
+        BattleEvent::SynchronizeFireTypeProtected {
+            by_player: true,
+            move_id: MoveId::FLAME_WHEEL,
+        },
+        "{events:?}"
+    );
+    assert_eq!(events.len(), 2, "{events:?}");
+}
+
+#[test]
+fn a_water_veil_attacker_gets_the_synchronize_water_veil_event_instead_of_a_burn() {
+    let dex = Dex::new();
+    let veil = mon(&dex, SpeciesId::GOLDEEN, 50).with_ability_slot(1);
+    assert_eq!(veil.ability(), AbilityId::WATER_VEIL);
+    let (mut battle, mut rng) = synchronize_battle(veil);
+    let events = flame_wheel_burn(&mut battle, &mut rng);
+    assert_eq!(battle.player().status1(), Status1::Healthy, "{events:?}");
+    assert_eq!(
+        events[1],
+        BattleEvent::SynchronizeWaterVeilProtected {
+            by_player: true,
+            move_id: MoveId::FLAME_WHEEL,
+        },
+        "{events:?}"
+    );
+}
+
+#[test]
+fn an_already_statused_attacker_keeps_its_status_and_the_reflection_is_silent() {
+    let dex = Dex::new();
+    let mut player = mon(&dex, SpeciesId::ZIGZAGOON, 50);
+    player.set_status1(Status1::Poisoned);
+    let (mut battle, mut rng) = synchronize_battle(player);
+    let events = flame_wheel_burn(&mut battle, &mut rng);
+    assert_eq!(battle.enemy().status1(), Status1::Burned, "{events:?}");
+    assert_eq!(battle.player().status1(), Status1::Poisoned, "{events:?}");
+    assert_eq!(
+        events,
+        [BattleEvent::Burned {
+            by_player: true,
+            move_id: MoveId::FLAME_WHEEL,
+        }],
+        "an existing primary status is a silent no-op"
+    );
+}
+
+#[test]
+fn a_fainted_attacker_is_not_burned_by_the_reflection() {
+    let dex = Dex::new();
+    let (mut battle, mut rng) = synchronize_battle(mon(&dex, SpeciesId::ZIGZAGOON, 50));
+    let mut events = Vec::new();
+    let reflection = battle.apply_hit_secondary_effect(
+        true,
+        MoveId::FLAME_WHEEL,
+        crate::secondary::SecondaryApplication::Burn,
+        &mut rng,
+        &mut events,
+    );
+    battle.player.apply_damage(u32::MAX);
+    battle.settle_synchronize_reflection(reflection, true, MoveId::FLAME_WHEEL, &mut events);
+    assert_eq!(battle.player().status1(), Status1::Healthy, "{events:?}");
+    assert_eq!(events.len(), 1, "{events:?}");
+}
+
+#[test]
+fn a_knocked_out_synchronize_holder_is_neither_burned_nor_reflects() {
+    let dex = Dex::new();
+    let (mut battle, mut rng) = synchronize_battle(mon(&dex, SpeciesId::ZIGZAGOON, 50));
+    battle.enemy.apply_damage(u32::MAX);
+    let events = flame_wheel_burn(&mut battle, &mut rng);
+    assert_eq!(battle.enemy().status1(), Status1::Healthy, "{events:?}");
+    assert_eq!(battle.player().status1(), Status1::Healthy, "{events:?}");
+    assert!(events.is_empty(), "{events:?}");
+}
+
+#[test]
+fn a_non_synchronize_defender_reflects_nothing() {
+    let dex = Dex::new();
+    let player = mon(&dex, SpeciesId::ZIGZAGOON, 50);
+    let enemy = mon(&dex, SpeciesId::RATTATA, 50);
+    assert_ne!(enemy.ability(), AbilityId::SYNCHRONIZE);
+    let mut rng = SequenceRng::new([0; 32]);
+    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let events = flame_wheel_burn(&mut battle, &mut rng);
+    assert_eq!(battle.enemy().status1(), Status1::Burned, "{events:?}");
+    assert_eq!(battle.player().status1(), Status1::Healthy, "{events:?}");
+    assert_eq!(events.len(), 1, "{events:?}");
 }
