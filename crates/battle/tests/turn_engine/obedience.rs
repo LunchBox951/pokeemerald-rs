@@ -1080,3 +1080,137 @@ fn a_lock_ended_mid_turn_runs_the_selected_slots_move_not_the_locked_one() {
     );
     rng.assert_exhausted();
 }
+
+/// One turn of a level-40 Gastly at 1 HP choosing `slot` of `moves` against a
+/// Splash-only level-30 Snorlax, with `gate` between the opening draws and the
+/// shared post-gate draws (accuracy, critical, variance, effect chance).
+/// Returns the events, the player's PP and the draws consumed; the script must
+/// be exhausted exactly.
+fn flail_turn(
+    moves: Vec<MoveId>,
+    slot: usize,
+    owner: u32,
+    gate: &[u16],
+    post_gate: &[u16],
+) -> (Vec<BattleEvent>, Vec<u8>, usize) {
+    let dex = Dex::new();
+    let mut player = max_iv_mon(&dex, GASTLY, 40, moves).with_original_trainer_id(owner);
+    let max = player.stats().max_hp;
+    player.apply_damage(max - 1);
+    let enemy = max_iv_mon(&dex, assets::SpeciesId::SNORLAX.0, 30, vec![MoveId::SPLASH]);
+    let mut values = vec![0, 0, 0];
+    values.extend_from_slice(gate);
+    values.extend_from_slice(post_gate);
+    let mut rng = SequenceRng::new(values);
+    let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+        .unwrap()
+        .with_player_obedience(no_badges());
+    let events = battle
+        .take_turn(PlayerAction::UseMove(slot), &mut rng)
+        .unwrap();
+    rng.assert_exhausted();
+    let pps = battle.player().moves().iter().map(|s| s.pp).collect();
+    (events, pps, rng.draws())
+}
+
+/// The damage of the player's `move_id` hit, summed over its strikes.
+fn flail_hit_damage(events: &[BattleEvent], move_id: MoveId) -> u32 {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            BattleEvent::Hit {
+                by_player: true,
+                move_id: used,
+                damage,
+                ..
+            } if *used == move_id => Some(*damage),
+            _ => None,
+        })
+        .sum()
+}
+
+/// The gate draws of a traded level-40 Gastly that ignores orders and draws
+/// slot 1: two obedience draws, the chosen slot rejected then slot 1, and the
+/// attacker target rejected then the opponent.
+const FLAIL_ALTERNATE_GATE: [u16; 6] = [255, 0, 0, 1, 0, 1];
+
+/// `remaininghptopower` sets `gDynamicBasePower` before `attackcanceler`
+/// (`data/battle_scripts_1.s:1345`-`:1347`); `jumptocalledmove` does not
+/// clear it (`battle_script_commands.c:5743`-`:5751`), so a disobedient
+/// Flail's substituted Tackle hits at Flail's power (`:1293`-`:1295`).
+#[test]
+fn a_disobedient_flails_alternate_move_inherits_flails_power() {
+    let post_gate = [0, 1, 7, 2];
+    let (flail, flail_pps, flail_draws) =
+        flail_turn(vec![MoveId::FLAIL, TACKLE], 0, PLAYER_ID, &[], &post_gate);
+    let (tackle, tackle_pps, tackle_draws) =
+        flail_turn(vec![MoveId::FLAIL, TACKLE], 1, PLAYER_ID, &[], &post_gate);
+    let (traded, traded_pps, traded_draws) = flail_turn(
+        vec![MoveId::FLAIL, TACKLE],
+        0,
+        OTHER_ID,
+        &FLAIL_ALTERNATE_GATE,
+        &post_gate,
+    );
+    assert_eq!(flail_hit_damage(&flail, MoveId::FLAIL), 58);
+    assert_eq!(flail_hit_damage(&tackle, TACKLE), 11);
+    assert_eq!(traded[0], BattleEvent::IgnoredOrders);
+    assert_eq!(
+        flail_hit_damage(&traded, TACKLE),
+        58,
+        "the alternate Tackle hits at Flail's 200 power"
+    );
+    assert_eq!(flail_pps, vec![14, 35]);
+    assert_eq!(tackle_pps, vec![15, 34]);
+    assert_eq!(traded_pps, vec![15, 34], "only the alternate spends PP");
+    assert_eq!(flail_draws, 3 + 4);
+    assert_eq!(tackle_draws, 3 + 4);
+    assert_eq!(traded_draws, 3 + 6 + 4);
+}
+
+/// Rollout's script sets `gDynamicBasePower` itself after the substitution
+/// (`battle_script_commands.c:8559`-`:8565`), so it overwrites Flail's power.
+#[test]
+fn a_disobedient_flails_rollout_alternate_keeps_rollouts_own_power() {
+    let post_gate = [0, 1, 7, 2];
+    let moves = vec![MoveId::FLAIL, MoveId::ROLLOUT];
+    let (direct, direct_pps, direct_draws) =
+        flail_turn(moves.clone(), 1, PLAYER_ID, &[], &post_gate);
+    let (traded, traded_pps, traded_draws) =
+        flail_turn(moves, 0, OTHER_ID, &FLAIL_ALTERNATE_GATE, &post_gate);
+    assert_eq!(traded[0], BattleEvent::IgnoredOrders);
+    let rollout = flail_hit_damage(&direct, MoveId::ROLLOUT);
+    assert!(
+        rollout > 0 && rollout < 58,
+        "Rollout's table power, not 200"
+    );
+    assert_eq!(flail_hit_damage(&traded, MoveId::ROLLOUT), rollout);
+    assert_eq!(direct_pps, vec![15, 19]);
+    assert_eq!(traded_pps, vec![15, 19]);
+    assert_eq!(traded_draws, direct_draws + 6);
+}
+
+/// Every strike of a replacement multi-hit move reads the carried power
+/// (`gDynamicBasePower` survives `Cmd_damagecalc`).
+#[test]
+fn a_disobedient_flails_multi_hit_alternate_carries_flails_power_on_each_strike() {
+    let post_gate = [0, 1, 7, 1, 7, 2];
+    let moves = vec![MoveId::FLAIL, MoveId::DOUBLE_KICK];
+    let (direct, _, _) = flail_turn(moves.clone(), 1, PLAYER_ID, &[], &post_gate);
+    let (traded, _, _) = flail_turn(moves, 0, OTHER_ID, &FLAIL_ALTERNATE_GATE, &post_gate);
+    let strikes = |events: &[BattleEvent]| {
+        events
+            .iter()
+            .filter(|event| {
+                matches!(event, BattleEvent::Hit { move_id, .. } if *move_id == MoveId::DOUBLE_KICK)
+            })
+            .count()
+    };
+    assert_eq!(strikes(&direct), 2);
+    assert_eq!(strikes(&traded), 2);
+    assert!(
+        flail_hit_damage(&traded, MoveId::DOUBLE_KICK)
+            > 3 * flail_hit_damage(&direct, MoveId::DOUBLE_KICK),
+        "each strike hits at Flail's 200 power, not Double Kick's 30"
+    );
+}
