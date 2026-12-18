@@ -131,15 +131,6 @@ fn viability(user: &BattlePokemon, target: &BattlePokemon, queued: &[u16]) -> (i
     (scores.values[0], rng.draws() - INIT_DRAWS)
 }
 
-/// A pairing's queue: one tie-break draw when Speed is equal, else nothing.
-fn queue(pairing: Pairing) -> &'static [u16] {
-    if pairing == Pairing::Tied {
-        &[1]
-    } else {
-        &[]
-    }
-}
-
 #[test]
 fn a_target_below_80_percent_costs_one_point_before_any_speed_query() {
     // Even a tie draws nothing here: the HP test precedes `if_target_faster`.
@@ -309,7 +300,7 @@ fn a_chooser_with_viability_takes_exactly_the_documented_draws() {
     ] {
         let (user, target) = scenario(pairing, user_percent, target_percent);
         let mut draws = vec![FULL_DAMAGE_DRAW; INIT_DRAWS];
-        draws.extend(std::iter::repeat(1).take(branch_draws));
+        draws.extend(vec![1; branch_draws]);
         draws.push(1);
         let mut rng = SequenceRng::new(draws);
         assert_eq!(
