@@ -63,6 +63,8 @@
 //! excitement matrix (see [`contest_excitement`]); more data follows as
 //! the crate fills out.
 //!
+//! The Poké Mart clerk local ids are in [`mart_employees`].
+//!
 //! The backend-neutral song/voicegroup/sample pack schemas both
 //! audio-extraction backends emit into (S-4) live in [`audio`].
 //!
@@ -138,6 +140,7 @@ pub mod low_kick_power;
 pub mod map_events;
 pub mod map_headers;
 pub mod map_layouts;
+pub mod mart_employees;
 pub mod mauville_gym_switches;
 pub mod metatile_attributes;
 pub mod move_names;
@@ -302,6 +305,10 @@ pub use map_headers::{
 pub use map_layouts::{
     BorderGrid, LayoutGrid, LayoutId, LayoutTable, MapLayout, MetatileCell, BORDER_CELLS,
     BORDER_HEIGHT, BORDER_WIDTH, LAYOUT_COUNT,
+};
+pub use mart_employees::{
+    mart_employee, mart_employee_at, mart_employees, MartEmployee, MartEmployeeError,
+    MART_EMPLOYEE_COUNT,
 };
 pub use mauville_gym_switches::{
     switch_coords, switch_coords_table, MauvilleGymSwitchError, SwitchCoords, MAP_OFFSET,
