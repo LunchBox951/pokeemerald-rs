@@ -70,7 +70,7 @@ impl Battle {
                 });
                 return Ok(());
             }
-            let power = u32::from(self.dex.move_data(move_id)?.power);
+            let power = self.script_base_power(move_id)?;
             resolve_hit_at_power(
                 &self.dex,
                 move_id,
