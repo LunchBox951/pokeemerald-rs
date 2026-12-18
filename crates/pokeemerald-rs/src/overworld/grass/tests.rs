@@ -123,6 +123,7 @@ fn an_effect_on_a_tile_that_is_no_longer_tall_grass_is_removed_at_once() {
 
 fn effect(elevation: u8, on_first_command: bool) -> TallGrassEffect {
     TallGrassEffect {
+        serial: 0,
         owner: Owner::Player,
         tile: TILE,
         elevation,
@@ -234,6 +235,120 @@ fn each_effect_is_judged_against_its_own_owners_tiles() {
     assert_eq!(effects.effects[0].owner, Owner::Object(0));
 }
 
+/// The effects' OBJs, tagged by palette bank with their creation rank, in the
+/// order `order` draws them. Each is tied in every depth key with the others.
+fn drawn_ranks(effects: &TallGrassEffects, order: &mut npc::SpriteOrder) -> Vec<u8> {
+    let sprites: Vec<npc::DepthSprite> = effects
+        .oam_entries(&owner_on_tile(), 0, &[])
+        .into_iter()
+        .map(|(entry, subpriority, id)| {
+            let npc::SpriteId::Effect(serial) = id else {
+                panic!("an effect names itself by serial");
+            };
+            let tagged = SheetSprite::new(
+                OamEntry::new(
+                    entry.x().unsigned_abs(),
+                    entry.y(),
+                    0,
+                    u8::try_from(serial).unwrap(),
+                    BitDepth::Bpp4,
+                    false,
+                    false,
+                    OBJ_SHAPE,
+                    OBJ_SIZE,
+                    OBJ_PRIORITY,
+                    true,
+                ),
+                0,
+            );
+            npc::DepthSprite::with_subpriority(tagged, subpriority).with_id(id)
+        })
+        .collect();
+    order
+        .order(&sprites)
+        .iter()
+        .map(|sprite| sprite.palette_bank())
+        .collect()
+}
+
+/// An effect keeps the draw-order identity it was created with: when an older
+/// effect on the same tile expires, a survivor is not renumbered into the
+/// expired one's history slot, so it does not jump ahead of a tied effect.
+#[test]
+fn an_older_effect_expiring_keeps_a_younger_tied_effects_place() {
+    let mut effects = TallGrassEffects::new();
+    effects.spawn_placement(Owner::Player, TILE, ELEVATION);
+    effects.spawn_placement(Owner::Object(7), TILE, ELEVATION);
+    effects.spawn_placement(Owner::Player, TILE, ELEVATION);
+    let mut order = npc::SpriteOrder::default();
+    assert_eq!(drawn_ranks(&effects, &mut order), [0, 1, 2]);
+
+    // The first effect expires, as `advance` drops an ended effect.
+    effects.effects.remove(0);
+    assert_eq!(
+        drawn_ranks(&effects, &mut order),
+        [1, 2],
+        "the younger player effect stays behind the other owner's"
+    );
+}
+
+/// The screen x of every effect OBJ `scene` draws for `player`, in draw order.
+fn effect_lefts(
+    scene: &OverworldScene,
+    objects: &ObjectEventCollection,
+    player: &PlayerState,
+) -> Vec<i16> {
+    scene
+        .sprites
+        .live_entries(objects, player, &EventData::new(), &scene.grass)
+        .iter()
+        .filter(|sprite| sprite.palette_bank() == GENERAL_1_BANK)
+        .map(|sprite| sprite.x())
+        .collect()
+}
+
+/// A crossing that drops an effect leaves its serial in the carried order
+/// history, so the entered scene's next effect must not take that serial: it
+/// would inherit the dropped effect's rank on an exact tie instead of starting
+/// behind every effect that existed.
+#[test]
+fn a_dropped_effects_serial_is_not_reused_by_a_crossing_frame_spawn() {
+    // The player stands on tile (5, 5), so tile (5 + dx, 5) draws at x = 112 + 16 * dx.
+    let player = PlayerState::new((5, 5), ELEVATION, Direction::South);
+    let objects = ObjectEventCollection::from_templates(&[]);
+    let mut departed =
+        crate::overworld::test_support::synthetic_scene_with_tall_grass_sprites(20, 20, &[]);
+    // Serials 0 and 1 rustle on the player's row, left of it, tied in every
+    // depth key; serial 2 belongs to an object the crossing does not keep and
+    // is one row lower, so it sorts ahead of both.
+    departed
+        .grass
+        .spawn_placement(Owner::Player, (3, 5), ELEVATION);
+    departed
+        .grass
+        .spawn_placement(Owner::Player, (4, 5), ELEVATION);
+    departed
+        .grass
+        .spawn_placement(Owner::Object(9), (2, 6), ELEVATION);
+    assert_eq!(effect_lefts(&departed, &objects, &player), [64, 80, 96]);
+
+    let mut entered =
+        crate::overworld::test_support::synthetic_scene_with_tall_grass_sprites(20, 20, &[]);
+    entered.carry_tall_grass_from(&departed, (0, 0), &objects);
+    entered.carry_sprite_order_from(&departed);
+    assert_eq!(entered.grass.len(), 2, "the dropped owner's effect is gone");
+
+    // A third effect on the survivors' row, to the player's right.
+    entered
+        .grass
+        .spawn_placement(Owner::Player, (6, 5), ELEVATION);
+    assert_eq!(
+        effect_lefts(&entered, &objects, &player),
+        [80, 96, 128],
+        "the new effect draws behind the tied survivors"
+    );
+}
+
 #[test]
 fn a_colocated_16x16_object_does_not_pull_the_effect() {
     // A 16x16 object (e.g. OBJ_EVENT_GFX_ITEM_BALL) standing on the effect's
@@ -278,4 +393,189 @@ fn a_taller_object_reaches_the_effect_from_further_above() {
     assert_eq!(effect(3, false).subpriority(112, 72, &[reaching]), 138);
     let short = sized_object(96, 40, (48, 48), 136);
     assert_eq!(effect(3, false).subpriority(112, 72, &[short]), 135);
+}
+
+/// The effect's overlap scan with two objects that both pull it
+/// (`UpdateGrassFieldEffectSubpriority`, `field_effect_helpers.c:1667-1688`).
+mod overlap_scan_order {
+    use super::*;
+    use crate::overworld::test_support::synthetic_scene_with_tall_grass_sprites_and_events as scene_with_events;
+    use assets::{MapEvents, MapId, MovementType, ObjectEvent, TrainerType};
+
+    const PLAYER_AT: TilePos = (5, 5);
+    /// A 16x32 object overlaps only the effect on the tile directly above its own.
+    const EFFECT_AT: TilePos = (5, 3);
+    const OBJECTS_AT: (i16, i16) = (5, 4);
+    /// Subpriority base 0, so every object sits at or behind the effect.
+    const EFFECT_ELEVATION: u8 = 13;
+    /// Subpriority base 115, OBJ priority 2.
+    const FRONT_ELEVATION: u8 = 3;
+    /// Subpriority base 83, OBJ priority 1.
+    const BACK_ELEVATION: u8 = 4;
+    const ELEVATED_GFX: &str = "OBJ_EVENT_GFX_TWIN";
+
+    fn template(local_id: u8, elevation: u8) -> ObjectEvent {
+        ObjectEvent {
+            local_id,
+            graphics_id: ELEVATED_GFX,
+            x: OBJECTS_AT.0,
+            y: OBJECTS_AT.1,
+            elevation,
+            movement_type: MovementType::FaceDown,
+            movement_range_x: 0,
+            movement_range_y: 0,
+            trainer_type: TrainerType::None,
+            trainer_sight_or_berry_tree_id: "0",
+            script: None,
+            flag: "0",
+        }
+    }
+
+    fn events(templates: Vec<ObjectEvent>) -> &'static MapEvents {
+        Box::leak(Box::new(MapEvents {
+            id: MapId("MAP_ROUTE122"),
+            shared_events_map: None,
+            object_events: Box::leak(templates.into_boxed_slice()),
+            warp_events: &[],
+            coord_events: &[],
+            bg_events: &[],
+        }))
+    }
+
+    fn scene(events: &'static MapEvents) -> OverworldScene {
+        scene_with_effect_at(events, EFFECT_AT)
+    }
+
+    fn scene_with_effect_at(events: &'static MapEvents, effect_at: TilePos) -> OverworldScene {
+        let mut scene = scene_with_events(20, 20, &[], events, &["twin"]);
+        scene
+            .grass
+            .spawn_placement(Owner::Player, effect_at, EFFECT_ELEVATION);
+        scene
+    }
+
+    fn player() -> PlayerState {
+        PlayerState::new(PLAYER_AT, ELEVATION, Direction::South)
+    }
+
+    /// The state a late admission or a slot reuse leaves: admitted at map load, then restored
+    /// with the slot `slot_of` gives each local id.
+    fn collection_with_slots(
+        events: &'static MapEvents,
+        slot_of: impl Fn(u8) -> usize,
+    ) -> ObjectEventCollection {
+        let mut admitted = ObjectEventCollection::from_templates(events.object_events);
+        assert!(admitted.admit_on_map_load(PLAYER_AT, &EventData::new()));
+        let mut saved = admitted.saved_objects();
+        for object in &mut saved {
+            object.object_slot = slot_of(object.local_id);
+        }
+        let mut objects = ObjectEventCollection::from_templates(events.object_events);
+        assert_eq!(
+            objects.restore_saved(&saved, PLAYER_AT, |_, _| None),
+            saved.len()
+        );
+        objects
+    }
+
+    /// The effect's index in the draw order, and how many OBJs are drawn.
+    fn effect_draw_position(
+        scene: &OverworldScene,
+        objects: &ObjectEventCollection,
+    ) -> (usize, usize) {
+        let drawn = scene
+            .sprites
+            .live_entries(objects, &player(), &EventData::new(), &scene.grass);
+        let effect = drawn
+            .iter()
+            .position(|sprite| sprite.palette_bank() == GENERAL_1_BANK)
+            .expect("the effect is on screen and drawn");
+        (effect, drawn.len())
+    }
+
+    #[test]
+    fn the_lower_slot_pulls_the_effect_though_it_is_declared_later() {
+        let events = events(vec![
+            template(1, FRONT_ELEVATION),
+            template(2, BACK_ELEVATION),
+        ]);
+        let scene = scene(events);
+        let objects = collection_with_slots(events, |local_id| if local_id == 1 { 2 } else { 1 });
+        assert_eq!(objects.get(1).unwrap().object_slot(), Some(2));
+        assert_eq!(objects.get(2).unwrap().object_slot(), Some(1));
+        assert_eq!(
+            effect_draw_position(&scene, &objects),
+            (1, 4),
+            "behind the back object, ahead of the player and the front object"
+        );
+    }
+
+    #[test]
+    fn declaration_order_agreeing_with_slot_order_gives_the_same_pull() {
+        let events = events(vec![
+            template(1, FRONT_ELEVATION),
+            template(2, BACK_ELEVATION),
+        ]);
+        let scene = scene(events);
+        let objects = collection_with_slots(events, usize::from);
+        assert_eq!(
+            effect_draw_position(&scene, &objects),
+            (3, 4),
+            "behind every other sprite"
+        );
+    }
+
+    #[test]
+    fn a_carried_object_in_the_lower_slot_pulls_the_effect_ahead_of_the_entered_maps_template() {
+        const DEPARTED: MapId = MapId("MAP_ROUTE101");
+        let carried_template: &'static ObjectEvent =
+            Box::leak(Box::new(template(7, BACK_ELEVATION)));
+        let events = events(vec![template(1, FRONT_ELEVATION)]);
+        let scene = scene(events);
+        let mut admitted = ObjectEventCollection::from_templates(events.object_events);
+        assert!(admitted.admit_on_map_load(PLAYER_AT, &EventData::new()));
+        let mut saved = admitted.saved_objects();
+        assert_eq!(saved.len(), 1);
+        saved[0].object_slot = 2;
+        let mut carried = saved[0];
+        carried.origin = Some(DEPARTED);
+        carried.local_id = 7;
+        carried.object_slot = 1;
+        carried.state.elevation = BACK_ELEVATION;
+        carried.state.previous_elevation = BACK_ELEVATION;
+        saved.push(carried);
+        let mut objects = ObjectEventCollection::from_templates(events.object_events);
+        assert_eq!(
+            objects.restore_saved(&saved, PLAYER_AT, |map, local_id| {
+                (map == DEPARTED && local_id == 7).then_some(carried_template)
+            }),
+            2
+        );
+        let slots: Vec<Option<usize>> = objects.iter().map(LiveObjectEvent::object_slot).collect();
+        assert_eq!(
+            slots,
+            [Some(2), Some(1)],
+            "declared front first, carried back in slot 1"
+        );
+        assert_eq!(effect_draw_position(&scene, &objects), (1, 4));
+    }
+
+    #[test]
+    fn the_player_at_slot_zero_pulls_the_effect_before_any_object() {
+        let events = events(vec![ObjectEvent {
+            y: OBJECTS_AT.1 + 1,
+            ..template(1, BACK_ELEVATION)
+        }]);
+        let scene = scene_with_effect_at(events, (PLAYER_AT.0, PLAYER_AT.1 - 1));
+        let objects = collection_with_slots(events, |_| 1);
+        assert_eq!(effect_draw_position(&scene, &objects), (2, 3));
+    }
+
+    #[test]
+    fn an_effect_nothing_overlaps_keeps_its_own_subpriority() {
+        let events = events(vec![]);
+        let scene = scene(events);
+        let objects = ObjectEventCollection::from_templates(events.object_events);
+        assert_eq!(effect_draw_position(&scene, &objects), (0, 2));
+    }
 }

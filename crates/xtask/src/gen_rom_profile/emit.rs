@@ -1,13 +1,15 @@
 use std::fmt::Write as _;
 
+mod door_animation;
 mod poke_ball;
 
 use rom_import::Encoding;
 
 use super::plan::{
     BagPlan, BattleAnimationPlan, BattleInterfacePlan, BattleMessagePlan, BattlerPlan, BlobPlan,
-    CryPlan, EvolutionScenePlan, FieldMessagePlan, ImagePlan, MapLayoutPlan, NamingScreenPlan,
-    OpeningScenePlan, PalettePlan, PartyMenuPlan, ProfilePlan, ReportLine, Resolution,
+    CryPlan, EvolutionScenePlan, FieldMessagePlan, ImagePlan, IntroSpeechPlan, MapLayoutPlan,
+    MomFreshSaveMessagePlan, NamingScreenPlan, OpeningScenePlan, PalettePlan, PartyMenuPlan,
+    ProfilePlan, ReportLine, Resolution, SightTrainerIntroSpeechPlan, StartMenuMessagePlan,
     StarterChooserPlan, TileAnimPlan, TilesetPlan,
 };
 use super::plan::{
@@ -73,14 +75,18 @@ fn header(sha1: &str, lines: &[ReportLine]) -> String {
 //! machine derived and checked it; change the generator and regenerate.
 
 use crate::reader::GbaPtr;
+use crate::roots::MomFreshSaveMessageRoot;
+use crate::roots::SightTrainerIntroSpeechRoot;
+use crate::roots::StartMenuMessageRoot;
 use crate::roots::{{
     AnimProgramRoot, AnimSymbolRoot, AudioRoots, BagRoots, BattleAnimationRoots,
     BattleInterfaceRoots, BattleMessageRoots, BattlerRoot, BattlerRoots, BlobRoot, CryRoots,
-    Encoding, EvolutionSceneRoots, FieldMessageRoot, FontRoot, ImageRoot, InterfaceRoots,
-    KeysplitRoot, MapLayoutRoot, NamingScreenRoots, OpeningSceneRoots, PaletteRoot, PartyMenuRoots,
-    PokeBallRoot, PokeBallRoots, Roots, SampleRoot, SongRoot, SpecialMessageRoot, SpriteRoots,
-    StarterChooserRoots, TextWindowRoots, TileAnimRoot, TilesetRoot, TitleScreenRoots,
-    TrainerDefeatSpeechRoot, VoicegroupRoot,
+    DoorAnimationRoots, DoorAnimationRow, Encoding, EvolutionSceneRoots, FieldMessageRoot,
+    FontRoot, ImageRoot, InterfaceRoots, IntroSpeechRoot, KeysplitRoot, MapLayoutRoot,
+    NamingScreenRoots, OpeningSceneRoots, PaletteRoot, PartyMenuRoots, PokeBallRoot, PokeBallRoots,
+    Roots, SampleRoot, SongRoot, SpecialMessageRoot, SpriteRoots, StarterChooserRoots,
+    TextWindowRoots, TileAnimRoot, TilesetRoot, TitleScreenRoots, TrainerDefeatSpeechRoot,
+    VoicegroupRoot,
 }};
 use crate::roots::{{TrainerBackRoot, TrainerBattlerRoots}};
 use crate::roots::{{TrainerFrontRoot, TrainerFrontRoots}};
@@ -139,7 +145,11 @@ pub fn module(plan: &ProfilePlan, sha1: &str, lines: &[ReportLine]) -> String {
     audio_roots(&mut out, plan);
     battle_message_roots(&mut out, &plan.battle_messages);
     field_message_roots(&mut out, &plan.field_messages);
+    start_menu_message_roots(&mut out, &plan.start_menu_messages);
+    intro_speech_roots(&mut out, &plan.intro_speeches);
     trainer_defeat_speech_roots(&mut out, &plan.trainer_defeat_speeches);
+    sight_trainer_intro_speech_roots(&mut out, &plan.sight_trainer_intro_speeches);
+    mom_fresh_save_message_root(&mut out, &plan.mom_fresh_save_message);
     trainer_class_name_roots(&mut out, &plan.trainer_class_names);
     battle_anim_roots(&mut out, &plan.battle_anims);
 
@@ -153,6 +163,7 @@ pub fn module(plan: &ProfilePlan, sha1: &str, lines: &[ReportLine]) -> String {
 
     battler_roots(&mut out, &plan.battlers);
     poke_ball::poke_ball_roots(&mut out, &plan.poke_ball);
+    door_animation::door_animation_roots(&mut out, &plan.door_animation);
 
     trainer_front_roots(&mut out, &plan.trainer_front);
 
@@ -519,6 +530,29 @@ fn trainer_defeat_speech_roots(out: &mut String, speeches: &TrainerDefeatSpeechP
     let _ = writeln!(out, "    ],");
 }
 
+fn sight_trainer_intro_speech_roots(out: &mut String, speeches: &SightTrainerIntroSpeechPlan) {
+    let _ = writeln!(out, "    sight_trainer_intro_speeches: &[");
+    for speech in &speeches.speeches {
+        let _ = writeln!(
+            out,
+            "        SightTrainerIntroSpeechRoot {{ symbol: {:?}, addr: {}, script: {} }},",
+            speech.symbol,
+            gba_ptr_expression(speech.addr),
+            gba_ptr_expression(speech.script)
+        );
+    }
+    let _ = writeln!(out, "    ],");
+}
+
+fn mom_fresh_save_message_root(out: &mut String, message: &MomFreshSaveMessagePlan) {
+    let _ = writeln!(
+        out,
+        "    mom_fresh_save_message: Some(MomFreshSaveMessageRoot {{ addr: {}, script: {} }}),",
+        gba_ptr_expression(message.addr),
+        gba_ptr_expression(message.script)
+    );
+}
+
 fn trainer_class_name_roots(out: &mut String, names: &TrainerClassNamePlan) {
     let _ = writeln!(
         out,
@@ -533,6 +567,32 @@ fn field_message_roots(out: &mut String, messages: &FieldMessagePlan) {
         let _ = writeln!(
             out,
             "        FieldMessageRoot {{ symbol: {:?}, addr: {} }},",
+            message.symbol,
+            gba_ptr_expression(message.addr)
+        );
+    }
+    let _ = writeln!(out, "    ],");
+}
+
+fn start_menu_message_roots(out: &mut String, messages: &StartMenuMessagePlan) {
+    let _ = writeln!(out, "    start_menu_messages: &[");
+    for message in &messages.messages {
+        let _ = writeln!(
+            out,
+            "        StartMenuMessageRoot {{ symbol: {:?}, addr: {} }},",
+            message.symbol,
+            gba_ptr_expression(message.addr)
+        );
+    }
+    let _ = writeln!(out, "    ],");
+}
+
+fn intro_speech_roots(out: &mut String, messages: &IntroSpeechPlan) {
+    let _ = writeln!(out, "    intro_speeches: &[");
+    for message in &messages.messages {
+        let _ = writeln!(
+            out,
+            "        IntroSpeechRoot {{ symbol: {:?}, addr: {} }},",
             message.symbol,
             gba_ptr_expression(message.addr)
         );
@@ -967,9 +1027,10 @@ mod bag_field_tests {
     use crate::gen_rom_profile::plan::{
         AudioPlan, BagPlan, BattleAnimationPlan, BattleInterfacePlan, BattleMessagePlan,
         BattlerPlan, BlobPlan, EvolutionScenePlan, FieldMessagePlan, ImagePlan, InterfacePlan,
-        NamingScreenPlan, OpeningScenePlan, PalettePlan, PartyMenuPlan, ProfilePlan, SpritePlan,
-        StarterChooserPlan, TextWindowPlan, TitleScreenPlan, TrainerBattlerPlan,
-        TrainerClassNamePlan, TrainerDefeatSpeechPlan, TrainerFrontPlan,
+        IntroSpeechPlan, MomFreshSaveMessagePlan, NamingScreenPlan, OpeningScenePlan, PalettePlan,
+        PartyMenuPlan, ProfilePlan, SightTrainerIntroSpeechPlan, SpritePlan, StartMenuMessagePlan,
+        StartMenuMessageRootPlan, StarterChooserPlan, TextWindowPlan, TitleScreenPlan,
+        TrainerBattlerPlan, TrainerClassNamePlan, TrainerDefeatSpeechPlan, TrainerFrontPlan,
     };
     use rom_import::Encoding;
 
@@ -1395,6 +1456,25 @@ mod bag_field_tests {
         assert!(!module.contains("OpeningSceneRoots::NONE"), "{module}");
     }
 
+    fn assert_bag_roots(module: &str) {
+        assert!(module.contains("    bag: BagRoots {"), "{module}");
+        assert!(
+            module.contains("ImageRoot { id: \"bag/image/hm\""),
+            "{module}"
+        );
+        assert!(
+            module.contains(
+                "PaletteRoot { id: \"bag/item-icon/palette/potion\", addr: GbaPtr::at(0x0813_0000), color_count: 16, encoding: Encoding::Lz77 }"
+            ),
+            "{module}"
+        );
+        assert!(
+            module.contains("BlobRoot { id: \"bag/raw/menu\", addr: GbaPtr::at(0x0814_0000), encoding: Encoding::Lz77, len: 2048 }"),
+            "{module}"
+        );
+        assert!(!module.contains("BagRoots::NONE"), "{module}");
+    }
+
     #[test]
     fn the_emitted_roots_literal_populates_the_bag_family() {
         let base = 0x0800_0000;
@@ -1435,7 +1515,14 @@ mod bag_field_tests {
                 specials: vec![],
             },
             field_messages: FieldMessagePlan { messages: vec![] },
+            start_menu_messages: StartMenuMessagePlan { messages: vec![] },
+            intro_speeches: IntroSpeechPlan { messages: vec![] },
             trainer_defeat_speeches: TrainerDefeatSpeechPlan { speeches: vec![] },
+            sight_trainer_intro_speeches: SightTrainerIntroSpeechPlan { speeches: vec![] },
+            mom_fresh_save_message: MomFreshSaveMessagePlan {
+                addr: base,
+                script: base,
+            },
             trainer_class_names: TrainerClassNamePlan { addr: base },
             battle_anims: BattleAnimationPlan {
                 tables: [base; 4],
@@ -1463,6 +1550,7 @@ mod bag_field_tests {
             opening_scene: scene_plan(),
             evolution_scene: evolution_plan(),
             poke_ball: super::poke_ball::tests::plan(),
+            door_animation: super::door_animation::tests::plan(),
             battle_interface: interface_plan(),
             naming_screen: naming_plan(),
             party_menu: party_menu_plan(),
@@ -1480,22 +1568,32 @@ mod bag_field_tests {
         assert_down_arrow_root(&module);
         assert_naming_roots(&module);
         assert_party_menu_roots(&module);
-        assert!(module.contains("    bag: BagRoots {"), "{module}");
-        assert!(
-            module.contains("ImageRoot { id: \"bag/image/hm\""),
-            "{module}"
+        assert_bag_roots(&module);
+    }
+
+    #[test]
+    fn the_start_menu_message_roots_are_emitted_one_record_per_line() {
+        let plan = StartMenuMessagePlan {
+            messages: vec![
+                StartMenuMessageRootPlan {
+                    symbol: "gText_First",
+                    addr: 0x0812_3450,
+                },
+                StartMenuMessageRootPlan {
+                    symbol: "gText_Second",
+                    addr: 0x0812_3460,
+                },
+            ],
+        };
+        let mut out = String::new();
+        super::start_menu_message_roots(&mut out, &plan);
+        assert_eq!(
+            out,
+            "    start_menu_messages: &[\n\
+             \x20       StartMenuMessageRoot { symbol: \"gText_First\", addr: GbaPtr::at(0x0812_3450) },\n\
+             \x20       StartMenuMessageRoot { symbol: \"gText_Second\", addr: GbaPtr::at(0x0812_3460) },\n\
+             \x20   ],\n"
         );
-        assert!(
-            module.contains(
-                "PaletteRoot { id: \"bag/item-icon/palette/potion\", addr: GbaPtr::at(0x0813_0000), color_count: 16, encoding: Encoding::Lz77 }"
-            ),
-            "{module}"
-        );
-        assert!(
-            module.contains("BlobRoot { id: \"bag/raw/menu\", addr: GbaPtr::at(0x0814_0000), encoding: Encoding::Lz77, len: 2048 }"),
-            "{module}"
-        );
-        assert!(!module.contains("BagRoots::NONE"), "{module}");
     }
 
     #[test]

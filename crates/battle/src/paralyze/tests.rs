@@ -95,6 +95,31 @@ fn a_ground_type_defender_is_immune_and_the_guard_draws_nothing() {
     );
 }
 
+/// Glare is Normal-typed, so a Ghost defender is immune until Foresight
+/// selects the chart prefix before the sentinel (`BattleScript_EffectParalyze`
+/// runs `typecalc`, `data/battle_scripts_1.s:1013`; `Cmd_typecalc`,
+/// `battle_script_commands.c:1386`-`:1393`).
+#[test]
+fn glare_paralyzes_a_ghost_only_after_identification() {
+    let dex = Dex::new();
+    let attacker = mon(&dex, WURMPLE, 10, vec![MoveId::GLARE]);
+    let mut defender = mon(&dex, SpeciesId::SHUPPET, 10, vec![TACKLE]);
+    let mut rng = SequenceRng::new([]);
+    assert_eq!(
+        resolve_paralyze_move(&dex, MoveId::GLARE, &attacker, &defender, &mut rng).unwrap(),
+        ParalyzeOutcome::Immune
+    );
+    assert_eq!(rng.draws(), 0);
+
+    defender.volatiles_mut().set_foresight();
+    let mut rng = SequenceRng::new([0]);
+    assert_eq!(
+        resolve_paralyze_move(&dex, MoveId::GLARE, &attacker, &defender, &mut rng).unwrap(),
+        ParalyzeOutcome::Applied
+    );
+    assert_eq!(rng.draws(), 1);
+}
+
 #[test]
 fn an_already_paralysed_defender_is_reported_without_drawing() {
     let dex = Dex::new();

@@ -471,7 +471,7 @@ impl OverworldPhase {
         // home, through the `Self::white_out` the wild-battle driver also calls, once
         // the whole party is exhausted (`settle_trainer_party`).
         self.settle_trainer_party(outcome, filed);
-        self.reinit_field_tileset_animations();
+        self.return_to_field_after_battle();
         // The battle slot emptied: the whole variant goes with it.
         None
     }

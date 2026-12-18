@@ -117,9 +117,10 @@
 use std::ops::Range;
 
 use battle::{BattlePokemon, Dex, Ivs, MAX_MON_MOVES};
-use engine::save::{BoxPokemon, Pokemon, PokemonSubstructures, BOX_NICKNAME_LEN, SUBSTRUCTURE_LEN};
+use engine::save::{
+    BoxPokemon, Pokemon, PokemonSubstructures, BOX_NICKNAME_LEN, MAIL_NONE, SUBSTRUCTURE_LEN,
+};
 
-const MAIL_NONE: u8 = u8::MAX;
 const SPECIES_NONE: u16 = 0;
 
 const GROWTH_SPECIES: Range<usize> = 0..2;
@@ -170,15 +171,32 @@ const ATTACK_PP_OFFSET: usize = MAX_MON_MOVES * MOVE_ID_WIDTH;
     not(test),
     expect(
         dead_code,
+        reason = "the party and summary screens' hosts construct the party"
+    )
+)]
+pub(crate) mod records;
+pub(crate) mod sound;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
         reason = "no production caller until the starter chooser (#1663)"
     )
 )]
 mod starter;
+#[cfg(test)]
+pub(crate) mod test_records;
 
 /// `AdjustFriendship`'s walking event on a saved record, and the
 /// valid-species test shared with the field-poison drain.
 mod friendship;
 pub(crate) use friendship::{adjust_friendship_walking, has_valid_species};
+
+/// The start menu's TAKE entry for a mail holder: `CursorCb_TakeMail`'s transfers.
+mod mail;
+pub(crate) use mail::{
+    holds_valid_mail, take_mail_from_mon, take_mail_from_mon_and_save, TakeMailError,
+};
 
 /// The start menu's TAKE entry: `TryTakeMonItem`'s effect on the lead and the bag.
 mod take_item;
@@ -771,6 +789,20 @@ fn record_is_egg_or_bad_egg(record: &Pokemon) -> bool {
         })
 }
 
+/// How many of `party`'s records `GetMonsStateToDoubles_2` counts as usable: a validated
+/// species that is neither an egg nor a Bad Egg, with HP left
+/// (`pokeemerald/src/pokemon.c:4527-4544`, which walks all six slots).
+pub(crate) fn usable_member_count(party: &[Pokemon]) -> usize {
+    party
+        .iter()
+        .filter(|record| {
+            record.hp != 0
+                && record_has_validated_species(record)
+                && !record_is_egg_or_bad_egg(record)
+        })
+        .count()
+}
+
 /// Species, personality and ability of party slot 0 when it is not an egg:
 /// `CreateWildMon`, `PickWildMonNature` and `ChooseWildMonLevel` check
 /// `gPlayerParty[0]` -- not an egg by the unencrypted header's `isEgg` bit
@@ -926,6 +958,22 @@ pub(crate) fn first_repel_qualifying_level(
     None
 }
 
+/// The level party slot 0 brings to `IsAbilityAllowingEncounter`
+/// (`pokeemerald/src/wild_encounter.c:897-913`): `GetMonData(&gPlayerParty[0], MON_DATA_LEVEL)`
+/// of the saved first record, whatever its HP, egg flag or place in the battle. `None` for an
+/// empty `party`.
+///
+/// `lead` overlays the live lead's level when it occupies slot 0, as
+/// [`first_repel_qualifying_level`] does for its own slot: the owned lead may have changed
+/// since its record was last merged. A lead standing in another slot never supplies it.
+pub(crate) fn slot_zero_level(party: &[Pokemon], lead: Option<&LoadedLead>) -> Option<u8> {
+    let saved = party.first()?;
+    Some(
+        lead.filter(|lead| lead.slot() == 0 && !lead.is_lent())
+            .map_or(saved.level, |lead| lead.battler().level()),
+    )
+}
+
 /// Selects which saved slot is the active battler on continue: the first
 /// non-egg, non-Bad-Egg, non-fainted slot in `party` -- `SetBattlePartyIds`'s
 /// player-side scan (`pokeemerald/src/battle_controllers.c:585-606`,
@@ -1048,6 +1096,21 @@ impl LoadedLead {
     /// The backing save record as last merged.
     pub(crate) fn record(&self) -> &Pokemon {
         &self.record
+    }
+
+    /// Installs the result of a mail transfer ([`take_mail_from_mon`],
+    /// [`take_mail_from_mon_and_save`]): the battler with its mail item gone and
+    /// the record's `mail` byte. The merge keeps the record's `mail` byte, so
+    /// this is the only way it changes after load; the caller files the lead
+    /// into the save afterwards.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the battler is lent out through [`Self::take_battler`].
+    pub(crate) fn install_mail_take(&mut self, battler: BattlePokemon, mail: u8) {
+        assert!(self.battler.is_some(), "{LENT_OUT}");
+        self.battler = Some(battler);
+        self.record.mail = mail;
     }
 
     /// Whether [`Self::take_battler`] has lent the battler out and it has not
