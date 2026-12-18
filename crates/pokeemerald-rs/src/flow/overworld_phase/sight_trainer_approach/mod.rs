@@ -61,8 +61,6 @@ use engine::overworld::{
     trainer_facing_movement_type, Direction, ObjectEventState, TilePos, WALK_FRAMES_PER_TILE,
 };
 
-use super::PartyReserves;
-
 /// How long the exclamation-mark icon animates, in frames:
 /// `sSpriteAnim_Icons1`'s single `ANIMCMD_FRAME(0, 60)`
 /// (`trainer_see.c:150-154`). The icon outlives it by
@@ -151,7 +149,7 @@ enum ApproachStage {
 }
 
 /// One sight trainer's in-progress approach: which live object event is being
-/// walked, the speech it will give, and the battle waiting at the end of it.
+/// walked, the speech it will give, and which trainer's fight waits at the end of it.
 ///
 /// Owned by [`crate::flow::overworld_phase::OverworldPhase`] (one field, `Option`-shaped, exactly like the
 /// battles it hands off to), constructed by
@@ -159,10 +157,12 @@ enum ApproachStage {
 /// frame at a time by
 /// [`crate::flow::overworld_phase::OverworldPhase::advance_sight_trainer_approach_frame`].
 ///
-/// The [`battle::Battle`] is built at trigger time and carried here rather
-/// than built at the end -- see that trigger method's own docs for why
-/// (refusals must not cost a hundred frames of cutscene, and the RNG stream
-/// is unaffected either way).
+/// No battle is built yet. The trigger admits the trainer with the per-member pre-flight
+/// screens, and the party is built at the handoff from the shared stream as it stands then --
+/// upstream's `CreateNPCTrainerParty` runs after the intro speech (see that trigger method's
+/// own docs). The handoff can still be refused, by the battle crate's whole-player-side Trace
+/// screen, which the pre-flight cannot run; the approach is then abandoned
+/// ([`crate::flow::overworld_phase::OverworldPhase::cancel_sight_handoff`]).
 #[derive(Debug)]
 pub(super) struct SightApproach {
     /// The local ID of the live collection entry that was selected: every
@@ -183,13 +183,10 @@ pub(super) struct SightApproach {
     /// This trainer's own intro speech, in
     /// [`crate::authored_message::parse_message`]'s authored form.
     intro: &'static str,
-    /// The already-constructed fight (struct docs).
-    battle: battle::Battle,
-    /// Which trainer that fight is against, for the defeated flag
+    /// Which trainer the fight at the end of the approach is against: the party built at the
+    /// handoff, and the defeated flag
     /// [`crate::flow::overworld_phase::OverworldPhase::advance_sight_trainer_battle_frame`] sets on a win.
     trainer_id: TrainerId,
-    /// The saved members beside the lead that the fight was built with.
-    reserves: PartyReserves,
     /// Where in the sequence this approach currently is.
     stage: ApproachStage,
 }
@@ -204,18 +201,14 @@ impl SightApproach {
         carried_from: Option<assets::MapId>,
         walk_tiles: u8,
         intro: &'static str,
-        battle: battle::Battle,
         trainer_id: TrainerId,
-        reserves: PartyReserves,
     ) -> Self {
         Self {
             local_id,
             carried_from,
             walk_tiles,
             intro,
-            battle,
             trainer_id,
-            reserves,
             stage: ApproachStage::LockHandoff {
                 frames_left: LOCK_HANDOFF_FRAMES_AT_REST,
             },
@@ -233,12 +226,6 @@ impl SightApproach {
     #[cfg(test)]
     pub(super) const fn carried_from(&self) -> Option<assets::MapId> {
         self.carried_from
-    }
-
-    /// The already-constructed fight, for tests that pin its party.
-    #[cfg(test)]
-    pub(super) const fn battle(&self) -> &battle::Battle {
-        &self.battle
     }
 
     /// Test-only: jump straight to the intro message's
