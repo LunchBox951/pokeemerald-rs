@@ -672,9 +672,20 @@ fn a_yielded_burst_does_not_expire_gates_again_within_its_tick() {
     let mut seq = Sequencer::new(test_song(vec![gated_note_then_long_burst(burst)], 150));
     render_frames(&mut seq, 1);
     assert_eq!(seq.voice_count(), 1, "the gated note starts on tick 0");
+    // The yielded tick resumes on the next frame, so 100 frames is ample.
+    let mut frames = 0;
     while seq.tracks[0].wait == 0 && !seq.tracks[0].ended {
+        assert!(
+            frames < 100,
+            "the yielded burst must reach its wait in bounded frames"
+        );
         render_frames(&mut seq, 1);
+        frames += 1;
     }
+    assert!(
+        seq.suspended_tick.is_none(),
+        "the yielded tick must have completed before the gate is inspected"
+    );
     let voices = seq.mixer.voices();
     assert_eq!(voices.len(), 1);
     assert!(
