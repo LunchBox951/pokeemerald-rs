@@ -50,6 +50,114 @@ pub(super) fn admitted_objects(
     objects
 }
 
+// Outside every map's authored local ids, so it never collides with a kept object.
+const PARKED_NPC_LOCAL_ID: u8 = 250;
+
+/// The state of the private stream the scheduler draws from, which `phase` must have been given
+/// by [`park_an_npc_mid_delay`] or `with_private_object_event_rng`.
+pub(super) fn object_event_stream_state(phase: &OverworldPhase) -> u32 {
+    phase
+        .object_event_rng
+        .as_ref()
+        .expect("the phase has a private object-event stream")
+        .state()
+}
+
+/// Replaces `phase`'s object events with the ones `keep` names and one `LookAround` NPC near
+/// the player, and runs a frame, leaving its first movement delay drawn and pending.
+pub(super) fn park_an_npc_mid_delay(phase: &mut OverworldPhase, keep: &[u8]) {
+    let (x, y) = phase.player.position();
+    let mut templates: Vec<assets::ObjectEvent> = keep
+        .iter()
+        .map(|id| {
+            *phase
+                .object_events
+                .get(*id)
+                .expect("a kept object exists")
+                .template()
+        })
+        .collect();
+    templates.push(assets::ObjectEvent {
+        local_id: PARKED_NPC_LOCAL_ID,
+        graphics_id: "OBJ_EVENT_GFX_BOY_1",
+        x: i16::try_from(x + 3).unwrap(),
+        y: i16::try_from(y + 2).unwrap(),
+        elevation: 3,
+        movement_type: assets::MovementType::LookAround,
+        movement_range_x: 1,
+        movement_range_y: 1,
+        trainer_type: assets::TrainerType::None,
+        trainer_sight_or_berry_tree_id: "0",
+        script: None,
+        flag: "0",
+    });
+    let templates: &'static [assets::ObjectEvent] = Box::leak(templates.into_boxed_slice());
+    phase.object_events =
+        engine::overworld::object_event::ObjectEventCollection::from_templates(templates);
+    phase.object_event_rng = Some(Rng::new(0));
+    let before = object_event_stream_state(phase);
+    phase.step(ButtonState::new());
+    assert_ne!(
+        object_event_stream_state(phase),
+        before,
+        "setup: the NPC draws its first delay"
+    );
+}
+
+/// Runs the frame after a battle's return and checks that the parked NPC drew a new delay; a
+/// resumed one is at least 32 frames long and draws nothing.
+pub(super) fn assert_the_npc_redraws_its_delay(phase: &mut OverworldPhase) {
+    let before = object_event_stream_state(phase);
+    phase.step(ButtonState::new());
+    assert_ne!(
+        object_event_stream_state(phase),
+        before,
+        "the battle's return must give the NPC a new sprite, which draws its delay again"
+    );
+}
+
+/// Replaces `phase`'s player, in place, with one that has just pushed into a wall from an east
+/// slide tile, which leaves its walking streak running and the tile's forced movement armed
+/// (`field_player_avatar.c:401-405`).
+pub(super) fn arm_the_walking_streak_and_forced_movement(phase: &mut OverworldPhase) {
+    let (x, y) = phase.player.position();
+    let tile = (u16::try_from(x).unwrap(), u16::try_from(y).unwrap());
+    let mut staging = OverworldPhase::for_test(
+        crate::overworld::test_support::synthetic_scene_with_special_tile(
+            tile.0 + 1,
+            tile.1 + 2,
+            tile,
+            engine::overworld::metatile_behavior::MB_SLIDE_EAST,
+        ),
+        MapId("MAP_LITTLEROOT_TOWN"),
+        PlayerState::new((x, y), phase.player.elevation(), Direction::East),
+        None,
+    );
+    staging.step(held(Buttons::RIGHT));
+    assert!(
+        staging.player.forced_movement_armed(),
+        "setup: the blocked step arms the slide tile"
+    );
+    phase.player = staging.player;
+}
+
+/// Checks that a battle's return to the field undid
+/// [`arm_the_walking_streak_and_forced_movement`]: the arming is gone, and the first direction
+/// that differs from the facing turns before it steps (`field_player_avatar.c:587-595,1337-1340`).
+pub(super) fn assert_the_avatar_is_reset(phase: &mut OverworldPhase) {
+    assert!(
+        !phase.player.forced_movement_armed(),
+        "the return must disarm the standing tile's forced movement"
+    );
+    phase.step(held(Buttons::UP));
+    assert!(
+        !phase.player.in_transit(),
+        "the first UP turns, it does not step"
+    );
+    assert_eq!(phase.player.facing(), Direction::North);
+    assert!(phase.player.turn_frames_remaining() > 0);
+}
+
 /// A map resolver under which no map is connected.
 pub(super) fn no_connections(_: MapId) -> Option<(u16, u16)> {
     None

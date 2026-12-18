@@ -348,9 +348,12 @@ fn tempo_event_is_clamped_to_the_command_bound() {
     // ever leaves behind and take one more frame.
     seq.tempo_c = u32::from(TEMPO_UNIT) - 1;
     seq.advance_frame();
+    // The first tick reads `Fine` and costs one unit. The second finds no
+    // live track, so it stores the pause bit and costs nothing
+    // (`m4a_1.s:1345`-`:1352`): the rest of the accumulator stays.
     assert_eq!(
         seq.tempo_c,
-        (u32::from(TEMPO_UNIT) - 1 + u32::from(MAX_TEMPO_BPM)) % u32::from(TEMPO_UNIT)
+        u32::from(TEMPO_UNIT) - 1 + u32::from(MAX_TEMPO_BPM) - u32::from(TEMPO_UNIT)
     );
 }
 

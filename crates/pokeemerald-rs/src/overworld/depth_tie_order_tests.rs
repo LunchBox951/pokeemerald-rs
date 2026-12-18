@@ -129,7 +129,7 @@ fn an_exact_tie_keeps_the_npc_ahead_of_the_player_it_led_the_frame_before() {
     let scene = scene();
     let mut objects = ObjectEventCollection::from_templates(scene.map_events().object_events);
     let _ = objects.admit_on_map_load(PLAYER_TILE, &EventData::new());
-    scene.update_object_elevations(&mut objects);
+    scene.update_object_elevations(&mut objects, &engine::overworld::NoConnectedMaps);
 
     assert!(npc_leads(&scene, &order(&scene, &objects)), "NPC is lower");
 
@@ -138,7 +138,7 @@ fn an_exact_tie_keeps_the_npc_ahead_of_the_player_it_led_the_frame_before() {
         .unwrap()
         .state_mut()
         .walk(Direction::North);
-    scene.update_object_elevations(&mut objects);
+    scene.update_object_elevations(&mut objects, &engine::overworld::NoConnectedMaps);
     assert_eq!(objects.get(1).unwrap().state().position(), (1, 2));
     assert!(
         npc_leads(&scene, &order(&scene, &objects)),
@@ -158,7 +158,7 @@ fn a_first_frame_tie_goes_to_the_player() {
         .unwrap()
         .state_mut()
         .walk(Direction::North);
-    scene.update_object_elevations(&mut objects);
+    scene.update_object_elevations(&mut objects, &engine::overworld::NoConnectedMaps);
     assert!(!npc_leads(&scene, &order(&scene, &objects)));
 }
 
@@ -169,14 +169,14 @@ fn resetting_the_field_effects_forgets_the_order_history() {
     let mut scene = scene();
     let mut objects = ObjectEventCollection::from_templates(scene.map_events().object_events);
     let _ = objects.admit_on_map_load(PLAYER_TILE, &EventData::new());
-    scene.update_object_elevations(&mut objects);
+    scene.update_object_elevations(&mut objects, &engine::overworld::NoConnectedMaps);
     assert!(npc_leads(&scene, &order(&scene, &objects)));
     objects
         .get_mut(1)
         .unwrap()
         .state_mut()
         .walk(Direction::North);
-    scene.update_object_elevations(&mut objects);
+    scene.update_object_elevations(&mut objects, &engine::overworld::NoConnectedMaps);
 
     scene.reset_field_effects();
     assert!(!npc_leads(&scene, &order(&scene, &objects)));
@@ -191,7 +191,7 @@ fn a_connection_crossing_carries_the_order_history_into_the_entered_scene() {
     let mut entered = scene();
     let mut objects = ObjectEventCollection::from_templates(departed.map_events().object_events);
     let _ = objects.admit_on_map_load(PLAYER_TILE, &EventData::new());
-    departed.update_object_elevations(&mut objects);
+    departed.update_object_elevations(&mut objects, &engine::overworld::NoConnectedMaps);
     assert!(npc_leads(&departed, &order(&departed, &objects)));
 
     entered.carry_sprite_order_from(&departed);
@@ -200,7 +200,7 @@ fn a_connection_crossing_carries_the_order_history_into_the_entered_scene() {
         .unwrap()
         .state_mut()
         .walk(Direction::North);
-    entered.update_object_elevations(&mut objects);
+    entered.update_object_elevations(&mut objects, &engine::overworld::NoConnectedMaps);
     assert!(npc_leads(&entered, &order(&entered, &objects)));
 }
 
@@ -252,7 +252,7 @@ fn an_exact_tie_keeps_the_overlapping_32x32_npcs_pixels_in_front() {
     let scene = scene_with(ZIGZAGOON, (3, 3));
     let mut objects = ObjectEventCollection::from_templates(scene.map_events().object_events);
     let _ = objects.admit_on_map_load(PLAYER_TILE, &EventData::new());
-    scene.update_object_elevations(&mut objects);
+    scene.update_object_elevations(&mut objects, &engine::overworld::NoConnectedMaps);
 
     let drawn = order(&scene, &objects);
     assert!(npc_leads_as(&scene, &drawn, ZIGZAGOON), "NPC is lower");
@@ -268,7 +268,7 @@ fn an_exact_tie_keeps_the_overlapping_32x32_npcs_pixels_in_front() {
         .unwrap()
         .state_mut()
         .walk(Direction::North);
-    scene.update_object_elevations(&mut objects);
+    scene.update_object_elevations(&mut objects, &engine::overworld::NoConnectedMaps);
     assert_eq!(objects.get(1).unwrap().state().position(), (3, 2));
     let drawn = order(&scene, &objects);
     assert!(

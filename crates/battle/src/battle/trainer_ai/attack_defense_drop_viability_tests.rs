@@ -372,13 +372,7 @@ fn admission_widens_for_the_two_effects_under_check_viability_only() {
 #[test]
 fn other_unported_stat_labels_stay_refused_under_check_viability() {
     let dex = Dex::new();
-    for move_id in [
-        MoveId::FAKE_TEARS,
-        MoveId::SAND_ATTACK,
-        MoveId::SWEET_SCENT,
-        MoveId::SWORDS_DANCE,
-        MoveId::TAIL_GLOW,
-    ] {
+    for move_id in [MoveId::HARDEN, MoveId::DOUBLE_TEAM, MoveId::MINIMIZE] {
         assert_eq!(
             ensure_scoreable(&dex, move_id, AiFlags::CHECK_VIABILITY),
             Err(BattleError::UnscoreableMoveEffect(move_id)),
