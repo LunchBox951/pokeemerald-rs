@@ -396,3 +396,87 @@ fn dotrainerbattle_runs_the_frame_after_the_waitbuttonpress_confirm() {
     assert!(phase.dialog.is_none(), "the box goes with the handoff");
     assert!(phase.lead_for_test().is_none(), "the lead is lent now");
 }
+
+/// Opens a synthetic intro box on `phase`'s running approach and confirms it, so the next
+/// frame is the `dotrainerbattle` handoff.
+fn dismiss_intro_up_to_the_handoff(phase: &mut OverworldPhase) {
+    use engine::text::Token;
+
+    phase
+        .sight_approach
+        .as_mut()
+        .expect("an approach is running")
+        .skip_to_open_intro_message();
+    phase.dialog = Some(
+        crate::overworld::dialog::synthetic_dialog(vec![Token::Char('W'), Token::End])
+            .with_waitbuttonpress(),
+    );
+    for _ in 0..FRAMES_STANDING_STILL {
+        phase.step(ButtonState::new());
+    }
+    phase.step(pressed(Buttons::A));
+}
+
+/// The approach admits Rhett, but the party is built when it ends. Should that build still
+/// be refused (here a lead that fainted mid-approach), no battle starts, nothing is drawn,
+/// counted or flagged, the intro box closes and the player is free again. The cone that is
+/// still reaching the player does not replay the cutscene, until the player has stepped out
+/// of every cone and back in.
+#[test]
+fn a_refused_handoff_abandons_the_approach_once_and_does_not_replay_it() {
+    let (rx, ry) = RHETT_TILE;
+    let tile = (rx, ry + 1);
+    let mut phase = route_103_phase(PlayerState::new(tile, 3, Direction::North));
+    phase.rng = engine::rng::Rng::new(5);
+    phase.set_fresh_lead_for_test(overwhelming_lead());
+    phase.step(ButtonState::new());
+    assert!(phase.sight_approach.is_some(), "setup: the cone admits");
+    dismiss_intro_up_to_the_handoff(&mut phase);
+    let stream = phase.rng.state();
+    phase
+        .lead_mut_for_test()
+        .expect("the lead is resident")
+        .apply_damage(u32::MAX);
+
+    phase.step(ButtonState::new());
+
+    assert!(phase.sight_approach.is_none(), "the approach is over");
+    assert!(!phase.is_sight_trainer_battle_active());
+    assert!(phase.dialog.is_none(), "the intro box closed");
+    assert!(phase.lead_for_test().is_some(), "the lead was never lent");
+    assert_eq!(phase.rng.state(), stream, "a refused build draws nothing");
+    let stats = &phase.save1.game_stats;
+    assert_eq!(stats.get(engine::save::GameStat::TotalBattles), 0);
+    assert_eq!(stats.get(engine::save::GameStat::TrainerBattles), 0);
+    assert_eq!(
+        phase
+            .save1()
+            .event_data
+            .flag_get(TRAINER_FLAGS_START + TRAINER_RHETT),
+        Ok(false),
+        "nothing was defeated"
+    );
+
+    // Healthy again and still in the cone: no replay.
+    phase.set_fresh_lead_for_test(overwhelming_lead());
+    for frame in 0..FRAMES_STANDING_STILL {
+        phase.step(ButtonState::new());
+        assert!(
+            phase.sight_approach.is_none(),
+            "frame {frame}: the abandoned cutscene must not restart while the player stays in the cone"
+        );
+    }
+
+    // Out of every cone and back in: a new entry approaches again.
+    phase.player = PlayerState::new((rx + 10, ry + 8), 3, Direction::North);
+    phase.step(ButtonState::new());
+    phase.player = PlayerState::new(tile, 3, Direction::North);
+    // A teleport this far leaves Rhett's object event to be admitted again on the first
+    // frame back, so his cone is only checked on the second.
+    phase.step(ButtonState::new());
+    phase.step(ButtonState::new());
+    assert!(
+        phase.sight_approach.is_some(),
+        "leaving the cone and re-entering it is a fresh approach"
+    );
+}
