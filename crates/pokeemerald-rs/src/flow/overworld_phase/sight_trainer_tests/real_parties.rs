@@ -1,8 +1,9 @@
 //! The four Route 103 sight trainers whose real parties fight (Andrew,
 //! Rhett, Marcos, Pete), each driven end to end through the production
-//! path: the player steps into the trainer's real cone, the trigger builds
-//! the real extracted party, the approach plays out, the headless battle runs
-//! to its conclusion, and the defeated flag and prize money land.
+//! path: the player steps into the trainer's real cone, the trigger admits the
+//! trainer, the approach plays out, the handoff builds the real extracted party,
+//! the headless battle runs to its conclusion, and the defeated flag and prize
+//! money land.
 //!
 //! Nothing here borrows the stand-in party of [`super::support::seed_battle`].
 //! The approach's message box either takes its documented fallback (a
@@ -32,7 +33,7 @@ use engine::overworld::{Direction, PlayerState};
 use platform::{ButtonState, Buttons};
 
 use super::super::test_support::pressed;
-use super::super::OverworldPhase;
+use super::super::{ActiveBattle, OverworldPhase};
 use super::support::*;
 
 const TORCHIC: u16 = 280;
@@ -237,9 +238,40 @@ fn the_four_fighting_trainers_carry_no_bag_items() {
     }
 }
 
-/// The trigger builds exactly the party and stream state upstream's
-/// `CreateNPCTrainerParty` would, on the first frame, and the approach then
-/// spends no more of the shared stream.
+/// Steps `phase` until its approach hands off to the battle, a confirm press on every other
+/// frame (a pack on disk opens the real intro box, which waits for a fresh confirm edge;
+/// without one the documented fallback starts the battle directly). `between` runs after each
+/// frame that has not yet handed off, with the frame number.
+fn step_to_handoff(
+    phase: &mut OverworldPhase,
+    mut between: impl FnMut(usize, &mut OverworldPhase),
+) {
+    for frame in 0..600 {
+        phase.step(if frame % 2 == 1 {
+            pressed(Buttons::A)
+        } else {
+            ButtonState::new()
+        });
+        if phase.is_sight_trainer_battle_active() {
+            return;
+        }
+        between(frame, phase);
+    }
+    panic!("the approach never handed off");
+}
+
+/// The battle the phase handed off to, on the frame it started.
+fn handed_off_battle(phase: &OverworldPhase) -> &battle::Battle {
+    match phase.active_battle.as_ref() {
+        Some(ActiveBattle::SightTrainer { battle, .. }) => battle,
+        _ => panic!("no sight trainer battle is active"),
+    }
+}
+
+/// The cone only admits the trainer: nothing is built and the shared stream is untouched
+/// until the approach completes. The handoff then builds exactly the party and stream state
+/// upstream's `CreateNPCTrainerParty` would (it runs after the intro), and the approach
+/// spends no draw of its own before it.
 #[test]
 fn each_cone_builds_the_real_party_with_upstream_construction_draws() {
     for fighter in &FIGHTERS {
@@ -247,11 +279,29 @@ fn each_cone_builds_the_real_party_with_upstream_construction_draws() {
 
         phase.step(ButtonState::new());
 
-        let approach = phase
-            .sight_approach
-            .as_ref()
-            .unwrap_or_else(|| panic!("{}: the cone must start the approach", fighter.name));
-        let battle = approach.battle();
+        assert!(
+            phase.sight_approach.is_some(),
+            "{}: the cone must start the approach",
+            fighter.name
+        );
+        assert!(!phase.is_sight_trainer_battle_active(), "{}", fighter.name);
+        let seed_state = engine::rng::Rng::new(RNG_SEED).state();
+        assert_eq!(
+            phase.rng.state(),
+            seed_state,
+            "{}: admission must not construct the party",
+            fighter.name
+        );
+        step_to_handoff(&mut phase, |_, phase| {
+            assert_eq!(
+                phase.rng.state(),
+                seed_state,
+                "{}: the approach must not touch the shared stream",
+                fighter.name
+            );
+        });
+
+        let battle = handed_off_battle(&phase);
         let bench = battle.trainer().expect("a trainer battle").bench();
         assert_eq!(
             1 + bench.len(),
@@ -282,6 +332,49 @@ fn each_cone_builds_the_real_party_with_upstream_construction_draws() {
     }
 }
 
+/// A draw that lands on the shared stream during the approach is part of the stream the
+/// party is built from: `CreateNPCTrainerParty` runs once the intro is done, so Rhett's
+/// original-trainer id and the battle's turn-order seed follow the stream as it stands at
+/// the handoff.
+#[test]
+fn a_draw_during_the_approach_shifts_the_party_built_at_its_end() {
+    let rhett = &FIGHTERS[1];
+    assert_eq!(rhett.name, "Rhett", "setup: the fixture row");
+    let mut phase = phase_in_cone_of(rhett);
+    let mut reference = engine::rng::Rng::new(RNG_SEED);
+    let draws: Vec<u16> = (0..4).map(|_| reference.next_u16()).collect();
+    assert_eq!(draws, [0x41C6, 0xAC21, 0xD2EE, 0x1FB7], "setup: the stream");
+
+    phase.step(ButtonState::new());
+    assert!(phase.sight_approach.is_some(), "setup: the cone admits");
+    let mut injected = None;
+    step_to_handoff(&mut phase, |frame, phase| {
+        if frame == 3 {
+            injected = Some(phase.rng.next_u16());
+        }
+    });
+    assert_eq!(
+        injected,
+        Some(draws[0]),
+        "setup: the approach took one draw"
+    );
+
+    let battle = handed_off_battle(&phase);
+    assert_eq!(
+        battle.enemy().original_trainer_id(),
+        u32::from(draws[2]) << 16 | u32::from(draws[1]),
+        "the OT id is built from the stream after the intervening draw"
+    );
+    assert_eq!(battle.random_turn_number(), draws[3]);
+    assert_eq!(
+        phase.rng.state(),
+        0x1FB7_5CF5,
+        "four draws are spent in all: one intervening, two for the OT id, one for the turn"
+    );
+    assert_eq!(battle.enemy().personality(), rhett.party[0].personality);
+    assert_eq!(battle.enemy().ivs().as_array(), [rhett.party[0].iv; 6]);
+}
+
 /// Cone, approach walk, battle and conclusion for each trainer, with the
 /// defeated flag, the prize money and the lead's return checked at the end.
 #[test]
@@ -293,7 +386,7 @@ fn each_cone_runs_start_to_conclusion_and_rewards_the_win() {
 
         phase.step(ButtonState::new());
         assert!(phase.sight_approach.is_some(), "{}", fighter.name);
-        let after_construction = phase.rng.state();
+        let before_handoff = phase.rng.state();
 
         let mut handed_off = false;
         for frame in 0..600 {
@@ -311,7 +404,7 @@ fn each_cone_runs_start_to_conclusion_and_rewards_the_win() {
             }
             assert_eq!(
                 phase.rng.state(),
-                after_construction,
+                before_handoff,
                 "{}: the approach must not touch the shared stream",
                 fighter.name
             );

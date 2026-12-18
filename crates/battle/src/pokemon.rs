@@ -2,8 +2,8 @@
 //! move slots.
 //!
 //! [`BattlePokemon`] carries its held item ([`BattlePokemon::held_item`]); a
-//! battle admits it only when the item's hold effect is none or it is Oran
-//! Berry ([`crate::ensure_held_item_playable`]). It carries primary status
+//! battle admits it only under the screen [`crate::ensure_held_item_playable`]
+//! documents. It carries primary status
 //! ([`Status1`]) distinct from [`Volatiles`] — see that type's own docs for
 //! what is and is not modelled. Shedinja's 1-HP special case *is* modelled —
 //! see `calc_max_hp`.
@@ -716,11 +716,15 @@ impl BattlePokemon {
     /// Ability selected by [`BattlePokemon::ability_slot`], which a copy by
     /// Trace never changes.
     ///
-    /// Species without a secondary ability always use their primary ability.
+    /// The slot is read verbatim, as upstream's `GetAbilityBySpecies` does
+    /// (`pokemon.c:4546-4554`): a saved slot 1 on a single-ability species
+    /// yields [`AbilityId`]`(0)` (`ABILITY_NONE`), not the primary. Construction
+    /// never picks such a slot ([`initial_ability_slot`]); only a restored save
+    /// ([`BattlePokemon::with_ability_slot`]) can.
     #[must_use]
     pub const fn native_ability(&self) -> AbilityId {
         let [first, second] = self.base_stats.abilities;
-        if second.0 == 0 || self.ability_slot == 0 {
+        if self.ability_slot == 0 {
             first
         } else {
             second
@@ -1056,6 +1060,12 @@ impl BattlePokemon {
     /// itself is never touched.
     pub fn clear_battle_scratch(&mut self) {
         self.clear_fainted_scratch();
+        self.clear_traced_ability();
+    }
+
+    /// Drops a Trace copy so [`BattlePokemon::ability`] reads the native
+    /// ability again: a copy lasts only until its holder leaves the field.
+    pub(crate) const fn clear_traced_ability(&mut self) {
         self.traced_ability = None;
     }
 
@@ -1092,7 +1102,10 @@ impl BattlePokemon {
     /// crate cannot execute yet is still learned, exactly like upstream. A full moveset pauses the
     /// award and returns a [`PendingMoveLearn`]; the caller must pass its
     /// decision to [`BattlePokemon::resolve_move_learn`] before applying more
-    /// experience. [`BattlePokemon::evs`] is not changed here —
+    /// experience. A level-up that leaves the mon at 0 HP ends the award after
+    /// that level's own learnset, dropping the remainder as `Cmd_getexp` does
+    /// (`src/battle_script_commands.c:3431`, `:3499-3501`).
+    /// [`BattlePokemon::evs`] is not changed here —
     /// [`BattlePokemon::gain_evs`] already folds a KO's award in before this
     /// runs; friendship is still not part of this battle model
     /// and does not change.
