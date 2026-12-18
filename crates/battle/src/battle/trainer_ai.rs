@@ -187,7 +187,7 @@ fn is_ignored_powerful_move_effect(effect: MoveEffect) -> bool {
 /// passes: none appears in its `if_effect` chain
 /// (`data/battle_ai_scripts.s:105-214`). `EFFECT_HIT` has its own variant. Any
 /// other effect is never an implicit no-op.
-const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 18] = [
+const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 20] = [
     MoveEffect::ABSORB,
     MoveEffect::POISON_HIT,
     MoveEffect::THAW_HIT,
@@ -206,6 +206,8 @@ const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 18] = [
     MoveEffect::FLINCH_HIT,
     MoveEffect::FLINCH_MINIMIZE_HIT,
     MoveEffect::ROLLOUT,
+    MoveEffect::RECOIL,
+    MoveEffect::SMELLINGSALT,
 ];
 
 /// AI-only: effects `AI_CheckBadMove` routes to an `AI_CBM_*Up` / `*Down` label
@@ -279,7 +281,8 @@ enum ScoreableEffect {
     UnchangedAfterPrologue(MoveEffect),
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
     /// `AI_CheckViability` and `AI_SetupFirstTurn` branches are not ported,
-    /// except that Defense Curl has no viability branch, Attack-up has
+    /// except that Agility (`EFFECT_SPEED_UP_2`) has its `AI_SetupFirstTurn`
+    /// roll ported, Defense Curl has no viability branch, Attack-up has
     /// `AI_CV_AttackUp`, Evasion-down has `AI_CV_EvasionDown`, Accuracy-down
     /// has `AI_CV_AccuracyDown`, the Speed raises and drops have
     /// `AI_CV_SpeedUp` and `AI_CV_SpeedDown`, the Special Attack raises have
@@ -330,8 +333,19 @@ impl ScoreableEffect {
             || viability_branch && flags.contains(AiFlags::CHECK_VIABILITY))
     }
 
-    const fn is_stat_drop(self) -> bool {
-        matches!(self, Self::AttackDown | Self::DefenseDown)
+    /// Whether `AI_SetupFirstTurn` takes its roll for this effect: the two
+    /// dedicated stat drops, Focus Energy (`:2667`) and Agility
+    /// (`EFFECT_SPEED_UP_2`, `data/battle_ai_scripts.s:2649`-`:2679`, `:2671`).
+    /// Every other listed effect is refused under `SETUP_FIRST_TURN` by
+    /// [`Self::supported_by`].
+    fn rolls_first_turn_setup(self) -> bool {
+        matches!(
+            self,
+            Self::AttackDown
+                | Self::DefenseDown
+                | Self::FocusEnergy
+                | Self::StatLabel(MoveEffect::SPEED_UP_2, _)
+        )
     }
 
     /// Whether every enabled script has a ported branch for this effect.
@@ -341,7 +355,7 @@ impl ScoreableEffect {
                 self.supported_with_status_handler(flags)
             }
             Self::StatLabel(effect, _) => {
-                !flags.contains(AiFlags::SETUP_FIRST_TURN)
+                (!flags.contains(AiFlags::SETUP_FIRST_TURN) || effect == MoveEffect::SPEED_UP_2)
                     && (matches!(
                         effect,
                         MoveEffect::DEFENSE_CURL
@@ -1223,6 +1237,13 @@ fn score_viability(
         ScoreableEffect::UnchangedAfterPrologue(MoveEffect::VITAL_THROW) => {
             score_vital_throw_viability(scores, slot, user, target, rng);
         }
+        // `AI_CV_SmellingSalt` (`data/battle_ai_scripts.s:2313`-`:2319`): one
+        // point for a paralysed target, with no draw and no HP or Speed test.
+        ScoreableEffect::UnchangedAfterPrologue(MoveEffect::SMELLINGSALT) => {
+            if target.status1().is_paralysed() {
+                scores.adjust(slot, SLIGHTLY_ENCOURAGE);
+            }
+        }
         ScoreableEffect::Hit
         | ScoreableEffect::UnchangedAfterPrologue(_)
         | ScoreableEffect::FocusEnergy
@@ -1740,8 +1761,7 @@ fn score_first_turn_setup(
     if turn_counter != FIRST_TURN {
         return Ok(());
     }
-    let effect = scoreable_effect(dex, move_id)?;
-    if !(effect.is_stat_drop() || effect == ScoreableEffect::FocusEnergy) {
+    if !scoreable_effect(dex, move_id)?.rolls_first_turn_setup() {
         return Ok(());
     }
     if random_roll_is_at_least(rng, FIRST_TURN_SETUP_BONUS_THRESHOLD) {
@@ -3001,6 +3021,8 @@ mod tests {
 #[cfg(test)]
 mod accuracy_down_viability_tests;
 #[cfg(test)]
+mod agility_setup_first_turn_tests;
+#[cfg(test)]
 mod always_hit_viability_tests;
 #[cfg(test)]
 mod attack_up_viability_tests;
@@ -3029,7 +3051,11 @@ mod prologue_tests;
 #[cfg(test)]
 mod quick_attack_tests;
 #[cfg(test)]
+mod recoil_tests;
+#[cfg(test)]
 mod refresh_tests;
+#[cfg(test)]
+mod smellingsalt_viability_tests;
 #[cfg(test)]
 mod sp_def_down_viability_tests;
 #[cfg(test)]

@@ -592,7 +592,7 @@ mod trapped_party {
 
     /// `VAR_POISON_STEP_COUNTER` (`pokeemerald/include/constants/vars.h:61`).
     const VAR_POISON_STEP_COUNTER: u16 = 0x402B;
-    const PIDGEY: u16 = 16;
+    const TAILLOW: u16 = assets::SpeciesId::TAILLOW.0;
     const RATTATA: u16 = 19;
     const ZIGZAGOON: u16 = assets::SpeciesId::ZIGZAGOON.0;
     /// A seed whose fifth-step roll on Mirage Tower 1F is Trapinch.
@@ -655,27 +655,27 @@ mod trapped_party {
             ("held lead", mon(ZIGZAGOON), vec![]),
             (
                 "held reserve behind a flyer",
-                mon(PIDGEY),
+                mon(TAILLOW),
                 vec![mon(ZIGZAGOON)],
             ),
             (
                 "Run Away reserve",
-                mon(PIDGEY),
+                mon(TAILLOW),
                 vec![mon(RATTATA), mon(ZIGZAGOON)],
             ),
             (
                 "held member ahead of Run Away",
-                mon(PIDGEY),
+                mon(TAILLOW),
                 vec![mon(ZIGZAGOON), mon(RATTATA)],
             ),
             (
                 "doomed Run Away reserve",
-                mon(PIDGEY),
+                mon(TAILLOW),
                 vec![doomed, mon(ZIGZAGOON)],
             ),
             (
                 "berried Run Away reserve",
-                mon(PIDGEY),
+                mon(TAILLOW),
                 vec![berried, mon(ZIGZAGOON)],
             ),
             ("Run Away lead", mon(RATTATA), vec![mon(ZIGZAGOON)]),
@@ -691,7 +691,7 @@ mod trapped_party {
     #[test]
     fn a_reserve_without_a_fallback_action_is_left_out_of_the_roster() {
         let unable = player_mon(ZIGZAGOON, 50, vec![MoveId::BIDE]);
-        let mut phase = party_of(mon(PIDGEY), &[unable, mon(ZIGZAGOON)]);
+        let mut phase = party_of(mon(TAILLOW), &[unable, mon(ZIGZAGOON)]);
         // A seed whose roll is one of the table's Trapinch (Arena Trap); the reserve is
         // judged against the rolled opponent, so a Sandshrew roll would keep it.
         phase.rng = Rng::new(TRAPINCH_ROLL_SEED);
@@ -714,7 +714,7 @@ mod trapped_party {
     #[test]
     fn a_reserve_without_a_fallback_action_stays_where_no_trap_can_roll() {
         let unable = player_mon(ZIGZAGOON, 50, vec![MoveId::BIDE]);
-        let mut phase = party_on("MAP_ROUTE101", mon(PIDGEY), &[unable, mon(ZIGZAGOON)]);
+        let mut phase = party_on("MAP_ROUTE101", mon(TAILLOW), &[unable, mon(ZIGZAGOON)]);
         walk_east_and_land(&mut phase, 5);
 
         let Some(ActiveBattle::Wild(wild)) = phase.active_battle.as_ref() else {
@@ -742,7 +742,7 @@ mod trapped_party {
             let damage = battle::status1::poison_residual_damage(max_hp);
             reserve.apply_damage(max_hp - (damage + hp_above_damage));
             reserve.set_status1(battle::Status1::Poisoned);
-            let mut phase = party_of(mon(PIDGEY), &[reserve, mon(ZIGZAGOON)]);
+            let mut phase = party_of(mon(TAILLOW), &[reserve, mon(ZIGZAGOON)]);
             phase
                 .save1
                 .event_data
