@@ -444,31 +444,10 @@ fn a_frozen_flash_fire_holder_is_hit_and_thawed_instead_of_absorbing() {
 }
 
 #[test]
-fn burn_hits_keep_refusing_the_unported_ability_interactions() {
+fn a_serene_grace_burn_hit_stays_refused_as_an_unported_ability_interaction() {
     let dex = Dex::new();
-    let ralts = max_iv_mon(&dex, SpeciesId::RALTS.0, LEVEL, vec![TACKLE]);
-    assert_eq!(ralts.ability(), AbilityId::SYNCHRONIZE);
     let dunsparce = max_iv_mon(&dex, SpeciesId::DUNSPARCE.0, LEVEL, vec![FLAME_WHEEL]);
     assert_eq!(dunsparce.ability(), AbilityId::SERENE_GRACE);
-
-    // A burn that could land on a Synchronize holder would reflect onto the
-    // attacker, which the engine does not model.
-    let mut rng = SequenceRng::new([]);
-    let refusal = Battle::new(
-        Dex::new(),
-        ralts,
-        max_iv_mon(&dex, ZIGZAGOON, LEVEL, vec![FLAME_WHEEL]),
-        false,
-        &mut rng,
-    )
-    .err();
-    assert_eq!(
-        refusal,
-        Some(BattleError::UnportedAbilityInteraction(
-            AbilityId::SYNCHRONIZE
-        ))
-    );
-    rng.assert_exhausted();
 
     let mut rng = SequenceRng::new([]);
     let refusal = Battle::new(
@@ -486,6 +465,170 @@ fn burn_hits_keep_refusing_the_unported_ability_interactions() {
         ))
     );
     rng.assert_exhausted();
+}
+
+fn synchronize_holder(level: u8, status: Status1) -> BattlePokemon {
+    let mut ralts = max_iv_mon(&Dex::new(), SpeciesId::RALTS.0, level, vec![TACKLE]);
+    assert_eq!(ralts.ability(), AbilityId::SYNCHRONIZE);
+    ralts.set_status1(status);
+    ralts
+}
+
+fn synchronize_burned(move_id: MoveId) -> BattleEvent {
+    BattleEvent::BurnedBySynchronize {
+        by_player: true,
+        move_id,
+    }
+}
+
+fn player_hurt_by_burn(events: &[BattleEvent]) -> bool {
+    events.iter().any(|event| {
+        matches!(
+            event,
+            BattleEvent::HurtByBurn {
+                by_player: true,
+                ..
+            }
+        )
+    })
+}
+
+#[test]
+fn a_thaw_hit_burn_on_a_synchronize_holder_burns_the_attacker_at_move_end() {
+    for (move_id, landing_draw) in [(FLAME_WHEEL, 9), (SACRED_FIRE, 49)] {
+        // Prefix, the move's four draws (the last is the burn chance), then
+        // the enemy's Tackle. The reflection draws nothing.
+        let (battle, events, rng) = run(
+            player(move_id, Status1::Healthy),
+            synchronize_holder(LEVEL, Status1::Healthy),
+            &[&PREFIX, &fire_hit(landing_draw), &TACKLE_HIT],
+        );
+
+        assert_eq!(rng.draws(), 3 + 4 + 4, "{move_id:?}");
+        rng.assert_exhausted();
+        assert_eq!(battle.enemy().status1(), Status1::Burned, "{move_id:?}");
+        assert_eq!(battle.player().status1(), Status1::Burned, "{move_id:?}");
+        let hit = events
+            .iter()
+            .position(|event| {
+                matches!(
+                    event,
+                    BattleEvent::Hit {
+                        by_player: true,
+                        ..
+                    }
+                )
+            })
+            .expect("the thaw-hit move lands");
+        let holder_burned = position(&events, &burned(move_id));
+        let reflected = position(&events, &synchronize_burned(move_id));
+        assert!(
+            hit < holder_burned && holder_burned < reflected,
+            "hit, the holder's burn, then the reflection: {events:?}"
+        );
+        let foe_move = position(
+            &events,
+            &BattleEvent::UsedMove {
+                by_player: false,
+                move_id: TACKLE,
+            },
+        );
+        assert!(
+            reflected < foe_move,
+            "the reflection is part of the first move's end: {events:?}"
+        );
+        assert!(
+            player_hurt_by_burn(&events),
+            "the reflected burn ticks at end of turn: {events:?}"
+        );
+    }
+}
+
+#[test]
+fn a_missed_burn_chance_on_a_synchronize_holder_reflects_nothing() {
+    let (battle, events, rng) = run(
+        player(FLAME_WHEEL, Status1::Healthy),
+        synchronize_holder(LEVEL, Status1::Healthy),
+        &[&PREFIX, &fire_hit(10), &TACKLE_HIT],
+    );
+    rng.assert_exhausted();
+    assert_eq!(battle.enemy().status1(), Status1::Healthy);
+    assert_eq!(battle.player().status1(), Status1::Healthy);
+    assert!(!events.contains(&synchronize_burned(FLAME_WHEEL)));
+}
+
+#[test]
+fn a_synchronize_holder_with_a_primary_status_is_admitted_and_reflects_nothing() {
+    let (battle, events, rng) = run(
+        player(FLAME_WHEEL, Status1::Healthy),
+        synchronize_holder(LEVEL, Status1::Poisoned),
+        &[&PREFIX, &fire_hit(9), &TACKLE_HIT],
+    );
+    rng.assert_exhausted();
+    assert_eq!(battle.enemy().status1(), Status1::Poisoned);
+    assert_eq!(battle.player().status1(), Status1::Healthy);
+    assert!(!events.contains(&burned(FLAME_WHEEL)), "{events:?}");
+}
+
+#[test]
+fn a_fire_type_attacker_is_told_the_reflected_burn_cannot_land() {
+    let dex = Dex::new();
+    let charmander = max_iv_mon(&dex, SpeciesId::CHARMANDER.0, LEVEL, vec![FLAME_WHEEL]);
+    let (battle, events, rng) = run(
+        charmander,
+        synchronize_holder(LEVEL, Status1::Healthy),
+        &[&PREFIX, &fire_hit(9), &TACKLE_HIT],
+    );
+    rng.assert_exhausted();
+    assert_eq!(battle.enemy().status1(), Status1::Burned);
+    assert_eq!(battle.player().status1(), Status1::Healthy);
+    assert!(
+        events.contains(&BattleEvent::SynchronizeFireTypeProtected {
+            by_player: true,
+            move_id: FLAME_WHEEL,
+        }),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn an_already_statused_attacker_keeps_its_status_through_the_reflection() {
+    let (battle, events, rng) = run(
+        player(FLAME_WHEEL, Status1::Poisoned),
+        synchronize_holder(LEVEL, Status1::Healthy),
+        &[&PREFIX, &fire_hit(9), &TACKLE_HIT],
+    );
+    rng.assert_exhausted();
+    assert_eq!(battle.enemy().status1(), Status1::Burned);
+    assert_eq!(battle.player().status1(), Status1::Poisoned);
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, BattleEvent::BurnedBySynchronize { .. })),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn a_synchronize_holder_the_thaw_hit_knocks_out_is_not_burned_and_reflects_nothing() {
+    // A level-1 holder cannot survive the hit; the burn chance is still
+    // spent, and the foe never acts.
+    let (battle, events, rng) = run(
+        player(FLAME_WHEEL, Status1::Healthy),
+        synchronize_holder(1, Status1::Healthy),
+        &[&PREFIX, &fire_hit(9)],
+    );
+    rng.assert_exhausted();
+    assert!(battle.enemy().is_fainted(), "{events:?}");
+    assert_eq!(battle.enemy().status1(), Status1::Healthy);
+    assert_eq!(battle.player().status1(), Status1::Healthy);
+    assert!(
+        !events.iter().any(|event| matches!(
+            event,
+            BattleEvent::Burned { .. } | BattleEvent::BurnedBySynchronize { .. }
+        )),
+        "{events:?}"
+    );
 }
 
 #[test]

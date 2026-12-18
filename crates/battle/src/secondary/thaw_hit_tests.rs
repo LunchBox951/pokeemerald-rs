@@ -129,7 +129,7 @@ fn fire_water_veil_shield_dust_and_an_existing_status_silently_block_the_burn() 
 }
 
 #[test]
-fn a_burn_that_could_land_on_a_synchronize_holder_is_refused() {
+fn a_synchronize_holder_is_admitted_because_the_burn_reflection_is_modelled() {
     let dex = Dex::new();
     let attacker = mon(&dex, ZIGZAGOON);
     let ralts = mon(&dex, RALTS);
@@ -137,18 +137,15 @@ fn a_burn_that_could_land_on_a_synchronize_holder_is_refused() {
     for move_id in [FLAME_WHEEL, SACRED_FIRE] {
         assert_eq!(
             ensure_admissible(&dex, move_id, &attacker, &ralts),
-            Err(BattleError::UnportedAbilityInteraction(
-                AbilityId::SYNCHRONIZE
-            ))
+            Ok(()),
+            "{move_id:?}"
         );
     }
     let mut frozen = ralts.clone();
     frozen.set_status1(Status1::Frozen);
     assert_eq!(
         ensure_admissible(&dex, FLAME_WHEEL, &attacker, &frozen),
-        Err(BattleError::UnportedAbilityInteraction(
-            AbilityId::SYNCHRONIZE
-        )),
+        Ok(()),
         "a frozen holder can thaw before the move executes"
     );
     let mut paralysed = ralts;
@@ -161,9 +158,10 @@ fn a_burn_that_could_land_on_a_synchronize_holder_is_refused() {
 }
 
 #[test]
-fn a_permanent_status_blocks_the_burn_only_while_the_holder_cannot_refresh() {
+fn a_permanent_status_blocks_the_serene_grace_refusal_only_while_the_holder_cannot_refresh() {
     let dex = Dex::new();
-    let attacker = mon(&dex, ZIGZAGOON);
+    let attacker = mon(&dex, DUNSPARCE);
+    assert_eq!(attacker.ability(), AbilityId::SERENE_GRACE);
     let mut holder = BattlePokemon::new(
         &dex,
         SpeciesId(RALTS),
@@ -180,14 +178,21 @@ fn a_permanent_status_blocks_the_burn_only_while_the_holder_cannot_refresh() {
         vec![MoveId::TACKLE, MoveId::REFRESH],
     )
     .unwrap();
+    let mut tackle_only = mon(&dex, RALTS);
     for status in [Status1::Paralysed, Status1::Poisoned, Status1::Burned] {
         holder.set_status1(status);
         assert_eq!(
             ensure_admissible(&dex, FLAME_WHEEL, &attacker, &holder),
             Err(BattleError::UnportedAbilityInteraction(
-                AbilityId::SYNCHRONIZE
+                AbilityId::SERENE_GRACE
             )),
             "{status:?}"
+        );
+        tackle_only.set_status1(status);
+        assert_eq!(
+            ensure_admissible(&dex, FLAME_WHEEL, &attacker, &tackle_only),
+            Ok(()),
+            "{status:?} without Refresh"
         );
     }
 }

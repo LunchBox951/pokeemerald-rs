@@ -10,7 +10,7 @@ use crate::secondary::{
 };
 use crate::status1::Status1;
 
-use super::{Battle, BattleEvent};
+use super::{Battle, BattleEvent, SynchronizeReflection};
 
 impl Battle {
     /// `MOVE_EFFECT_BURN` as a secondary effect: burns a target that survived
@@ -18,26 +18,27 @@ impl Battle {
     /// (`battle_script_commands.c:2261`-`:2264`); the Fire-type, Water Veil
     /// and existing-status guards already ran in
     /// [`crate::secondary::spend_effect_chance_draw`], and applying the
-    /// status draws nothing (`:2341`-`:2379`).
+    /// status draws nothing (`:2341`-`:2379`). A Synchronize holder it burns
+    /// is returned for [`Self::settle_synchronize_reflection`], which runs
+    /// [`Self::reflect_synchronize_burn`] at the move end.
     pub(super) fn apply_secondary_burn(
         &mut self,
         attacker_is_player: bool,
         move_id: MoveId,
         events: &mut Vec<BattleEvent>,
-    ) {
-        let defender = if attacker_is_player {
-            &mut self.enemy
-        } else {
-            &mut self.player
-        };
+    ) -> Option<SynchronizeReflection> {
+        let defender = self.battler_mut(!attacker_is_player);
         if defender.is_fainted() {
-            return;
+            return None;
         }
         defender.set_status1(Status1::Burned);
+        let reflection =
+            (defender.ability() == AbilityId::SYNCHRONIZE).then_some(SynchronizeReflection::Burn);
         events.push(BattleEvent::Burned {
             by_player: attacker_is_player,
             move_id,
         });
+        reflection
     }
 
     /// `MOVEEND_ON_DAMAGE_ABILITIES` for `ABILITY_FLAME_BODY`

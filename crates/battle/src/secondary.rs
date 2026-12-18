@@ -718,9 +718,10 @@ fn confuse_hit_could_ever_land(defender: &BattlePokemon) -> bool {
 /// the attacker's Serene Grace, when the move's secondary effect could land on
 /// the defender (poison, confusion, a stat drop, a flinch or, for
 /// [`EFFECT_THAW_HIT`], a burn) or is a user-side raise (Steel Wing's Defense,
-/// Ancient Power's and Silver Wind's five stats), which no defender can stop; for the defender's Synchronize, when an
-/// [`EFFECT_THAW_HIT`] burn could land on it; or for the defender's Liquid
-/// Ooze, when the move is Leech Seed and the defender is not a Grass type.
+/// Ancient Power's and Silver Wind's five stats), which no defender can stop; or
+/// for the defender's Liquid Ooze, when the move is Leech Seed and the defender
+/// is not a Grass type. A Synchronize defender is admitted: an
+/// [`EFFECT_THAW_HIT`] burn on it is reflected onto the attacker at move end.
 pub fn ensure_admissible(
     dex: &Dex,
     move_id: MoveId,
@@ -795,8 +796,9 @@ pub fn ensure_admissible(
 /// ability interaction.
 ///
 /// A burned Synchronize holder reflects the burn onto the attacker through
-/// `MOVEEND_SYNCHRONIZE_TARGET` (`battle_util.c:2971`-`:2986`), which the
-/// engine does not model. Serene Grace doubles the chance
+/// `MOVEEND_SYNCHRONIZE_TARGET` (`battle_util.c:2971`-`:2986`), which
+/// `Battle::reflect_synchronize_burn` models, so that holder is admitted.
+/// Serene Grace doubles the chance
 /// (`battle_script_commands.c:2912-2915`): that is unobservable only when the
 /// burn can never land, with one exception. A doubled chance of 100 or more
 /// calls `SetMoveEffect` with `MOVE_EFFECT_CERTAIN` (`:2923-2930`), which
@@ -809,11 +811,6 @@ fn ensure_thaw_hit_admissible(
     defender: &BattlePokemon,
 ) -> Result<(), BattleError> {
     let could_burn = burn_could_ever_land(defender) && status_may_clear(defender);
-    if defender.ability() == AbilityId::SYNCHRONIZE && could_burn {
-        return Err(BattleError::UnportedAbilityInteraction(
-            AbilityId::SYNCHRONIZE,
-        ));
-    }
     let doubled_chance_is_certain =
         u32::from(secondary_effect_chance) * 2 >= u32::from(GUARANTEED_EFFECT_CHANCE);
     let certain_effect_exposes_water_veil =
@@ -879,7 +876,9 @@ pub enum SecondaryApplication {
     CertainFlinch,
     /// The caller must write [`crate::status1::Status1::Burned`] to the
     /// defender, subject to the same post-damage faint check
-    /// (`battle_script_commands.c:2261`-`:2264`).
+    /// (`battle_script_commands.c:2261`-`:2264`). A Synchronize holder then
+    /// reflects it onto the attacker at move end, without a draw
+    /// (`battle_util.c:2971`-`:2986`).
     Burn,
     /// The caller must lower the defender's Accuracy stage by one, subject to
     /// the same post-damage faint check and silent stage floor as
