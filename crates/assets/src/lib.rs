@@ -89,6 +89,7 @@ pub mod bard_events;
 pub mod battle_anim;
 pub mod battle_arena_prizes;
 pub mod battle_dome_matches;
+pub mod battle_environment_moves;
 pub mod battle_factory_rentals;
 pub mod battle_factory_styles;
 pub mod battle_moves;
@@ -115,6 +116,7 @@ pub mod evolution;
 pub mod experience;
 pub mod facility_classes;
 pub mod favorite_pokeblocks;
+pub mod fishing_rounds;
 pub mod fonts;
 pub mod frontier_banned_species;
 pub mod frontier_brain_ids;
@@ -188,6 +190,9 @@ pub use battle_dome_matches::{
     match_number, match_number_at, match_numbers, DomeMatchError, DomeRound, TournamentPosition,
     DOME_ROUND_COUNT, TOURNAMENT_POSITION_COUNT,
 };
+pub use battle_environment_moves::{
+    BattleEnvironment, BattleEnvironmentError, BATTLE_ENVIRONMENT_COUNT,
+};
 pub use battle_factory_rentals::{
     fixed_iv_row, initial_rental_range, FactoryIvRow, FactoryLevelMode, FactoryRentalRange,
     FactoryRentalsError, FIXED_IV_ROWS, RENTAL_RANGE_ROWS,
@@ -241,6 +246,10 @@ pub use facility_classes::{
 pub use favorite_pokeblocks::{
     favorite_pokeblock, favorite_pokeblock_at, favorite_pokeblocks, FavoritePokeblock,
     FavoritePokeblockError,
+};
+pub use fishing_rounds::{
+    extra_round_chance, required_rounds, rod_from_raw, FishingRoundsError, RequiredRounds,
+    EXTRA_ROUND_CHANCE_ROUNDS, ROD_COUNT,
 };
 pub use fonts::{
     FontGlyphSheet, FontId, FontImageRef, Glyph, GlyphSource, GlyphSources, OwnedFontGlyphSheet,
