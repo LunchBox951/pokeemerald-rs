@@ -30322,6 +30322,12 @@
           "spec": "S-4",
           "status": "ported"
         },
+        "sNPCTable": {
+          "reason": "src/battle_pike.c:27-32 struct PikeRoomNPC and :267-419 sNPCTable, transcribed as 25 records in upstream order, each a numeric OBJ_EVENT_GFX_* graphics id (u16, from include/constants/event_objects.h) and three speech-table indices, behind pike_npc, pike_npcs and PikeNpc::speech_index; pike_npc refuses an index of 25 or more. The three speech columns serve challenge battle numbers up to 4, up to 10 and later (BufferNPCMessage, src/battle_pike.c:762-772). Every speech index is below the 42 entries of sNPCSpeeches. GetNPCRoomGraphicsId (src/battle_pike.c:1094-1097) reads the table with a random draw modulo the row count; the draw is not modelled. Pinned by unit tests against hand-laid numeric rows and by an ignored test that re-parses src/battle_pike.c and event_objects.h. NOT modelled: sNPCSpeeches, the Easy Chat payloads, any dialogue text, room generation, healing and Pike gameplay.",
+          "rust_target": "crates/assets/src/battle_pike_npcs.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
         "sNumMonsToHealBeforePikeQueen": {
           "reason": "src/battle_pike.c:524-532 sNumMonsToHealBeforePikeQueen, transcribed as 6 rows of 3 counts, each row a permutation of 0, 1 and 2, behind queen_heal_count, which refuses a hinted room index of 6 or more and a room position of 3 or more. The row is the saved pikeHintedRoomIndex and the column is gSpecialVar_0x8007, set by the Queen scripts to a room position (data/scripts/battle_pike.inc:73-83); HealSomeMonsBeforePikeQueen (src/battle_pike.c:1538-1544) reads the table. Pinned by unit tests against a column-wise hand layout and by an ignored test that re-parses src/battle_pike.c. NOT modelled: TryHealMons, the party healing, SetHintedRoom's RNG draws, the speeches and the Queen battle.",
           "rust_target": "crates/assets/src/battle_pike_rooms.rs",
