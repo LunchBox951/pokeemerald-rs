@@ -324,7 +324,7 @@ fn only_the_users_special_attack_stage_is_read() {
 }
 
 #[test]
-fn check_viability_admits_special_attack_up_but_not_first_turn_setup_or_other_stat_effects() {
+fn check_viability_admits_special_attack_up_and_first_turn_setup_but_not_other_stat_effects() {
     let dex = Dex::new();
     let viability = AiFlags::CHECK_BAD_MOVE.union(AiFlags::CHECK_VIABILITY);
     for move_id in SPECIAL_ATTACK_UP_MOVES {
@@ -339,7 +339,7 @@ fn check_viability_admits_special_attack_up_but_not_first_turn_setup_or_other_st
         ] {
             assert_eq!(
                 ensure_scoreable(&dex, move_id, setup),
-                Err(BattleError::UnscoreableMoveEffect(move_id)),
+                Ok(()),
                 "{move_id:?} {setup:?}"
             );
         }
