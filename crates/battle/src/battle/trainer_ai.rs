@@ -281,8 +281,9 @@ enum ScoreableEffect {
     UnchangedAfterPrologue(MoveEffect),
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
     /// `AI_CheckViability` and `AI_SetupFirstTurn` branches are not ported,
-    /// except that Agility (`EFFECT_SPEED_UP_2`) has its `AI_SetupFirstTurn`
-    /// roll ported, Defense Curl has no viability branch, Attack-up has
+    /// except that Agility (`EFFECT_SPEED_UP_2`), the Speed drops and
+    /// `EFFECT_ACCURACY_DOWN` have their `AI_SetupFirstTurn` roll ported,
+    /// Defense Curl has no viability branch, Attack-up has
     /// `AI_CV_AttackUp`, Evasion-down has `AI_CV_EvasionDown`, Accuracy-down
     /// has `AI_CV_AccuracyDown`, the Speed raises and drops have
     /// `AI_CV_SpeedUp` and `AI_CV_SpeedDown`, the Special Attack raises have
@@ -334,8 +335,9 @@ impl ScoreableEffect {
     }
 
     /// Whether `AI_SetupFirstTurn` takes its roll for this effect: the two
-    /// dedicated stat drops, Focus Energy (`:2667`) and Agility
-    /// (`EFFECT_SPEED_UP_2`, `data/battle_ai_scripts.s:2649`-`:2679`, `:2671`).
+    /// dedicated stat drops, Focus Energy (`:2667`), Agility
+    /// (`EFFECT_SPEED_UP_2`, `data/battle_ai_scripts.s:2649`-`:2679`, `:2671`),
+    /// the Speed drops (`:2659`, `:2678`) and `EFFECT_ACCURACY_DOWN` (`:2662`).
     /// Every other listed effect is refused under `SETUP_FIRST_TURN` by
     /// [`Self::supported_by`].
     fn rolls_first_turn_setup(self) -> bool {
@@ -344,7 +346,13 @@ impl ScoreableEffect {
             Self::AttackDown
                 | Self::DefenseDown
                 | Self::FocusEnergy
-                | Self::StatLabel(MoveEffect::SPEED_UP_2, _)
+                | Self::StatLabel(
+                    MoveEffect::SPEED_UP_2
+                        | MoveEffect::SPEED_DOWN
+                        | MoveEffect::SPEED_DOWN_2
+                        | MoveEffect::ACCURACY_DOWN,
+                    _
+                )
         )
     }
 
@@ -355,7 +363,7 @@ impl ScoreableEffect {
                 self.supported_with_status_handler(flags)
             }
             Self::StatLabel(effect, _) => {
-                (!flags.contains(AiFlags::SETUP_FIRST_TURN) || effect == MoveEffect::SPEED_UP_2)
+                (!flags.contains(AiFlags::SETUP_FIRST_TURN) || self.rolls_first_turn_setup())
                     && (matches!(
                         effect,
                         MoveEffect::DEFENSE_CURL
@@ -3060,6 +3068,8 @@ mod smellingsalt_viability_tests;
 mod sp_def_down_viability_tests;
 #[cfg(test)]
 mod special_attack_up_viability_tests;
+#[cfg(test)]
+mod speed_accuracy_setup_first_turn_tests;
 #[cfg(test)]
 mod speed_down_status_viability_tests;
 #[cfg(test)]

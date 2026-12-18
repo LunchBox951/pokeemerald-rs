@@ -233,7 +233,7 @@ fn stages_and_paralysis_move_the_comparison() {
 }
 
 #[test]
-fn the_two_speed_drop_effects_are_admitted_under_viability_only() {
+fn the_two_speed_drop_effects_are_admitted_under_viability_and_first_turn_setup() {
     let dex = Dex::new();
     for (move_id, effect) in SPEED_DROP_MOVES {
         let scoreable = ScoreableEffect::from_raw(effect).expect("a speed drop is a stat label");
@@ -260,7 +260,7 @@ fn the_two_speed_drop_effects_are_admitted_under_viability_only() {
         ] {
             assert_eq!(
                 ensure_scoreable(&dex, move_id, flags),
-                Err(BattleError::UnscoreableMoveEffect(move_id)),
+                Ok(()),
                 "{move_id:?}"
             );
         }

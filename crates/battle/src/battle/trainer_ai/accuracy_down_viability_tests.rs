@@ -415,7 +415,7 @@ fn every_roll_reads_only_the_low_byte() {
 }
 
 #[test]
-fn check_viability_admits_the_accuracy_drops_but_not_first_turn_setup_or_other_labels() {
+fn check_viability_admits_the_accuracy_drops_and_first_turn_setup_but_not_other_labels() {
     let dex = Dex::new();
     let viability = AiFlags::CHECK_BAD_MOVE.union(AiFlags::CHECK_VIABILITY);
     for move_id in ACCURACY_DROPS {
@@ -432,7 +432,7 @@ fn check_viability_admits_the_accuracy_drops_but_not_first_turn_setup_or_other_l
         ] {
             assert_eq!(
                 ensure_scoreable(&dex, move_id, setup),
-                Err(BattleError::UnscoreableMoveEffect(move_id)),
+                Ok(()),
                 "{move_id:?} {setup:?}"
             );
         }
@@ -454,11 +454,17 @@ fn check_viability_admits_the_accuracy_drops_but_not_first_turn_setup_or_other_l
 #[test]
 fn the_two_stage_accuracy_drop_row_shares_the_branch_admission() {
     let flags = AiFlags::CHECK_VIABILITY;
-    for effect in [MoveEffect::ACCURACY_DOWN, MoveEffect::ACCURACY_DOWN_2] {
+    // Only the one-stage row has its `AI_SetupFirstTurn` roll ported; the
+    // unused two-stage row stays refused under that flag.
+    for (effect, setup_ported) in [
+        (MoveEffect::ACCURACY_DOWN, true),
+        (MoveEffect::ACCURACY_DOWN_2, false),
+    ] {
         let scoreable = ScoreableEffect::from_raw(effect).unwrap();
         assert!(scoreable.supported_by(flags), "{effect:?}");
-        assert!(
-            !scoreable.supported_by(flags.union(AiFlags::SETUP_FIRST_TURN)),
+        assert_eq!(
+            scoreable.supported_by(flags.union(AiFlags::SETUP_FIRST_TURN)),
+            setup_ported,
             "{effect:?}"
         );
     }
