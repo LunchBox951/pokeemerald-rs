@@ -74,6 +74,12 @@ const SPEED_TIE_DRAW_MASK: u16 = 1;
 /// `AI_CV_Refresh` (`data/battle_ai_scripts.s:2514`-`:2520`): a target below
 /// this truncated HP percentage costs the move one point.
 const REFRESH_TARGET_HP_THRESHOLD: u32 = 50;
+/// `AI_CV_PainSplit` (`data/battle_ai_scripts.s:1768`-`:1783`): a target below
+/// 80% HP costs a point; otherwise the user gains one at or below 40% HP, or
+/// 60% against a faster target.
+const PAIN_SPLIT_TARGET_HP_THRESHOLD: u32 = 80;
+const PAIN_SPLIT_SLOWER_TARGET_USER_HP_CEILING: u32 = 40;
+const PAIN_SPLIT_FASTER_TARGET_USER_HP_CEILING: u32 = 60;
 /// `AI_CV_SpeedUp` (`data/battle_ai_scripts.s:956`-`:965`): a slower target
 /// costs three points; a faster one rolls `if_random_less_than 70` for +3.
 const SPEED_UP_BONUS_THRESHOLD: u16 = 70;
@@ -187,7 +193,7 @@ fn is_ignored_powerful_move_effect(effect: MoveEffect) -> bool {
 /// passes: none appears in its `if_effect` chain
 /// (`data/battle_ai_scripts.s:105-214`). `EFFECT_HIT` has its own variant. Any
 /// other effect is never an implicit no-op.
-const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 20] = [
+const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 21] = [
     MoveEffect::ABSORB,
     MoveEffect::POISON_HIT,
     MoveEffect::THAW_HIT,
@@ -208,6 +214,7 @@ const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 20] = [
     MoveEffect::ROLLOUT,
     MoveEffect::RECOIL,
     MoveEffect::SMELLINGSALT,
+    MoveEffect::PAIN_SPLIT,
 ];
 
 /// AI-only: effects `AI_CheckBadMove` routes to an `AI_CBM_*Up` / `*Down` label
@@ -1244,6 +1251,9 @@ fn score_viability(
                 scores.adjust(slot, SLIGHTLY_ENCOURAGE);
             }
         }
+        ScoreableEffect::UnchangedAfterPrologue(MoveEffect::PAIN_SPLIT) => {
+            score_pain_split_viability(scores, slot, user, target, rng);
+        }
         ScoreableEffect::Hit
         | ScoreableEffect::UnchangedAfterPrologue(_)
         | ScoreableEffect::FocusEnergy
@@ -1423,6 +1433,36 @@ fn score_paralyze_viability(
     } else if current_hp_percent(user) <= PARALYZE_USER_HP_THRESHOLD {
         scores.adjust(slot, SLIGHTLY_DISCOURAGE);
     }
+}
+
+/// `AI_CV_PainSplit` (`data/battle_ai_scripts.s:715`, `:1768`-`:1783`): a
+/// target below 80% HP costs one point before any speed query; otherwise the
+/// user gains one at or below 40% HP (60% against a faster target) and loses
+/// one in the remaining cases. Only a speed tie draws.
+fn score_pain_split_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    if current_hp_percent(target) < PAIN_SPLIT_TARGET_HP_THRESHOLD {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+        return;
+    }
+    let user_ceiling = if target_is_faster(user, target, rng) {
+        PAIN_SPLIT_FASTER_TARGET_USER_HP_CEILING
+    } else {
+        PAIN_SPLIT_SLOWER_TARGET_USER_HP_CEILING
+    };
+    scores.adjust(
+        slot,
+        if current_hp_percent(user) > user_ceiling {
+            SLIGHTLY_DISCOURAGE
+        } else {
+            SLIGHTLY_ENCOURAGE
+        },
+    );
 }
 
 /// `AI_CV_Refresh` (`data/battle_ai_scripts.s:764`, `:2514`-`:2520`): a target
@@ -3044,6 +3084,8 @@ mod high_critical_viability_tests;
 mod leech_seed_tests;
 #[cfg(test)]
 mod mud_sport_tests;
+#[cfg(test)]
+mod pain_split_viability_tests;
 #[cfg(test)]
 mod paralyze_viability_tests;
 #[cfg(test)]
