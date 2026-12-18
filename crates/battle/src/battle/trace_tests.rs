@@ -9,7 +9,7 @@ use assets::{AbilityId, MoveId, SpeciesId};
 
 use super::admission::ensure_participant_admissible;
 use super::trainer::fixed_ivs;
-use super::{Battle, BattleEvent, BattlerSide, EnemyAction, PlayerAction};
+use super::{Battle, BattleEvent, BattlerSide, EnemyAction, PlayerAction, TurnError};
 use crate::damage::BattleRng;
 use crate::dex::Dex;
 use crate::error::BattleError;
@@ -524,4 +524,303 @@ fn a_refused_forced_replacement_does_not_pay_the_faint_again_on_a_later_turn() {
         .iter()
         .any(|event| matches!(event, BattleEvent::ExpGained { .. })));
     assert_eq!(battle.player().experience(), paid);
+}
+
+/// A restored slot-1 single-ability foe holds `ABILITY_NONE`, so the opposing
+/// Trace holder stays queued instead of copying on entry. Poisoned meanwhile,
+/// it must not copy the Immunity of the replacement that arrives later:
+/// upstream would cure the poison at move end (`battle_util.c:2873`-`:2951`),
+/// which the engine does not model, so the copy is refused and the holder is
+/// left as it was.
+#[test]
+fn a_queued_trace_copy_is_refused_when_the_holder_gained_a_status_meanwhile() {
+    let dex = Dex::new();
+    let player = at_one_hp(mon(&dex, SpeciesId::BULBASAUR, 100, &[MoveId::SLUDGE_BOMB]))
+        .with_ability_slot(1);
+    assert_eq!(player.ability(), AbilityId::NONE);
+    let reserve = mon(&dex, SpeciesId::ZANGOOSE, 100, &[SPLASH]);
+    assert_eq!(reserve.ability(), AbilityId::IMMUNITY);
+    let enemy = mon(&dex, SpeciesId::PORYGON2, 60, &[TACKLE]);
+    let mut rng = script(&[&C, &U, &H, &H, &[0; 16]]);
+    let mut battle =
+        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, &mut rng)
+            .expect("the healthy holder admits every copy it can reach");
+    assert!(battle.battler_states[1].trace_pending());
+
+    let refused = turn_with(&mut battle, 0, EnemyAction::Move(0), &mut rng);
+
+    assert_eq!(
+        refused,
+        Err(BattleError::UnportedAbilityInteraction(AbilityId::IMMUNITY))
+    );
+    assert_eq!(battle.enemy().status1(), Status1::Poisoned);
+    assert_eq!(battle.enemy().ability(), AbilityId::TRACE);
+}
+
+/// A full-moveset prompt defers the trainer's replacement to the answer. The
+/// player's Trace holder stayed queued because the restored lead held no
+/// ability, and it was poisoned meanwhile, so answering the prompt would
+/// send out a replacement whose Immunity the holder may not copy. The
+/// refusal is screened before the answer commits: the battle is left exactly
+/// as it was, the prompt still pending, and a retry meets the same refusal.
+#[test]
+fn a_queued_trace_refusal_inside_the_prompt_answer_leaves_the_prompt_pending() {
+    use crate::pokemon::MoveLearnDecision;
+    let dex = Dex::new();
+    let growth = dex.species(SpeciesId::PORYGON2).unwrap().growth_rate;
+    let level_20 = assets::experience_for_level(growth, 20).unwrap();
+    let mut player = mon(
+        &dex,
+        SpeciesId::PORYGON2,
+        19,
+        &[TACKLE, SPLASH, MoveId::AGILITY, MoveId::PSYBEAM],
+    );
+    assert!(player
+        .apply_experience(&dex, level_20 - 1 - player.experience())
+        .unwrap()
+        .is_none());
+    let lead = at_one_hp(mon(&dex, SpeciesId::BULBASAUR, 2, &[TACKLE]).with_ability_slot(1));
+    assert_eq!(lead.ability(), AbilityId::NONE);
+    let reserve = mon(&dex, SpeciesId::ZANGOOSE, 10, &[SPLASH]);
+    assert_eq!(reserve.ability(), AbilityId::IMMUNITY);
+    let mut rng = SequenceRng::new([&C[..], &U[..], &H[..], &[0; 32][..]].concat());
+    let mut battle = Battle::new_trainer(
+        dex,
+        player,
+        MAY_ROUTE_103_MUDKIP,
+        vec![lead, reserve],
+        &mut rng,
+    )
+    .expect("the healthy holder admits every copy it can reach");
+    assert!(battle.battler_states[0].trace_pending());
+    // Poisoned on the field after its entry (as a Sludge Bomb would leave it).
+    battle.player.set_status1(Status1::Poisoned);
+
+    let events = turn_with(&mut battle, 0, EnemyAction::Move(0), &mut rng).unwrap();
+    let pending = battle
+        .pending_move_learn()
+        .expect("the level-up opens a prompt");
+    assert!(battle.enemy().is_fainted(), "{events:?}");
+    let before = format!("{battle:?}");
+    let draws = rng.draws();
+
+    for _ in 0..2 {
+        assert_eq!(
+            battle.resolve_move_learn(MoveLearnDecision::Decline, &mut rng),
+            Err(TurnError::from(BattleError::UnportedAbilityInteraction(
+                AbilityId::IMMUNITY
+            )))
+        );
+        assert_eq!(battle.pending_move_learn(), Some(pending));
+        assert_eq!(battle.enemy().species(), SpeciesId::BULBASAUR);
+        assert_eq!(battle.player().ability(), AbilityId::TRACE);
+        assert_eq!(format!("{battle:?}"), before);
+        assert_eq!(rng.draws(), draws);
+    }
+}
+
+/// The re-entry route of the same refusal: a full-moveset prompt defers the
+/// trainer's replacement, and the only member left is a benched Trace holder
+/// poisoned on the field, which may not copy the reserve's Immunity on its
+/// return. The re-entry screen refuses before the answer commits.
+#[test]
+fn a_trace_reentry_refusal_inside_the_prompt_answer_leaves_the_prompt_pending() {
+    use crate::pokemon::MoveLearnDecision;
+    let dex = Dex::new();
+    let growth = dex.species(SpeciesId::ZANGOOSE).unwrap().growth_rate;
+    let level_19 = assets::experience_for_level(growth, 19).unwrap();
+    let mut reserve = mon(
+        &dex,
+        SpeciesId::ZANGOOSE,
+        18,
+        &[TACKLE, SPLASH, MoveId::LEER, MoveId::QUICK_ATTACK],
+    );
+    assert_eq!(reserve.ability(), AbilityId::IMMUNITY);
+    assert!(reserve
+        .apply_experience(&dex, level_19 - 1 - reserve.experience())
+        .unwrap()
+        .is_none());
+    let mut fixture = reentry_fixture(reserve, SPLASH, &[], &[&H, &[0; 32]]);
+    // Poisoned on the field after its entry (as a Sludge Bomb would leave it).
+    fixture.battle.enemy.set_status1(Status1::Poisoned);
+    bench_the_statused_holder(&mut fixture);
+    let Reentry { battle, rng } = &mut fixture;
+    assert_eq!(battle.player().ability(), AbilityId::IMMUNITY);
+
+    let events = turn_with(battle, 0, EnemyAction::Move(0), rng).expect("Tackle");
+    let pending = battle
+        .pending_move_learn()
+        .expect("the level-up opens a prompt");
+    assert_eq!(pending.move_id(), MoveId::SLASH, "{events:?}");
+    assert!(battle.enemy().is_fainted());
+    let before = format!("{battle:?}");
+    let draws = rng.draws();
+
+    for _ in 0..2 {
+        assert_eq!(
+            battle.resolve_move_learn(MoveLearnDecision::Decline, rng),
+            Err(TurnError::from(BattleError::UnportedAbilityInteraction(
+                AbilityId::IMMUNITY
+            )))
+        );
+        assert_eq!(battle.pending_move_learn(), Some(pending));
+        assert_eq!(battle.enemy().species(), SpeciesId::RATTATA);
+        assert_eq!(format!("{battle:?}"), before);
+        assert_eq!(rng.draws(), draws);
+    }
+}
+
+/// A prompt-holding battle whose released residual pass reaches a Trace
+/// refusal: the queued player holder skips the released replacement, which holds
+/// no ability, poison fells that replacement in the residual pass, and the copy
+/// of the next replacement's Immunity is refused.
+fn released_residual_refusal_battle() -> (Battle, SequenceRng) {
+    let dex = Dex::new();
+    let growth = dex.species(SpeciesId::PORYGON2).unwrap().growth_rate;
+    let level_20 = assets::experience_for_level(growth, 20).unwrap();
+    let mut player = mon(
+        &dex,
+        SpeciesId::PORYGON2,
+        19,
+        &[TACKLE, SPLASH, MoveId::AGILITY, MoveId::PSYBEAM],
+    );
+    assert!(player
+        .apply_experience(&dex, level_20 - 1 - player.experience())
+        .unwrap()
+        .is_none());
+    let lead = at_one_hp(mon(&dex, SpeciesId::BULBASAUR, 2, &[TACKLE]).with_ability_slot(1));
+    let second =
+        poisoned_at_one_hp(mon(&dex, SpeciesId::BULBASAUR, 2, &[TACKLE]).with_ability_slot(1));
+    assert_eq!(second.ability(), AbilityId::NONE);
+    let reserve = mon(&dex, SpeciesId::ZANGOOSE, 10, &[SPLASH]);
+    assert_eq!(reserve.ability(), AbilityId::IMMUNITY);
+    let mut rng = SequenceRng::new([&C[..], &U[..], &H[..], &[0; 32][..]].concat());
+    let mut battle = Battle::new_trainer(
+        dex,
+        player,
+        MAY_ROUTE_103_MUDKIP,
+        vec![lead, second, reserve],
+        &mut rng,
+    )
+    .expect("the healthy holder admits every copy it can reach");
+    // Poisoned on the field after its entry (as a Sludge Bomb would leave it).
+    battle.player.set_status1(Status1::Poisoned);
+    let events = turn_with(&mut battle, 0, EnemyAction::Move(0), &mut rng).unwrap();
+    assert!(battle.pending_move_learn().is_some(), "{events:?}");
+    (battle, rng)
+}
+
+/// A refusal the released residual pass reaches cannot be screened before the
+/// answer commits, because that pass draws from the caller's RNG. The queued
+/// holder skips the released replacement, which holds no ability; poison then
+/// fells that replacement in the residual pass, and the copy of the next
+/// replacement's Immunity is refused. The answer, the send-outs and the
+/// residual events come back with the error, as an ordinary turn reports the
+/// same refusal.
+#[test]
+fn a_trace_refusal_in_the_released_residual_pass_returns_the_committed_events() {
+    use crate::pokemon::MoveLearnDecision;
+    let (mut battle, mut rng) = released_residual_refusal_battle();
+
+    let refused = battle
+        .resolve_move_learn(MoveLearnDecision::Decline, &mut rng)
+        .unwrap_err();
+
+    assert_eq!(
+        refused.error(),
+        BattleError::UnportedAbilityInteraction(AbilityId::IMMUNITY)
+    );
+    let events = refused.events();
+    assert_eq!(
+        events.first(),
+        Some(&BattleEvent::MoveLearnDeclined {
+            move_id: MoveId::RECOVER
+        }),
+        "{events:?}"
+    );
+    let sent_out: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            BattleEvent::TrainerSentOut { species, .. } => Some(*species),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        sent_out,
+        [SpeciesId::BULBASAUR, SpeciesId::ZANGOOSE],
+        "{events:?}"
+    );
+    assert!(
+        events.contains(&BattleEvent::Fainted { by_player: false }),
+        "{events:?}"
+    );
+    assert!(!events
+        .iter()
+        .any(|event| matches!(event, BattleEvent::TracedAbility { .. })));
+    assert_eq!(battle.pending_move_learn(), None);
+    assert_eq!(battle.enemy().species(), SpeciesId::ZANGOOSE);
+    assert_eq!(battle.player().ability(), AbilityId::TRACE);
+    assert!(battle.battler_states[0].trace_pending());
+}
+
+/// `isFirstTurn` after the end-of-turn cleanup, `[player, enemy]`: a replacement
+/// sent out behind the residual pass entered at 2 and ticked to 1, and a lead
+/// already past its first turn ticked from 1 to 0.
+fn assert_end_turn_cleanup_ran(battle: &Battle, first_turns: [u8; 2]) {
+    assert!(
+        !battle.end_turn_cleanup_pending,
+        "the cleanup the residual pass owes is still pending"
+    );
+    assert_eq!(battle.battler_states[0].first_turn(), first_turns[0]);
+    assert_eq!(battle.battler_states[1].first_turn(), first_turns[1]);
+}
+
+/// A refusal in the released residual pass ends the turn all the same: the
+/// end-of-turn cleanup runs behind it, so the replacement's first turn is not
+/// extended into the next one.
+#[test]
+fn a_refusal_in_the_released_residual_pass_still_runs_the_end_turn_cleanup() {
+    use crate::pokemon::MoveLearnDecision;
+    let (mut battle, mut rng) = released_residual_refusal_battle();
+
+    let refused = battle
+        .resolve_move_learn(MoveLearnDecision::Decline, &mut rng)
+        .unwrap_err();
+
+    assert_eq!(
+        refused.error(),
+        BattleError::UnportedAbilityInteraction(AbilityId::IMMUNITY)
+    );
+    assert_eq!(battle.pending_move_learn(), None);
+    assert_end_turn_cleanup_ran(&battle, [0, 1]);
+}
+
+/// The ordinary turn's twin: poison fells the player's lead behind the
+/// residual pass, and the queued enemy holder, poisoned meanwhile, may not
+/// copy the Immunity of the replacement that arrives.
+#[test]
+fn a_refusal_in_the_end_of_turn_faint_pass_still_runs_the_end_turn_cleanup() {
+    let dex = Dex::new();
+    let player =
+        poisoned_at_one_hp(mon(&dex, SpeciesId::BULBASAUR, 100, &[SPLASH])).with_ability_slot(1);
+    assert_eq!(player.ability(), AbilityId::NONE);
+    let reserve = mon(&dex, SpeciesId::ZANGOOSE, 100, &[SPLASH]);
+    assert_eq!(reserve.ability(), AbilityId::IMMUNITY);
+    let enemy = mon(&dex, SpeciesId::PORYGON2, 60, &[SPLASH]);
+    let mut rng = SequenceRng::new(vec![0; 64]);
+    let mut battle =
+        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, &mut rng)
+            .expect("the healthy holder admits every copy it can reach");
+    assert!(battle.battler_states[1].trace_pending());
+    // Poisoned on the field after its entry (as a Sludge Bomb would leave it).
+    battle.enemy.set_status1(Status1::Poisoned);
+
+    let refused = turn_with(&mut battle, 0, EnemyAction::Move(0), &mut rng);
+
+    assert_eq!(
+        refused,
+        Err(BattleError::UnportedAbilityInteraction(AbilityId::IMMUNITY))
+    );
+    assert_eq!(battle.player().species(), SpeciesId::ZANGOOSE);
+    assert_end_turn_cleanup_ran(&battle, [1, 0]);
 }

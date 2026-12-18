@@ -205,6 +205,12 @@ impl Mixer {
         self
     }
 
+    /// Sets the DirectSound reverb level of the one shared ring, keeping the
+    /// samples it already holds. Zero disables reverb.
+    pub(crate) fn set_reverb_level(&mut self, level: u8) {
+        self.reverb.set_level(level);
+    }
+
     fn take_note_on_ordinal(&mut self) -> u64 {
         let ordinal = self.next_note_on_ordinal;
         self.next_note_on_ordinal += 1;

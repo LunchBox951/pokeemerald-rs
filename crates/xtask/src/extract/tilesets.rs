@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use super::scope::TilesetSource;
-use super::{push_palette_entry, push_png_entry, push_raw_bytes, read_file, ExtractError};
+use super::{push_palette_bank_entry, push_png_entry, push_raw_bytes, read_file, ExtractError};
 use pack_format::PackWriter;
 
 const TILESET_PALETTE_COUNT: u8 = 16;
@@ -106,7 +106,7 @@ pub(super) fn extract_tileset(
 
     for slot in 0..TILESET_PALETTE_COUNT {
         let pal_path = base.join("palettes").join(format!("{slot:02}.pal"));
-        push_palette_entry(
+        push_palette_bank_entry(
             &pal_path,
             format!("tileset/{}/palette/{slot:02}", source.name),
             writer,
@@ -154,7 +154,7 @@ mod tests {
         std::fs::write(base.join("tiles.png"), &png).expect("tiles");
         for slot in 0..TILESET_PALETTE_COUNT {
             let pal = base.join("palettes").join(format!("{slot:02}.pal"));
-            std::fs::write(pal, "JASC-PAL\r\n0100\r\n1\r\n0 0 0\r\n").expect("pal");
+            std::fs::write(pal, crate::extract::jasc_palette_text(16)).expect("pal");
         }
         std::fs::write(base.join("metatiles.bin"), [0u8; 16]).expect("metatiles");
         std::fs::write(base.join("metatile_attributes.bin"), [0u8; 2]).expect("attrs");
@@ -299,6 +299,75 @@ mod tests {
     }
 
     #[test]
+    fn a_tileset_palette_that_is_not_a_whole_bank_is_refused() {
+        let general = TILESETS[0];
+        for count in [1usize, 15, 17, 32] {
+            let upstream = synthetic_tileset_checkout(&format!("tileset-palette-{count}"), general);
+            let pal = upstream
+                .join("data/tilesets")
+                .join(general.category)
+                .join(general.name)
+                .join("palettes/07.pal");
+            std::fs::write(&pal, crate::extract::jasc_palette_text(count)).expect("pal");
+            let mut writer = PackWriter::new();
+            let result = extract_tileset(&upstream, general, &mut writer);
+            let _ = std::fs::remove_dir_all(&upstream);
+            let error = result.expect_err("a short or oversized bank is refused");
+            assert!(
+                matches!(
+                    &error,
+                    ExtractError::PaletteBankWrongColorCount { path, expected: 16, actual }
+                        if path == &pal && *actual == count
+                ),
+                "{count}: {error:?}"
+            );
+            let bytes = writer.finish().expect("finish");
+            let ids: Vec<String> = pack_format::parse_directory(&bytes)
+                .expect("pack parses")
+                .into_iter()
+                .map(|entry| entry.id)
+                .collect();
+            let refused = format!("tileset/{}/palette/07", general.name);
+            assert!(!ids.contains(&refused), "{count}: refused palette queued");
+        }
+    }
+
+    #[test]
+    fn a_refused_palette_bank_leaves_the_existing_pack_in_place() {
+        let general = TILESETS[0];
+        for count in [1usize, 17] {
+            let upstream =
+                synthetic_tileset_checkout(&format!("palette-keeps-pack-{count}"), general);
+            std::fs::create_dir_all(upstream.join("graphics")).expect("graphics");
+            let pal = upstream
+                .join("data/tilesets")
+                .join(general.category)
+                .join(general.name)
+                .join("palettes/00.pal");
+            std::fs::write(&pal, crate::extract::jasc_palette_text(count)).expect("pal");
+            let output = upstream.join("out/assets.pack");
+            std::fs::create_dir_all(output.parent().expect("parent")).expect("out");
+            let existing = b"a usable pack from an earlier extraction".to_vec();
+            std::fs::write(&output, &existing).expect("existing pack");
+
+            let result = crate::extract::extract_from(&upstream, &output);
+            let kept = std::fs::read(&output);
+            let _ = std::fs::remove_dir_all(&upstream);
+
+            let error = result.expect_err("a wrong-size bank is refused");
+            assert!(
+                matches!(
+                    &error,
+                    ExtractError::PaletteBankWrongColorCount { path, actual, .. }
+                        if path == &pal && *actual == count
+                ),
+                "{count}: {error:?}"
+            );
+            assert_eq!(kept.expect("pack still present"), existing, "{count}");
+        }
+    }
+
+    #[test]
     fn matching_whole_record_metatile_tables_are_accepted() {
         let general = TILESETS[0];
         for count in [1usize, 2, 512] {
@@ -336,7 +405,7 @@ mod tests {
         std::fs::write(base.join("tiles.png"), &png).expect("tiles");
         for slot in 0..TILESET_PALETTE_COUNT {
             let pal = base.join("palettes").join(format!("{slot:02}.pal"));
-            std::fs::write(pal, "JASC-PAL\r\n0100\r\n1\r\n0 0 0\r\n").expect("pal");
+            std::fs::write(pal, crate::extract::jasc_palette_text(16)).expect("pal");
         }
         std::fs::write(base.join("metatiles.bin"), [0u8; 16]).expect("metatiles");
         std::fs::write(base.join("metatile_attributes.bin"), [0u8; 2]).expect("attrs");
