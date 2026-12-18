@@ -47,6 +47,8 @@ const MINIMUM_DAMAGING_MOVE_POWER: u8 = 2;
 const INITIAL_MOVE_SCORE: i8 = 100;
 const UNUSABLE_MOVE_SCORE: i8 = 0;
 const STRONGLY_DISCOURAGE: i8 = -10;
+/// `AI_CBM_DamageDuringSleep` (`data/battle_ai_scripts.s:426-428`).
+const AWAKE_SNORE_PENALTY: i8 = -8;
 const REDUNDANT_CONFUSION_PENALTY: i8 = -5;
 const SLIGHTLY_DISCOURAGE: i8 = -1;
 const ABSORBED_MOVE_PENALTY: i8 = -12;
@@ -277,6 +279,11 @@ enum ScoreableEffect {
     /// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom
     /// (`data/battle_ai_scripts.s:177,368-376`).
     HighRiskForDamage,
+    /// `AI_CBM_DamageDuringSleep` (`data/battle_ai_scripts.s:158`, `:426`-`:428`)
+    /// and `AI_CV_Snore` (`:716`, `:1785`-`:1787`). `EFFECT_SLEEP_TALK` also
+    /// reaches the bad-move label but stays unadmitted. Snore is absent from
+    /// the first-turn setup list (`:2649`-`:2705`).
+    Snore,
     /// One of [`UNCHANGED_AFTER_PROLOGUE_EFFECTS`].
     UnchangedAfterPrologue(MoveEffect),
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
@@ -312,6 +319,8 @@ impl ScoreableEffect {
             Some(Self::Refresh)
         } else if effect == MoveEffect::SONICBOOM {
             Some(Self::HighRiskForDamage)
+        } else if effect == MoveEffect::SNORE {
+            Some(Self::Snore)
         } else if let Some(label) = ai_stat_label(effect) {
             Some(Self::StatLabel(effect, label))
         } else {
@@ -380,7 +389,8 @@ impl ScoreableEffect {
             | Self::AttackDown
             | Self::DefenseDown
             | Self::Attract
-            | Self::Refresh => true,
+            | Self::Refresh
+            | Self::Snore => true,
         }
     }
 }
@@ -1045,6 +1055,7 @@ fn score_bad_move(
         ScoreableEffect::LeechSeed => leech_seed_penalty(target),
         ScoreableEffect::Attract => attract_penalty(user, target)?,
         ScoreableEffect::Refresh => refresh_penalty(user),
+        ScoreableEffect::Snore => (!user.status1().is_asleep()).then_some(AWAKE_SNORE_PENALTY),
         ScoreableEffect::HighRiskForDamage => {
             high_risk_for_damage_penalty(dex, move_id, user, target)?
         }
@@ -1281,6 +1292,9 @@ fn score_viability(
         ScoreableEffect::Confuse => score_confuse_viability(scores, slot, target, rng),
         ScoreableEffect::Paralyze => score_paralyze_viability(scores, slot, user, target, rng),
         ScoreableEffect::Refresh => score_refresh_viability(scores, slot, target),
+        // `AI_CV_Snore` (`data/battle_ai_scripts.s:1785`-`:1787`): two points,
+        // unconditionally and with no draw.
+        ScoreableEffect::Snore => scores.adjust(slot, ENCOURAGE),
         ScoreableEffect::LeechSeed | ScoreableEffect::StatLabel(..) => {
             return Err(BattleError::UnscoreableMoveEffect(move_id));
         }
@@ -3056,6 +3070,8 @@ mod recoil_tests;
 mod refresh_tests;
 #[cfg(test)]
 mod smellingsalt_viability_tests;
+#[cfg(test)]
+mod snore_tests;
 #[cfg(test)]
 mod sp_def_down_viability_tests;
 #[cfg(test)]
