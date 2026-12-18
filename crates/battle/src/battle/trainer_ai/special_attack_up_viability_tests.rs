@@ -349,8 +349,6 @@ fn check_viability_admits_special_attack_up_but_not_first_turn_setup_or_other_st
         MoveId::BARRIER,
         MoveId::AMNESIA,
         MoveId::DOUBLE_TEAM,
-        MoveId::SCREECH,
-        MoveId::CHARM,
     ] {
         assert_eq!(
             ensure_scoreable(&dex, move_id, viability),

@@ -81,6 +81,10 @@ const SPEED_UP_BONUS: i8 = 3;
 const SPEED_UP_SLOWER_TARGET_PENALTY: i8 = -3;
 /// The one- and two-stage Speed raises, both routed to `AI_CV_SpeedUp`.
 const SPEED_RAISE_EFFECTS: [MoveEffect; 2] = [MoveEffect::SPEED_UP, MoveEffect::SPEED_UP_2];
+/// The two-stage Attack and Defense drops, routed to `AI_CV_AttackDown` and
+/// `AI_CV_DefenseDown` (`data/battle_ai_scripts.s:695-696`).
+const TWO_STAGE_ATTACK_DEFENSE_DROPS: [MoveEffect; 2] =
+    [MoveEffect::ATTACK_DOWN_2, MoveEffect::DEFENSE_DOWN_2];
 /// The one- and two-stage Speed drops, both routed to `AI_CV_SpeedDown`.
 const SPEED_DROP_EFFECTS: [MoveEffect; 2] = [MoveEffect::SPEED_DOWN, MoveEffect::SPEED_DOWN_2];
 /// Cutoffs and rolls of `AI_CV_VitalThrow` (`data/battle_ai_scripts.s:1536`-`:1545`).
@@ -286,7 +290,9 @@ enum ScoreableEffect {
     /// `AI_CV_AttackUp`, Evasion-down has `AI_CV_EvasionDown`, Accuracy-down
     /// has `AI_CV_AccuracyDown`, the Speed raises and drops have
     /// `AI_CV_SpeedUp` and `AI_CV_SpeedDown`, the Special Attack raises have
-    /// `AI_CV_SpAtkUp` and Special Defense Down 2 has `AI_CV_SpDefDown`.
+    /// `AI_CV_SpAtkUp`, Special Defense Down 2 has `AI_CV_SpDefDown` and the
+    /// two-stage Attack and Defense drops reuse `AI_CV_AttackDown` and
+    /// `AI_CV_DefenseDown`.
     StatLabel(MoveEffect, StatChangeEffect),
 }
 
@@ -370,6 +376,7 @@ impl ScoreableEffect {
                             | MoveEffect::SPECIAL_DEFENSE_DOWN_2
                     ) || SPEED_RAISE_EFFECTS.contains(&effect)
                         || SPEED_DROP_EFFECTS.contains(&effect)
+                        || TWO_STAGE_ATTACK_DEFENSE_DROPS.contains(&effect)
                         || !flags.contains(AiFlags::CHECK_VIABILITY))
             }
             Self::HighRiskForDamage => flags == AiFlags::CHECK_BAD_MOVE,
@@ -1278,17 +1285,18 @@ fn score_viability(
         // Defense Curl is absent from `AI_CheckViability`'s dispatch
         // (`data/battle_ai_scripts.s:652-776`); every other remaining label is unported.
         ScoreableEffect::StatLabel(effect, _) if effect == MoveEffect::DEFENSE_CURL => {}
+        ScoreableEffect::AttackDown | ScoreableEffect::StatLabel(MoveEffect::ATTACK_DOWN_2, _) => {
+            score_attack_drop_viability(scores, slot, user, target, rng);
+        }
+        ScoreableEffect::DefenseDown
+        | ScoreableEffect::StatLabel(MoveEffect::DEFENSE_DOWN_2, _) => {
+            score_defense_drop_viability(scores, slot, user, target, rng);
+        }
         ScoreableEffect::Confuse => score_confuse_viability(scores, slot, target, rng),
         ScoreableEffect::Paralyze => score_paralyze_viability(scores, slot, user, target, rng),
         ScoreableEffect::Refresh => score_refresh_viability(scores, slot, target),
         ScoreableEffect::LeechSeed | ScoreableEffect::StatLabel(..) => {
             return Err(BattleError::UnscoreableMoveEffect(move_id));
-        }
-        ScoreableEffect::AttackDown => {
-            score_attack_drop_viability(scores, slot, user, target, rng);
-        }
-        ScoreableEffect::DefenseDown => {
-            score_defense_drop_viability(scores, slot, user, target, rng);
         }
     }
     Ok(())
@@ -3024,6 +3032,8 @@ mod accuracy_down_viability_tests;
 mod agility_setup_first_turn_tests;
 #[cfg(test)]
 mod always_hit_viability_tests;
+#[cfg(test)]
+mod attack_defense_drop_viability_tests;
 #[cfg(test)]
 mod attack_up_viability_tests;
 #[cfg(test)]
