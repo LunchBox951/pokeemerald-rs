@@ -143,6 +143,14 @@ const ATTACK_UP_HEALTHY_HP_PERCENT: u32 = 70;
 const ATTACK_UP_LOW_HP_PERCENT: u32 = 40;
 const ATTACK_UP_LOW_HP_PENALTY_THRESHOLD: u16 = 40;
 
+/// `AI_CV_Foresight` (`data/battle_ai_scripts.s:1938`-`:1963`) compares the
+/// user's raw Evasion stage with 8 (retail runs the user-reading branch,
+/// `BUGFIX` is off); as a signed offset, "above 8" is 3 or more. Each roll
+/// is `if_random_less_than 80`, so 80 and above passes it.
+const FORESIGHT_USER_EVASION_STAGE: i8 = 3;
+const FORESIGHT_ROLL_THRESHOLD: u16 = 80;
+const FORESIGHT_NO_BONUS_PENALTY: i8 = -2;
+
 const AI_EFFECTIVENESS_QUARTER: u32 = 10;
 const AI_EFFECTIVENESS_QUARTER_WITH_STAB: u32 = 15;
 const AI_EFFECTIVENESS_HALF: u32 = 20;
@@ -277,6 +285,10 @@ enum ScoreableEffect {
     /// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom
     /// (`data/battle_ai_scripts.s:177,368-376`).
     HighRiskForDamage,
+    /// `AI_CBM_Foresight` (`data/battle_ai_scripts.s:166`, `:443`-`:445`) and
+    /// `AI_CV_Foresight` (`:727`, `:1938`-`:1963`), shared by Foresight and
+    /// Odor Sleuth. `AI_SetupFirstTurn` (`:2638`-`:2705`) has no row for it.
+    Foresight,
     /// One of [`UNCHANGED_AFTER_PROLOGUE_EFFECTS`].
     UnchangedAfterPrologue(MoveEffect),
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
@@ -310,6 +322,8 @@ impl ScoreableEffect {
             Some(Self::Attract)
         } else if effect == MoveEffect::REFRESH {
             Some(Self::Refresh)
+        } else if effect == MoveEffect::FORESIGHT {
+            Some(Self::Foresight)
         } else if effect == MoveEffect::SONICBOOM {
             Some(Self::HighRiskForDamage)
         } else if let Some(label) = ai_stat_label(effect) {
@@ -380,7 +394,8 @@ impl ScoreableEffect {
             | Self::AttackDown
             | Self::DefenseDown
             | Self::Attract
-            | Self::Refresh => true,
+            | Self::Refresh
+            | Self::Foresight => true,
         }
     }
 }
@@ -1045,6 +1060,7 @@ fn score_bad_move(
         ScoreableEffect::LeechSeed => leech_seed_penalty(target),
         ScoreableEffect::Attract => attract_penalty(user, target)?,
         ScoreableEffect::Refresh => refresh_penalty(user),
+        ScoreableEffect::Foresight => foresight_penalty(target),
         ScoreableEffect::HighRiskForDamage => {
             high_risk_for_damage_penalty(dex, move_id, user, target)?
         }
@@ -1170,6 +1186,12 @@ fn attract_penalty(
     Ok(blocked.then_some(STRONGLY_DISCOURAGE))
 }
 
+/// `AI_CBM_Foresight`: an already-identified target ends at `-10`
+/// (`data/battle_ai_scripts.s:443`-`:445`). It draws nothing.
+fn foresight_penalty(target: &BattlePokemon) -> Option<i8> {
+    target.volatiles().foresight.then_some(STRONGLY_DISCOURAGE)
+}
+
 fn score_try_to_faint(
     dex: &Dex,
     scores: &mut MoveScores,
@@ -1281,6 +1303,7 @@ fn score_viability(
         ScoreableEffect::Confuse => score_confuse_viability(scores, slot, target, rng),
         ScoreableEffect::Paralyze => score_paralyze_viability(scores, slot, user, target, rng),
         ScoreableEffect::Refresh => score_refresh_viability(scores, slot, target),
+        ScoreableEffect::Foresight => score_foresight_viability(scores, slot, user, rng),
         ScoreableEffect::LeechSeed | ScoreableEffect::StatLabel(..) => {
             return Err(BattleError::UnscoreableMoveEffect(move_id));
         }
@@ -1422,6 +1445,30 @@ fn score_paralyze_viability(
         }
     } else if current_hp_percent(user) <= PARALYZE_USER_HP_THRESHOLD {
         scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+}
+
+/// `AI_CV_Foresight` (`data/battle_ai_scripts.s:727`, `:1938`-`:1963`). Retail
+/// reads the user, not the target the comment names: a Ghost-typed user in
+/// either slot takes two rolls (the first below 80 ends the row), a user
+/// above raw Evasion 8 takes one, and any other user loses two with no draw.
+/// Both rolls compare the low byte.
+fn score_foresight_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    let user_is_ghost = user.types().contains(&Type::Ghost);
+    if !user_is_ghost && user.stages().evasion.offset() < FORESIGHT_USER_EVASION_STAGE {
+        scores.adjust(slot, FORESIGHT_NO_BONUS_PENALTY);
+        return;
+    }
+    if user_is_ghost && !random_roll_is_at_least(rng, FORESIGHT_ROLL_THRESHOLD) {
+        return;
+    }
+    if random_roll_is_at_least(rng, FORESIGHT_ROLL_THRESHOLD) {
+        scores.adjust(slot, ENCOURAGE);
     }
 }
 
@@ -3038,6 +3085,8 @@ mod drain_viability_tests;
 mod evasion_down_viability_tests;
 #[cfg(test)]
 mod focus_energy_setup_tests;
+#[cfg(test)]
+mod foresight_tests;
 #[cfg(test)]
 mod high_critical_viability_tests;
 #[cfg(test)]
