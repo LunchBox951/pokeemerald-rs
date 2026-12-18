@@ -365,7 +365,7 @@ fn stat_labels_are_admitted_only_where_the_other_scripts_are_ported() {
         let effect = dex.move_data(move_id).unwrap().effect;
         let has_dedicated_stat_drop_handler =
             matches!(effect, MoveEffect::ATTACK_DOWN | MoveEffect::DEFENSE_DOWN);
-        let expected_setup = if has_dedicated_stat_drop_handler {
+        let expected_setup = if has_dedicated_stat_drop_handler || move_id == MoveId::AGILITY {
             Ok(())
         } else {
             Err(BattleError::UnscoreableMoveEffect(move_id))

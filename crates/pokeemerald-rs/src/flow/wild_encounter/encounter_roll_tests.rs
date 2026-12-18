@@ -628,9 +628,9 @@ fn no_lead_species_or_ability_slot_changes_a_map_tables_verdict() {
 /// as one it cannot (Run Away, Flying, Levitate).
 #[test]
 fn mirage_tower_rolls_and_counts_steps_for_every_kind_of_lead() {
-    // Zigzagoon: grounded, held. Aron: Steel, held. Rattata: Run Away. Pidgey: Flying.
+    // Zigzagoon: grounded, held. Aron: Steel, held. Rattata: Run Away. Taillow: Flying.
     // Haunter: Levitate.
-    for species in [SpeciesId::ZIGZAGOON.0, 382, 19, 16, 93] {
+    for species in [SpeciesId::ZIGZAGOON.0, 382, 19, SpeciesId::TAILLOW.0, 93] {
         let mut phase = OverworldPhase::for_test(
             crate::overworld::test_support::synthetic_scene_with_special_tiles(
                 10,
