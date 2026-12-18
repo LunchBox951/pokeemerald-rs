@@ -48,8 +48,10 @@ impl std::error::Error for PartyRecordsError {}
 /// The fields of one record the screens decide on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SlotFacts {
-    /// `MON_DATA_IS_EGG`: an egg, or a Bad Egg, which includes any record whose
-    /// secure region fails its checksum (`pokemon.c:3738-3747`).
+    /// `MON_DATA_IS_EGG`: the secure egg bit, which a failed checksum also sets
+    /// (`pokemon.c:3738-3747, 3929-3931`). The unencrypted header `isBadEgg`
+    /// bit alone, under a valid checksum, is not an egg; read it through
+    /// [`engine::save::BoxPokemon::is_bad_egg`].
     pub(crate) is_egg: bool,
     pub(crate) hp: u16,
     pub(crate) held_item: ItemId,
@@ -78,7 +80,7 @@ impl SlotFacts {
         let mut pp = [0u8; MOVE_SLOTS];
         pp.copy_from_slice(&substructures.attacks[ATTACK_PP_OFFSET..ATTACK_PP_OFFSET + MOVE_SLOTS]);
         Self {
-            is_egg: record.box_data.is_bad_egg() || checked.is_err() || iv_word & IS_EGG_BIT != 0,
+            is_egg: checked.is_err() || iv_word & IS_EGG_BIT != 0,
             hp: record.hp,
             held_item: ItemId(u16::from_le_bytes(
                 substructures.growth[GROWTH_HELD_ITEM]
@@ -181,5 +183,69 @@ impl PartyRecords {
     /// Mutable access to the member in `slot`, if it is in use.
     pub(crate) fn get_mut(&mut self, slot: usize) -> Option<&mut Pokemon> {
         self.slots[..self.count].get_mut(slot)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::party::test_records::Mon;
+
+    fn plain() -> Pokemon {
+        Mon::new(25).moves([15, 0, 0, 0], [30, 0, 0, 0]).build()
+    }
+
+    fn with_header_bad_egg(mut record: Pokemon) -> Pokemon {
+        let mut bytes = record.box_data.to_bytes();
+        // Header `isBadEgg` only: bit 0 of byte 19.
+        bytes[19] |= 1;
+        record.box_data = engine::save::BoxPokemon::from_bytes(bytes);
+        record
+    }
+
+    #[test]
+    fn an_ordinary_mon_is_not_an_egg() {
+        assert!(!SlotFacts::read(&plain()).is_egg);
+    }
+
+    #[test]
+    fn the_secure_egg_bit_makes_an_egg() {
+        let record = Mon::new(25).egg().build();
+        assert!(SlotFacts::read(&record).is_egg);
+    }
+
+    /// `MON_DATA_IS_EGG` reads only the secure egg bit (`pokemon.c:3929-3931`);
+    /// the header `isBadEgg` bit alone, under a valid checksum, is not an egg.
+    #[test]
+    fn header_bad_egg_bit_with_valid_checksum_is_not_an_egg() {
+        let record = with_header_bad_egg(plain());
+        assert!(record.box_data.is_bad_egg());
+        assert!(
+            record.box_data.substructures().is_ok(),
+            "checksum stays valid"
+        );
+        assert!(!SlotFacts::read(&record).is_egg);
+    }
+
+    #[test]
+    fn header_bad_egg_bit_does_not_hide_the_secure_egg_bit() {
+        let record = with_header_bad_egg(Mon::new(25).egg().build());
+        assert!(SlotFacts::read(&record).is_egg);
+    }
+
+    /// A failed secure checksum is a Bad Egg and reads as an egg
+    /// (`pokemon.c:3738-3747`), with the decrypted fields still readable.
+    #[test]
+    fn a_failed_checksum_is_an_egg() {
+        let mut record = plain();
+        let mut bytes = record.box_data.to_bytes();
+        // Flip a bit of the checksum field so the secure region no longer matches it.
+        bytes[28] ^= 1;
+        record.box_data = engine::save::BoxPokemon::from_bytes(bytes);
+        assert!(
+            record.box_data.substructures().is_err(),
+            "checksum must fail"
+        );
+        assert!(SlotFacts::read(&record).is_egg);
     }
 }

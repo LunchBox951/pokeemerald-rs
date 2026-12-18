@@ -36540,7 +36540,7 @@
           "status": "rewritten"
         },
         "GetMonData": {
-          "reason": "pokemon.c:3722-3960 (GetBoxMonData) and the party-only reads for the party and summary screens. Modelled: MON_DATA_IS_EGG with the Bad Egg rule (header bit, failed checksum, or the IV word's egg flag), held item, the four moves, their PP and the PP bonuses, plus the record's cached HP and mail slot, read without recalculation. Not modelled: every other MON_DATA field, which battle and the save boundary read through their own decoders.",
+          "reason": "pokemon.c:3722-3960 (GetBoxMonData) and the party-only reads for the party and summary screens. Modelled: MON_DATA_IS_EGG as the secure egg bit (the IV word's egg flag) or a failed checksum, which upstream turns into a Bad Egg (:3738-3747, :3929-3931); the unencrypted header isBadEgg bit alone, under a valid checksum, is not an egg. Also held item, the four moves, their PP and the PP bonuses, plus the record's cached HP and mail slot, read without recalculation. Not modelled: every other MON_DATA field, which battle and the save boundary read through their own decoders.",
           "rust_target": "crates/pokeemerald-rs/src/party/records.rs",
           "spec": "C-5",
           "status": "stubbed"

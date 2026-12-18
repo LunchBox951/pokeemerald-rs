@@ -129,6 +129,37 @@ fn an_egg_cannot_leave_info() {
     assert!(screen.take_sounds().is_empty());
 }
 
+/// `ChangePage` gates on `summary->isEgg`, which the summary sets from the
+/// header Bad Egg sanity bit as well as `MON_DATA_IS_EGG`
+/// (`pokemon_summary_screen.c:1415-1420, 1766`); `AdvanceMonIndex` reads
+/// `MON_DATA_IS_EGG` alone (`:1718`).
+#[test]
+fn a_header_bad_egg_cannot_leave_info_but_is_not_skipped() {
+    let mut records = party(vec![
+        Mon::new(SPECIES).moves([POUND, 0, 0, 0], [35, 0, 0, 0]),
+        Mon::new(SPECIES + 1).moves([LEER, 0, 0, 0], [30, 0, 0, 0]),
+        Mon::new(SPECIES + 2).moves([TACKLE, 0, 0, 0], [35, 0, 0, 0]),
+    ]);
+    let record = records.get_mut(1).unwrap();
+    let mut bytes = record.box_data.to_bytes();
+    // Header `isBadEgg` only (bit 0 of byte 19): a valid checksum, no secure egg bit.
+    bytes[19] |= 1;
+    record.box_data = engine::save::BoxPokemon::from_bytes(bytes);
+    assert!(!records.facts(1).unwrap().is_egg);
+    let mut pad = Pad::new();
+
+    let mut screen = screen_over(records.clone(), 1);
+    press(&mut screen, &mut pad, Buttons::RIGHT);
+    assert_eq!(screen.page(), SummaryPage::Info);
+    assert!(screen.take_sounds().is_empty());
+
+    let mut screen = screen_over(records, 0);
+    press(&mut screen, &mut pad, Buttons::RIGHT);
+    assert_eq!(screen.page(), SummaryPage::Skills);
+    press(&mut screen, &mut pad, Buttons::DOWN);
+    assert_eq!(screen.index(), 1, "AdvanceMonIndex does not skip it");
+}
+
 #[test]
 fn shoulder_buttons_turn_pages_only_in_lr_mode() {
     let mut pad = Pad::new();
