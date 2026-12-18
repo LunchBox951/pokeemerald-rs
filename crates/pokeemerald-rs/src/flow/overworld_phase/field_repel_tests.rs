@@ -290,7 +290,9 @@ fn a_door_warp_landing_does_not_count() {
         PlayerState::new((6, 5), 3, Direction::East),
         None,
     );
-    phase.wild_table_screen = Some((CAVE, false));
+    phase.wild_table_screen = Some(crate::flow::wild_encounter::WildTableScreen::with_verdict(
+        CAVE, false,
+    ));
     set_repel(&mut phase, 5);
     for _ in 0..WALK_FRAMES_PER_TILE {
         phase.step(held(Buttons::RIGHT));

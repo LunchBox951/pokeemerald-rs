@@ -41,12 +41,13 @@ use assets::trainers::TrainerId;
 use assets::TrainerType;
 use engine::event_data::EventData;
 use engine::overworld::object_event::{LiveObjectEvent, ObjectEventCollection};
-use engine::overworld::{trainer_can_see_player, MapRuntime, PlayerState};
+use engine::overworld::{trainer_can_see_player, ConnectedMapData, MapRuntime, PlayerState};
 
 use crate::flow::npc_trainer_battle;
 
+use super::connections::MapConnections;
 use super::sight_trainer_approach::SightApproach;
-use super::{ActiveBattle, OverworldPhase};
+use super::{ActiveBattle, OverworldPhase, PartyReserves};
 
 /// `TRAINER_FLAGS_START` (`include/constants/flags.h:1343`): the base of the
 /// per-trainer "already fought" flag range `HasTrainerBeenFought` /
@@ -181,15 +182,14 @@ fn already_defeated(trainer_id: TrainerId, event_data: &EventData) -> bool {
 /// nothing else on this route.
 ///
 /// Upstream's own gate (`GetMonsStateToDoubles_2() !=
-/// PLAYER_HAS_TWO_USABLE_MONS`) refuses even a doubles-capable game unless
-/// the player's party holds two usable mons. This port has no doubles
-/// support in the `battle` crate at all and, separately, tracks at most one
-/// party mon (the phase's lead owner docs), so that gate can
-/// never pass here -- the same real outcome upstream produces for a
-/// permanently-one-mon party, not a bespoke port-only carve-out. Both twins'
-/// cones are still checked every frame, and the scan simply continues to the
-/// next candidate exactly as `CheckTrainer`'s own `return 0` does. Recorded
-/// on the ledger's `data/maps/Route103#Route103_SightTrainers` artifact.
+/// PLAYER_HAS_TWO_USABLE_MONS`) lets the double battle start once the
+/// player's party holds two usable mons. The `battle` crate has no doubles
+/// support, so a double-battle trainer is refused whatever the party holds
+/// and that gate is not evaluated: with two usable mons upstream starts the
+/// fight and this port does not. Both twins' cones are still checked every
+/// frame, and the scan continues to the next candidate as `CheckTrainer`'s
+/// own `return 0` does. Recorded on the ledger's
+/// `data/maps/Route103#Route103_SightTrainers` artifact.
 ///
 /// `false` (proceed to attempt construction, which separately fails closed)
 /// for an id [`battle::trainer_data`] does not recognize; unreachable for
@@ -237,6 +237,7 @@ struct SightScan {
 fn find_sight_trainer(
     objects: &ObjectEventCollection,
     runtime: &MapRuntime<'_>,
+    maps: &dyn ConnectedMapData,
     player: &PlayerState,
     event_data: &EventData,
 ) -> SightScan {
@@ -266,7 +267,7 @@ fn find_sight_trainer(
         if already_defeated(entry.id, event_data) {
             continue;
         }
-        if !trainer_can_see_player(live, objects, runtime, player) {
+        if !trainer_can_see_player(live, objects, runtime, maps, player) {
             continue;
         }
         scan.any_cone_reached = true;
@@ -320,6 +321,10 @@ pub(super) struct SightTrainerLog {
     /// most one entry per [`SIGHT_TRAINERS`] row, so a [`Vec`] scan is
     /// cheaper than any keyed structure.
     logged: Vec<TrainerId>,
+    /// Trainers whose battle could not be built at the end of their approach
+    /// ([`OverworldPhase::cancel_sight_handoff`]): not approached again until
+    /// the player has left every cone.
+    handoff_refused: Vec<TrainerId>,
 }
 
 impl SightTrainerLog {
@@ -337,6 +342,20 @@ impl SightTrainerLog {
     /// them is a new event worth reporting again.
     fn left_every_cone(&mut self) {
         self.logged.clear();
+        self.handoff_refused.clear();
+    }
+
+    /// Records that `trainer_id`'s battle could not be built at the handoff.
+    pub(super) fn refuse_handoff(&mut self, trainer_id: TrainerId) {
+        if !self.handoff_refused.contains(&trainer_id) {
+            self.handoff_refused.push(trainer_id);
+        }
+    }
+
+    /// Whether `trainer_id`'s battle already failed to build at a handoff
+    /// since the player was last outside every cone.
+    fn handoff_was_refused(&self, trainer_id: TrainerId) -> bool {
+        self.handoff_refused.contains(&trainer_id)
     }
 }
 
@@ -390,37 +409,39 @@ impl OverworldPhase {
     /// ([`super::step::OverworldPhase::step`]) rather than from a same-frame
     /// interaction token.
     ///
-    /// # The battle is built here, before the approach, on purpose
+    /// # Admitted here, built when the approach completes
     ///
     /// Upstream builds the party at the *end* of the sequence
     /// (`dotrainerbattle` -> `CB2_InitBattleInternal` ->
-    /// `CreateNPCTrainerParty`, after the intro speech). This method builds
-    /// it *first* and carries it inside [`SightApproach`] until the approach
-    /// completes, because the alternative is worse in both directions this
-    /// port can be wrong:
+    /// `CreateNPCTrainerParty`, after the intro speech), so this method only
+    /// *admits* the trainer: it screens the refusals the pre-flight can predict
+    /// -- the lead, the trainer's data and name encoding, and every healthy
+    /// saved member ([`npc_trainer_battle::preflight_npc_trainer_battle`],
+    /// [`OverworldPhase::trainer_party_reserves`]) -- and starts the approach only
+    /// for a fight that will start (the battle crate's whole-player-side Trace screen
+    /// runs only once the party is built, and is handled at the handoff, below). The party is built by
+    /// [`super::sight_trainer_approach`]'s handoff, from the shared stream as it
+    /// stands then, so any draw that lands on that stream during the approach
+    /// (the per-frame draw of #4413) is part of what the party is built from.
     ///
-    /// - **No soft lock.** Every construction refusal below is permanent for
-    ///   as long as the player stands there. Discovering one *after* a
-    ///   hundred frames of cutscene would mean replaying that cutscene on
-    ///   every cone entry with no fight at the end of it; deciding it here
-    ///   means an approach only ever starts for a fight that will really
-    ///   start.
-    /// - **The RNG stream is unchanged.** `CreateNPCTrainerParty`'s draws
-    ///   happen on an earlier *frame* than upstream, but in the same
-    ///   *sequence*: the approach preempts every frame it owns, so nothing
-    ///   else on this phase's one shared stream can draw between the two
-    ///   points. Refusals draw nothing at all (below), so the difference is
-    ///   unobservable except by frame-exact comparison against hardware --
-    ///   which this port cannot do for a sequence whose field-effect timing
-    ///   it is already approximating.
+    /// - **No soft lock.** Every refusal is permanent for as long as the
+    ///   player stands there, and the check reruns every frame, so it must
+    ///   happen *before* the cutscene, not after a hundred frames of it. The
+    ///   construction after the approach re-runs the same screens on the same
+    ///   party, which nothing can change in between (the approach owns every frame
+    ///   and `START` is refused). Should it be refused anyway, the handoff abandons
+    ///   the approach and the trainer is not approached again until the player has
+    ///   left every cone ([`SightTrainerLog::refuse_handoff`]).
+    /// - **Admission draws nothing.** The party's draws happen at the handoff, so
+    ///   a refusal, and every frame spent in a refused cone, leaves the stream
+    ///   untouched.
     ///
-    /// The lead is deliberately *not* lent here, only
-    /// observed and cloned: it is lent when the battle actually starts
-    /// ([`super::sight_trainer_approach`]). A mid-approach save cannot
-    /// observe the difference -- `start_menu_may_open` refuses `START` while
-    /// an approach is in flight ([`super::start_menu`]'s gates) -- but
-    /// cloning keeps the overworld's party authoritative for every frame the
-    /// battle has not yet claimed it.
+    /// The lead is deliberately *not* lent here, only observed: it is lent when
+    /// the battle actually starts ([`super::sight_trainer_approach`]). A
+    /// mid-approach save cannot observe the difference -- `start_menu_may_open`
+    /// refuses `START` while an approach is in flight ([`super::start_menu`]'s
+    /// gates) -- but it keeps the overworld's party authoritative for every frame
+    /// the battle has not yet claimed it.
     ///
     /// # Refusals cost nothing, forever
     ///
@@ -456,9 +477,15 @@ impl OverworldPhase {
     ///   field.
     pub(super) fn begin_sight_trainer_approach_if_seen(&mut self) -> SightTrainerOutcome {
         let runtime = self.scene.runtime();
+        let maps = MapConnections::terrain_only(
+            &self.connection_pack,
+            self.pack_source.clone(),
+            self.map_id,
+        );
         let scan = find_sight_trainer(
             &self.object_events,
             &runtime,
+            &maps,
             &self.player,
             &self.save1.event_data,
         );
@@ -470,9 +497,8 @@ impl OverworldPhase {
             if self.sight_trainer_log.should_log(refused) {
                 eprintln!(
                     "sight trainer: trainer {refused:?}'s cone reached the player, but its \
-                     real party is a double battle -- this port has no doubles support and \
-                     tracks at most one party mon, so `GetMonsStateToDoubles_2` can never pass \
-                     here; skipping to the next candidate"
+                     real party is a double battle -- this port has no doubles support; \
+                     skipping to the next candidate"
                 );
             }
         }
@@ -486,6 +512,9 @@ impl OverworldPhase {
         let trainer_id = self.synthetic_sight_trainer.unwrap_or(trainer_id);
 
         self.sight_trainer_battle_outcome = None;
+        if self.sight_trainer_log.handoff_was_refused(trainer_id) {
+            return SightTrainerOutcome::Refused;
+        }
         let first_report = self.sight_trainer_log.should_log(trainer_id);
         if first_report {
             eprintln!(
@@ -500,15 +529,15 @@ impl OverworldPhase {
             }
             return SightTrainerOutcome::Refused;
         };
-        // No caller-side fainted-lead screen here (issue #347 retired it):
-        // `start_npc_trainer_battle` screens `lead.is_fainted()` itself,
-        // before any lookup or draw, so a fainted lead is refused for free
-        // exactly like every other construction refusal (that function's own
-        // module docs, "Nothing is built before the whole party is
-        // screened").
-        match npc_trainer_battle::start_npc_trainer_battle(lead, trainer_id, &mut self.rng) {
-            Ok(battle) => {
-                let battle = battle.with_player_obedience(self.player_obedience());
+        // The pre-flight refuses a trainer this cone cannot fight before the saved party is
+        // inspected, and a healthy saved member that cannot join refuses the fight next. The
+        // per-frame retry of a refused cone logs nothing and draws nothing either way. Nothing
+        // is built: the party comes from the stream as it stands when the approach ends, and
+        // the reserves screened here are read again then.
+        let admitted = npc_trainer_battle::preflight_npc_trainer_battle(&lead, trainer_id)
+            .and_then(|()| self.trainer_party_reserves(trainer_id).map(drop));
+        match admitted {
+            Ok(()) => {
                 let walk_tiles =
                     approach_walk_tiles(live.state().position(), self.player.position());
                 self.sight_approach = Some(SightApproach::new(
@@ -516,7 +545,6 @@ impl OverworldPhase {
                     live.carried_from(),
                     walk_tiles,
                     entry.intro,
-                    battle,
                     trainer_id,
                 ));
                 SightTrainerOutcome::ApproachStarted
@@ -526,7 +554,7 @@ impl OverworldPhase {
                     eprintln!(
                         "sight trainer: can't start against trainer {trainer_id:?} ({error}) -- \
                          refused before any draw (a held-item party or lead, an unimplemented \
-                         moveset, or a fainted lead)"
+                         moveset, a fainted lead, or a healthy saved member that cannot join)"
                     );
                 }
                 SightTrainerOutcome::Refused
@@ -545,19 +573,25 @@ impl OverworldPhase {
         &mut self,
         battle: battle::Battle,
         trainer_id: TrainerId,
+        reserves: PartyReserves,
     ) -> Option<ActiveBattle> {
         let mut slot = Some(battle);
-        let mut returned_lead = None;
-        let outcome = npc_trainer_battle::advance_npc_trainer_battle(
+        let end = npc_trainer_battle::advance_npc_trainer_party_battle(
             &mut slot,
-            &mut returned_lead,
             &mut self.save1.money,
             &mut self.rng,
         );
-        // Back with the owner before the flags, the white-out or any routing.
-        if let Some(lead) = returned_lead {
-            self.restore_lead_battler(lead);
-        }
+        let Some(end) = end else {
+            // Ongoing: the whole variant stays, party included.
+            return slot.map(|battle| ActiveBattle::SightTrainer {
+                battle,
+                trainer_id,
+                reserves,
+            });
+        };
+        let outcome = end.outcome;
+        // Back with the owners before the flags, the white-out or any routing.
+        let filed = self.file_trainer_party(end, reserves);
         if let Some(outcome) = outcome {
             eprintln!("sight trainer: ended -- {outcome:?}");
             self.sight_trainer_battle_outcome = Some(outcome);
@@ -573,17 +607,11 @@ impl OverworldPhase {
                     );
                 }
             }
-            if outcome == battle::BattleOutcome::PlayerLost {
-                self.white_out();
-            }
         }
-        if slot.is_none() {
-            self.reinit_field_tileset_animations();
-        }
-        // `trainer_id` is dropped along with the rest of
-        // `ActiveBattle::SightTrainer` the instant `slot` empties -- an
-        // abort clears it too, not only a reported outcome.
-        slot.map(|battle| ActiveBattle::SightTrainer { battle, trainer_id })
+        self.settle_trainer_party(outcome, filed);
+        self.return_to_field_after_battle();
+        // The slot emptied, an abort included: `trainer_id` goes with the variant.
+        None
     }
 }
 

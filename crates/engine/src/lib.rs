@@ -2,9 +2,11 @@
 //!
 //! Use this crate for deterministic randomness ([`rng`]), field-script
 //! execution ([`script`]), flags and variables ([`event_data`]), text and
-//! dialogue presentation ([`text`]), bag-menu selection state ([`bag_menu`]),
-//! save data and file persistence ([`save`]), and overworld rules
-//! ([`overworld`]).
+//! dialogue presentation ([`text`]), bag-menu selection state ([`bag_menu`]), field-special classifiers
+//! ([`field_specials`]), save data and file persistence ([`save`]),
+//! overworld rules ([`overworld`]), the Battle Frontier's daily rotations
+//! ([`frontier_daily`]), and Pokéblock nature preference
+//! ([`pokeblock_gain`]).
 //!
 //! Typed game assets come from `assets`; shared data-directory resolution
 //! comes from `pack-format`. Callers supply script hosts, input, and frame
@@ -13,7 +15,10 @@
 
 pub mod bag_menu;
 pub mod event_data;
+pub mod field_specials;
+pub mod frontier_daily;
 pub mod overworld;
+pub mod pokeblock_gain;
 pub mod rng;
 pub mod save;
 pub mod script;

@@ -13,6 +13,35 @@ use super::plan::{PalettePlan, ReportLine, SymbolExpectation};
 use super::tilesets::len32;
 use super::Context;
 
+/// Require every palette in `ids` to hold exactly `colors` colours.
+///
+/// A raw palette is searched by its payload bytes alone, so a unique prefix
+/// of a larger bank would otherwise be accepted and emitted with the short
+/// count. Call this before searching, for banks whose runtime consumer takes
+/// one fixed size.
+///
+/// # Errors
+///
+/// [`GenRomProfileError::EntryShape`] for a palette of another size, or
+/// [`GenRomProfileError::WrongPackEntryKind`] for an id that is not a
+/// palette.
+pub fn require_color_count(
+    ctx: &Context<'_>,
+    ids: &[String],
+    colors: u16,
+) -> Result<(), GenRomProfileError> {
+    for id in ids {
+        let (_, found) = ctx.pack.get(id)?.palette_payload(id)?;
+        if found != colors {
+            return Err(GenRomProfileError::EntryShape {
+                id: id.clone(),
+                reason: format!("holds {found} colours: this palette is a {colors}-colour bank"),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Locate every palette in `ids`, requiring each to be unique.
 ///
 /// `expect` gives the linker-map symbol expected at each id's address; the

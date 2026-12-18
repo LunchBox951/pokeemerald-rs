@@ -48,8 +48,9 @@
 //!   data.
 //! - **`FreezeObjectEvents`/`LockPlayerFieldControls`.** The approach owns
 //!   every frame it runs on ([`super::sight_trainer_trigger::SightTrainerOutcome::owns_frame`]), which is
-//!   the observable half of both; there are no other moving object events to
-//!   freeze, and the one control this port's own lock does not reach -- the
+//!   the observable half of both; every other object event is frozen with it, and the
+//!   approaching trainer finishes a step already in flight before the icon, as a patrolling
+//!   trainer can be mid-step when it sees the player. The one control this port's own lock does not reach -- the
 //!   start menu -- is [`super::start_menu`]'s to gate, not this module's.
 //!   the loaded lead is therefore left in place until the
 //!   battle actually starts, so a save taken mid-approach persists an honest
@@ -141,10 +142,14 @@ enum ApproachStage {
         /// this stage opens it, every later one ticks it.
         opened: bool,
     },
+    /// `dotrainerbattle` (`trainer_battle.inc:110`): `waitbuttonpress`
+    /// returned on the previous frame's script pass, so the bytecode after it
+    /// runs now (`script.c:80-87`), the intro box still up.
+    BattleHandoff,
 }
 
 /// One sight trainer's in-progress approach: which live object event is being
-/// walked, the speech it will give, and the battle waiting at the end of it.
+/// walked, the speech it will give, and which trainer's fight waits at the end of it.
 ///
 /// Owned by [`crate::flow::overworld_phase::OverworldPhase`] (one field, `Option`-shaped, exactly like the
 /// battles it hands off to), constructed by
@@ -152,11 +157,13 @@ enum ApproachStage {
 /// frame at a time by
 /// [`crate::flow::overworld_phase::OverworldPhase::advance_sight_trainer_approach_frame`].
 ///
-/// The [`battle::Battle`] is built at trigger time and carried here rather
-/// than built at the end -- see that trigger method's own docs for why
-/// (refusals must not cost a hundred frames of cutscene, and the RNG stream
-/// is unaffected either way).
-#[derive(Debug, Clone)]
+/// No battle is built yet. The trigger admits the trainer with the per-member pre-flight
+/// screens, and the party is built at the handoff from the shared stream as it stands then --
+/// upstream's `CreateNPCTrainerParty` runs after the intro speech (see that trigger method's
+/// own docs). The handoff can still be refused, by the battle crate's whole-player-side Trace
+/// screen, which the pre-flight cannot run; the approach is then abandoned
+/// ([`crate::flow::overworld_phase::OverworldPhase::cancel_sight_handoff`]).
+#[derive(Debug)]
 pub(super) struct SightApproach {
     /// The local ID of the live collection entry that was selected: every
     /// walk, turn and write-back of this approach lands on that entry
@@ -176,9 +183,8 @@ pub(super) struct SightApproach {
     /// This trainer's own intro speech, in
     /// [`crate::authored_message::parse_message`]'s authored form.
     intro: &'static str,
-    /// The already-constructed fight (struct docs).
-    battle: battle::Battle,
-    /// Which trainer that fight is against, for the defeated flag
+    /// Which trainer the fight at the end of the approach is against: the party built at the
+    /// handoff, and the defeated flag
     /// [`crate::flow::overworld_phase::OverworldPhase::advance_sight_trainer_battle_frame`] sets on a win.
     trainer_id: TrainerId,
     /// Where in the sequence this approach currently is.
@@ -195,7 +201,6 @@ impl SightApproach {
         carried_from: Option<assets::MapId>,
         walk_tiles: u8,
         intro: &'static str,
-        battle: battle::Battle,
         trainer_id: TrainerId,
     ) -> Self {
         Self {
@@ -203,7 +208,6 @@ impl SightApproach {
             carried_from,
             walk_tiles,
             intro,
-            battle,
             trainer_id,
             stage: ApproachStage::LockHandoff {
                 frames_left: LOCK_HANDOFF_FRAMES_AT_REST,
@@ -224,12 +228,6 @@ impl SightApproach {
         self.carried_from
     }
 
-    /// The already-constructed fight, for tests that pin its party.
-    #[cfg(test)]
-    pub(super) const fn battle(&self) -> &battle::Battle {
-        &self.battle
-    }
-
     /// Test-only: jump straight to the intro message's
     /// `waitmessage`/`waitbuttonpress` half, as though the box had already
     /// been opened.
@@ -245,9 +243,20 @@ impl SightApproach {
         self.stage = ApproachStage::IntroMessage { opened: true };
     }
 
+    /// The `(carried_from, local_id)` of the approaching trainer while the lock handoff waits
+    /// on it: `FreezeForApproachingTrainers` leaves it unfrozen until its in-flight step ends
+    /// (`event_object_lock.c:130-147`), so the scheduler lets that step finish. The walk-up and
+    /// the icon drive the trainer themselves.
+    pub(in crate::flow::overworld_phase) fn trainer_finishing_step(
+        &self,
+    ) -> Option<(Option<assets::MapId>, u8)> {
+        matches!(self.stage, ApproachStage::LockHandoff { .. })
+            .then_some((self.carried_from, self.local_id))
+    }
+
     /// Spend one frame of [`ApproachStage::LockHandoff`]. `player_was_moving`
-    /// is whether the player's step was still in flight *before* this frame's
-    /// animation ran: the freeze task polls the state the previous frame left,
+    /// is whether the player's step, or the approaching trainer's, was still in flight *before*
+    /// this frame's animation ran: the freeze task polls the state the previous frame left,
     /// so the frame a step drains on is still a moving frame -- the trigger
     /// frame included, which [`crate::flow::overworld_phase::OverworldPhase::step`] reports itself.
     pub(super) fn advance_lock_handoff(&mut self, player_was_moving: bool) {
@@ -341,7 +350,8 @@ impl SightApproach {
             | ApproachStage::PlayerFacesTrainer
             | ApproachStage::PlayerFaceWait
             | ApproachStage::EndTrainerApproach
-            | ApproachStage::IntroMessage { .. } => {}
+            | ApproachStage::IntroMessage { .. }
+            | ApproachStage::BattleHandoff => {}
         }
     }
 

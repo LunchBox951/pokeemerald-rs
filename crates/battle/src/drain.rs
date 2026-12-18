@@ -14,7 +14,7 @@ use crate::ability::inverts_drain;
 use crate::damage::BattleRng;
 use crate::dex::Dex;
 use crate::error::BattleError;
-use crate::hit::{accuracy_roll, classify_accuracy_failure, damage_core, HitOutcome};
+use crate::hit::{accuracy_roll, classify_accuracy_failure, damage_core_with_power, HitOutcome};
 use crate::move_gate::ensure_resolvable_effect;
 use crate::pokemon::BattlePokemon;
 
@@ -108,7 +108,7 @@ pub fn ensure_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> 
 /// # Errors
 ///
 /// Returns the errors from [`ensure_resolvable`], [`accuracy_roll`],
-/// [`classify_accuracy_failure`], or [`damage_core`]. Admission completes
+/// [`classify_accuracy_failure`], or [`damage_core_with_power`]. Admission completes
 /// before any draw.
 pub fn resolve_drain_move(
     dex: &Dex,
@@ -118,13 +118,42 @@ pub fn resolve_drain_move(
     critical_hits_suppressed: bool,
     rng: &mut impl BattleRng,
 ) -> Result<HitOutcome, BattleError> {
+    let power = u32::from(dex.move_data(move_id)?.power);
+    resolve_drain_move_at_power(
+        dex,
+        move_id,
+        power,
+        attacker,
+        defender,
+        critical_hits_suppressed,
+        rng,
+    )
+}
+
+/// [`resolve_drain_move`] at the base power a script carried in
+/// `gDynamicBasePower` (`battle_script_commands.c:1290`-`:1296`) instead of
+/// the move's table power.
+///
+/// # Errors
+///
+/// Returns the errors of [`resolve_drain_move`].
+pub(crate) fn resolve_drain_move_at_power(
+    dex: &Dex,
+    move_id: MoveId,
+    power: u32,
+    attacker: &BattlePokemon,
+    defender: &BattlePokemon,
+    critical_hits_suppressed: bool,
+    rng: &mut impl BattleRng,
+) -> Result<HitOutcome, BattleError> {
     ensure_resolvable(dex, move_id)?;
     if !accuracy_roll(dex, move_id, attacker, defender, rng)? {
         return classify_accuracy_failure(dex, move_id, defender);
     }
-    damage_core(
+    damage_core_with_power(
         dex,
         move_id,
+        power,
         attacker,
         defender,
         critical_hits_suppressed,
