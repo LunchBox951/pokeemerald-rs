@@ -49,6 +49,19 @@ fn every_sight_trainer_id_resolves_with_the_expected_double_battle_flag() {
     }
 }
 
+/// The name-encoding refusal cannot surface at the end of an approach: every sight trainer's
+/// name and every party species name encodes, so the personality screen that runs before the
+/// approach commits ([`crate::flow::npc_trainer_battle::trainer_party_personalities`]) never
+/// refuses a listed trainer.
+#[test]
+fn every_sight_trainer_party_name_encodes_before_the_approach_commits() {
+    for entry in SIGHT_TRAINERS {
+        let personalities = crate::flow::npc_trainer_battle::trainer_party_personalities(entry.id)
+            .unwrap_or_else(|error| panic!("{} -> {:?}: {error}", entry.script, entry.id));
+        assert!(!personalities.is_empty(), "{}", entry.script);
+    }
+}
+
 /// Every transcribed intro speech is real, printable text: non-empty,
 /// Gen-3 encodable (`POKéMON`'s `é` and Pete's `…` included), and
 /// carrying *no* trailing `{P}`, exactly like the
