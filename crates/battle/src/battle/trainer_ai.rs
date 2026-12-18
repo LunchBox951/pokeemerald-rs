@@ -643,7 +643,14 @@ fn ai_type_effectiveness(
     attacker: &BattlePokemon,
     defender: &BattlePokemon,
 ) -> Result<Option<u32>, BattleError> {
-    let Some(move_type) = dex.move_data(move_id)?.move_type.battle_type() else {
+    let move_data = dex.move_data(move_id)?;
+    // `TypeCalc` returns for Struggle before STAB and the chart
+    // (`src/battle_script_commands.c:1542-1543`), leaving the neutral value
+    // `Cmd_if_type_effectiveness` seeded (`src/battle_ai_script_commands.c:1515-1548`).
+    if move_id == MoveId::STRUGGLE {
+        return Ok(Some(AI_EFFECTIVENESS_NEUTRAL));
+    }
+    let Some(move_type) = move_data.move_type.battle_type() else {
         return Ok(None);
     };
     let neutral_with_stab = apply_stab(
@@ -3068,5 +3075,7 @@ mod speed_drop_viability_tests;
 mod speed_raise_viability_tests;
 #[cfg(test)]
 mod stat_stage_tests;
+#[cfg(test)]
+mod struggle_effectiveness_tests;
 #[cfg(test)]
 mod vital_throw_viability_tests;
