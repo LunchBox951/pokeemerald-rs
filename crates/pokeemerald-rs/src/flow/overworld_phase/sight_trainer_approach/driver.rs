@@ -5,7 +5,8 @@
 use platform::ButtonState;
 
 use crate::authored_message;
-use crate::overworld::NpcDialog;
+use crate::overworld::dialog::confirm_printer_input;
+use crate::overworld::{DialogOutcome, NpcDialog};
 
 use super::super::sight_trainer_trigger::SightTrainerOutcome;
 use super::super::{ActiveBattle, OverworldPhase};
@@ -86,13 +87,19 @@ impl OverworldPhase {
     ///
     /// A finished run stands back up on the first frame that begins at rest:
     /// `PlayerFreeze` forces the face action once `IsPlayerStandingStill`
-    /// (`event_object_lock.c:130-146`, `field_player_avatar.c:1039-1046`).
+    /// (`event_object_lock.c:130-146`, `field_player_avatar.c:1039-1046`),
+    /// which likewise ends a standstill turn's busy window on the trigger
+    /// frame ([`engine::overworld::PlayerState::clear_turn_lock`]).
     pub(in crate::flow::overworld_phase) fn tick_player_under_approach_lock(&mut self) {
         let settled = !self.player.in_transit();
+        let turning = self.player.turn_frames_remaining() > 0;
         self.player.tick();
         if settled {
             self.player.release_run_pose();
             self.player.cancel_bump();
+            if turning {
+                self.player.clear_turn_lock();
+            }
         }
         self.pending_landing = None;
         self.pending_turn = None;
@@ -174,8 +181,15 @@ impl OverworldPhase {
                     self.object_events.find_mut(carried_from, local_id),
                 ) {
                     let scene = &self.scene;
+                    // The approach walks the trainer's own tiles, which a carried trainer
+                    // may hold in the neighbours' band.
+                    let maps = super::super::connections::MapConnections::terrain_only(
+                        &self.connection_pack,
+                        self.pack_source.clone(),
+                        self.map_id,
+                    );
                     approach.advance_movement(live.state_mut(), player_position, |state| {
-                        scene.update_object_elevation(state);
+                        scene.update_object_elevation(state, &maps);
                     });
                 }
                 Some(SightTrainerOutcome::ApproachAdvanced)
@@ -223,6 +237,10 @@ impl OverworldPhase {
             ApproachStage::IntroMessage { opened } => {
                 Some(self.advance_intro_message(opened, buttons))
             }
+            ApproachStage::BattleHandoff => {
+                self.dialog = None;
+                Some(self.start_sight_trainer_battle())
+            }
         }
     }
 
@@ -244,7 +262,10 @@ impl OverworldPhase {
              abandoning the approach"
         );
         self.sight_approach = None;
-        if matches!(stage, ApproachStage::IntroMessage { opened: true }) {
+        if matches!(
+            stage,
+            ApproachStage::IntroMessage { opened: true } | ApproachStage::BattleHandoff
+        ) {
             self.dialog = None;
         }
         SightTrainerOutcome::ApproachAdvanced
@@ -259,12 +280,12 @@ impl OverworldPhase {
     /// [`NpcDialog::open_at_speed`] applies
     /// [`NpcDialog::with_waitbuttonpress`], so the finished box holds its
     /// last printed frame -- every glyph still on screen -- until a confirm
-    /// edge lands, and closes on that very tick. `start_sight_trainer_battle`
-    /// therefore runs on the confirm frame itself, with no intervening clear
-    /// and no post-clear reveal delay, exactly as upstream goes straight from
-    /// `waitbuttonpress` to `dotrainerbattle`. The intro strings carry no
-    /// trailing `{P}` for the same reason ([`super::super::sight_trainer_trigger`]'s
-    /// `SightTrainer::intro` docs).
+    /// edge lands. That frame only moves the approach to
+    /// [`ApproachStage::BattleHandoff`]: `RunScriptCommand` returns after a
+    /// native wait finishes (`script.c:80-87`), so `dotrainerbattle` runs on
+    /// the next frame, and with no `closemessage` the box stays up until
+    /// then. The intro strings carry no trailing `{P}` for the same reason
+    /// ([`super::super::sight_trainer_trigger`]'s `SightTrainer::intro` docs).
     ///
     /// `ShowTrainerIntroSpeech` -> `ShowFieldMessage`
     /// (`pokeemerald/src/battle_setup.c:1378-1401`), so the box opens at
@@ -277,8 +298,8 @@ impl OverworldPhase {
     /// A message box that cannot be built at all -- a missing or corrupt
     /// font/frame asset, [`NpcDialog::open_at_speed`]'s own error -- starts
     /// the battle anyway rather than stranding the player in a cutscene with
-    /// no way out: the fight is the part with consequences, and it is
-    /// already built and paid for.
+    /// no way out: the fight is the part with consequences, and the trigger
+    /// admitted it before the approach began.
     fn advance_intro_message(&mut self, opened: bool, buttons: ButtonState) -> SightTrainerOutcome {
         if !opened {
             let Some(intro) = self.sight_approach.as_ref().map(|approach| approach.intro) else {
@@ -305,34 +326,52 @@ impl OverworldPhase {
                 }
             }
         }
-        self.advance_dialog_frame(buttons);
-        if self.dialog.is_some() {
-            SightTrainerOutcome::ApproachAdvanced
-        } else {
-            self.start_sight_trainer_battle()
+        self.take_field_lock();
+        let confirmed = self.dialog.as_mut().is_none_or(|dialog| {
+            dialog.tick(confirm_printer_input(buttons)) == DialogOutcome::Closed
+        });
+        if confirmed {
+            if let Some(approach) = &mut self.sight_approach {
+                approach.stage = ApproachStage::BattleHandoff;
+            }
         }
+        SightTrainerOutcome::ApproachAdvanced
     }
 
-    /// `dotrainerbattle` (`trainer_battle.inc:110`): the approach ends
-    /// and the fight [`crate::flow::overworld_phase::OverworldPhase::begin_sight_trainer_approach_if_seen`]
-    /// already built becomes
-    /// [`crate::flow::overworld_phase::OverworldPhase::advance_sight_trainer_battle_frame`]'s to drive.
+    /// `dotrainerbattle` (`trainer_battle.inc:110`): the approach ends, the trainer's party
+    /// is built now -- `CreateNPCTrainerParty` runs after the intro
+    /// (`pokeemerald/src/battle_main.c:1960`), so its draws come from the shared stream as it
+    /// stands at this frame -- and the fight becomes
+    /// [`crate::flow::overworld_phase::OverworldPhase::advance_sight_trainer_battle_frame`]'s
+    /// to drive.
     ///
-    /// This is where the lead is finally lent -- not
-    /// at trigger time (module docs on the mid-approach save).
+    /// The lead and the saved reserves are read again here, with the obedience and badge
+    /// classification the battle starts under, so the battle and the reconciliation that files
+    /// it back describe the party as it is now. The trigger's screen covers every refusal the
+    /// pre-flight can raise, and nothing between the trigger and this frame changes the
+    /// party, so the build is expected to succeed. If it does not, the approach is dropped
+    /// without a battle ([`Self::cancel_sight_handoff`]): a refusal that only surfaced after
+    /// the cutscene must not replay it.
+    ///
+    /// This is where the lead is finally lent -- not at trigger time (module docs on the
+    /// mid-approach save).
     fn start_sight_trainer_battle(&mut self) -> SightTrainerOutcome {
         let Some(approach) = self.sight_approach.take() else {
             return SightTrainerOutcome::Refused;
+        };
+        let (battle, reserves) = match self.build_sight_trainer_battle(approach.trainer_id) {
+            Ok(built) => built,
+            Err(reason) => return self.cancel_sight_handoff(approach.trainer_id, &reason),
         };
         // The battle was built from a copy of the lead; lend the original so
         // the owner holds it on loan until the battle returns it.
         let _lent = self.take_lead_battler();
         self.active_battle = Some(ActiveBattle::SightTrainer {
-            battle: approach.battle,
+            battle,
             trainer_id: approach.trainer_id,
-            reserves: approach.reserves,
+            reserves,
         });
-        // The approach's built battle commits here, once: `take` above leaves no approach for
+        // The built battle commits here, once: `take` above leaves no approach for
         // a second call (`DoTrainerBattle`, `pokeemerald/src/battle_setup.c:462-463`).
         self.count_trainer_battle_start();
         // Mirrors `begin_route103_rival_battle`'s own
@@ -342,6 +381,51 @@ impl OverworldPhase {
         // yet.
         self.wild.restart_immunity_steps();
         SightTrainerOutcome::BattleStarted
+    }
+
+    /// Builds `trainer_id`'s battle against the current lead and saved reserves, drawing from
+    /// the shared stream. An error names why nothing was built; none of the refusals draws
+    /// (`npc_trainer_battle`'s module docs).
+    fn build_sight_trainer_battle(
+        &mut self,
+        trainer_id: assets::trainers::TrainerId,
+    ) -> Result<(battle::Battle, super::super::PartyReserves), String> {
+        let lead = self
+            .lead_for_battle()
+            .ok_or_else(|| "no party mon to lead the fight".to_owned())?;
+        let (player_reserves, reserves) = self
+            .trainer_party_reserves(trainer_id)
+            .map_err(|error| error.to_string())?;
+        let battle = crate::flow::npc_trainer_battle::start_npc_trainer_battle_with_reserves(
+            lead,
+            player_reserves,
+            trainer_id,
+            &mut self.rng,
+        )
+        .map_err(|error| error.to_string())?;
+        Ok((
+            battle.with_player_obedience(self.player_obedience()),
+            reserves,
+        ))
+    }
+
+    /// Ends an approach whose battle could not be built: no battle starts, the lead stays
+    /// resident, nothing is counted and no defeated flag is set. The trainer is recorded as
+    /// refused until the player has left every cone, so the check that reruns every frame does
+    /// not replay the cutscene, and the frame is consumed so the next one resumes ordinary field
+    /// processing.
+    fn cancel_sight_handoff(
+        &mut self,
+        trainer_id: assets::trainers::TrainerId,
+        reason: &str,
+    ) -> SightTrainerOutcome {
+        eprintln!(
+            "sight trainer: can't start the battle against trainer {trainer_id:?} at the end of \
+             the approach ({reason}) -- abandoning it"
+        );
+        self.dialog = None;
+        self.sight_trainer_log.refuse_handoff(trainer_id);
+        SightTrainerOutcome::ApproachAdvanced
     }
 
     /// Test-only: seed [`Self::sight_approach`] with a minimal in-progress
@@ -362,24 +446,6 @@ impl OverworldPhase {
         use engine::overworld::{trainer_facing_movement_type, Direction};
 
         use super::SightApproach;
-
-        let dex = battle::Dex::new();
-        let lead = battle::BattlePokemon::new(
-            &dex,
-            assets::SpeciesId(277), // SPECIES_TREECKO
-            50,
-            battle::fixed_ivs(31),
-            0,
-            vec![assets::MoveId::SLASH],
-        )
-        .expect("Treecko/Slash is a valid pairing");
-        let mut rng = engine::rng::Rng::new(1);
-        let battle = crate::flow::npc_trainer_battle::start_npc_trainer_battle(
-            lead,
-            TrainerId(532), // TRAINER_BRENDAN_ROUTE_103_TREECKO
-            &mut rng,
-        )
-        .expect("the stand-in trainer's party is constructible today");
 
         let facing = Direction::South;
         let templates: &'static [assets::ObjectEvent] =
@@ -406,9 +472,7 @@ impl OverworldPhase {
             None,
             1,
             "Whoa!",
-            battle,
             TrainerId(703),
-            super::super::PartyReserves::default(),
         ));
     }
 }
