@@ -262,24 +262,34 @@ fn the_audited_row_set_is_exact() {
     assert_eq!(ScoreableEffect::from_raw(MoveEffect::BURN_HIT), None);
 }
 
-/// `AI_CheckBadMove` and `AI_CheckViability` carry real `EFFECT_FORESIGHT`
-/// branches (`data/battle_ai_scripts.s:166`, `:443`-`:444`, `:727`,
-/// `:1938`-`:1962`) that are not ported, so a scoring trainer refuses the
-/// identifying moves while a flagless trainer's gate only looks the move up.
+/// `EFFECT_FORESIGHT` has `AI_CheckBadMove` and `AI_CheckViability` branches
+/// (`data/battle_ai_scripts.s:166`, `:443`-`:445`, `:727`, `:1938`-`:1963`),
+/// both ported, and no `AI_SetupFirstTurn` row (`:2638`-`:2705`), so Foresight
+/// and Odor Sleuth are admitted under every combination of the four flags.
 #[test]
-fn a_scoring_trainer_refuses_the_identifying_moves() {
+fn the_identifying_moves_are_admitted_under_every_flag_combination() {
     let dex = Dex::new();
+    let every_flag = [
+        AiFlags::CHECK_BAD_MOVE,
+        AiFlags::TRY_TO_FAINT,
+        AiFlags::CHECK_VIABILITY,
+        AiFlags::SETUP_FIRST_TURN,
+    ];
     for move_id in [MoveId::FORESIGHT, MoveId::ODOR_SLEUTH] {
-        assert_eq!(ensure_scoreable(&dex, move_id, AiFlags::NONE), Ok(()));
-        for flags in [
-            AiFlags::CHECK_BAD_MOVE,
-            AiFlags::CHECK_VIABILITY,
-            AiFlags::CHECK_BAD_MOVE.union(AiFlags::CHECK_VIABILITY),
-        ] {
+        assert_eq!(
+            ScoreableEffect::from_raw(dex.move_data(move_id).unwrap().effect),
+            Some(ScoreableEffect::Foresight)
+        );
+        for mask in 0..(1_u8 << every_flag.len()) {
+            let flags = every_flag
+                .iter()
+                .enumerate()
+                .filter(|(bit, _)| mask & (1 << bit) != 0)
+                .fold(AiFlags::NONE, |all, (_, flag)| all.union(*flag));
             assert_eq!(
                 ensure_scoreable(&dex, move_id, flags),
-                Err(BattleError::UnscoreableMoveEffect(move_id)),
-                "{move_id:?}"
+                Ok(()),
+                "{move_id:?} under {flags:?}"
             );
         }
     }
