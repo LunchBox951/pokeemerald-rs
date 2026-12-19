@@ -1093,11 +1093,28 @@ fn flail_turn(
     gate: &[u16],
     post_gate: &[u16],
 ) -> (Vec<BattleEvent>, Vec<u8>, usize) {
+    flail_turn_against(moves, slot, owner, gate, post_gate, 30)
+}
+
+/// `flail_turn` against a Snorlax of `enemy_level`.
+fn flail_turn_against(
+    moves: Vec<MoveId>,
+    slot: usize,
+    owner: u32,
+    gate: &[u16],
+    post_gate: &[u16],
+    enemy_level: u8,
+) -> (Vec<BattleEvent>, Vec<u8>, usize) {
     let dex = Dex::new();
     let mut player = max_iv_mon(&dex, GASTLY, 40, moves).with_original_trainer_id(owner);
     let max = player.stats().max_hp;
     player.apply_damage(max - 1);
-    let enemy = max_iv_mon(&dex, assets::SpeciesId::SNORLAX.0, 30, vec![MoveId::SPLASH]);
+    let enemy = max_iv_mon(
+        &dex,
+        assets::SpeciesId::SNORLAX.0,
+        enemy_level,
+        vec![MoveId::SPLASH],
+    );
     let mut values = vec![0, 0, 0];
     values.extend_from_slice(gate);
     values.extend_from_slice(post_gate);
@@ -1188,6 +1205,44 @@ fn a_disobedient_flails_rollout_alternate_keeps_rollouts_own_power() {
     assert_eq!(direct_pps, vec![15, 19]);
     assert_eq!(traded_pps, vec![15, 19]);
     assert_eq!(traded_draws, direct_draws + 6);
+}
+
+/// The damage of each of the player's `move_id` strikes, in order.
+fn flail_strike_damages(events: &[BattleEvent], move_id: MoveId) -> Vec<u32> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            BattleEvent::Hit {
+                by_player: true,
+                move_id: used,
+                damage,
+                ..
+            } if *used == move_id => Some(*damage),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A level-100 defender survives both strikes uncapped, so each strike's
+/// damage shows the power it was calculated at.
+#[test]
+fn a_disobedient_flails_double_kick_alternate_hits_each_strike_at_flails_power() {
+    let post_gate = [0, 1, 7, 1, 7, 2];
+    let moves = vec![MoveId::FLAIL, MoveId::DOUBLE_KICK];
+    let (direct, _, _) = flail_turn_against(moves.clone(), 1, PLAYER_ID, &[], &post_gate, 100);
+    let (traded, _, _) =
+        flail_turn_against(moves, 0, OTHER_ID, &FLAIL_ALTERNATE_GATE, &post_gate, 100);
+    let direct = flail_strike_damages(&direct, MoveId::DOUBLE_KICK);
+    let traded = flail_strike_damages(&traded, MoveId::DOUBLE_KICK);
+    assert_eq!(direct.len(), 2);
+    assert_eq!(traded.len(), 2);
+    assert_eq!(direct[0], direct[1], "both table-power strikes match");
+    assert_eq!(
+        traded[0], traded[1],
+        "both strikes hit at the same carried power"
+    );
+    assert!(traded[0] > 3 * direct[0], "first strike at Flail's 200");
+    assert!(traded[1] > 3 * direct[1], "second strike at Flail's 200");
 }
 
 /// Every strike of a replacement multi-hit move reads the carried power
