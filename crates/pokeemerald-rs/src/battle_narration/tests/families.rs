@@ -861,8 +861,9 @@ fn spite_names_the_target_the_reduced_move_and_the_pp_removed() {
 
 /// `BattleScript_EffectPainSplit` prints `STRINGID_SHAREDPAIN` once, after the
 /// target's HP update (`data/battle_scripts_1.s:1252`-`:1253`): the user's
-/// record is silent, whichever side used the move, and a record that changed
-/// nothing prints the same line.
+/// record is silent, whichever side used the move. Records that changed HP are
+/// covered here; unchanged-HP records are covered by
+/// `pain_split_prints_shared_pain_when_hp_is_unchanged`.
 #[test]
 fn pain_split_prints_one_shared_pain_line_after_the_target_record() {
     let record =
@@ -890,6 +891,39 @@ fn pain_split_prints_one_shared_pain_line_after_the_target_record() {
             assert_eq!(target.len(), 1, "player={by_player}");
             assert_eq!(target[0].template, TemplateId::Table(252));
         }
+    }
+}
+
+/// `BattleScript_EffectPainSplit` prints `STRINGID_SHAREDPAIN` with no HP
+/// condition (`data/battle_scripts_1.s:1252`-`:1253`), so equal HPs before and
+/// after must not suppress it.
+#[test]
+fn pain_split_prints_shared_pain_when_hp_is_unchanged() {
+    for by_player in [true, false] {
+        let mut narrator = narrator(BattleKind::Wild);
+        let user = narrate(
+            &mut narrator,
+            &[BattleEvent::PainSplitHpChanged {
+                by_player,
+                move_id: MoveId::PAIN_SPLIT,
+                battler_is_player: by_player,
+                hp_before: 50,
+                hp_after: 50,
+            }],
+        );
+        let target = narrate(
+            &mut narrator,
+            &[BattleEvent::PainSplitHpChanged {
+                by_player,
+                move_id: MoveId::PAIN_SPLIT,
+                battler_is_player: !by_player,
+                hp_before: 50,
+                hp_after: 50,
+            }],
+        );
+        assert!(user.is_empty(), "player={by_player}");
+        assert_eq!(target.len(), 1, "player={by_player}");
+        assert_eq!(target[0].template, TemplateId::Table(252));
     }
 }
 
