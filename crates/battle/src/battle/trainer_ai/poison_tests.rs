@@ -1,6 +1,6 @@
 //! `AI_CBM_Toxic` (`data/battle_ai_scripts.s:148`, `:341`-`:352`) and
 //! `AI_CV_Poison` (`:703`, `:1516`-`:1522`), the handlers `EFFECT_POISON`
-//! reaches for PoisonPowder and Poison Gas. Neither draws. The effect is also
+//! reaches for Poison Powder and Poison Gas. Neither draws. The effect is also
 //! in the first-turn setup list (`:2684`), which is not ported, so
 //! `SETUP_FIRST_TURN` refuses it. The bad-move row's final Safeguard check is
 //! not modelled: no admitted move sets that side condition.
