@@ -68,6 +68,7 @@
 //! The Poké Mart clerk local ids are in [`mart_employees`].
 //! The Verdanturf Battle Tent Pokémon sets are in [`verdanturf_tent_mons`].
 //! The Frontier Battle Point awards are in [`frontier_battle_points`].
+//! The Battle Frontier apprentice's valid-move table is in [`apprentice_moves`].
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
 //! audio-extraction backends emit into (S-4) live in [`audio`].
@@ -89,6 +90,7 @@
 //! see that module's docs).
 
 pub mod abilities;
+pub mod apprentice_moves;
 pub mod arena_mind_ratings;
 pub mod audio;
 pub mod bard_events;
@@ -187,6 +189,7 @@ pub use abilities::{Abilities, AbilityData, ABILITIES_COUNT};
 // `audio::VoiceGroupId`/`audio::SampleId` are re-exported here alongside the
 // three schema types they identify; `audio`'s own internal cross-references
 // between them stay reachable through the `audio` module path too.
+pub use apprentice_moves::{is_valid_apprentice_move, APPRENTICE_VALID_MOVE_COUNT};
 pub use arena_mind_ratings::{
     arena_mind_rating, MIND_PENALISED_MOVE_COUNT, MIND_REWARDED_MOVE_COUNT,
 };
