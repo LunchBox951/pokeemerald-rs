@@ -67,6 +67,7 @@
 //!
 //! The Poké Mart clerk local ids are in [`mart_employees`].
 //! The Verdanturf Battle Tent Pokémon sets are in [`verdanturf_tent_mons`].
+//! The Frontier Battle Point awards are in [`frontier_battle_points`].
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
 //! audio-extraction backends emit into (S-4) live in [`audio`].
@@ -126,6 +127,7 @@ pub mod favorite_pokeblocks;
 pub mod fishing_rounds;
 pub mod fonts;
 pub mod frontier_banned_species;
+pub mod frontier_battle_points;
 pub mod frontier_brain_ids;
 pub mod frontier_brain_thresholds;
 pub mod frontier_exchange_corner;
@@ -277,6 +279,10 @@ pub use fonts::{
 };
 pub use frontier_banned_species::{
     is_frontier_banned, FRONTIER_BANNED_SPECIES, FRONTIER_BANNED_SPECIES_COUNT,
+};
+pub use frontier_battle_points::{
+    battle_point_award, BattlePointAwardError, FrontierFacility, FrontierMode,
+    BATTLE_POINT_AWARD_ROWS, FRONTIER_MODE_COUNT,
 };
 pub use frontier_brain_thresholds::{
     frontier_brain_thresholds, FrontierBrainThresholds, FrontierBrainThresholdsError,
