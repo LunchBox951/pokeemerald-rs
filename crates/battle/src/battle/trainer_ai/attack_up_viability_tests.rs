@@ -368,7 +368,7 @@ fn check_viability_admits_attack_up_but_not_first_turn_setup_or_other_stat_effec
             );
         }
     }
-    for move_id in [MoveId::HARDEN, MoveId::DOUBLE_TEAM] {
+    for move_id in [MoveId::HARDEN, MoveId::MINIMIZE] {
         assert_eq!(
             ensure_scoreable(&dex, move_id, viability),
             Err(BattleError::UnscoreableMoveEffect(move_id)),
