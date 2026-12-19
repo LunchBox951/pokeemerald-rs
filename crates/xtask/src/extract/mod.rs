@@ -454,10 +454,8 @@ mod tests {
         check_extraction_is_byte_identical_across_runs(&std::env::temp_dir());
     }
 
-    /// Plants a file at each name an extract test could publish to under a
-    /// private base: its first claimed-directory candidate, and the
-    /// `{prefix}-{pid}.pack` file path the tests used to write directly. Returns
-    /// the base plus the planted paths.
+    /// A private base in which every name an extract test could publish to is
+    /// already occupied by a file, with those files' paths. None may be touched.
     fn plant_occupied_candidates() -> (OwnedDir, Vec<PathBuf>) {
         let base = OwnedDir::create("pokeemerald-rs-extract-test-base").unwrap();
         let planted = [ROUND_TRIP_PREFIX, DETERMINISM_PREFIX]
