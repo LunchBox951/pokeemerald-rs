@@ -215,6 +215,40 @@ pub fn image_entry(
     })
 }
 
+/// `gbagfx`'s metatile walk, written once and used by both directions.
+///
+/// Within a metatile the column advances fastest, then the row; metatiles
+/// then advance the same way across the image.
+struct MetatileWalk {
+    metatiles_wide: usize,
+    mw: usize,
+    mh: usize,
+}
+
+impl MetatileWalk {
+    /// `tiles_wide` must be a non-zero multiple of `mw`, and `mw` and `mh`
+    /// non-zero: callers validate the shape and skip an empty grid first.
+    fn new(tiles_wide: u32, mw: u32, mh: u32) -> Self {
+        Self {
+            metatiles_wide: (tiles_wide / mw) as usize,
+            mw: mw as usize,
+            mh: mh as usize,
+        }
+    }
+
+    /// The `(tile_x, tile_y)` grid cell of the tile at `index` in the stored
+    /// (metatile) order.
+    fn position(&self, index: usize) -> (usize, usize) {
+        let (mw, mh) = (self.mw, self.mh);
+        let sub_x = index % mw;
+        let sub_y = (index / mw) % mh;
+        let metatile_index = index / (mw * mh);
+        let tile_x = (metatile_index % self.metatiles_wide) * mw + sub_x;
+        let tile_y = (metatile_index / self.metatiles_wide) * mh + sub_y;
+        (tile_x, tile_y)
+    }
+}
+
 /// Build an [`EntryKind::Image`] entry by unpacking GBA 8x8 tile data into a
 /// row-major raster.
 ///
@@ -306,19 +340,12 @@ pub fn image_entry_from_tiles(
         // that does not exist, and could overflow the product.
         return image_entry(id, width_px, height_px, bit_depth, pixels);
     }
-    let metatiles_wide = (tiles_wide / mw) as usize;
-    let (mw, mh) = (mw as usize, mh as usize);
-    let per_metatile = mw * mh;
+    let walk = MetatileWalk::new(tiles_wide, mw, mh);
 
     for (index, tile) in tiles.chunks_exact(bytes_per_tile).enumerate() {
-        // Undo `gbagfx`'s metatile walk: within a metatile the column
-        // advances fastest, then the row; metatiles then advance the same
-        // way across the image.
-        let sub_x = index % mw;
-        let sub_y = (index / mw) % mh;
-        let metatile_index = index / per_metatile;
-        let tile_x = (metatile_index % metatiles_wide) * mw + sub_x;
-        let tile_y = (metatile_index / metatiles_wide) * mh + sub_y;
+        // Undo `gbagfx`'s metatile walk: `index` is the tile's position in
+        // the stored order, and `walk` maps it to its place in the image.
+        let (tile_x, tile_y) = walk.position(index);
 
         for (row, packed) in tile.chunks_exact(bytes_per_tile / 8).enumerate() {
             let start = (tile_y * 8 + row) * width + tile_x * 8;
@@ -410,19 +437,13 @@ pub fn tiles_from_image(
         // that does not exist, and could overflow the product.
         return Ok(Vec::new());
     }
-    let metatiles_wide = (tiles_wide / mw) as usize;
-    let (mw, mh) = (mw as usize, mh as usize);
-    let per_metatile = mw * mh;
+    let walk = MetatileWalk::new(tiles_wide, mw, mh);
     let mut out = vec![0u8; tile_count * bytes_per_tile];
 
     for index in 0..tile_count {
         // The same metatile walk `image_entry_from_tiles` undoes, run
         // forwards.
-        let sub_x = index % mw;
-        let sub_y = (index / mw) % mh;
-        let metatile_index = index / per_metatile;
-        let tile_x = (metatile_index % metatiles_wide) * mw + sub_x;
-        let tile_y = (metatile_index / metatiles_wide) * mh + sub_y;
+        let (tile_x, tile_y) = walk.position(index);
 
         for row in 0..8 {
             let start = (tile_y * 8 + row) * width + tile_x * 8;

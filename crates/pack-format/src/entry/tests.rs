@@ -308,7 +308,9 @@ fn solid_4bpp_tiles_unpack_to_their_index() {
 #[test]
 fn tiles_round_trip_through_the_raster_for_every_metatile_shape() {
     // A 32x32 (4x4 tile) sheet whose every pixel is distinct enough that a
-    // wrong metatile walk cannot round-trip by accident.
+    // lopsided walk cannot round-trip by accident. A walk wrong the same way
+    // in both directions still round-trips, so the explicit-position test
+    // below pins the tile order itself.
     let tiles_wide = 4u32;
     let tiles_high = 4u32;
     let mut tiles = vec![0u8; (tiles_wide * tiles_high) as usize * 32];
@@ -401,4 +403,42 @@ fn packing_tiles_rejects_a_raster_of_the_wrong_length() {
         tiles_from_image(&[0u8; 64], 4, 8, 8, Some((3, 1))),
         Err(EntryShapeError::MetatileMisaligned { .. })
     ));
+}
+
+#[test]
+fn metatile_rows_stack_in_both_directions_with_explicit_tile_positions() {
+    // 4x4 tiles cut into 2x2 metatiles: two metatile rows, so the vertical
+    // step between metatile rows is pinned independently of the round trip.
+    let mut tiles = Vec::new();
+    for value in 1..=16u8 {
+        tiles.extend(solid_tile_8bpp(value));
+    }
+    let entry = image_entry_from_tiles("i".into(), &tiles, 8, 32, 32, Some((2, 2))).unwrap();
+    let at = |x: usize, y: usize| entry.payload[y * 32 + x];
+    let grid: Vec<Vec<u8>> = (0..4)
+        .map(|ty| (0..4).map(|tx| at(tx * 8, ty * 8)).collect())
+        .collect();
+    assert_eq!(
+        grid,
+        vec![
+            vec![1, 2, 5, 6],
+            vec![3, 4, 7, 8],
+            vec![9, 10, 13, 14],
+            vec![11, 12, 15, 16],
+        ]
+    );
+    // Pack a raster built without the unpacker and check the tile order.
+    let mut pixels = vec![0u8; 32 * 32];
+    for ty in 0..4 {
+        for tx in 0..4 {
+            for y in 0..8 {
+                for x in 0..8 {
+                    pixels[(ty * 8 + y) * 32 + tx * 8 + x] = (ty * 4 + tx) as u8;
+                }
+            }
+        }
+    }
+    let packed = tiles_from_image(&pixels, 8, 32, 32, Some((2, 2))).unwrap();
+    let order: Vec<u8> = packed.chunks_exact(64).map(|t| t[0]).collect();
+    assert_eq!(order, vec![0, 1, 4, 5, 2, 3, 6, 7, 8, 9, 12, 13, 10, 11, 14, 15]);
 }
