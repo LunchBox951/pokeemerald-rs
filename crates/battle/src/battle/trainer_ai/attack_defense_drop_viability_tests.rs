@@ -150,6 +150,29 @@ fn only_the_six_listed_types_skip_the_type_roll_in_either_slot() {
 }
 
 #[test]
+fn fighting_rock_and_steel_each_skip_the_type_roll_without_another_listed_type() {
+    const MACHOP: SpeciesId = SpeciesId(66);
+    const AERODACTYL: SpeciesId = SpeciesId(142);
+    const MAGNEMITE: SpeciesId = SpeciesId(81);
+    let cases = [
+        (MACHOP, [Type::Fighting, Type::Fighting]),
+        (AERODACTYL, [Type::Rock, Type::Flying]),
+        (MAGNEMITE, [Type::Electric, Type::Steel]),
+    ];
+    for move_id in ATTACK_DROPS {
+        for (species, types) in cases {
+            let (user, target) = pair(move_id, species);
+            assert_eq!(target.types(), types, "{species:?}");
+            assert_eq!(
+                viability(move_id, &user, &target, &[]),
+                (START, 0),
+                "{move_id:?} against {species:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_moved_stage_costs_one_and_a_second_point_at_90_percent_or_less_with_no_roll_above_minus_three()
 {
     for move_id in ATTACK_DROPS {
