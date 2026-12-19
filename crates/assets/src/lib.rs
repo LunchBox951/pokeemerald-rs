@@ -66,6 +66,7 @@
 //! the crate fills out.
 //!
 //! The Poké Mart clerk local ids are in [`mart_employees`].
+//! The Verdanturf Battle Tent Pokémon sets are in [`verdanturf_tent_mons`].
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
 //! audio-extraction backends emit into (S-4) live in [`audio`].
@@ -176,6 +177,7 @@ pub mod trainer_hill_prizes;
 pub mod trainers;
 pub mod tutor_learnsets;
 pub mod type_chart;
+pub mod verdanturf_tent_mons;
 pub mod weather_cycles;
 pub mod wild_encounters;
 
@@ -427,6 +429,11 @@ pub use trainers::{
 };
 pub use tutor_learnsets::{TutorLearnsets, TutorSlot};
 pub use type_chart::{Effectiveness, Type, TypeChart};
+pub use verdanturf_tent_mons::{
+    verdanturf_tent_mon, verdanturf_tent_roster, TentEvSpread, TentHeldItemIndex,
+    VerdanturfTentMon, VerdanturfTentMonError, VerdanturfTentSetId, VERDANTURF_TENT_MON_COUNT,
+    VERDANTURF_TENT_MON_MOVES,
+};
 pub use weather_cycles::{
     weather_cycle_stage, WeatherCycle, WeatherCycleError, WEATHER_CYCLE_LENGTH,
 };
