@@ -1435,3 +1435,32 @@ fn a_drain_alternate_after_smellingsalt_doubles_but_does_not_cure() {
     assert!(!traded.contains(&salt_cure(MoveId::ABSORB)), "{traded:?}");
     assert_eq!(draws, 3 + 6 + 4);
 }
+
+/// Rollout runs its own damage path; the carried `SmellingSalt` multiplier and
+/// certain cure must still reach it.
+#[test]
+fn a_rollout_alternate_after_smellingsalt_inherits_its_multiplier_and_cure() {
+    let moves = vec![MoveId::SMELLING_SALT, MoveId::ROLLOUT];
+    let (direct, direct_status, _, _) = salt_turn(
+        moves.clone(),
+        1,
+        PLAYER_ID,
+        Status1::Paralysed,
+        &[0, 0, 0, 0, 0],
+    );
+    let (traded, status, pps, _) = salt_turn(
+        moves,
+        0,
+        OTHER_ID,
+        Status1::Paralysed,
+        &after_gate(&[0, 0, 0]),
+    );
+    assert_eq!(traded[0], BattleEvent::IgnoredOrders);
+    assert_eq!(direct_status, Status1::Paralysed);
+    let rollout = flail_hit_damage(&direct, MoveId::ROLLOUT);
+    assert!(rollout > 0);
+    assert_eq!(flail_hit_damage(&traded, MoveId::ROLLOUT), 2 * rollout);
+    assert_eq!(status, Status1::Healthy);
+    assert!(traded.contains(&salt_cure(MoveId::ROLLOUT)), "{traded:?}");
+    assert_eq!(pps, vec![10, 19]);
+}
