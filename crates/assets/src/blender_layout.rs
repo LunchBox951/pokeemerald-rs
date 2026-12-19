@@ -1,6 +1,6 @@
 //! The Berry Blender's arrow layout: where each of the four arrows sits, which
 //! player each arrow slot belongs to for a given participant count, and the
-//! angle an arrow starts from.
+//! angle the arrow rests at when the blend begins.
 //!
 //! Source: `src/berry_blender.c` (`sPlayerArrowQuadrant`, `sPlayerArrowPos`,
 //! `sPlayerIdMap`, `sArrowStartPos`, `sArrowStartPosIds`,
@@ -112,8 +112,16 @@ const SLOT_PLAYERS: [[Option<u8>; ARROW_SLOT_COUNT]; MAX_PARTICIPANTS - MIN_PART
     [Some(0), Some(1), Some(2), Some(3)],
 ];
 
-/// `sArrowStartPos`: the angles an arrow can start from. The order is the
-/// upstream one, not increasing: `0`, `0xC000`, `0x4000`, `0x8000`.
+/// `sArrowStartPos`: the angles the arrow can rest at when the blend begins.
+/// The order is the upstream one, not increasing: `0`, `0xC000`, `0x4000`,
+/// `0x8000`.
+///
+/// These are settled angles, not the first angle drawn. Upstream drops the
+/// arrow in spinning: the fall-in begins `0x5800` (`ARROW_FALL_ROTATION`,
+/// `src/berry_blender.c:87`) before the table value (`:1412`), advances while
+/// the blender centre grows, and only then is set to the table value
+/// (`:1440`). The fall-in is not modelled here; a caller that animates it
+/// subtracts the fall rotation itself, wrapping at [`ARROW_TURN`].
 pub const ARROW_START_ANGLES: [u16; 4] = [0, 0xC000, 0x4000, 0x8000];
 
 /// `sArrowStartPosIds`, indexed by participant count minus
@@ -165,8 +173,8 @@ pub const fn slot_players(
     }
 }
 
-/// Returns the index into [`ARROW_START_ANGLES`] an arrow starts from in a
-/// blend of `participants`.
+/// Returns the index into [`ARROW_START_ANGLES`] of the angle the arrow rests
+/// at when a blend of `participants` begins.
 ///
 /// # Errors
 ///
@@ -179,7 +187,9 @@ pub const fn initial_arrow_angle_index(participants: usize) -> Result<usize, Ble
     }
 }
 
-/// Returns the angle an arrow starts from in a blend of `participants`.
+/// Returns the angle the arrow rests at when a blend of `participants`
+/// begins: the settled angle, after the fall-in that [`ARROW_START_ANGLES`]
+/// describes, not the angle the fall-in starts from.
 ///
 /// # Errors
 ///
