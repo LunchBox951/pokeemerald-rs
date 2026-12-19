@@ -5,6 +5,8 @@
 //! [`super::pack_source::latin_font_bytes`] rebuilds it from the pack raster
 //! as a 32 KiB needle. All five shipped sheets are required.
 
+use assets::keypad_icons::{SHEET_HEIGHT, SHEET_WIDTH};
+
 use super::error::GenRomProfileError;
 use super::images::{locate_images, ImageQuery};
 use super::inventory;
@@ -60,6 +62,10 @@ pub fn locate(
     Ok(plans)
 }
 
+/// Bits per pixel the runtime reads the sheet at. `assets::keypad_icons`
+/// checks the literal `4` and exports no constant for it.
+const KEYPAD_BIT_DEPTH: u8 = 4;
+
 /// Pack id of the keypad-icon sheet.
 const KEYPAD_ICONS_ID: &str = "font/keypad_icons";
 
@@ -69,14 +75,35 @@ const KEYPAD_ICONS_ID: &str = "font/keypad_icons";
 /// # Errors
 ///
 /// [`GenRomProfileError::MissingPackEntry`] if the pack lacks the sheet,
-/// [`GenRomProfileError::EntryShape`] if it is not a raster of whole tiles,
-/// or [`GenRomProfileError::NotFound`] / [`GenRomProfileError::Ambiguous`]
+/// [`GenRomProfileError::EntryShape`] if it is not a 128x32 raster at four
+/// bits per pixel (the shape `assets` takes) or not whole tiles, or [`GenRomProfileError::NotFound`] / [`GenRomProfileError::Ambiguous`]
 /// if it does not turn up exactly once.
 pub fn locate_keypad_icons(
     ctx: &Context<'_>,
     report: &mut Vec<ReportLine>,
 ) -> Result<Vec<ImagePlan>, GenRomProfileError> {
+    check_keypad_shape(ctx)?;
     locate_images(ctx, &[ImageQuery::raw(KEYPAD_ICONS_ID)], report)
+}
+
+/// Refuse a keypad-icon sheet the runtime rejects, before it is located: the
+/// search would otherwise plan the entry's own width and height for a ROM that
+/// holds the right tiles.
+fn check_keypad_shape(ctx: &Context<'_>) -> Result<(), GenRomProfileError> {
+    let (width, height, depth) = ctx
+        .pack
+        .get(KEYPAD_ICONS_ID)?
+        .image_shape(KEYPAD_ICONS_ID)?;
+    if (width, height, depth) != (SHEET_WIDTH, SHEET_HEIGHT, KEYPAD_BIT_DEPTH) {
+        return Err(GenRomProfileError::EntryShape {
+            id: KEYPAD_ICONS_ID.to_owned(),
+            reason: format!(
+                "is {width}x{height} at {depth} bits: the runtime takes \
+                 {SHEET_WIDTH}x{SHEET_HEIGHT} at {KEYPAD_BIT_DEPTH} bits"
+            ),
+        });
+    }
+    Ok(())
 }
 
 #[cfg(test)]
