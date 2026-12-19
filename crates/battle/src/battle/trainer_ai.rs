@@ -132,6 +132,15 @@ const ALWAYS_HIT_ACCURACY_RANDOM_STAGE: i8 = -2;
 const ALWAYS_HIT_BONUS_THRESHOLD: u16 = 100;
 const HIGH_CRITICAL_ROLL_THRESHOLD: u16 = 128;
 
+/// `AI_CV_Haze` (`data/battle_ai_scripts.s:1247`-`:1282`) compares raw stages
+/// (neutral `6`): "more than 8" is offset 3 and "less than 4" is offset -3.
+const HAZE_BOOSTED_STAGE: i8 = 2;
+const HAZE_DROPPED_STAGE: i8 = -2;
+const HAZE_ROLL_THRESHOLD: u16 = 50;
+const HAZE_FIRST_SECTION_PENALTY: i8 = -3;
+const HAZE_SECOND_SECTION_PENALTY: i8 = -1;
+const HAZE_SECOND_SECTION_BONUS: i8 = 3;
+
 /// `AI_CV_SuperFang` spares a target above this HP percentage
 /// (`data/battle_ai_scripts.s:1431`).
 const SUPER_FANG_HEALTHY_TARGET_HP: u32 = 50;
@@ -296,6 +305,9 @@ enum ScoreableEffect {
     /// power of 1 keeps it out of every simulated-damage read, and it is absent
     /// from the first-turn setup list.
     SuperFang,
+    /// `EFFECT_HAZE`: `AI_CV_Haze` (`data/battle_ai_scripts.s:674`, `:1247`).
+    /// `AI_CBM_Haze` (`:122`) is not ported, so `CHECK_BAD_MOVE` refuses it.
+    Haze,
     /// One of [`UNCHANGED_AFTER_PROLOGUE_EFFECTS`].
     UnchangedAfterPrologue(MoveEffect),
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
@@ -335,6 +347,8 @@ impl ScoreableEffect {
             Some(Self::HighRiskForDamage)
         } else if effect == MoveEffect::SUPER_FANG {
             Some(Self::SuperFang)
+        } else if effect == MoveEffect::HAZE {
+            Some(Self::Haze)
         } else if let Some(label) = ai_stat_label(effect) {
             Some(Self::StatLabel(effect, label))
         } else {
@@ -400,6 +414,8 @@ impl ScoreableEffect {
                         || !flags.contains(AiFlags::CHECK_VIABILITY))
             }
             Self::HighRiskForDamage => flags == AiFlags::CHECK_BAD_MOVE,
+            // `AI_CBM_Haze` (`data/battle_ai_scripts.s:122`) is not ported.
+            Self::Haze => !flags.contains(AiFlags::CHECK_BAD_MOVE),
             // Every unchanged-after-prologue row either has no `AI_CheckViability` branch
             // or has its branch ported (`data/battle_ai_scripts.s:686,706,708`).
             Self::UnchangedAfterPrologue(_)
@@ -1076,6 +1092,8 @@ fn score_bad_move(
         ScoreableEffect::HighRiskForDamage | ScoreableEffect::SuperFang => {
             high_risk_for_damage_penalty(dex, move_id, user, target)?
         }
+        // `AI_CBM_Haze` (`data/battle_ai_scripts.s:314`) is not ported.
+        ScoreableEffect::Haze => return Err(BattleError::UnscoreableMoveEffect(move_id)),
     };
     if let Some(penalty) = penalty {
         scores.adjust(slot, penalty);
@@ -1267,6 +1285,7 @@ fn score_viability(
             score_vital_throw_viability(scores, slot, user, target, rng);
         }
         ScoreableEffect::SuperFang => score_super_fang_viability(scores, slot, target),
+        ScoreableEffect::Haze => score_haze_viability(scores, slot, user, target, rng),
         // `AI_CV_SmellingSalt` (`data/battle_ai_scripts.s:2313`-`:2319`): one
         // point for a paralysed target, with no draw and no HP or Speed test.
         ScoreableEffect::UnchangedAfterPrologue(MoveEffect::SMELLINGSALT) => {
@@ -1631,6 +1650,53 @@ fn score_drain_viability(
 fn score_super_fang_viability(scores: &mut MoveScores, slot: usize, target: &BattlePokemon) {
     if current_hp_percent(target) <= SUPER_FANG_HEALTHY_TARGET_HP {
         scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+}
+
+/// `AI_CV_Haze` (`data/battle_ai_scripts.s:1247`-`:1282`). Upstream's two
+/// sections test different stat subsets, which are kept as written.
+fn score_haze_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    let boosted = |pokemon: &BattlePokemon| {
+        let stages = pokemon.stages();
+        [
+            stages.attack,
+            stages.defense,
+            stages.sp_attack,
+            stages.sp_defense,
+            stages.evasion,
+        ]
+        .iter()
+        .any(|stage| stage.offset() > HAZE_BOOSTED_STAGE)
+    };
+    let dropped = |pokemon: &BattlePokemon| {
+        let stages = pokemon.stages();
+        [
+            stages.attack,
+            stages.defense,
+            stages.sp_attack,
+            stages.sp_defense,
+            stages.accuracy,
+        ]
+        .iter()
+        .any(|stage| stage.offset() < HAZE_DROPPED_STAGE)
+    };
+
+    if (boosted(user) || dropped(target)) && random_roll_is_at_least(rng, HAZE_ROLL_THRESHOLD) {
+        scores.adjust(slot, HAZE_FIRST_SECTION_PENALTY);
+    }
+    let delta = if boosted(target) || dropped(user) {
+        HAZE_SECOND_SECTION_BONUS
+    } else {
+        HAZE_SECOND_SECTION_PENALTY
+    };
+    if random_roll_is_at_least(rng, HAZE_ROLL_THRESHOLD) {
+        scores.adjust(slot, delta);
     }
 }
 
@@ -3120,6 +3186,8 @@ mod drain_viability_tests;
 mod evasion_down_viability_tests;
 #[cfg(test)]
 mod focus_energy_setup_tests;
+#[cfg(test)]
+mod haze_viability_tests;
 #[cfg(test)]
 mod high_critical_viability_tests;
 #[cfg(test)]
