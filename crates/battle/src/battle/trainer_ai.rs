@@ -133,8 +133,7 @@ const ALWAYS_HIT_BONUS_THRESHOLD: u16 = 100;
 const HIGH_CRITICAL_ROLL_THRESHOLD: u16 = 128;
 
 /// `AI_CV_Haze` (`data/battle_ai_scripts.s:1247`-`:1282`) compares raw stages
-/// (`0..=12`, neutral `6`): "more than 8" is an offset above 2 and "less than 4"
-/// an offset below -2. Both of its `if_random_less_than` rolls use threshold 50.
+/// (neutral `6`): "more than 8" is offset 3 and "less than 4" is offset -3.
 const HAZE_BOOSTED_STAGE: i8 = 2;
 const HAZE_DROPPED_STAGE: i8 = -2;
 const HAZE_ROLL_THRESHOLD: u16 = 50;
@@ -306,11 +305,8 @@ enum ScoreableEffect {
     /// power of 1 keeps it out of every simulated-damage read, and it is absent
     /// from the first-turn setup list.
     SuperFang,
-    /// `EFFECT_HAZE`: `AI_CheckViability` routes it to `AI_CV_Haze`
-    /// (`data/battle_ai_scripts.s:674`, `:1247`-`:1282`). `AI_CheckBadMove`
-    /// routes it to `AI_CBM_Haze` (`:122`, `:314`), which is not ported, and it
-    /// is absent from the first-turn setup list. Psych Up, which shares
-    /// `AI_CBM_Haze`, stays unscoreable.
+    /// `EFFECT_HAZE`: `AI_CV_Haze` (`data/battle_ai_scripts.s:674`, `:1247`).
+    /// `AI_CBM_Haze` (`:122`) is not ported, so `CHECK_BAD_MOVE` refuses it.
     Haze,
     /// One of [`UNCHANGED_AFTER_PROLOGUE_EFFECTS`].
     UnchangedAfterPrologue(MoveEffect),
@@ -1657,15 +1653,8 @@ fn score_super_fang_viability(scores: &mut MoveScores, slot: usize, target: &Bat
     }
 }
 
-/// `AI_CV_Haze` (`data/battle_ai_scripts.s:1247`-`:1282`), two ordered sections.
-///
-/// The first rolls only when the user holds a stage above raw 8 in Attack,
-/// Defense, Special Attack, Special Defense or Evasion, or the target a stage
-/// below raw 4 in Attack, Defense, Special Attack, Special Defense or Accuracy;
-/// a low byte of 50 or more then costs three points. The second always rolls
-/// once: when the target holds such a raised stage or the user such a lowered
-/// one, a low byte of 50 or more adds three, otherwise it subtracts one. Speed
-/// is in neither test, and each section keeps its own stat subset.
+/// `AI_CV_Haze` (`data/battle_ai_scripts.s:1247`-`:1282`). Upstream's two
+/// sections test different stat subsets, which are kept as written.
 fn score_haze_viability(
     scores: &mut MoveScores,
     slot: usize,
