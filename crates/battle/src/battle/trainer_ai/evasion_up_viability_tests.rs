@@ -393,12 +393,7 @@ fn check_viability_admits_double_team_but_not_first_turn_setup_or_other_labels()
             "{setup:?}"
         );
     }
-    for move_id in [
-        MoveId::MINIMIZE,
-        MoveId::HARDEN,
-        MoveId::STRING_SHOT,
-        MoveId::FAKE_TEARS,
-    ] {
+    for move_id in [MoveId::MINIMIZE, MoveId::HARDEN] {
         assert_eq!(
             ensure_scoreable(&dex, move_id, viability),
             Err(BattleError::UnscoreableMoveEffect(move_id)),

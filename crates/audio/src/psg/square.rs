@@ -166,6 +166,27 @@ impl SquareChannel {
         self.settled_phase()
     }
 
+    /// Phase units in one duty step, for an oracle outside this module.
+    #[cfg(test)]
+    pub(crate) const STEP_PHASE: u32 = PHASE_ONE;
+
+    /// The phase units per sample at `freq_reg`, for an oracle outside this module.
+    #[cfg(test)]
+    pub(crate) fn step_delta_at(freq_reg: u16) -> u32 {
+        frequency_step_delta(freq_reg)
+    }
+
+    /// The bipolar level of duty step `index` in this channel's pattern.
+    #[cfg(test)]
+    pub(crate) fn level_at_step(&self, index: u32) -> i8 {
+        let pattern = self.duty.pattern();
+        if pattern[index as usize % pattern.len()] {
+            1
+        } else {
+            -1
+        }
+    }
+
     /// The duty position with deferred idle samples rated at the current frequency.
     fn settled_phase(&self) -> u32 {
         self.idle_step_delta
@@ -272,25 +293,46 @@ impl SquareChannel {
     }
 
     /// Retunes from an 11-bit frequency register value as a pitch write does
-    /// through `NR13` then `NR14` (`pokeemerald/src/m4a.c:1198-1203`).
+    /// through `NR13` then `NR14` (`pokeemerald/src/m4a.c:1198-1203`), with
+    /// the final store's rescale applied at once. A pitch write to a voice
+    /// that may be stopped uses [`Self::set_frequency_latching`] instead.
     pub fn set_frequency(&mut self, freq_reg: u16) {
-        self.set_frequency_latching(freq_reg);
-    }
-
-    /// [`Self::set_frequency`], returning the bipolar level the `NR14` write's
-    /// catch-up latches: the duty position run at the old rate (`NR13`) then
-    /// the intermediate rate, before the high byte is stored
-    /// (`mgba/src/gb/audio.c:162-171,219-224,493-501`). A stopped channel is
-    /// not run after the store, so the final frequency cannot move this latch.
-    pub(crate) fn set_frequency_latching(&mut self, freq_reg: u16) -> i8 {
-        self.settle_idle_samples();
-        let freq_reg = freq_reg.min(MAX_FREQUENCY_REGISTER);
-        let intermediate = intermediate_frequency(self.frequency, freq_reg);
-        self.play_frequency(intermediate);
-        let latched = self.held_level();
+        let freq_reg = self.write_low_byte(freq_reg);
         self.note_high_bits = freq_reg & FREQUENCY_HIGH_BITS;
         self.play_frequency(freq_reg);
+    }
+
+    /// The pitch write of a voice that a length expiry or sweep overflow may
+    /// have stopped, returning the bipolar level the `NR14` write's catch-up
+    /// latches: the duty position run at the old rate (`NR13`) then the
+    /// intermediate rate, before the high byte is stored
+    /// (`mgba/src/gb/audio.c:162-171,219-224,493-501`). The store itself
+    /// consumes no duty step, so the final frequency cannot move this latch.
+    pub(crate) fn set_frequency_latching(&mut self, freq_reg: u16) -> i8 {
+        let freq_reg = self.write_low_byte(freq_reg);
+        let latched = self.held_level();
+        self.note_high_bits = freq_reg & FREQUENCY_HIGH_BITS;
+        self.store_frequency_without_catch_up(freq_reg);
         latched
+    }
+
+    /// Catches up at the old rate, then stores the new low byte under the old
+    /// high bits (`NR13`), returning the clamped final register value.
+    fn write_low_byte(&mut self, freq_reg: u16) -> u16 {
+        self.settle_idle_samples();
+        let freq_reg = freq_reg.min(MAX_FREQUENCY_REGISTER);
+        self.play_frequency(intermediate_frequency(self.frequency, freq_reg));
+        freq_reg
+    }
+
+    /// The `NR14` store of the final frequency: it moves no duty index, so the
+    /// time since the last step stays at the intermediate rate until a later
+    /// catch-up retimes it, at whatever rate a sweep has left by then
+    /// (`mgba/src/gb/audio.c:168-171,493-501,657-669,975-979`).
+    fn store_frequency_without_catch_up(&mut self, freq_reg: u16) {
+        self.idle_step_delta.get_or_insert(self.step_delta);
+        self.frequency = freq_reg;
+        self.step_delta = frequency_step_delta(freq_reg);
     }
 
     /// A sweep write-back retune, with no `NR13`/`NR14` intermediate step.
@@ -970,5 +1012,57 @@ mod retiring_first_pass_tests {
         assert!(retiring.apply_hardware_off_write());
         assert!(!retiring.is_disabled());
         assert_eq!(retiring.sweep_frequency(), Some(0x0B));
+    }
+}
+
+#[cfg(test)]
+mod stopped_final_store_tests {
+    use super::super::sweep::{test_support::sweep, SweepDirection};
+    use super::*;
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the oracle's step counts are small and non-negative"
+    )]
+    #[test]
+    fn stopped_final_store_keeps_elapsed_time_for_a_later_sweep_retune() {
+        // Upstream model: whole steps only at catch-ups (register writes),
+        // elapsed time since the last step kept in samples
+        // (`mgba/src/gb/audio.c:168-171,493-501`); a stopped channel's sweep
+        // changes only the frequency (`:657-669,965-979`).
+        let one = f64::from(PHASE_ONE);
+        let delta = |frequency: u16| f64::from(frequency_step_delta(frequency));
+        let catch_up = |index: &mut u32, elapsed: &mut f64, delta: f64| {
+            let steps = (*elapsed * delta / one).floor();
+            *index += steps as u32;
+            *elapsed -= steps * one / delta;
+        };
+        let (mut index, mut elapsed) = (0u32, 5.0f64);
+        catch_up(&mut index, &mut elapsed, delta(0x02C)); // NR13 at the old rate
+        catch_up(&mut index, &mut elapsed, delta(0x005)); // NR14 at the intermediate rate
+        elapsed += 2.0; // stopped: no catch-up across the sweep retune
+        catch_up(&mut index, &mut elapsed, delta(0x016)); // the next write's catch-up
+        let upstream_index = index % 8;
+
+        let sweep = sweep(1, SweepDirection::Decrease, 1, 0x02C);
+        let mut square = SquareChannel::new(2, 0x02C, Some(sweep));
+        square.defer_idle_samples(5);
+        square.set_frequency_latching(0x705);
+        square.defer_idle_samples(1);
+        assert!(square.step_sweep_tick());
+        assert_eq!(square.frequency(), 0x016);
+        square.defer_idle_samples(1);
+        let rust_index = (square.duty_phase() / PHASE_ONE) % 8;
+        let expected_level = if DUTY_TABLE[2][upstream_index as usize] {
+            1
+        } else {
+            -1
+        };
+        assert_eq!(
+            (rust_index, square.held_level()),
+            (upstream_index, expected_level),
+            "duty index after the next write's catch-up at the swept rate"
+        );
     }
 }

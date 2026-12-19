@@ -8,6 +8,10 @@ use engine::overworld::metatile_behavior::MB_TALL_GRASS;
 use engine::overworld::PlayerState;
 use platform::{ButtonState, Buttons};
 
+pub(super) use crate::flow::shared_rng_test_support::{
+    quiet_field_frames, seed_before_frames, state_after_frames, FrameDraws, FRAME_DRAWS,
+};
+
 /// Route 101, the map whose real wild table and real object events the phase
 /// below resolves against.
 pub(super) const ROUTE_101: assets::MapId = assets::MapId("MAP_ROUTE101");
@@ -126,3 +130,16 @@ pub(super) const WURMPLE: SpeciesId = SpeciesId(290);
 /// A placeholder save-owner id for scenarios that exercise something other
 /// than opponent OT assignment (`opponent_ot_id_tests` pins that directly).
 pub(super) const TEST_PLAYER_TRAINER_ID: u32 = 0x1234_5678;
+
+/// The calls [`walk_east_and_land`] makes for `steps` tiles: every crossing, held without a
+/// break between tiles, and the one neutral landing call.
+pub(super) const fn walk_east_and_land_calls(steps: usize) -> usize {
+    steps * FRAMES_PER_STEP + 1
+}
+
+/// The seed that puts the shared stream at [`ENCOUNTER_SEED`] once `frames` field frames, none of
+/// whose callbacks draw, have been presented, whatever [`FRAME_DRAWS`] is. Scenarios pass the
+/// frames before the landing call that rolls, so the roll draws exactly the documented draws.
+pub(super) fn seed_reaching_the_encounter_seed_after(frames: usize) -> u32 {
+    seed_before_frames(ENCOUNTER_SEED, FRAME_DRAWS, &quiet_field_frames(frames))
+}

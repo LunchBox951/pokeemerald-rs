@@ -402,6 +402,38 @@ fn a_level_up_hp_delta_is_not_clamped_without_bugfix() {
     assert!(mon.is_fainted());
 }
 
+/// Upstream `Cmd_getexp` case 3 sends the next experience update only while
+/// the party mon has HP (`src/battle_script_commands.c:3431`); a level-up that
+/// leaves 0 HP gives case 4 an empty remainder (`:3499-3501`), so the rest of
+/// the award is dropped.
+#[test]
+fn a_level_up_that_zeroes_hp_drops_the_remaining_experience() {
+    let dex = Dex::new();
+    let mut mon = sample_mon(&dex).with_cached_stats(divergent_cache(), 1);
+    let growth = dex.species(mon.species()).unwrap().growth_rate;
+    let level_6 = assets::experience_for_level(growth, 6).unwrap();
+    let level_8 = assets::experience_for_level(growth, 8).unwrap();
+    let award = level_8 + 5 - mon.experience();
+    let _ = mon.apply_experience(&dex, award).unwrap();
+    assert_eq!(mon.current_hp(), 0);
+    assert_eq!(mon.level(), 6, "no further level after fainting");
+    assert_eq!(mon.experience(), level_6, "remainder dropped");
+}
+
+/// A level-up that leaves HP above zero keeps consuming the award.
+#[test]
+fn a_level_up_that_leaves_hp_standing_keeps_consuming_the_award() {
+    let dex = Dex::new();
+    let mut mon = sample_mon(&dex).with_cached_stats(divergent_cache(), 19);
+    let growth = dex.species(mon.species()).unwrap().growth_rate;
+    let level_8 = assets::experience_for_level(growth, 8).unwrap();
+    let award = level_8 + 5 - mon.experience();
+    let _ = mon.apply_experience(&dex, award).unwrap();
+    assert!(mon.current_hp() > 0, "fixture sanity: still standing");
+    assert_eq!(mon.level(), 8);
+    assert_eq!(mon.experience(), level_8 + 5);
+}
+
 /// A negative signed result wraps through the 16-bit HP field (the Pomeg
 /// glitch), as stock upstream stores it.
 #[test]
