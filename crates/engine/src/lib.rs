@@ -3,7 +3,8 @@
 //! Use this crate for deterministic randomness ([`rng`]), field-script
 //! execution ([`script`]), flags and variables ([`event_data`]), text and
 //! dialogue presentation ([`text`]), bag-menu selection state ([`bag_menu`]), field-special classifiers
-//! ([`field_specials`]), save data and file persistence ([`save`]),
+//! ([`field_specials`]), Day Care parent compatibility
+//! ([`daycare_compatibility`]), save data and file persistence ([`save`]),
 //! overworld rules ([`overworld`]), the Battle Frontier's daily rotations
 //! ([`frontier_daily`]), and Pokéblock nature preference
 //! ([`pokeblock_gain`]).
@@ -14,6 +15,7 @@
 //! outside this crate.
 
 pub mod bag_menu;
+pub mod daycare_compatibility;
 pub mod event_data;
 pub mod field_specials;
 pub mod frontier_daily;
