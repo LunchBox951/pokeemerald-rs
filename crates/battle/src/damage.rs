@@ -95,6 +95,11 @@ pub struct DamageInput {
     pub is_solar_beam: bool,
     /// Whether a matching low-HP ability boosts power before core arithmetic.
     pub attacker_pinch_boost: bool,
+    /// Whether a field sport on either active battler halves this move's
+    /// power once, before the pinch ability's boost (`CalculateBaseDamage`,
+    /// `src/pokemon.c:3215`-`:3226`). Callers resolve it from the effective
+    /// move type with [`crate::volatile::field_sport_halves_power`].
+    pub type_power_halved: bool,
 }
 
 /// Stage-scaled divisor, clamped to one; upstream would divide by zero here
@@ -161,10 +166,15 @@ pub(crate) fn base_damage_with_flash_fire(input: &DamageInput, flash_fire_latche
     let attack = stage_adjusted_attack(input.attack_stat, input.attack_stage);
     let defense = nonzero_stage_adjusted_divisor(input.defense_stat, input.defense_stage);
 
-    let effective_power = if input.attacker_pinch_boost {
-        150 * u128::from(input.power) / 100
+    let sport_power = if input.type_power_halved {
+        u128::from(input.power) / 2
     } else {
         u128::from(input.power)
+    };
+    let effective_power = if input.attacker_pinch_boost {
+        150 * sport_power / 100
+    } else {
+        sport_power
     };
 
     let level_multiplier = 2 * u128::from(input.attacker_level) / 5 + 2;
@@ -285,16 +295,44 @@ pub fn apply_damage_roll(damage: u32, rng: &mut impl BattleRng) -> u32 {
 /// intermediate truncation and floor. Any matching immunity remains terminal,
 /// as required by `Cmd_typecalc` in
 /// `pokeemerald/src/battle_script_commands.c:1386`.
+///
+/// This form reads the full chart. Use
+/// [`apply_dual_type_effectiveness_for`] for a battler that Foresight may
+/// have identified.
 #[must_use]
 pub fn apply_dual_type_effectiveness(
     damage: u32,
     move_type: Type,
     defender_types: [Type; 2],
 ) -> u32 {
+    apply_dual_type_effectiveness_for(damage, move_type, defender_types, false)
+}
+
+/// The chart rows `Cmd_typecalc` walks: the full table, or the prefix that
+/// stops before the Normal and Fighting Ghost immunities once the defender
+/// carries Foresight (`TYPE_FORESIGHT` sentinel, `src/battle_main.c:445`-`:448`;
+/// `src/battle_script_commands.c:1388`-`:1393`).
+fn chart_rows(foresight: bool) -> &'static [(Type, Type, Effectiveness)] {
+    if foresight {
+        TypeChart::rows_with_foresight()
+    } else {
+        TypeChart::rows()
+    }
+}
+
+/// [`apply_dual_type_effectiveness`] over the chart a defender with or
+/// without Foresight (`foresight`) is matched against.
+#[must_use]
+pub fn apply_dual_type_effectiveness_for(
+    damage: u32,
+    move_type: Type,
+    defender_types: [Type; 2],
+    foresight: bool,
+) -> u32 {
     let second_type_is_distinct = defender_types[1] != defender_types[0];
     let mut damage = damage;
     let mut has_immunity = false;
-    for &(attacking_type, defending_type, effectiveness) in TypeChart::rows() {
+    for &(attacking_type, defending_type, effectiveness) in chart_rows(foresight) {
         if attacking_type != move_type {
             continue;
         }
@@ -326,11 +364,25 @@ pub fn apply_dual_type_effectiveness(
 /// (`battle_script_commands.c:1409-1411`) reads instead of
 /// [`apply_dual_type_effectiveness`]'s floored running damage, since integer
 /// flooring can hide whether the bucket is truly [`Effectiveness::SuperEffective`].
+///
+/// This form reads the full chart. Use [`aggregate_type_effectiveness_for`]
+/// for a battler that Foresight may have identified.
 #[must_use]
 pub fn aggregate_type_effectiveness(move_type: Type, defender_types: [Type; 2]) -> Effectiveness {
+    aggregate_type_effectiveness_for(move_type, defender_types, false)
+}
+
+/// [`aggregate_type_effectiveness`] over the chart a defender with or without
+/// Foresight (`foresight`) is matched against.
+#[must_use]
+pub fn aggregate_type_effectiveness_for(
+    move_type: Type,
+    defender_types: [Type; 2],
+    foresight: bool,
+) -> Effectiveness {
     let second_type_is_distinct = defender_types[1] != defender_types[0];
     let mut bucket = Effectiveness::Normal;
-    for &(attacking_type, defending_type, rule) in TypeChart::rows() {
+    for &(attacking_type, defending_type, rule) in chart_rows(foresight) {
         if attacking_type != move_type {
             continue;
         }
@@ -389,6 +441,51 @@ mod tests {
 
     const TACKLE: MoveId = MoveId::TACKLE;
 
+    /// Foresight selects the chart prefix before the sentinel
+    /// (`src/battle_main.c:445`-`:448`), which drops exactly the Normal and
+    /// Fighting rows against Ghost.
+    #[test]
+    fn foresight_changes_only_the_normal_and_fighting_ghost_immunities() {
+        for attacking in Type::ALL {
+            for defending in Type::ALL {
+                let plain = aggregate_type_effectiveness(attacking, [defending, defending]);
+                let identified = super::aggregate_type_effectiveness_for(
+                    attacking,
+                    [defending, defending],
+                    true,
+                );
+                let bypassed =
+                    defending == Type::Ghost && matches!(attacking, Type::Normal | Type::Fighting);
+                if bypassed {
+                    assert_eq!(plain, Effectiveness::NoEffect);
+                    assert_eq!(identified, Effectiveness::Normal);
+                } else {
+                    assert_eq!(identified, plain, "{attacking:?} into {defending:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn foresight_keeps_the_other_defender_slot_and_the_other_immunities() {
+        let with = |damage, attacking, defenders| {
+            super::apply_dual_type_effectiveness_for(damage, attacking, defenders, true)
+        };
+        assert_eq!(with(100, Type::Normal, [Type::Ghost, Type::Rock]), 50);
+        assert_eq!(with(100, Type::Normal, [Type::Rock, Type::Ghost]), 50);
+        assert_eq!(with(100, Type::Fighting, [Type::Ghost, Type::Rock]), 200);
+        assert_eq!(with(100, Type::Fighting, [Type::Ghost, Type::Poison]), 50);
+        assert_eq!(with(100, Type::Normal, [Type::Ghost, Type::Ghost]), 100);
+        assert_eq!(with(100, Type::Ghost, [Type::Normal, Type::Normal]), 0);
+        assert_eq!(with(100, Type::Psychic, [Type::Dark, Type::Dark]), 0);
+        assert_eq!(with(100, Type::Ground, [Type::Flying, Type::Flying]), 0);
+        assert_eq!(with(100, Type::Electric, [Type::Ground, Type::Flying]), 0);
+        assert_eq!(
+            apply_dual_type_effectiveness(100, Type::Normal, [Type::Ghost, Type::Rock]),
+            0
+        );
+    }
+
     struct FixedRng(u16);
     impl BattleRng for FixedRng {
         fn next_u16(&mut self) -> u16 {
@@ -439,6 +536,7 @@ mod tests {
             weather: Weather::None,
             is_solar_beam: false,
             attacker_pinch_boost: false,
+            type_power_halved: false,
         }
     }
 
