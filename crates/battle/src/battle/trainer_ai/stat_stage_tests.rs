@@ -365,11 +365,16 @@ fn stat_labels_are_admitted_only_where_the_other_scripts_are_ported() {
         let effect = dex.move_data(move_id).unwrap().effect;
         let has_dedicated_stat_drop_handler =
             matches!(effect, MoveEffect::ATTACK_DOWN | MoveEffect::DEFENSE_DOWN);
-        let expected_setup = if has_dedicated_stat_drop_handler || move_id == MoveId::AGILITY {
-            Ok(())
-        } else {
-            Err(BattleError::UnscoreableMoveEffect(move_id))
-        };
+        let has_setup_roll = matches!(
+            effect,
+            MoveEffect::SPECIAL_DEFENSE_DOWN_2 | MoveEffect::EVASION_DOWN
+        );
+        let expected_setup =
+            if has_dedicated_stat_drop_handler || has_setup_roll || move_id == MoveId::AGILITY {
+                Ok(())
+            } else {
+                Err(BattleError::UnscoreableMoveEffect(move_id))
+            };
         assert_eq!(setup, expected_setup, "{move_id:?} setup");
         let has_two_stage_drop_handler = matches!(
             effect,
