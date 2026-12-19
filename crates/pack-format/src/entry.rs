@@ -343,8 +343,6 @@ pub fn image_entry_from_tiles(
     let walk = MetatileWalk::new(tiles_wide, mw, mh);
 
     for (index, tile) in tiles.chunks_exact(bytes_per_tile).enumerate() {
-        // Undo `gbagfx`'s metatile walk: `index` is the tile's position in
-        // the stored order, and `walk` maps it to its place in the image.
         let (tile_x, tile_y) = walk.position(index);
 
         for (row, packed) in tile.chunks_exact(bytes_per_tile / 8).enumerate() {
@@ -441,8 +439,6 @@ pub fn tiles_from_image(
     let mut out = vec![0u8; tile_count * bytes_per_tile];
 
     for index in 0..tile_count {
-        // The same metatile walk `image_entry_from_tiles` undoes, run
-        // forwards.
         let (tile_x, tile_y) = walk.position(index);
 
         for row in 0..8 {
