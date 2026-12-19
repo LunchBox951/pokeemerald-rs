@@ -201,7 +201,7 @@ impl OverworldPhase {
             self.conclude_first_battle();
         }
         if slot.is_none() {
-            self.reinit_field_tileset_animations();
+            self.return_to_field_after_battle();
         }
         slot.map(ActiveBattle::First)
     }
