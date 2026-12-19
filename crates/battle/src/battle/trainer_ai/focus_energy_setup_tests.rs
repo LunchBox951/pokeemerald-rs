@@ -182,8 +182,12 @@ fn focus_energy_is_admitted_under_every_flag_combination() {
 #[test]
 fn the_other_status_handlers_stay_refused_under_the_setup_script() {
     let dex = Dex::new();
-    let viability_is_ported =
-        |move_id| matches!(move_id, MoveId::THUNDER_WAVE | MoveId::CONFUSE_RAY);
+    let viability_is_ported = |move_id| {
+        matches!(
+            move_id,
+            MoveId::THUNDER_WAVE | MoveId::CONFUSE_RAY | MoveId::LEECH_SEED
+        )
+    };
     for move_id in [
         MoveId::THUNDER_WAVE,
         MoveId::CONFUSE_RAY,
