@@ -453,7 +453,25 @@ fn publish(path: &Path, module: &str) -> Result<(), GenRomProfileError> {
 }
 
 /// [`publish`] with the write injected for tests; `write` receives the
-/// temporary path picked inside this call.
+/// staging file's path, picked inside this call.
+///
+/// The staging file lives in a directory created for this call alone, so no
+/// other writer shares its name space. On Unix that directory is `0700`: a
+/// writer under another account cannot plant, replace, or delete anything in
+/// it. The retained descriptor then backs every step that acts on the
+/// pathname: the rename that publishes and the unlink that cleans up each
+/// run only once the entry at the path is that descriptor's file (same device
+/// and inode), so an entry substituted before the check is neither published
+/// nor deleted.
+///
+/// Neither check binds the rename to the descriptor: `std` has no
+/// descriptor-relative rename, so a writer with this account's own access can
+/// still swap the entry after the check and before the rename or unlink, and
+/// that swap is neither prevented nor detected. Excluding that
+/// writer needs a handle-relative rename (`rustix`, held back by #2807 and
+/// #2873). Windows has no `std` way to make the directory private either: the
+/// staging file is opened sharing nothing, which blocks every other opener
+/// while it is held, but the hold must end before the rename.
 fn publish_with(
     path: &Path,
     write: impl FnOnce(&mut std::fs::File, &Path) -> std::io::Result<()>,
@@ -462,27 +480,182 @@ fn publish_with(
         path: path.to_path_buf(),
         reason: err.to_string(),
     };
-    let temp = temp_sibling(path);
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temp)
-        .map_err(failed)?;
+    let stage = create_staging_dir(&temp_sibling(path)).map_err(failed)?;
+    let temp = stage.join("profile.tmp");
+    let mut staged = match Staged::create(&temp) {
+        Ok(staged) => staged,
+        Err(err) => return Err(failed(remove_dir_after(&stage, err))),
+    };
     // The umask can have taken the owner's read bit, and the rename below
     // would carry that mode onto the published module.
-    let restored = restore_owner_access(&file);
-    match restored
-        .and_then(|()| write(&mut file, &temp))
-        .and_then(|()| file.sync_all())
-        .and_then(|()| std::fs::rename(&temp, path))
+    let result = restore_owner_access(&staged.file)
+        .and_then(|()| write(&mut staged.file, &temp))
+        .and_then(|()| staged.file.sync_all())
+        .and_then(|()| staged.require_ours(&temp))
+        .and_then(|()| {
+            #[cfg(windows)]
+            staged.release_hold();
+            std::fs::rename(&temp, path)
+        });
+    match result {
+        Ok(()) => std::fs::remove_dir(&stage).map_err(|err| {
+            failed(std::io::Error::new(
+                err.kind(),
+                format!(
+                    "the profile was published, but the staging directory `{}` could not be removed: {err}",
+                    stage.display()
+                ),
+            ))
+        }),
+        Err(err) => Err(failed(clean_up_after(staged, &temp, &stage, err))),
+    }
+}
+
+/// Creates `dir` exclusively, so nothing already at the name is reused, and
+/// leaves it readable and writable by this account alone.
+fn create_staging_dir(dir: &Path) -> std::io::Result<PathBuf> {
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
     {
-        Ok(()) => Ok(()),
-        Err(err) => {
-            // Windows refuses to unlink an open file.
-            drop(file);
-            Err(failed(remove_after(&temp, err)))
+        use std::os::unix::fs::DirBuilderExt as _;
+
+        builder.mode(0o700);
+    }
+    builder.create(dir)?;
+    // A umask that strips owner bits would leave a directory this run cannot
+    // enter, and `mode` above never grants more than the umask allows.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        if let Err(err) = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)) {
+            return Err(remove_dir_after(dir, err));
         }
     }
+    Ok(dir.to_path_buf())
+}
+
+/// The staging file this run created, and what lets it tell that file from
+/// another entry at the same path.
+struct Staged {
+    /// The descriptor that created the file. Its file cannot be freed while it
+    /// is open, so no later entry can inherit its identity. Windows ends it
+    /// before the rename and the cleanup, which it would otherwise block.
+    file: std::fs::File,
+    /// Reads the file's identity wherever its name has gone, without blocking
+    /// the rename or the delete of the entry.
+    #[cfg(windows)]
+    witness: std::fs::File,
+}
+
+impl Staged {
+    /// Creates `path` exclusively; an existing file, directory, or symlink
+    /// there is refused, never followed or truncated.
+    fn create(path: &Path) -> std::io::Result<Self> {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt as _;
+
+            // Nothing shared: until the hold ends no other opener can open,
+            // delete, or rename the entry.
+            options.share_mode(0);
+        }
+        let file = options.open(path)?;
+        #[cfg(windows)]
+        let witness = {
+            let witness = open_without_access(path)?;
+            if win_fs::WindowsFileIdentity::of(&witness)? != win_fs::WindowsFileIdentity::of(&file)?
+            {
+                return Err(std::io::Error::other(format!(
+                    "the witness opened at {} is not the staging file",
+                    path.display()
+                )));
+            }
+            witness
+        };
+        Ok(Self {
+            file,
+            #[cfg(windows)]
+            witness,
+        })
+    }
+
+    /// Whether `path` holds the very file [`Self::file`] created: a regular
+    /// file, not a symlink to it, with the same device and inode.
+    #[cfg(unix)]
+    fn is_ours(&self, path: &Path) -> std::io::Result<bool> {
+        use std::os::unix::fs::MetadataExt as _;
+
+        let found = std::fs::symlink_metadata(path)?;
+        let held = self.file.metadata()?;
+        Ok(found.is_file() && (held.dev(), held.ino()) == (found.dev(), found.ino()))
+    }
+
+    /// Whether `path` holds the very file the witness refers to. The identities
+    /// are read now, not remembered: on FAT they move with a rename.
+    #[cfg(windows)]
+    fn is_ours(&self, path: &Path) -> std::io::Result<bool> {
+        let fresh = open_without_access(path)?;
+        Ok(fresh.metadata()?.file_type().is_file()
+            && win_fs::WindowsFileIdentity::of(&fresh)?
+                == win_fs::WindowsFileIdentity::of(&self.witness)?)
+    }
+
+    /// Where there is no identity to read back, the entry is taken to be ours.
+    #[cfg(not(any(unix, windows)))]
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "one signature for every platform; only the unix and windows arms can fail to read an identity"
+    )]
+    fn is_ours(&self, _path: &Path) -> std::io::Result<bool> {
+        Ok(true)
+    }
+
+    /// [`Self::is_ours`] as an error, so a substituted entry stops the publish.
+    fn require_ours(&self, path: &Path) -> std::io::Result<()> {
+        if self.is_ours(path)? {
+            Ok(())
+        } else {
+            Err(std::io::Error::other(format!(
+                "the staging file `{}` was replaced before it could be published",
+                path.display()
+            )))
+        }
+    }
+
+    /// Ends the hold where the platform needs it ended: Windows refuses to
+    /// rename or delete an entry whose open handle shares nothing, the holder's
+    /// own rename included.
+    #[cfg(windows)]
+    fn release_hold(&mut self) {
+        // A handle that shares nothing cannot be reopened, so the witness
+        // stands in for the descriptor; the placeholder is the witness's own
+        // clone and is never written.
+        if let Ok(placeholder) = self.witness.try_clone() {
+            drop(std::mem::replace(&mut self.file, placeholder));
+        }
+    }
+}
+
+/// Opens `path` asking for no access and sharing everything, without
+/// following a final symlink: Windows' sharing check does not apply to such an
+/// open, so it coexists with the exclusive hold and never blocks a rename or a
+/// delete of the entry.
+#[cfg(windows)]
+fn open_without_access(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    const FILE_SHARE_ALL: u32 = 0x1 | 0x2 | 0x4;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+
+    std::fs::OpenOptions::new()
+        .access_mode(0)
+        .share_mode(FILE_SHARE_ALL)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)
 }
 
 /// Give `file`'s owner read and write access if the umask took either, and
@@ -516,27 +689,73 @@ fn restore_owner_access(_file: &std::fs::File) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Folds a cleanup failure into `original`, keeping its `ErrorKind`, because
+/// Removes what a failed publish left behind, but only what this run owns,
+/// and folds the outcome into `original`, keeping its `ErrorKind`, because
 /// [`temp_sibling`] never reuses a name and nothing would clean it later.
-/// `NotFound` means nothing was left to remove.
-fn remove_after(path: &Path, original: std::io::Error) -> std::io::Error {
-    match std::fs::remove_file(path) {
-        Ok(()) => original,
-        Err(cleanup_err) if cleanup_err.kind() == std::io::ErrorKind::NotFound => original,
+///
+/// An entry at `temp` that is not the staging file this run created is another
+/// writer's: it is left in place, with its directory, and named. `NotFound`
+/// means nothing was left to remove.
+fn clean_up_after(
+    staged: Staged,
+    temp: &Path,
+    stage: &Path,
+    original: std::io::Error,
+) -> std::io::Error {
+    let kept = |why: String| {
+        std::io::Error::new(
+            original.kind(),
+            format!(
+                "{original} (additionally, `{}` was left in place: {why})",
+                temp.display()
+            ),
+        )
+    };
+    let ours = staged.is_ours(temp);
+    // Windows defers a delete until every handle to the file is closed, which
+    // would leave the directory non-empty for the removal below.
+    drop(staged);
+    match ours {
+        Ok(true) => {}
+        Ok(false) => return kept("it is not the staging file this run created".to_owned()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return remove_dir_after(stage, original);
+        }
+        Err(err) => return kept(format!("its owner could not be confirmed: {err}")),
+    }
+    match std::fs::remove_file(temp) {
+        Ok(()) => remove_dir_after(stage, original),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => remove_dir_after(stage, original),
         Err(cleanup_err) => std::io::Error::new(
             original.kind(),
             format!(
                 "{original} (additionally, failed to remove partial profile `{}`: {cleanup_err})",
-                path.display()
+                temp.display()
             ),
         ),
     }
 }
 
-/// Same directory as `path`, so the rename never crosses filesystems. The
-/// clock and `RandomState` salt keep concurrent runs apart where a PID
-/// alone would not (separate PID namespaces); [`publish`]'s exclusive
-/// create turns a collision into an error.
+/// Removes the empty staging directory `dir`, folding a failure into
+/// `original`. A directory something else has filled is not emptied.
+fn remove_dir_after(dir: &Path, original: std::io::Error) -> std::io::Error {
+    match std::fs::remove_dir(dir) {
+        Ok(()) => original,
+        Err(cleanup_err) if cleanup_err.kind() == std::io::ErrorKind::NotFound => original,
+        Err(cleanup_err) => std::io::Error::new(
+            original.kind(),
+            format!(
+                "{original} (additionally, failed to remove staging directory `{}`: {cleanup_err})",
+                dir.display()
+            ),
+        ),
+    }
+}
+
+/// The staging directory's name, beside `path` so the rename never crosses
+/// filesystems. The clock and `RandomState` salt keep concurrent runs apart
+/// where a PID alone would not (separate PID namespaces); [`publish_with`]'s
+/// exclusive directory create turns a collision into an error.
 fn temp_sibling(path: &Path) -> PathBuf {
     let nanos = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)

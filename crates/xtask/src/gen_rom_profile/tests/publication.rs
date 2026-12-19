@@ -380,3 +380,89 @@ fn publish_under_an_owner_stripping_umask_keeps_the_module_owner_readable() {
         b"pub const GENERATED: u32 = 0;\n"
     );
 }
+
+#[test]
+#[cfg(unix)]
+fn a_substituted_staging_entry_is_never_published() {
+    let dir = scratch("substituted-staging-published");
+    let out = dir.join("bpee_rev0.rs");
+    let result = crate::gen_rom_profile::publish_with(&out, |file, temp| {
+        use std::io::Write as _;
+        file.write_all(b"pub const GENERATED: u32 = 0;\n")?;
+        std::fs::remove_file(temp)?;
+        std::fs::write(temp, b"rogue")?;
+        Ok(())
+    });
+    let published = std::fs::read(&out).ok();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        result.is_err() || published.as_deref() == Some(&b"pub const GENERATED: u32 = 0;\n"[..]),
+        "publish returned {result:?} and installed {published:?}"
+    );
+    assert_ne!(
+        published.as_deref(),
+        Some(&b"rogue"[..]),
+        "the substituted entry reached the output whatever publish returned: {result:?}"
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn a_failed_publish_never_deletes_a_substituted_staging_entry() {
+    let dir = scratch("substituted-staging-deleted");
+    let out = dir.join("bpee_rev0.rs");
+    let mut seen = None;
+    let _ = crate::gen_rom_profile::publish_with(&out, |_file, temp| {
+        std::fs::remove_file(temp)?;
+        std::fs::write(temp, b"another writer")?;
+        seen = Some(temp.to_path_buf());
+        Err(std::io::Error::other("injected"))
+    });
+    let seen = seen.expect("the write ran");
+    let survived = seen.exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        survived,
+        "cleanup deleted another writer's entry at {}",
+        seen.display()
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn a_symlink_to_the_staged_file_is_not_the_staged_file() {
+    // The held inode is reachable through the link, but the entry at the
+    // staging name is not the regular file this run created.
+    let dir = scratch("symlinked-staging-entry");
+    let out = dir.join("bpee_rev0.rs");
+    let result = crate::gen_rom_profile::publish_with(&out, |file, temp| {
+        use std::io::Write as _;
+        file.write_all(b"pub const GENERATED: u32 = 0;\n")?;
+        let moved = temp.with_file_name("moved");
+        std::fs::rename(temp, &moved)?;
+        std::os::unix::fs::symlink(&moved, temp)?;
+        Ok(())
+    });
+    let published = std::fs::symlink_metadata(&out).is_ok();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(result.is_err(), "{result:?}");
+    assert!(!published, "a symlink must not be installed as the profile");
+}
+
+#[test]
+#[cfg(unix)]
+fn the_staging_file_lives_in_a_directory_only_its_owner_can_enter() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = scratch("private-staging-directory");
+    let out = dir.join("bpee_rev0.rs");
+    let mut mode = None;
+    crate::gen_rom_profile::publish_with(&out, |_file, temp| {
+        let parent = temp.parent().expect("the staging file has a directory");
+        mode = Some(std::fs::metadata(parent)?.permissions().mode() & 0o777);
+        Ok(())
+    })
+    .expect("the publish succeeds");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(mode, Some(0o700));
+}
