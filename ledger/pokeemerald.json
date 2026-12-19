@@ -31144,6 +31144,24 @@
     },
     "src/berry_blender.c": {
       "artifacts": {
+        "sArrowHitRangeStart": {
+          "reason": "src/berry_blender.c:452 sArrowHitRangeStart, transcribed as the hit-range start [32, 224, 96, 160] of the four arrow slots in ArrowLayout::hit_start, read by arrow_layout, which refuses an arrow slot of 4 or more. Pinned by unit tests and an ignored test that re-parses src/berry_blender.c. Data only: NPC berry recipes, proximity scoring, NPC behaviour, arrow speed and rotation, graphics, names, tasks and link play are NOT modelled.",
+          "rust_target": "crates/assets/src/blender_layout.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sArrowStartPos": {
+          "reason": "src/berry_blender.c:445-450 sArrowStartPos, transcribed as ARROW_START_ANGLES [0, 0xC000, 0x4000, 0x8000] in upstream (not increasing) order; MAX_ARROW_POS (0x10000, :85) is ARROW_TURN. Pinned by unit tests and an ignored test that re-parses src/berry_blender.c. Data only: NPC berry recipes, proximity scoring, NPC behaviour, arrow speed and rotation, graphics, names, tasks and link play are NOT modelled.",
+          "rust_target": "crates/assets/src/blender_layout.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sArrowStartPosIds": {
+          "reason": "src/berry_blender.c:451 sArrowStartPosIds, transcribed as the ARROW_START_ANGLES index [1, 1, 0] for 2, 3 and 4 participants behind initial_arrow_angle_index and initial_arrow_angle (0xC000, 0xC000, 0), which refuse any other participant count. Pinned by unit tests and an ignored test that re-parses src/berry_blender.c. Data only: NPC berry recipes, proximity scoring, NPC behaviour, arrow speed and rotation, graphics, names, tasks and link play are NOT modelled.",
+          "rust_target": "crates/assets/src/blender_layout.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
         "sBerryMasterBerries": {
           "reason": "src/berry_blender.c:894-900 sBerryMasterBerries, transcribed as the five Blend Master berries (Spelon, Pamtre, Watmel, Durin, Belue) behind berry_master_berry, which returns ItemId values (index plus FIRST_BERRY_INDEX, as the reader at :1578 does) and refuses an index not below 5. Pinned in upstream order against raw ITEM_* values by unit tests and an ignored upstream re-parse. Data only: the Blend Master set selection and the lower-set replacement arithmetic are NOT modelled.",
           "rust_target": "crates/assets/src/blender_npc_berries.rs",
@@ -31153,6 +31171,24 @@
         "sOpponentBerrySets": {
           "reason": "src/berry_blender.c:873-890 sOpponentBerrySets, transcribed as the ten three-berry opponent sets (the five used when the player chose Cheri, Chesto, Pecha, Rawst or Aspear, then the five picked by the player's berry modulo five) behind opponent_berry_set/opponent_berry, which return ItemId values and refuse a set not below 10 or a slot not below 3. Upstream's zero-based berry index becomes an item through berry_index_item (index plus FIRST_BERRY_INDEX, the reader's conversion at :1578, reusing berries::FIRST_BERRY_ITEM). Pinned set by set against raw ITEM_* values by unit tests and an ignored upstream re-parse. Data only: the set choice from the player's berry, the Enigma Berry override, the Blend Master replacement arithmetic and the blending are NOT modelled.",
           "rust_target": "crates/assets/src/blender_npc_berries.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sPlayerArrowPos": {
+          "reason": "src/berry_blender.c:418-424 sPlayerArrowPos, transcribed as the (x, y) position of the four arrow slots ((72,32), (168,32), (72,128), (168,128)) in ArrowLayout::x and ::y, read by arrow_layout, which refuses an arrow slot of 4 or more. Pinned by unit tests and an ignored test that re-parses src/berry_blender.c. Data only: NPC berry recipes, proximity scoring, NPC behaviour, arrow speed and rotation, graphics, names, tasks and link play are NOT modelled.",
+          "rust_target": "crates/assets/src/blender_layout.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sPlayerArrowQuadrant": {
+          "reason": "src/berry_blender.c:410-416 sPlayerArrowQuadrant, transcribed as the (x, y) quadrant signs of the four arrow slots ((-1,-1), (1,-1), (-1,1), (1,1)) in ArrowLayout::quadrant, read by arrow_layout, which refuses an arrow slot of 4 or more. Pinned by unit tests and an ignored test that re-parses src/berry_blender.c. Data only: NPC berry recipes, proximity scoring, NPC behaviour, arrow speed and rotation, graphics, names, tasks and link play are NOT modelled.",
+          "rust_target": "crates/assets/src/blender_layout.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sPlayerIdMap": {
+          "reason": "src/berry_blender.c:426-431 sPlayerIdMap, transcribed as the player in each arrow slot for 2, 3 and 4 participants behind slot_players, which refuses any other participant count. NO_PLAYER (0xFF, :81) is an explicit None rather than a sentinel, and an arrow slot is not a player id: with two participants player 0 sits in slot 1. One to three NPC opponents give two to four participants (:1231-1267). Pinned by unit tests and an ignored test that re-parses src/berry_blender.c. Data only: NPC berry recipes, proximity scoring, NPC behaviour, arrow speed and rotation, graphics, names, tasks and link play are NOT modelled.",
+          "rust_target": "crates/assets/src/blender_layout.rs",
           "spec": "S-4",
           "status": "ported"
         }

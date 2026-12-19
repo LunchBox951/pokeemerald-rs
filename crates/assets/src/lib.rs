@@ -71,6 +71,7 @@
 //! The Battle Frontier apprentice's valid-move table is in [`apprentice_moves`].
 //! The elevator window-light metatiles and trip advance counts are in
 //! [`elevator_window_lights`].
+//! The Berry Blender arrow layout and slot-to-player tables are in [`blender_layout`].
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
 //! audio-extraction backends emit into (S-4) live in [`audio`].
@@ -113,6 +114,7 @@ pub mod battle_pyramid_prizes;
 pub mod battle_pyramid_wild_mons;
 pub mod battle_tent_rewards;
 pub mod berries;
+pub mod blender_layout;
 pub mod blender_npc_berries;
 pub mod bundled_overworld;
 pub mod contest_excitement;
@@ -380,6 +382,11 @@ pub use battle_anim::{
     BattleAnimationError, BattleAnimationProgram, EffectSpriteId, PanSweep, ProgramId,
 };
 pub use battle_arena_prizes::{prize_items, ArenaPrizePool};
+pub use blender_layout::{
+    arrow_layout, arrow_layouts, initial_arrow_angle, initial_arrow_angle_index, slot_players,
+    ArrowLayout, BlenderLayoutError, ARROW_SLOT_COUNT, ARROW_START_ANGLES, ARROW_TURN,
+    MAX_PARTICIPANTS, MIN_PARTICIPANTS,
+};
 pub use items::{
     BattleUsage, HoldEffect, ItemData, ItemDisplayData, ItemDisplayTable, ItemTable, ItemType,
     Pocket, ITEMS_COUNT,
