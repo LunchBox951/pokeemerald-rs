@@ -4,7 +4,6 @@ use assets::MoveId;
 
 use crate::damage::BattleRng;
 use crate::error::BattleError;
-use crate::eruption::eruption_power;
 use crate::hit::resolve_hit_at_power;
 
 use super::{Battle, BattleEvent};
@@ -13,8 +12,10 @@ impl Battle {
     /// `BattleScript_EffectEruption` (`data/battle_scripts_1.s:2493`-`:2495`);
     /// `Battle::run_action` has already spent PP.
     ///
-    /// The power comes from the attacker's HP as it stands when the move
-    /// executes; the hit is otherwise the ordinary one.
+    /// The power is the one `scaledamagebyhealthratio` left when the script
+    /// began ([`Battle::prepare_move_script`]): the attacker's HP then, or a
+    /// disobedient battler's selected Flail power, which the command keeps.
+    /// The hit is otherwise the ordinary one.
     ///
     /// # Errors
     ///
@@ -28,9 +29,10 @@ impl Battle {
         events: &mut Vec<BattleEvent>,
     ) -> Result<(), BattleError> {
         let resolution = {
-            let move_power = self.dex.move_data(move_id)?.power;
             let (attacker, defender) = self.battlers(attacker_is_player);
-            let power = eruption_power(attacker.current_hp(), attacker.stats().max_hp, move_power);
+            let Some(power) = self.dynamic_base_power else {
+                unreachable!("the Eruption script's entry stores its power before it executes");
+            };
             resolve_hit_at_power(
                 &self.dex,
                 move_id,
