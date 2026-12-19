@@ -74,6 +74,23 @@ pub(super) fn held(sample: i8, key: u8, ticks: usize) -> Song {
     Song::new(vec![pcm(sample)], vec![track], 150)
 }
 
+/// A fresh two-tick note of `sample` on every tick for `ticks` ticks, then
+/// `Fine`: unlike [`held`], the song still starts notes after a suspend
+/// stops every voice, so a resumed fade-in has something to scale.
+fn retriggered(sample: i8, key: u8, ticks: usize) -> Song {
+    let mut track = vec![Event::Voice(0), Event::Volume(127)];
+    for _ in 0..ticks {
+        track.push(Event::Note {
+            key,
+            velocity: 127,
+            gate: 2,
+        });
+        track.push(Event::Wait(1));
+    }
+    track.push(Event::Fine);
+    Song::new(vec![pcm(sample)], vec![track], 150)
+}
+
 /// Note A (sample 30) for `a_ticks` ticks, then note B (sample 90): which
 /// sample sounds names the sequence position. 150 BPM is one tick per frame.
 fn two_notes(a_ticks: u8) -> Song {
@@ -362,7 +379,7 @@ fn a_fade_in_over_a_naturally_ended_slow_song_stops_after_its_first_turn() {
 
 #[test]
 fn a_fade_in_ramps_in_sixteen_steps_and_a_finished_one_does_not_block_a_fade_out() {
-    let mut twin = Twin::new(held(20, 60, 400));
+    let mut twin = Twin::new(retriggered(100, 60, 400));
     twin.frame(None);
     twin.session.fade_out_bgm_temporarily(1);
     twin.run_schedule(1, &temporary_steps(), 17);
@@ -373,6 +390,16 @@ fn a_fade_in_ramps_in_sixteen_steps_and_a_finished_one_does_not_block_a_fade_out
     assert!(
         peaks.windows(2).all(|pair| pair[0] <= pair[1]),
         "the ramp never falls: {peaks:?}"
+    );
+    // Each step is two frames, so the ramp is audible from the first step
+    // and still rising at its end.
+    assert!(
+        peaks.iter().any(|&p| p > 0.0),
+        "the resumed fade-in is audible: {peaks:?}"
+    );
+    assert!(
+        peaks[2] > 0.0 && peaks[2] < peaks[16] && peaks[16] < peaks[31],
+        "the peak rises through the ramp: {peaks:?}"
     );
     assert!(
         twin.session.bgm_fade_finished(),
