@@ -433,7 +433,7 @@ fn metatile_rows_stack_in_both_directions_with_explicit_tile_positions() {
         for tx in 0..4 {
             for y in 0..8 {
                 for x in 0..8 {
-                    pixels[(ty * 8 + y) * 32 + tx * 8 + x] = (ty * 4 + tx) as u8;
+                    pixels[(ty * 8 + y) * 32 + tx * 8 + x] = u8::try_from(ty * 4 + tx).unwrap();
                 }
             }
         }
