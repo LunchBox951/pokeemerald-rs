@@ -35,6 +35,7 @@ use crate::accuracy::accuracy_check;
 use crate::damage::BattleRng;
 use crate::dex::Dex;
 use crate::error::BattleError;
+use crate::hit::defender_evasion_stage;
 use crate::pokemon::BattlePokemon;
 use crate::stat_stage::StatStage;
 
@@ -414,7 +415,7 @@ pub fn resolve_stat_change_move(
             mv.move_type,
             attacker.ability(),
             attacker.stages().accuracy,
-            defender.stages().evasion,
+            defender_evasion_stage(defender),
             rng,
         ) {
             return Ok(StatChangeOutcome::Miss);

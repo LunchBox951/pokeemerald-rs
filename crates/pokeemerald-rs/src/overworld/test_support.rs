@@ -156,9 +156,9 @@ impl super::OverworldScene {
     }
 }
 
-const IMAGE_KIND_TAG: u8 = 0;
+pub(super) const IMAGE_KIND_TAG: u8 = 0;
 pub(super) const PALETTE_KIND_TAG: u8 = 1;
-const RAW_KIND_TAG: u8 = 2;
+pub(super) const RAW_KIND_TAG: u8 = 2;
 
 const METATILE_RAW_ENTRY_COUNT: usize = 8;
 const BORDER_CELL_COUNT: usize = 4;
@@ -423,7 +423,7 @@ pub(super) fn synthetic_overworld_pack_entries_for(
 /// elevation, and tile/palette bytes as the uniform fixture, differing only
 /// in the one byte `MapRuntime::metatile_behavior` reads, so every special
 /// cell renders identically to an ordinary one.
-fn synthetic_overworld_pack_entries_with_special_tiles(
+pub(super) fn synthetic_overworld_pack_entries_with_special_tiles(
     width: u16,
     height: u16,
     specials: &[((u16, u16), u8)],

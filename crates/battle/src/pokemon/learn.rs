@@ -62,7 +62,8 @@ pub struct MoveLearnResolution {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ExperienceAward {
     /// Move awaiting a decision because every slot was full, or `None` when
-    /// the award was applied in full.
+    /// the award ended, applied in full or dropped after a level-up fainted
+    /// the mon.
     pub pending: Option<PendingMoveLearn>,
     /// Moves written into a free slot without asking, in the order the walk
     /// reached them, including any learned before `pending` paused it.
@@ -101,6 +102,11 @@ impl BattlePokemon {
                 self.process_level_learnset(dex, self.level, 0, unapplied_experience, learned)
             {
                 return Some(pending);
+            }
+            if self.current_hp == 0 {
+                // Fainted by the level-up: the rest of the award is dropped
+                // (`src/battle_script_commands.c:3431`, `:3499-3501`).
+                return None;
             }
         }
     }
@@ -201,6 +207,12 @@ impl BattlePokemon {
                 &mut learned_unprompted,
             )
             .or_else(|| {
+                // A level that left the mon fainted drops its remainder
+                // (`src/battle_script_commands.c:3431,:3499-3501`), also when
+                // a learning prompt paused the walk before that check.
+                if self.current_hp == 0 {
+                    return None;
+                }
                 self.advance_experience(dex, pending.unapplied_experience, &mut learned_unprompted)
             });
         debug_assert!(
@@ -223,7 +235,7 @@ mod tests {
     use super::{MoveLearnDecision, MAX_MON_MOVES};
     use crate::dex::Dex;
     use crate::error::BattleError;
-    use crate::pokemon::{BattlePokemon, Ivs, PpBonuses};
+    use crate::pokemon::{BattlePokemon, Ivs, PpBonuses, Stats};
     use assets::{MoveId, SpeciesId};
 
     const TEST_PERSONALITY: u32 = 0;
@@ -500,6 +512,103 @@ mod tests {
             offered,
             WYNAUT_MULTI_LEVEL_MOVES.to_vec(),
             "each decline resumes at the next same-level entry, once each"
+        );
+    }
+
+    /// A Torchic whose next level-up leaves it at 0 HP.
+    fn torchic_one_hp_from_fainting_at_peck_level(dex: &Dex) -> BattlePokemon {
+        let level_up_max_hp = torchic_with_full_moveset(dex, PECK_LEVEL).stats().max_hp;
+        let cache = Stats {
+            max_hp: level_up_max_hp + 1,
+            ..torchic_with_full_moveset(dex, BEFORE_PECK_LEVEL).stats()
+        };
+        torchic_with_full_moveset(dex, BEFORE_PECK_LEVEL).with_cached_stats(cache, 1)
+    }
+
+    #[test]
+    fn a_resumed_walk_stops_when_the_prompted_level_left_hp_at_zero() {
+        let dex = Dex::new();
+        let mut mon = torchic_one_hp_from_fainting_at_peck_level(&dex);
+        let award = experience_needed_for_level(&dex, &mon, SAND_ATTACK_LEVEL);
+        let growth_rate = dex.species(mon.species()).unwrap().growth_rate;
+
+        let first = mon
+            .apply_experience(&dex, award)
+            .unwrap()
+            .expect("the fainting level still offers its own move");
+        assert_eq!(first.move_id(), PECK);
+        assert_eq!(
+            mon.current_hp(),
+            0,
+            "fixture sanity: the level-up fainted it"
+        );
+
+        let resolution = mon
+            .resolve_move_learn(&dex, MoveLearnDecision::Replace(LEER_SLOT))
+            .unwrap();
+        assert!(resolution.next.is_none(), "the remainder is dropped");
+        assert_eq!(mon.pending_move_learn(), None);
+        assert_eq!(mon.level(), PECK_LEVEL, "no level past the fainting one");
+        assert_eq!(
+            mon.experience(),
+            assets::experience_for_level(growth_rate, PECK_LEVEL).unwrap()
+        );
+        assert_eq!(
+            known_moves(&mon),
+            vec![SCRATCH, GROWL, TACKLE, PECK],
+            "the completed level's move was still learned"
+        );
+    }
+
+    #[test]
+    fn a_fainting_level_still_offers_every_same_level_move() {
+        let dex = Dex::new();
+        let level_up_max_hp = BattlePokemon::new(
+            &dex,
+            WYNAUT,
+            WYNAUT_MULTI_MOVE_LEVEL,
+            Ivs::default(),
+            TEST_PERSONALITY,
+            vec![SCRATCH],
+        )
+        .unwrap()
+        .stats()
+        .max_hp;
+        let before = BattlePokemon::new(
+            &dex,
+            WYNAUT,
+            BEFORE_WYNAUT_MULTI_MOVE_LEVEL,
+            Ivs::default(),
+            TEST_PERSONALITY,
+            vec![SCRATCH, GROWL, TACKLE, LEER],
+        )
+        .unwrap();
+        let cache = Stats {
+            max_hp: level_up_max_hp + 1,
+            ..before.stats()
+        };
+        let mut mon = before.with_cached_stats(cache, 1);
+        let award = experience_needed_for_level(&dex, &mon, WYNAUT_MULTI_MOVE_LEVEL + 1);
+
+        let mut pending = mon.apply_experience(&dex, award).unwrap();
+        assert_eq!(
+            mon.current_hp(),
+            0,
+            "fixture sanity: the level-up fainted it"
+        );
+        let mut offered = Vec::new();
+        while let Some(prompt) = pending {
+            offered.push(prompt.move_id());
+            pending = mon
+                .resolve_move_learn(&dex, MoveLearnDecision::Decline)
+                .unwrap()
+                .next;
+        }
+        assert_eq!(offered, WYNAUT_MULTI_LEVEL_MOVES.to_vec());
+        assert_eq!(
+            mon.level(),
+            WYNAUT_MULTI_MOVE_LEVEL,
+            "the next level is dropped"
         );
     }
 

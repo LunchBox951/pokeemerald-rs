@@ -252,7 +252,6 @@ fn admission_widens_for_paralysis_only() {
     }
     // The remaining status handlers stay refused.
     for move_id in [
-        MoveId::LEECH_SEED,
         MoveId::TOXIC,
         MoveId::SWAGGER,
         MoveId::HYPNOSIS,

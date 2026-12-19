@@ -17,8 +17,7 @@ use super::support::*;
 // `begin_sight_trainer_approach_if_seen` can never *reach* the approach with
 // a real party -- but the sequence it would run is real, and so is the
 // object event it runs on. `seed_approach` therefore builds the approach the
-// trigger would build, from Rhett's own real extracted object event, around
-// the same proven-constructible stand-in battle.
+// trigger would build, from Rhett's own real extracted object event.
 
 /// The approach's tile-by-tile timing, through the real
 /// [`OverworldPhase::step`], with a direction held down the whole way: the
@@ -518,6 +517,42 @@ fn a_locked_frame_cancels_a_standing_players_wall_bump() {
     phase.tick_player_under_approach_lock();
 
     assert!(!phase.player.bump_active());
+}
+
+/// A standing player's turn in place ends on a locked frame, as the lock's
+/// forced face action does (`PlayerFreeze`, `field_player_avatar.c:1039-1046`).
+#[test]
+fn a_locked_frame_cancels_a_standing_players_turn() {
+    let (rx, ry) = RHETT_TILE;
+    let mut phase = route_103_phase(PlayerState::new((rx, ry + 2), 3, Direction::South));
+    phase.step(held(Buttons::LEFT));
+    assert!(
+        !phase.player.in_transit(),
+        "setup: LEFT turns, it does not step"
+    );
+    assert!(
+        phase.player.turn_frames_remaining() > 1,
+        "setup: the turn's busy window is running"
+    );
+
+    phase.tick_player_under_approach_lock();
+
+    assert_eq!(phase.player.turn_frames_remaining(), 0);
+}
+
+/// A player mid tile-crossing keeps crossing under the lock: the freeze waits
+/// for `IsPlayerStandingStill` (`event_object_lock.c:11-17`).
+#[test]
+fn a_locked_frame_does_not_interrupt_a_crossing_in_flight() {
+    let (rx, ry) = RHETT_TILE;
+    let mut phase = route_103_phase(PlayerState::new((rx, ry + 2), 3, Direction::South));
+    phase.step(held(Buttons::DOWN));
+    assert!(phase.player.in_transit(), "setup: DOWN starts a crossing");
+
+    phase.tick_player_under_approach_lock();
+
+    assert!(phase.player.in_transit());
+    assert_eq!(phase.player.step_progress(), 2);
 }
 
 /// The trigger frame itself drains the last tick of the player's step: the

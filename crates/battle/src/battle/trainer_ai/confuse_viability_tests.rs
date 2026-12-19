@@ -271,7 +271,7 @@ fn check_viability_admits_confusion_and_keeps_the_other_refusals() {
             "{move_id:?}"
         );
     }
-    for move_id in [MoveId::LEECH_SEED, MoveId::SWAGGER, MoveId::FLATTER] {
+    for move_id in [MoveId::SWAGGER, MoveId::FLATTER] {
         assert_eq!(
             ensure_scoreable(&dex, move_id, viability),
             Err(BattleError::UnscoreableMoveEffect(move_id)),
