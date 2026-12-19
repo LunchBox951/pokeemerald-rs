@@ -5,7 +5,7 @@ use assets::MoveId;
 use crate::damage::BattleRng;
 use crate::dex::Dex;
 use crate::error::BattleError;
-use crate::hit::resolve_hit_at_power;
+use crate::hit::{resolve_hit_at_power, ScriptedHit};
 use crate::move_gate::ensure_resolvable_effect;
 use crate::secondary::is_fake_out_effect;
 
@@ -53,7 +53,10 @@ impl Battle {
             resolve_hit_at_power(
                 &self.dex,
                 move_id,
-                power,
+                ScriptedHit {
+                    power,
+                    carry: self.script_carry,
+                },
                 attacker,
                 defender,
                 self.is_first_battle(),

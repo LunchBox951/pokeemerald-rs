@@ -1214,3 +1214,224 @@ fn a_disobedient_flails_multi_hit_alternate_carries_flails_power_on_each_strike(
         "each strike hits at Flail's 200 power, not Double Kick's 30"
     );
 }
+
+/// One turn of a level-20 Gastly, owned by `owner` and holding `moves`, that
+/// chooses `slot` against a Splash-only level-20 Zigzagoon carrying `target`.
+/// `tail` follows the three opening draws, and the script must be exhausted
+/// exactly. Returns the events, the target's status, the player's PP and the
+/// draws consumed.
+fn salt_turn(
+    moves: Vec<MoveId>,
+    slot: usize,
+    owner: u32,
+    target: Status1,
+    tail: &[u16],
+) -> (Vec<BattleEvent>, Status1, Vec<u8>, usize) {
+    let dex = Dex::new();
+    let player = max_iv_mon(&dex, GASTLY, 20, moves).with_original_trainer_id(owner);
+    let mut enemy = max_iv_mon(&dex, ZIGZAGOON, 20, vec![MoveId::SPLASH]);
+    enemy.set_status1(target);
+    let mut values = vec![0, 0, 0];
+    values.extend_from_slice(tail);
+    let mut rng = SequenceRng::new(values);
+    let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+        .unwrap()
+        .with_player_obedience(no_badges());
+    let events = battle
+        .take_turn(PlayerAction::UseMove(slot), &mut rng)
+        .unwrap();
+    rng.assert_exhausted();
+    let pps = battle.player().moves().iter().map(|s| s.pp).collect();
+    (events, battle.enemy().status1(), pps, rng.draws())
+}
+
+/// The gate draws that make a traded level-20 Gastly with no badges ignore
+/// its orders and draw slot 1: two obedience draws, the chosen slot rejected
+/// then slot 1, and the attacker target rejected then the opponent.
+const SALT_ALTERNATE_GATE: [u16; 6] = [255, 0, 0, 1, 0, 1];
+
+/// The tail of a traded Gastly's turn: the gate draws, then `rest`.
+fn after_gate(rest: &[u16]) -> Vec<u16> {
+    let mut tail = SALT_ALTERNATE_GATE.to_vec();
+    tail.extend_from_slice(rest);
+    tail
+}
+
+fn salt_cure(move_id: MoveId) -> BattleEvent {
+    BattleEvent::TargetParalysisCured {
+        by_player: true,
+        move_id,
+    }
+}
+
+/// `BattleScript_EffectSmellingsalt` (`battle_scripts_1.s:2268`-`:2275`)
+/// sets the certain paralysis cure and `sDMG_MULTIPLIER` before
+/// `attackcanceler`; `jumptocalledmove` (`battle_script_commands.c:5743`)
+/// clears neither, so the alternate Tackle inherits both: its `damagecalc`
+/// doubles (`:1296`) and its `seteffectwithchance` cures without a draw
+/// (`:2917`-`:2921`).
+#[test]
+fn an_alternate_move_after_smellingsalt_inherits_its_multiplier_and_cure() {
+    let moves = vec![MoveId::SMELLING_SALT, TACKLE];
+    let (base, base_status, base_pps, base_draws) = salt_turn(
+        moves.clone(),
+        1,
+        PLAYER_ID,
+        Status1::Paralysed,
+        &[0, 0, 0, 0, 0],
+    );
+    let (traded, status, pps, draws) = salt_turn(
+        moves,
+        0,
+        OTHER_ID,
+        Status1::Paralysed,
+        &after_gate(&[0, 0, 0]),
+    );
+    assert_eq!(traded[0], BattleEvent::IgnoredOrders);
+    let tackle = flail_hit_damage(&base, TACKLE);
+    assert_eq!(tackle, 16);
+    assert_eq!(
+        base_status,
+        Status1::Paralysed,
+        "a plain Tackle cures nothing"
+    );
+    assert_eq!(flail_hit_damage(&traded, TACKLE), 2 * tackle);
+    assert_eq!(status, Status1::Healthy);
+    assert!(traded.contains(&salt_cure(TACKLE)), "{traded:?}");
+    assert_eq!(base_pps, vec![10, 34]);
+    assert_eq!(pps, vec![10, 34], "only the alternate spends PP");
+    // The cure spends no chance draw and the cured target loses its
+    // full-paralysis draw; the gate adds six.
+    assert_eq!(base_draws, 3 + 5);
+    assert_eq!(draws, 3 + 6 + 3);
+}
+
+/// Against a target that is not paralysed the script sets the cure byte but
+/// no multiplier: the replacement hits at x1, nothing is cured, and the
+/// certain byte still skips the chance draw.
+#[test]
+fn an_alternate_move_after_smellingsalt_gets_no_multiplier_on_a_healthy_target() {
+    let moves = vec![MoveId::SMELLING_SALT, TACKLE];
+    let (base, _, _, _) = salt_turn(moves.clone(), 1, PLAYER_ID, Status1::Healthy, &[0, 0, 0, 0]);
+    let (traded, status, pps, draws) = salt_turn(
+        moves,
+        0,
+        OTHER_ID,
+        Status1::Healthy,
+        &after_gate(&[0, 0, 0]),
+    );
+    assert_eq!(traded[0], BattleEvent::IgnoredOrders);
+    assert_eq!(
+        flail_hit_damage(&traded, TACKLE),
+        flail_hit_damage(&base, TACKLE)
+    );
+    assert_eq!(status, Status1::Healthy);
+    assert!(!traded.contains(&salt_cure(TACKLE)), "{traded:?}");
+    assert_eq!(pps, vec![10, 34]);
+    assert_eq!(draws, 3 + 6 + 3);
+}
+
+/// A missed replacement never reaches `seteffectwithchance`, so the target
+/// stays paralysed and the enemy's full-paralysis draw still follows.
+#[test]
+fn a_missed_alternate_move_after_smellingsalt_cures_nothing() {
+    let (events, status, pps, draws) = salt_turn(
+        vec![MoveId::SMELLING_SALT, TACKLE],
+        0,
+        OTHER_ID,
+        Status1::Paralysed,
+        &after_gate(&[99, 0]),
+    );
+    assert_eq!(events[0], BattleEvent::IgnoredOrders);
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, BattleEvent::Missed { .. })),
+        "{events:?}"
+    );
+    assert_eq!(status, Status1::Paralysed);
+    assert_eq!(pps, vec![10, 34]);
+    assert_eq!(draws, 3 + 6 + 2);
+}
+
+/// Mud-Slap's script prepares its own accuracy-drop effect, overwriting the
+/// carried cure, so it keeps the doubled hit but leaves the paralysis and
+/// still spends its own chance draw.
+#[test]
+fn an_alternate_move_with_its_own_secondary_overwrites_the_carried_cure() {
+    let moves = vec![MoveId::SMELLING_SALT, MoveId::MUD_SLAP];
+    let (direct, _, _, _) = salt_turn(
+        moves.clone(),
+        1,
+        PLAYER_ID,
+        Status1::Paralysed,
+        &[0, 0, 0, 0, 0],
+    );
+    let (traded, status, pps, draws) = salt_turn(
+        moves,
+        0,
+        OTHER_ID,
+        Status1::Paralysed,
+        &after_gate(&[0, 0, 0, 0, 0]),
+    );
+    assert_eq!(traded[0], BattleEvent::IgnoredOrders);
+    assert_eq!(
+        flail_hit_damage(&traded, MoveId::MUD_SLAP),
+        2 * flail_hit_damage(&direct, MoveId::MUD_SLAP)
+    );
+    assert_eq!(status, Status1::Paralysed);
+    assert!(!traded.contains(&salt_cure(MoveId::MUD_SLAP)), "{traded:?}");
+    assert_eq!(pps, vec![10, 9]);
+    assert_eq!(draws, 3 + 6 + 5);
+}
+
+/// Sonic Boom runs no `damagecalc`, so the carried multiplier cannot touch
+/// its fixed 20; its hit still reaches `seteffectwithchance` and cures.
+#[test]
+fn a_fixed_damage_alternate_after_smellingsalt_cures_without_doubling() {
+    let (events, status, pps, draws) = salt_turn(
+        vec![MoveId::SMELLING_SALT, MoveId::SONIC_BOOM],
+        0,
+        OTHER_ID,
+        Status1::Paralysed,
+        &after_gate(&[0]),
+    );
+    assert_eq!(events[0], BattleEvent::IgnoredOrders);
+    assert_eq!(flail_hit_damage(&events, MoveId::SONIC_BOOM), 20);
+    assert_eq!(status, Status1::Healthy);
+    assert!(
+        events.contains(&salt_cure(MoveId::SONIC_BOOM)),
+        "{events:?}"
+    );
+    assert_eq!(pps[0], 10);
+    assert_eq!(draws, 3 + 6 + 1);
+}
+
+/// A drain move reads the carried multiplier in `damagecalc` but its script
+/// exits before `seteffectwithchance`, so the paralysis stays.
+#[test]
+fn a_drain_alternate_after_smellingsalt_doubles_but_does_not_cure() {
+    let moves = vec![MoveId::SMELLING_SALT, MoveId::ABSORB];
+    let (direct, _, _, _) = salt_turn(
+        moves.clone(),
+        1,
+        PLAYER_ID,
+        Status1::Paralysed,
+        &[0, 0, 0, 0],
+    );
+    let (traded, status, _, draws) = salt_turn(
+        moves,
+        0,
+        OTHER_ID,
+        Status1::Paralysed,
+        &after_gate(&[0, 0, 0, 0]),
+    );
+    assert_eq!(traded[0], BattleEvent::IgnoredOrders);
+    assert_eq!(
+        flail_hit_damage(&traded, MoveId::ABSORB),
+        2 * flail_hit_damage(&direct, MoveId::ABSORB)
+    );
+    assert_eq!(status, Status1::Paralysed);
+    assert!(!traded.contains(&salt_cure(MoveId::ABSORB)), "{traded:?}");
+    assert_eq!(draws, 3 + 6 + 4);
+}
