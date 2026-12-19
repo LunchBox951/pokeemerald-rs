@@ -81,6 +81,10 @@ const SPEED_UP_BONUS: i8 = 3;
 const SPEED_UP_SLOWER_TARGET_PENALTY: i8 = -3;
 /// The one- and two-stage Speed raises, both routed to `AI_CV_SpeedUp`.
 const SPEED_RAISE_EFFECTS: [MoveEffect; 2] = [MoveEffect::SPEED_UP, MoveEffect::SPEED_UP_2];
+/// The two-stage Attack and Defense drops, routed to `AI_CV_AttackDown` and
+/// `AI_CV_DefenseDown` (`data/battle_ai_scripts.s:695-696`).
+const TWO_STAGE_ATTACK_DEFENSE_DROPS: [MoveEffect; 2] =
+    [MoveEffect::ATTACK_DOWN_2, MoveEffect::DEFENSE_DOWN_2];
 /// The one- and two-stage Speed drops, both routed to `AI_CV_SpeedDown`.
 const SPEED_DROP_EFFECTS: [MoveEffect; 2] = [MoveEffect::SPEED_DOWN, MoveEffect::SPEED_DOWN_2];
 /// Cutoffs and rolls of `AI_CV_VitalThrow` (`data/battle_ai_scripts.s:1536`-`:1545`).
@@ -92,6 +96,11 @@ const VITAL_THROW_PENALTY_THRESHOLD: u16 = 50;
 /// is not faster scores -3; a faster one rolls `if_random_less_than 70` for +2.
 const SPEED_DROP_NOT_FASTER_PENALTY: i8 = -3;
 const SPEED_DROP_FASTER_BONUS_THRESHOLD: u16 = 70;
+/// `AI_CV_Toxic` (`data/battle_ai_scripts.s:1353`-`:1371`), reached by Leech Seed.
+const LEECH_SEED_HP_THRESHOLD: u32 = 50;
+const LEECH_SEED_PENALTY_THRESHOLD: u16 = 50;
+const LEECH_SEED_PENALTY: i8 = -3;
+const LEECH_SEED_BONUS_THRESHOLD: u16 = 60;
 const FIRST_TURN_SETUP_BONUS_THRESHOLD: u16 = 80;
 const ATTACK_DROP_USER_HP_THRESHOLD: u32 = 90;
 const DEFENSE_DROP_USER_HP_THRESHOLD: u32 = 70;
@@ -122,6 +131,10 @@ const ALWAYS_HIT_EVASION_RANDOM_STAGE: i8 = 2;
 const ALWAYS_HIT_ACCURACY_RANDOM_STAGE: i8 = -2;
 const ALWAYS_HIT_BONUS_THRESHOLD: u16 = 100;
 const HIGH_CRITICAL_ROLL_THRESHOLD: u16 = 128;
+
+/// `AI_CV_SuperFang` spares a target above this HP percentage
+/// (`data/battle_ai_scripts.s:1431`).
+const SUPER_FANG_HEALTHY_TARGET_HP: u32 = 50;
 
 /// `AI_CV_SpAtkUp` compares the user's raw Special Attack stage with 9
 /// (`data/battle_ai_scripts.s:967`-`:984`); as a signed offset that is 3.
@@ -277,6 +290,12 @@ enum ScoreableEffect {
     /// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom
     /// (`data/battle_ai_scripts.s:177,368-376`).
     HighRiskForDamage,
+    /// `EFFECT_SUPER_FANG`: `AI_CheckBadMove` routes it to
+    /// `AI_CBM_HighRiskForDamage` (`data/battle_ai_scripts.s:129`) and
+    /// `AI_CheckViability` to `AI_CV_SuperFang` (`:684`, `:1430`-`:1433`). Its
+    /// power of 1 keeps it out of every simulated-damage read, and it is absent
+    /// from the first-turn setup list.
+    SuperFang,
     /// One of [`UNCHANGED_AFTER_PROLOGUE_EFFECTS`].
     UnchangedAfterPrologue(MoveEffect),
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
@@ -286,7 +305,9 @@ enum ScoreableEffect {
     /// `AI_CV_AttackUp`, Evasion-down has `AI_CV_EvasionDown`, Accuracy-down
     /// has `AI_CV_AccuracyDown`, the Speed raises and drops have
     /// `AI_CV_SpeedUp` and `AI_CV_SpeedDown`, the Special Attack raises have
-    /// `AI_CV_SpAtkUp` and Special Defense Down 2 has `AI_CV_SpDefDown`.
+    /// `AI_CV_SpAtkUp`, Special Defense Down 2 has `AI_CV_SpDefDown` and the
+    /// two-stage Attack and Defense drops reuse `AI_CV_AttackDown` and
+    /// `AI_CV_DefenseDown`.
     StatLabel(MoveEffect, StatChangeEffect),
 }
 
@@ -312,6 +333,8 @@ impl ScoreableEffect {
             Some(Self::Refresh)
         } else if effect == MoveEffect::SONICBOOM {
             Some(Self::HighRiskForDamage)
+        } else if effect == MoveEffect::SUPER_FANG {
+            Some(Self::SuperFang)
         } else if let Some(label) = ai_stat_label(effect) {
             Some(Self::StatLabel(effect, label))
         } else {
@@ -321,13 +344,16 @@ impl ScoreableEffect {
         }
     }
 
-    /// Of the four, only Leech Seed still has an unported `AI_CheckViability`
-    /// branch (`data/battle_ai_scripts.s:711`): Confuse's (`:687`) and Paralyze's
-    /// (`:704`) are ported and Focus Energy has none. `AI_SetupFirstTurn`
+    /// None of the four still has an unported `AI_CheckViability` branch:
+    /// Confuse's (`data/battle_ai_scripts.s:687`), Paralyze's (`:704`) and Leech
+    /// Seed's (`:711`) are ported and Focus Energy has none. `AI_SetupFirstTurn`
     /// rolls for Paralyze, Confuse and Leech Seed (`:2668,2685,2687`), none of
     /// them ported; Focus Energy's setup roll (`:2667`) is ported.
     const fn supported_with_status_handler(self, flags: AiFlags) -> bool {
-        let viability_branch = !matches!(self, Self::FocusEnergy | Self::Confuse | Self::Paralyze);
+        let viability_branch = !matches!(
+            self,
+            Self::FocusEnergy | Self::Confuse | Self::Paralyze | Self::LeechSeed
+        );
         let setup_roll = !matches!(self, Self::FocusEnergy);
         !(flags.contains(AiFlags::SETUP_FIRST_TURN) && setup_roll
             || viability_branch && flags.contains(AiFlags::CHECK_VIABILITY))
@@ -370,6 +396,7 @@ impl ScoreableEffect {
                             | MoveEffect::SPECIAL_DEFENSE_DOWN_2
                     ) || SPEED_RAISE_EFFECTS.contains(&effect)
                         || SPEED_DROP_EFFECTS.contains(&effect)
+                        || TWO_STAGE_ATTACK_DEFENSE_DROPS.contains(&effect)
                         || !flags.contains(AiFlags::CHECK_VIABILITY))
             }
             Self::HighRiskForDamage => flags == AiFlags::CHECK_BAD_MOVE,
@@ -380,6 +407,7 @@ impl ScoreableEffect {
             | Self::AttackDown
             | Self::DefenseDown
             | Self::Attract
+            | Self::SuperFang
             | Self::Refresh => true,
         }
     }
@@ -1045,7 +1073,7 @@ fn score_bad_move(
         ScoreableEffect::LeechSeed => leech_seed_penalty(target),
         ScoreableEffect::Attract => attract_penalty(user, target)?,
         ScoreableEffect::Refresh => refresh_penalty(user),
-        ScoreableEffect::HighRiskForDamage => {
+        ScoreableEffect::HighRiskForDamage | ScoreableEffect::SuperFang => {
             high_risk_for_damage_penalty(dex, move_id, user, target)?
         }
     };
@@ -1108,9 +1136,10 @@ fn paralyze_penalty(
     }
 }
 
-/// `AI_CBM_HighRiskForDamage`: a chart-immune target or a Wonder Guard target
-/// the move does not hit for exactly double damage ends at `-10`
-/// (`data/battle_ai_scripts.s:368-376`). Unlike the prologue, it runs for
+/// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom and Super Fang
+/// (`data/battle_ai_scripts.s:129,177`): a chart-immune target or a Wonder
+/// Guard target the move does not hit for exactly double damage ends at `-10`
+/// (`:368-376`). Unlike the prologue, it runs for
 /// power-1 moves too, and it draws nothing.
 fn high_risk_for_damage_penalty(
     dex: &Dex,
@@ -1237,6 +1266,7 @@ fn score_viability(
         ScoreableEffect::UnchangedAfterPrologue(MoveEffect::VITAL_THROW) => {
             score_vital_throw_viability(scores, slot, user, target, rng);
         }
+        ScoreableEffect::SuperFang => score_super_fang_viability(scores, slot, target),
         // `AI_CV_SmellingSalt` (`data/battle_ai_scripts.s:2313`-`:2319`): one
         // point for a paralysed target, with no draw and no HP or Speed test.
         ScoreableEffect::UnchangedAfterPrologue(MoveEffect::SMELLINGSALT) => {
@@ -1278,17 +1308,21 @@ fn score_viability(
         // Defense Curl is absent from `AI_CheckViability`'s dispatch
         // (`data/battle_ai_scripts.s:652-776`); every other remaining label is unported.
         ScoreableEffect::StatLabel(effect, _) if effect == MoveEffect::DEFENSE_CURL => {}
+        ScoreableEffect::AttackDown | ScoreableEffect::StatLabel(MoveEffect::ATTACK_DOWN_2, _) => {
+            score_attack_drop_viability(scores, slot, user, target, rng);
+        }
+        ScoreableEffect::DefenseDown
+        | ScoreableEffect::StatLabel(MoveEffect::DEFENSE_DOWN_2, _) => {
+            score_defense_drop_viability(scores, slot, user, target, rng);
+        }
         ScoreableEffect::Confuse => score_confuse_viability(scores, slot, target, rng),
         ScoreableEffect::Paralyze => score_paralyze_viability(scores, slot, user, target, rng),
         ScoreableEffect::Refresh => score_refresh_viability(scores, slot, target),
-        ScoreableEffect::LeechSeed | ScoreableEffect::StatLabel(..) => {
+        ScoreableEffect::LeechSeed => {
+            score_leech_seed_viability(dex, scores, slot, user, target, rng)?;
+        }
+        ScoreableEffect::StatLabel(..) => {
             return Err(BattleError::UnscoreableMoveEffect(move_id));
-        }
-        ScoreableEffect::AttackDown => {
-            score_attack_drop_viability(scores, slot, user, target, rng);
-        }
-        ScoreableEffect::DefenseDown => {
-            score_defense_drop_viability(scores, slot, user, target, rng);
         }
     }
     Ok(())
@@ -1425,6 +1459,44 @@ fn score_paralyze_viability(
     }
 }
 
+/// `AI_CV_Toxic`'s bonus effects (`data/battle_ai_scripts.s:1364`-`:1365`).
+fn is_leech_seed_defensive_effect(effect: MoveEffect) -> bool {
+    effect == MoveEffect::SPECIAL_DEFENSE_UP || effect == MoveEffect::PROTECT
+}
+
+/// `AI_CV_Toxic` (`data/battle_ai_scripts.s:711`, `:1353`-`:1371`). Both scans
+/// read known moves, so a depleted slot counts
+/// (`src/battle_ai_script_commands.c:1092`-`:1106`, `:1901`-`:1917`).
+fn score_leech_seed_viability(
+    dex: &Dex,
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) -> Result<(), BattleError> {
+    let mut has_attacking_move = false;
+    let mut has_defensive_move = false;
+    for known in user.moves() {
+        let move_data = dex.move_data(known.move_id)?;
+        has_attacking_move |= move_data.power != 0;
+        has_defensive_move |= is_leech_seed_defensive_effect(move_data.effect);
+    }
+    if has_attacking_move {
+        for pokemon in [user, target] {
+            if current_hp_percent(pokemon) <= LEECH_SEED_HP_THRESHOLD
+                && random_roll_is_at_least(rng, LEECH_SEED_PENALTY_THRESHOLD)
+            {
+                scores.adjust(slot, LEECH_SEED_PENALTY);
+            }
+        }
+    }
+    if has_defensive_move && random_roll_is_at_least(rng, LEECH_SEED_BONUS_THRESHOLD) {
+        scores.adjust(slot, ENCOURAGE);
+    }
+    Ok(())
+}
+
 /// `AI_CV_Refresh` (`data/battle_ai_scripts.s:764`, `:2514`-`:2520`): a target
 /// whose truncated HP percentage is below 50 costs one point. Upstream reads
 /// `AI_TARGET` here, not the user; it draws nothing.
@@ -1552,6 +1624,14 @@ fn score_drain_viability(
         scores.adjust(slot, RESISTED_DRAIN_PENALTY);
     }
     Ok(())
+}
+
+/// `AI_CV_SuperFang` (`data/battle_ai_scripts.s:684`, `:1430`-`:1433`): a
+/// target at or below half HP costs the move one point. It draws nothing.
+fn score_super_fang_viability(scores: &mut MoveScores, slot: usize, target: &BattlePokemon) {
+    if current_hp_percent(target) <= SUPER_FANG_HEALTHY_TARGET_HP {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
 }
 
 /// `AI_CV_HighCrit` (`data/battle_ai_scripts.s:1449`-`:1460`). Immunity takes
@@ -3025,6 +3105,8 @@ mod agility_setup_first_turn_tests;
 #[cfg(test)]
 mod always_hit_viability_tests;
 #[cfg(test)]
+mod attack_defense_drop_viability_tests;
+#[cfg(test)]
 mod attack_up_viability_tests;
 #[cfg(test)]
 mod attract_tests;
@@ -3042,6 +3124,8 @@ mod focus_energy_setup_tests;
 mod high_critical_viability_tests;
 #[cfg(test)]
 mod leech_seed_tests;
+#[cfg(test)]
+mod leech_seed_viability_tests;
 #[cfg(test)]
 mod mud_sport_tests;
 #[cfg(test)]
@@ -3068,5 +3152,7 @@ mod speed_drop_viability_tests;
 mod speed_raise_viability_tests;
 #[cfg(test)]
 mod stat_stage_tests;
+#[cfg(test)]
+mod super_fang_viability_tests;
 #[cfg(test)]
 mod vital_throw_viability_tests;

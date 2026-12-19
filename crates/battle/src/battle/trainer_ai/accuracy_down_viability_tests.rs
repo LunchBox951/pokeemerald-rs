@@ -437,12 +437,7 @@ fn check_viability_admits_the_accuracy_drops_but_not_first_turn_setup_or_other_l
             );
         }
     }
-    for move_id in [
-        MoveId::DOUBLE_TEAM,
-        MoveId::MINIMIZE,
-        MoveId::HARDEN,
-        MoveId::CHARM,
-    ] {
+    for move_id in [MoveId::DOUBLE_TEAM, MoveId::MINIMIZE, MoveId::HARDEN] {
         assert_eq!(
             ensure_scoreable(&dex, move_id, viability),
             Err(BattleError::UnscoreableMoveEffect(move_id)),

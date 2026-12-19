@@ -17,7 +17,7 @@ use crate::error::BattleError;
 use crate::fixed_damage::is_fixed_damage_effect;
 use crate::flag_move::is_flag_move_effect;
 use crate::flail::is_flail_effect;
-use crate::hit::{resolve_hit, HitOutcome, HitResolution};
+use crate::hit::{resolve_hit_with_power, HitOutcome, HitResolution};
 use crate::leech_seed::{is_leech_seed_effect, resolve_leech_seed_move, LeechSeedOutcome};
 use crate::multi_hit::is_multi_hit_effect;
 use crate::paralyze::{
@@ -744,11 +744,13 @@ impl Battle {
         rng: &mut impl BattleRng,
         events: &mut Vec<BattleEvent>,
     ) -> Result<(), BattleError> {
+        let power = self.script_base_power(move_id)?;
         let resolution = {
             let (attacker, defender) = self.battlers(attacker_is_player);
-            resolve_hit(
+            resolve_hit_with_power(
                 &self.dex,
                 move_id,
+                power,
                 attacker,
                 defender,
                 self.is_first_battle(),

@@ -374,8 +374,8 @@ fn admission_is_flag_aware() {
 
 #[test]
 fn chooser_refuses_an_unported_branch_before_any_draw() {
-    // Leech Seed's `AI_CV_Toxic` (`data/battle_ai_scripts.s:711`) is not ported.
-    let enemy = mon(TREECKO, &[MoveId::LEECH_SEED, MoveId::POUND]);
+    // Harden's `AI_CV_DefenseUp` (`data/battle_ai_scripts.s:660`) is not ported.
+    let enemy = mon(TREECKO, &[MoveId::HARDEN, MoveId::POUND]);
     let player = mon(MUDKIP, &[MoveId::POUND]);
     let mut rng = draws();
     let refused = choose_trainer_action(
@@ -388,7 +388,7 @@ fn chooser_refuses_an_unported_branch_before_any_draw() {
     );
     assert_eq!(
         refused,
-        Err(BattleError::UnscoreableMoveEffect(MoveId::LEECH_SEED))
+        Err(BattleError::UnscoreableMoveEffect(MoveId::HARDEN))
     );
     assert_eq!(rng.draws(), 0);
 }

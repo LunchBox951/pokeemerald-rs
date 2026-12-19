@@ -134,10 +134,10 @@ fn every_scoring_flag_combination_admits_take_down_and_submission() {
             );
         }
     }
-    // Leech Seed's `AI_CheckViability` handler is still unported, so admission stays selective.
+    // Harden's `AI_CheckViability` handler is still unported, so admission stays selective.
     assert_eq!(
-        ensure_scoreable(&dex, MoveId::LEECH_SEED, AiFlags::CHECK_VIABILITY),
-        Err(BattleError::UnscoreableMoveEffect(MoveId::LEECH_SEED))
+        ensure_scoreable(&dex, MoveId::HARDEN, AiFlags::CHECK_VIABILITY),
+        Err(BattleError::UnscoreableMoveEffect(MoveId::HARDEN))
     );
 }
 
