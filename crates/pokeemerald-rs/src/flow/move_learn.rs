@@ -4,7 +4,7 @@
 //! decline each prompt because that is the only decision that preserves the
 //! player's moveset.
 
-use battle::{Battle, BattleError, BattleEvent, MoveLearnDecision};
+use battle::{Battle, BattleEvent, MoveLearnDecision, TurnError};
 use engine::rng::Rng;
 
 use super::wild_encounter::SharedRng;
@@ -17,11 +17,14 @@ use super::wild_encounter::SharedRng;
 ///
 /// # Errors
 ///
-/// [`Battle::resolve_move_learn`]'s error, which leaves the prompt pending.
+/// [`Battle::resolve_move_learn`]'s error. One refused before the decline
+/// commits carries no events and leaves the battle unchanged and the prompt
+/// pending; one raised in the released residual pass carries the events the
+/// committed decline released before it.
 pub(super) fn decline_pending_move_learn(
     battle: &mut Battle,
     rng: &mut Rng,
-) -> Result<Vec<BattleEvent>, BattleError> {
+) -> Result<Vec<BattleEvent>, TurnError> {
     battle.resolve_move_learn(MoveLearnDecision::Decline, &mut SharedRng::new(rng))
 }
 
@@ -37,8 +40,10 @@ pub(super) fn settle_move_learn_prompts(battle: &mut Battle, rng: &mut Rng) -> V
             Ok(events) => released_events.extend(events),
             Err(unexpected_error) => {
                 eprintln!(
-                    "move learn: declining failed ({unexpected_error:?}) -- dropping the prompt"
+                    "move learn: declining failed ({:?}) -- stopping",
+                    unexpected_error.error()
                 );
+                released_events.extend(unexpected_error.into_events());
                 break;
             }
         }

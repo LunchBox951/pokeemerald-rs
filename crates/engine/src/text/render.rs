@@ -33,7 +33,8 @@
 //! # Colour state
 //!
 //! `COLOR`, `HIGHLIGHT`, `SHADOW`, and `COLOR_HIGHLIGHT_SHADOW` update the
-//! printer's [`TextColors`] (`pokeemerald/src/text.c:980-1003`). Every
+//! printer's [`TextColors`] (`pokeemerald/src/text.c:980-1003`), each index
+//! kept to its low four bits (`pokeemerald/include/text.h:76-78`). Every
 //! [`RevealedGlyph`] and [`ClearedSpan`] carries the colours in force when it
 //! was produced, and [`Printer::cleared_window_colors`] carries those a
 //! whole-window clear erases with, so the caller composes each operation with
@@ -44,6 +45,7 @@ use assets::fonts::{FontId, Glyph, GlyphSource, GlyphSources};
 use super::Token;
 
 mod colors;
+use colors::narrow;
 pub use colors::TextColors;
 
 mod ext_ctrl {
@@ -540,9 +542,11 @@ impl<S: GlyphSource> Printer<S> {
     }
 
     /// Starts the printer with `colors` instead of the message-box defaults
-    /// (`TextPrinterTemplate.fgColor`/`bgColor`/`shadowColor`).
+    /// (`TextPrinterTemplate.fgColor`/`bgColor`/`shadowColor`), each kept to its
+    /// low four bits.
     #[must_use]
     pub fn with_text_colors(mut self, colors: TextColors) -> Self {
+        let colors = colors.narrowed();
         self.initial_colors = colors;
         self.colors = colors;
         self
@@ -884,10 +888,11 @@ impl<S: GlyphSource> Printer<S> {
             // `text.c:1007-1010`: changes only the font later glyphs draw
             // from, then repeats. The line and scroll metrics keep the
             // template font, and the clear height waits for the next glyph
-            // (see `tick_handle_char`).
+            // (see `tick_handle_char`). The operand lands in the four-bit
+            // `fontId` field (`text.h:55`), so only its low nibble counts.
             ext_ctrl::FONT => {
                 if let Some(&raw) = arguments.first() {
-                    self.active_font = font_for_upstream_id(raw);
+                    self.active_font = font_for_upstream_id(raw & 0x0F);
                 }
             }
             // `text.c:1091-1092`: records the minimum advance the following
@@ -920,29 +925,30 @@ impl<S: GlyphSource> Printer<S> {
                 self.cursor = self.origin;
                 return ControlOutcome::ClearedWindow;
             }
-            // `text.c:980-1003`: each updates its own palette index and
-            // repeats. A hand-built token short of its arguments changes
-            // nothing rather than partially assigning.
+            // `text.c:980-1003`: each updates its own palette index, kept to
+            // four bits as the `text.h:76-78` bitfields do, and repeats. A
+            // hand-built token short of its arguments changes nothing rather
+            // than partially assigning.
             ext_ctrl::COLOR => {
                 if let Some(&index) = arguments.first() {
-                    self.colors.foreground = index;
+                    self.colors.foreground = narrow(index);
                 }
             }
             ext_ctrl::HIGHLIGHT => {
                 if let Some(&index) = arguments.first() {
-                    self.colors.background = index;
+                    self.colors.background = narrow(index);
                 }
             }
             ext_ctrl::SHADOW => {
                 if let Some(&index) = arguments.first() {
-                    self.colors.shadow = index;
+                    self.colors.shadow = narrow(index);
                 }
             }
             ext_ctrl::COLOR_HIGHLIGHT_SHADOW => {
                 if let [foreground, background, shadow, ..] = *arguments {
-                    self.colors.foreground = foreground;
-                    self.colors.shadow = shadow;
-                    self.colors.background = background;
+                    self.colors.foreground = narrow(foreground);
+                    self.colors.shadow = narrow(shadow);
+                    self.colors.background = narrow(background);
                 }
             }
             _ => {}
