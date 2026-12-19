@@ -35,6 +35,7 @@ const HIGH_BYTE: u16 = 0x0100;
 /// `if_hp_more_than 50` skips its penalty above 50%.
 const HP_AT_THRESHOLD: u32 = 50;
 const HP_ABOVE_THRESHOLD: u32 = 51;
+const HP_JUST_BELOW_THRESHOLD: u32 = 49;
 
 const TREECKO: SpeciesId = SpeciesId(277);
 
@@ -180,6 +181,33 @@ fn a_user_below_half_health_and_a_target_below_it_are_penalised_separately() {
     ] {
         assert_eq!(viability(&user, &target, &rolls), expected, "{rolls:?}");
     }
+}
+
+#[test]
+fn a_user_and_a_target_just_below_half_health_each_roll_once() {
+    let user = at_hp_percent(user_with(&[MoveId::TACKLE]), HP_JUST_BELOW_THRESHOLD);
+    assert_eq!(
+        viability(&user, &target(), &[BELOW_PENALTY_ROLL]),
+        UNCHANGED_SCORE
+    );
+    assert_eq!(
+        viability(&user, &target(), &[AT_PENALTY_ROLL]),
+        ONE_PENALTY_SCORE
+    );
+    let plain_user = user_with(&[MoveId::TACKLE]);
+    let target = at_hp_percent(target(), HP_JUST_BELOW_THRESHOLD);
+    assert_eq!(
+        viability(&plain_user, &target, &[BELOW_PENALTY_ROLL]),
+        UNCHANGED_SCORE
+    );
+    assert_eq!(
+        viability(&plain_user, &target, &[AT_PENALTY_ROLL]),
+        ONE_PENALTY_SCORE
+    );
+    assert_eq!(
+        viability(&user, &target, &[AT_PENALTY_ROLL, AT_PENALTY_ROLL]),
+        TWO_PENALTIES_SCORE
+    );
 }
 
 #[test]
