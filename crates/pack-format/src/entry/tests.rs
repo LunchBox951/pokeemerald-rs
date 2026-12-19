@@ -440,5 +440,8 @@ fn metatile_rows_stack_in_both_directions_with_explicit_tile_positions() {
     }
     let packed = tiles_from_image(&pixels, 8, 32, 32, Some((2, 2))).unwrap();
     let order: Vec<u8> = packed.chunks_exact(64).map(|t| t[0]).collect();
-    assert_eq!(order, vec![0, 1, 4, 5, 2, 3, 6, 7, 8, 9, 12, 13, 10, 11, 14, 15]);
+    assert_eq!(
+        order,
+        vec![0, 1, 4, 5, 2, 3, 6, 7, 8, 9, 12, 13, 10, 11, 14, 15]
+    );
 }
