@@ -34471,6 +34471,24 @@
           "spec": "S-4",
           "status": "ported"
         },
+        "sElevatorLightCycles": {
+          "reason": "src/field_specials.c:1915-1926 sElevatorLightCycles, the nine total light-stage advances 3, 6, 9, 12, 15, 18, 21, 24, 27 indexed by floor delta, behind assets::elevator_window_lights::light_cycle_count, which refuses a delta of 9 or more (MoveElevator, :1826-1860, clamps the delta to 0..=8 before the lookup; that clamp is NOT modelled). A delta of 0 still gives 3. Pinned for all nine entries by unit tests and an ignored test that re-parses src/field_specials.c. Data only: the elevator tasks, timing, sound, movement and floor selection are NOT modelled.",
+          "rust_target": "crates/assets/src/elevator_window_lights.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sElevatorWindowTiles_Ascending": {
+          "reason": "src/field_specials.c:1709-1726 sElevatorWindowTiles_Ascending, transcribed as the three window rows by three light stages of raw metatile ids (Top 0x329-0x32B, Mid 0x331-0x333, Bottom 0x339-0x33B, from METATILE_BattleFrontier_Elevator_* in include/constants/metatile_labels.h:17-25) behind assets::elevator_window_lights::window_light_rows/window_light_row/window_light_metatile, which refuse a row or stage index of 3 or more. A stage index is the upstream table position, not display order (the task increments its counter before it takes counter % 3). Pinned for all nine cells by unit tests and an ignored test that re-parses src/field_specials.c and metatile_labels.h. Data only: Task_MoveElevatorWindowLights (:1929-1962), timing, sound, movement, metatile writes and floor selection are NOT modelled.",
+          "rust_target": "crates/assets/src/elevator_window_lights.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sElevatorWindowTiles_Descending": {
+          "reason": "src/field_specials.c:1728-1745 sElevatorWindowTiles_Descending, transcribed as the three window rows by three light stages of raw metatile ids: the ascending rows with stages 1 and 2 swapped (Top 0x329,0x32B,0x32A; Mid 0x331,0x333,0x332; Bottom 0x339,0x33B,0x33A, from METATILE_BattleFrontier_Elevator_* in include/constants/metatile_labels.h:17-25), behind assets::elevator_window_lights::window_light_rows/window_light_row/window_light_metatile with ElevatorDirection::Descending, which refuse a row or stage index of 3 or more. Pinned for all nine cells by unit tests and an ignored test that re-parses src/field_specials.c and metatile_labels.h. Data only: Task_MoveElevatorWindowLights (:1929-1962), timing, sound, movement, metatile writes and floor selection are NOT modelled.",
+          "rust_target": "crates/assets/src/elevator_window_lights.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
         "sFrontierManiacStreakThresholds": {
           "reason": "src/field_specials.c:2126-2138 sFrontierManiacStreakThresholds, the ten (first, second) win-streak threshold pairs of the Frontier Maniac, held as assets::frontier_maniac::frontier_maniac_thresholds indexed by FRONTIER_MANIAC_* (include/constants/battle_frontier.h:72-82, Tower singles 0 through Pyramid 9), separate from the seven FRONTIER_FACILITY_* ids. Values are upstream's as written, including the 255/255 Tower multis and link rows and the Pike 112 that upstream marks as probably a mistake. An index at or past FRONTIER_MANIAC_FACILITY_COUNT (10) is refused, never clamped. The ignored test checks every row against src/field_specials.c. NOT modelled: the win-streak selection and saved-state reading (field_specials.c:2140-2199), the threshold comparison loop (:2200), the message table and its dialogue, and the script wiring.",
           "rust_target": "crates/assets/src/frontier_maniac.rs",

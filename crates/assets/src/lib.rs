@@ -69,6 +69,8 @@
 //! The Verdanturf Battle Tent Pokémon sets are in [`verdanturf_tent_mons`].
 //! The Frontier Battle Point awards are in [`frontier_battle_points`].
 //! The Battle Frontier apprentice's valid-move table is in [`apprentice_moves`].
+//! The elevator window-light metatiles and trip advance counts are in
+//! [`elevator_window_lights`].
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
 //! audio-extraction backends emit into (S-4) live in [`audio`].
@@ -119,6 +121,7 @@ pub mod decorations;
 pub mod easy_chat;
 pub mod easy_chat_events;
 pub mod egg_moves;
+pub mod elevator_window_lights;
 pub mod enemy_elevation;
 pub mod error;
 pub mod event_scripts;
@@ -258,6 +261,11 @@ pub use easy_chat::{
 pub use egg_moves::{
     EggMoveList, EggMoveTable, EGG_MOVES_SPECIES_OFFSET, EGG_MOVES_TERMINATOR,
     EGG_MOVE_SPECIES_COUNT,
+};
+pub use elevator_window_lights::{
+    light_cycle_count, window_light_metatile, window_light_row, window_light_rows,
+    ElevatorDirection, ElevatorWindowLightError, WindowLightRow, FLOOR_DELTA_COUNT,
+    LIGHT_STAGE_COUNT, WINDOW_ROW_COUNT,
 };
 pub use enemy_elevation::{enemy_elevation, ENEMY_ELEVATED_SPECIES_COUNT};
 pub use error::AssetError;
