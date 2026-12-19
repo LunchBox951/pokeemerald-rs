@@ -404,36 +404,105 @@ fn push_raw_bytes(id: String, payload: Vec<u8>, writer: &mut PackWriter) {
 
 #[cfg(test)]
 mod tests {
+    use super::owned_fixture::OwnedDir;
     use super::{extract_to, jasc_pal, upstream_present, ExtractError};
+    use std::path::{Path, PathBuf};
 
-    fn scratch_path(name: &str) -> std::path::PathBuf {
-        std::env::temp_dir().join(format!(
-            "pokeemerald-rs-extract-test-{name}-{}.pack",
-            std::process::id()
-        ))
+    const ROUND_TRIP_PREFIX: &str = "pokeemerald-rs-extract-test-full-round-trip";
+    const DETERMINISM_PREFIX: &str = "pokeemerald-rs-extract-test-determinism";
+
+    /// Claims a fresh private directory under `base` for one test's pack. The
+    /// pack is published inside it, so the test never writes to, replaces, or
+    /// deletes a name it did not create.
+    fn scratch_dir(base: &Path, prefix: &str) -> OwnedDir {
+        OwnedDir::create_in(base, prefix).expect("a claimed scratch directory")
+    }
+
+    /// The name `OwnedDir` tries first for `prefix` under `base`.
+    fn first_candidate(base: &Path, prefix: &str) -> PathBuf {
+        base.join(format!("{prefix}-{}-0", std::process::id()))
+    }
+
+    fn check_full_extraction_round_trips(base: &Path) {
+        assert!(upstream_present(), "run ./init.sh first");
+        let scratch = scratch_dir(base, ROUND_TRIP_PREFIX);
+        let report = extract_to(&scratch.path().join("pokeemerald.pack"))
+            .expect("extraction should succeed against a real checkout");
+        assert!(report.entry_count > 0);
+        assert!(report.pack_size > 0);
+        assert!(report.output_path.is_file());
+    }
+
+    fn check_extraction_is_byte_identical_across_runs(base: &Path) {
+        assert!(upstream_present(), "run ./init.sh first");
+        let scratch = scratch_dir(base, DETERMINISM_PREFIX);
+        let path = scratch.path().join("pokeemerald.pack");
+        let first = std::fs::read(extract_to(&path).unwrap().output_path).unwrap();
+        let second = std::fs::read(extract_to(&path).unwrap().output_path).unwrap();
+        assert_eq!(first, second);
     }
 
     #[test]
     #[ignore = "needs a local `./init.sh`-fetched pokeemerald/ checkout"]
     fn full_extraction_round_trips_locally() {
-        assert!(upstream_present(), "run ./init.sh first");
-        let report = extract_to(&scratch_path("full-round-trip"))
-            .expect("extraction should succeed against a real checkout");
-        assert!(report.entry_count > 0);
-        assert!(report.pack_size > 0);
-        assert!(report.output_path.is_file());
-        let _ = std::fs::remove_file(report.output_path);
+        check_full_extraction_round_trips(&std::env::temp_dir());
     }
 
     #[test]
     #[ignore = "needs a local `./init.sh`-fetched pokeemerald/ checkout"]
     fn extraction_is_byte_identical_across_runs() {
-        assert!(upstream_present(), "run ./init.sh first");
-        let path = scratch_path("determinism");
-        let first = std::fs::read(extract_to(&path).unwrap().output_path).unwrap();
-        let second = std::fs::read(extract_to(&path).unwrap().output_path).unwrap();
-        assert_eq!(first, second);
-        let _ = std::fs::remove_file(path);
+        check_extraction_is_byte_identical_across_runs(&std::env::temp_dir());
+    }
+
+    /// A private base in which every name an extract test could publish to is
+    /// already occupied by a file, with those files' paths. None may be touched.
+    fn plant_occupied_candidates() -> (OwnedDir, Vec<PathBuf>) {
+        let base = OwnedDir::create("pokeemerald-rs-extract-test-base").unwrap();
+        let planted = [ROUND_TRIP_PREFIX, DETERMINISM_PREFIX]
+            .into_iter()
+            .flat_map(|prefix| {
+                [
+                    first_candidate(base.path(), prefix),
+                    base.path()
+                        .join(format!("{prefix}-{}.pack", std::process::id())),
+                ]
+            })
+            .collect::<Vec<_>>();
+        for path in &planted {
+            std::fs::write(path, b"unrelated pre-existing file").unwrap();
+        }
+        (base, planted)
+    }
+
+    fn assert_planted_files_survive(planted: &[PathBuf]) {
+        for path in planted {
+            assert_eq!(
+                std::fs::read(path).ok().as_deref(),
+                Some(&b"unrelated pre-existing file"[..]),
+                "pre-existing file at {} was replaced or removed",
+                path.display()
+            );
+        }
+    }
+
+    #[test]
+    fn scratch_dir_skips_an_occupied_candidate_and_leaves_it_intact() {
+        let (base, planted) = plant_occupied_candidates();
+        for prefix in [ROUND_TRIP_PREFIX, DETERMINISM_PREFIX] {
+            let scratch = scratch_dir(base.path(), prefix);
+            assert_ne!(scratch.path(), first_candidate(base.path(), prefix));
+            assert!(scratch.path().is_dir());
+        }
+        assert_planted_files_survive(&planted);
+    }
+
+    #[test]
+    #[ignore = "needs a local `./init.sh`-fetched pokeemerald/ checkout"]
+    fn ignored_extract_tests_leave_an_occupied_candidate_intact() {
+        let (base, planted) = plant_occupied_candidates();
+        check_full_extraction_round_trips(base.path());
+        check_extraction_is_byte_identical_across_runs(base.path());
+        assert_planted_files_survive(&planted);
     }
 
     #[test]
