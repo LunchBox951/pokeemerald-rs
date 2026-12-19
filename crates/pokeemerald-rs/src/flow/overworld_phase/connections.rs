@@ -628,7 +628,7 @@ impl OverworldPhase {
 /// and replaces them on a map change (`:1645-1673`).
 pub(super) fn seed_object_events(scene: &overworld::OverworldScene) -> ObjectEventCollection {
     let mut objects = ObjectEventCollection::from_templates(scene.map_events().object_events);
-    scene.update_object_elevations(&mut objects);
+    scene.seed_object_elevations(&mut objects);
     objects
 }
 
