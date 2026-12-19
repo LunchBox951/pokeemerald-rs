@@ -374,8 +374,9 @@ pub enum BattleEvent {
         /// The move that applied the effect.
         move_id: MoveId,
     },
-    /// A restore-HP move healed its user (`STRINGID_PKMNREGAINEDHEALTH`,
-    /// `BattleScript_EffectRestoreHp`, `data/battle_scripts_1.s:672`-`:684`).
+    /// A restore-HP or Soft-Boiled move healed its user (`STRINGID_PKMNREGAINEDHEALTH`,
+    /// `BattleScript_EffectRestoreHp`, `data/battle_scripts_1.s:672`-`:684`;
+    /// `BattleScript_EffectSoftboiled`, `:2027`-`:2040`).
     RegainedHealth {
         /// Whether the player used the move.
         by_player: bool,
@@ -384,13 +385,21 @@ pub enum BattleEvent {
         /// HP the user actually regained, after the cap at maximum HP.
         healed: u32,
     },
-    /// A restore-HP move found its user at maximum HP and healed nothing
+    /// A restore-HP or Soft-Boiled move found its user at maximum HP and healed nothing
     /// (`STRINGID_PKMNHPFULL`, `BattleScript_AlreadyAtFullHp`,
     /// `data/battle_scripts_1.s:2042`-`:2046`). The move still spent its PP.
     HpAlreadyFull {
         /// Whether the player used the move.
         by_player: bool,
         /// The move that failed to heal.
+        move_id: MoveId,
+    },
+    /// Haze reset both battlers' stages (`STRINGID_STATCHANGESGONE`,
+    /// `data/battle_scripts_1.s:562`-`:571`), even when none had changed.
+    StatChangesEliminated {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that reset the stages.
         move_id: MoveId,
     },
     /// Refresh cleared its user's burn, paralysis, poison or bad poison
@@ -503,11 +512,31 @@ pub enum BattleEvent {
         /// The target's ability that kept it awake.
         ability: AbilityId,
     },
+    /// Foresight or Odor Sleuth identified its target
+    /// (`BattleScript_EffectForesight`, `data/battle_scripts_1.s:1555`-`:1565`;
+    /// `STRINGID_PKMNIDENTIFIED`). Printed on every landed use, including a
+    /// repeat on an already identified target.
+    Identified {
+        /// Whether the player used the move; the target is the other side.
+        by_player: bool,
+        /// The identifying move.
+        move_id: MoveId,
+    },
     /// A move started or refreshed its user's Charge effect.
     ChargingPower {
         /// Whether the player used the move.
         by_player: bool,
         /// The move that applied the effect.
+        move_id: MoveId,
+    },
+    /// Mud Sport set its user's flag: Electric moves are now weakened while
+    /// either active battler carries it (`gSportsUsedStringIds`,
+    /// `src/battle_message.c:1126`-`:1129`). A repeat by the same user is
+    /// [`BattleEvent::ButItFailed`] instead.
+    ElectricityWeakened {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that set the flag.
         move_id: MoveId,
     },
     /// The wild opponent fled, immediately before the battle ends.
@@ -690,9 +719,58 @@ pub enum BattleEvent {
         /// The move that inflicted poison.
         move_id: MoveId,
     },
-    /// A burn secondary inflicted [`crate::status1::Status1::Burned`]
-    /// (`BattleScript_MoveEffectBurn`, `data/battle_scripts_1.s:3893`-`:3897`;
-    /// `STRINGID_PKMNWASBURNED` through `gGotBurnedStringIds`).
+    /// A direct burn move's target was already burned, so no accuracy draw
+    /// occurred (`BattleScript_AlreadyBurned`, `data/battle_scripts_1.s:2197`-
+    /// `:2202`; `STRINGID_PKMNALREADYHASBURN`).
+    AlreadyBurned {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that targeted the already-burned battler.
+        move_id: MoveId,
+    },
+    /// A direct burn move exited through its Water Veil guard
+    /// (`BattleScript_WaterVeilPrevents`, `data/battle_scripts_1.s:2191`-
+    /// `:2195`; `STRINGID_PKMNSXPREVENTSBURNS`): the target's
+    /// [`AbilityId::WATER_VEIL`] blocked the move before the accuracy draw.
+    WaterVeilProtected {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move the ability blocked.
+        move_id: MoveId,
+    },
+    /// A burn a direct burn move put on a Synchronize holder was reflected
+    /// onto the original attacker (`MOVEEND_SYNCHRONIZE_TARGET`,
+    /// `battle_util.c:2971`-`:2986`). It follows the [`BattleEvent::Burned`]
+    /// event it reflects and consumes no RNG.
+    BurnedBySynchronize {
+        /// Whether the player used the burn move and so was burned.
+        by_player: bool,
+        /// The burn move.
+        move_id: MoveId,
+    },
+    /// A reflected burn (see [`BattleEvent::BurnedBySynchronize`]) was blocked
+    /// by the original attacker's Water Veil
+    /// (`BattleScript_BRNPrevention`, `battle_script_commands.c:2341`-`:2360`).
+    SynchronizeWaterVeilProtected {
+        /// Whether the player used the burn move and so was protected.
+        by_player: bool,
+        /// The burn move.
+        move_id: MoveId,
+    },
+    /// A reflected burn (see [`BattleEvent::BurnedBySynchronize`]) was blocked
+    /// by the original attacker's Fire typing
+    /// (`battle_script_commands.c:2361`-`:2370`).
+    SynchronizeFireTypeProtected {
+        /// Whether the player used the burn move and so was protected.
+        by_player: bool,
+        /// The burn move.
+        move_id: MoveId,
+    },
+    /// A burn inflicted [`crate::status1::Status1::Burned`]: a burn secondary
+    /// (`BattleScript_MoveEffectBurn`, `data/battle_scripts_1.s:3893`-`:3897`)
+    /// or a direct burn move (`BattleScript_EffectWillOWisp`,
+    /// `data/battle_scripts_1.s:2174`-`:2189`); `STRINGID_PKMNWASBURNED`
+    /// through `gGotBurnedStringIds`.
     Burned {
         /// Whether the player used the move.
         by_player: bool,

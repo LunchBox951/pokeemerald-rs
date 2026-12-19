@@ -47,12 +47,13 @@ impl Battle {
             });
             return Ok(());
         }
+        let power = self.script_base_power(move_id)?;
         let resolution = {
             let (attacker, defender) = self.battlers(attacker_is_player);
             resolve_hit_at_power(
                 &self.dex,
                 move_id,
-                u32::from(self.dex.move_data(move_id)?.power),
+                power,
                 attacker,
                 defender,
                 self.is_first_battle(),

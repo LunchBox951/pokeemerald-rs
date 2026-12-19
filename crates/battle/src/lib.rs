@@ -41,19 +41,22 @@
 //! | [`defense_curl`] | `_EffectDefenseCurl` ([`defense_curl::is_defense_curl_effect`]) |
 //! | [`paralyze`] | `BattleScript_EffectParalyze` ([`paralyze::is_paralyze_effect`]) |
 //! | [`poison_move`] | `BattleScript_EffectPoison` ([`poison_move::is_poison_effect`]) |
+//! | [`burn_move`] | `BattleScript_EffectWillOWisp` ([`burn_move::is_burn_move_effect`]) |
 //! | [`confuse`] | `BattleScript_EffectConfuse` ([`confuse::is_confuse_effect`]) |
 //! | [`leech_seed`] | `BattleScript_EffectLeechSeed` ([`leech_seed::is_leech_seed_effect`]) |
 //! | [`rollout`] | `BattleScript_EffectRollout` ([`rollout::is_rollout_effect`]) |
 //! | [`flail`] | `BattleScript_EffectFlail` ([`flail::is_flail_effect`]) |
+//! | [`eruption`] | `BattleScript_EffectEruption` ([`eruption::is_eruption_effect`]) |
 //! | `battle::execute::tickle` | `BattleScript_EffectTickle` |
 //! | `battle::execute::yawn` | `BattleScript_EffectYawn` |
-//! | `battle::execute::restore_hp` | `BattleScript_EffectRestoreHp` |
+//! | `battle::execute::restore_hp` | `BattleScript_EffectRestoreHp`, `BattleScript_EffectSoftboiled` |
 //! | `battle::execute::refresh` | `BattleScript_EffectRefresh` |
 //! | `battle::execute::psych_up` | `BattleScript_EffectPsychUp` |
 //! | `battle::execute::pain_split` | `BattleScript_EffectPainSplit` |
 //! | `battle::execute::smellingsalt` | `BattleScript_EffectSmellingsalt` |
 //! | `battle::execute::snore` | `BattleScript_EffectSnore` |
 //! | `battle::execute::spite` | `BattleScript_EffectSpite` |
+//! | `battle::execute::sport` | `BattleScript_EffectMudSport` |
 //!
 //! The screen is guarded at a two-sided boundary. [`battle::Battle::new`]
 //! rejects a battle whose **opposing** mon knows anything else (its
@@ -151,7 +154,10 @@
 //! `MOVE_EFFECT_*` byte whose infliction is not ported. [`volatile`] carries the two `status2`/`gStatuses3` bits
 //! the flag-only moves set, read by [`critical::crit_stage`] (Focus
 //! Energy's `+2` crit stages) and [`hit::damage_core`] (Charge's Electric
-//! doubling), and ticked down at end of turn.
+//! doubling), and ticked down at end of turn. Mud Sport's flag is the one
+//! battle-only bit that never ticks: it stays until its owner switches or
+//! faints, and [`damage::DamageInput::type_power_halved`] carries it into the
+//! base-damage arithmetic (`CalculateBaseDamage`, `pokemon.c:3215`).
 //!
 //! Abilities are modelled with the move family that exposes them rather
 //! than as a speculative ability layer: [`ability::pinch_boosts_power`] — Overgrow's `x1.5` power boost
@@ -243,9 +249,9 @@
 //! Arena Trap immunity), Wonder Guard's block of any powered hit other than
 //! Struggle that is not strictly super effective
 //! ([`hit::damage_before_roll`], propagated
-//! through drain, multi-hit, and fixed damage — Foresight and the
-//! two-turn-move distinction upstream's `AttacksThisTurn` check makes are not
-//! modelled, so the block is unconditional wherever it applies), and the four
+//! through drain, multi-hit, and fixed damage — the two-turn-move distinction
+//! upstream's `AttacksThisTurn` check makes is not modelled, so the block is
+//! unconditional wherever it applies; Foresight does not lift it), and the four
 //! stat-drop guards — Clear Body, White Smoke, Keen Eye,
 //! Hyper Cutter ([`stat_change`]'s module docs; Shield Dust is the one
 //! guard left unmodelled there; [`secondary`] models it for poison, confusion
@@ -302,6 +308,7 @@ pub mod accuracy;
 pub mod attract;
 pub mod badge_boosts;
 pub mod battle;
+pub mod burn_move;
 pub mod confuse;
 pub mod critical;
 pub mod damage;
@@ -309,6 +316,7 @@ pub mod defense_curl;
 pub mod dex;
 pub mod drain;
 pub mod error;
+pub mod eruption;
 pub mod escape;
 pub mod exp;
 pub mod factory_style;
@@ -349,6 +357,7 @@ pub use battle::trainer::{
     shiny_value, trainer_data, trainer_money, TrainerContext, TrainerPartyMon, SHINY_ODDS,
 };
 pub use battle::{Battle, BattleEvent, BattleOutcome, PlayerAction, TurnError};
+pub use burn_move::{is_burn_move_effect, resolve_burn_move, BurnMoveOutcome, EFFECT_WILL_O_WISP};
 pub use confuse::{is_confuse_effect, resolve_confuse_move, ConfuseOutcome, EFFECT_CONFUSE};
 pub use damage::{
     apply_damage_roll, apply_dual_type_effectiveness, apply_stab, apply_type_effectiveness,
@@ -361,6 +370,7 @@ pub use defense_curl::{
 pub use dex::Dex;
 pub use drain::{drain_amount, is_drain_effect, resolve_drain, DrainOutcome};
 pub use error::BattleError;
+pub use eruption::{eruption_power, is_eruption_effect, EFFECT_ERUPTION};
 pub use exp::{trainer_faint_exp, wild_faint_exp};
 pub use factory_style::{
     classify_move, classify_opponent_team, FactoryTeamMoves, OpponentStyle, FACTORY_MOVE_SLOTS,

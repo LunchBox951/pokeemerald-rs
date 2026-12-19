@@ -10,7 +10,6 @@ use super::{
 };
 use crate::battle::opponent_ai::EnemyAction;
 use crate::dex::Dex;
-use crate::error::BattleError;
 use crate::pokemon::{BattlePokemon, Ivs, MAX_MON_MOVES};
 use crate::script_rng::SequenceRng;
 use crate::stat_change::{set_stage, ChangedStat};
@@ -203,12 +202,17 @@ fn only_the_two_speed_raise_effects_take_the_speed_up_branch() {
             scoreable.supported_by(AiFlags::CHECK_BAD_MOVE.union(AiFlags::CHECK_VIABILITY)),
             "{effect:?}"
         );
-        assert!(
-            !scoreable.supported_by(AiFlags::SETUP_FIRST_TURN),
+        // Only the two-stage raise (Agility) has its `AI_SetupFirstTurn` roll
+        // ported; the unused one-stage effect stays refused under that flag.
+        let setup_ported = effect == MoveEffect::SPEED_UP_2;
+        assert_eq!(
+            scoreable.supported_by(AiFlags::SETUP_FIRST_TURN),
+            setup_ported,
             "{effect:?}"
         );
-        assert!(
-            !scoreable.supported_by(AiFlags::CHECK_VIABILITY.union(AiFlags::SETUP_FIRST_TURN)),
+        assert_eq!(
+            scoreable.supported_by(AiFlags::CHECK_VIABILITY.union(AiFlags::SETUP_FIRST_TURN)),
+            setup_ported,
             "{effect:?}"
         );
     }
@@ -216,7 +220,6 @@ fn only_the_two_speed_raise_effects_take_the_speed_up_branch() {
         MoveEffect::DEFENSE_UP,
         MoveEffect::SPECIAL_DEFENSE_UP,
         MoveEffect::ACCURACY_UP,
-        MoveEffect::EVASION_UP,
     ] {
         let scoreable = ScoreableEffect::from_raw(effect).expect("a stat label");
         assert!(
@@ -227,7 +230,7 @@ fn only_the_two_speed_raise_effects_take_the_speed_up_branch() {
 }
 
 #[test]
-fn agility_is_admitted_under_viability_but_still_refused_under_setup_first_turn() {
+fn agility_is_admitted_under_viability_and_under_setup_first_turn() {
     let dex = Dex::new();
     for flags in [
         AiFlags::CHECK_VIABILITY,
@@ -241,11 +244,9 @@ fn agility_is_admitted_under_viability_but_still_refused_under_setup_first_turn(
     for flags in [
         AiFlags::SETUP_FIRST_TURN,
         AiFlags::CHECK_VIABILITY.union(AiFlags::SETUP_FIRST_TURN),
+        AiFlags::CHECK_BAD_MOVE.union(AiFlags::SETUP_FIRST_TURN),
     ] {
-        assert_eq!(
-            ensure_scoreable(&dex, MoveId::AGILITY, flags),
-            Err(BattleError::UnscoreableMoveEffect(MoveId::AGILITY))
-        );
+        assert_eq!(ensure_scoreable(&dex, MoveId::AGILITY, flags), Ok(()));
     }
 }
 

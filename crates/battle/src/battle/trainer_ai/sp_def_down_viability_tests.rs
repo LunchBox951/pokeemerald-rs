@@ -281,9 +281,8 @@ fn check_viability_admits_these_moves_and_refuses_unported_effects() {
             Err(BattleError::UnscoreableMoveEffect(move_id))
         );
     }
-    // Other `AI_CV_*Down` labels stay unported, including the one-stage
-    // Special Defense drop that shares this label upstream.
-    for move_id in [MoveId::SCREECH, MoveId::CHARM] {
+    // Stat labels with no ported `AI_CheckViability` branch stay refused.
+    for move_id in [MoveId::HARDEN, MoveId::MINIMIZE] {
         assert_eq!(
             ensure_scoreable(&dex, move_id, viability_flags),
             Err(BattleError::UnscoreableMoveEffect(move_id)),
