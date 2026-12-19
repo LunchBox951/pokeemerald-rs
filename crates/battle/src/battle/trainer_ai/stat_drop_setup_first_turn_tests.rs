@@ -47,6 +47,11 @@ const MR_MIME: SpeciesId = SpeciesId(122);
 
 const FAKE_TEARS_AND_SWEET_SCENT: [MoveId; 2] = [MoveId::FAKE_TEARS, MoveId::SWEET_SCENT];
 const NAMED_MOVES: [MoveId; 3] = [MoveId::FAKE_TEARS, MoveId::METAL_SOUND, MoveId::SWEET_SCENT];
+const NAMED_MOVE_EFFECTS: [(MoveId, MoveEffect); 3] = [
+    (MoveId::FAKE_TEARS, MoveEffect::SPECIAL_DEFENSE_DOWN_2),
+    (MoveId::METAL_SOUND, MoveEffect::SPECIAL_DEFENSE_DOWN_2),
+    (MoveId::SWEET_SCENT, MoveEffect::EVASION_DOWN),
+];
 
 fn mon(species: SpeciesId, moves: &[MoveId]) -> BattlePokemon {
     BattlePokemon::new(
@@ -79,22 +84,6 @@ fn capped_stat(move_id: MoveId) -> ChangedStat {
     }
 }
 
-#[test]
-fn the_named_moves_have_the_two_ported_effects() {
-    let dex = Dex::new();
-    for (move_id, effect) in [
-        (MoveId::FAKE_TEARS, MoveEffect::SPECIAL_DEFENSE_DOWN_2),
-        (MoveId::METAL_SOUND, MoveEffect::SPECIAL_DEFENSE_DOWN_2),
-        (MoveId::SWEET_SCENT, MoveEffect::EVASION_DOWN),
-    ] {
-        assert_eq!(
-            dex.move_data(move_id).unwrap().effect,
-            effect,
-            "{move_id:?}"
-        );
-    }
-}
-
 /// Runs only the setup script after the initialisation draws, asserting it
 /// drew exactly `rolls` and no more.
 fn setup_score(move_id: MoveId, turn_counter: u8, rolls: &[u16]) -> i8 {
@@ -109,7 +98,13 @@ fn setup_score(move_id: MoveId, turn_counter: u8, rolls: &[u16]) -> i8 {
 
 #[test]
 fn turn_zero_spends_one_draw_and_adds_two_from_a_low_byte_of_eighty() {
-    for move_id in NAMED_MOVES {
+    let dex = Dex::new();
+    for (move_id, effect) in NAMED_MOVE_EFFECTS {
+        assert_eq!(
+            dex.move_data(move_id).unwrap().effect,
+            effect,
+            "{move_id:?}"
+        );
         assert_eq!(
             setup_score(move_id, FIRST_TURN, &[0]),
             UNCHANGED,
@@ -157,6 +152,12 @@ fn only_the_low_byte_of_the_draw_counts() {
 #[test]
 fn later_global_turns_add_nothing_and_draw_nothing() {
     for move_id in NAMED_MOVES {
+        // The same fixture on turn 0 takes its one draw and scores the bonus.
+        assert_eq!(
+            setup_score(move_id, FIRST_TURN, &[AT_THRESHOLD]),
+            BONUS,
+            "{move_id:?} turn 0"
+        );
         for turn in [SECOND_TURN, 2, 100, LATE_TURN] {
             assert_eq!(
                 setup_score(move_id, turn, &[]),
@@ -255,8 +256,11 @@ fn flags_for(mask: u8) -> AiFlags {
         .fold(AiFlags::NONE, |all, (_, script)| all.union(*script))
 }
 
+/// The named moves are admitted under every flag combination, while unported
+/// list members, the two-stage evasion drop and the unused one-stage Special
+/// Defense drop stay refused under `SETUP_FIRST_TURN`.
 #[test]
-fn each_named_move_is_admitted_under_all_sixteen_flag_combinations() {
+fn admission_covers_exactly_the_named_effects_under_setup_first_turn() {
     let dex = Dex::new();
     for move_id in NAMED_MOVES {
         for mask in 0_u8..16 {
@@ -267,13 +271,6 @@ fn each_named_move_is_admitted_under_all_sixteen_flag_combinations() {
             );
         }
     }
-}
-
-/// Unported list members, the two-stage evasion drop and the unused one-stage
-/// Special Defense drop are refused under `SETUP_FIRST_TURN`.
-#[test]
-fn no_other_listed_effect_is_admitted_under_setup_first_turn() {
-    let dex = Dex::new();
     for flags in [
         AiFlags::SETUP_FIRST_TURN,
         AiFlags::CHECK_BAD_MOVE.union(AiFlags::SETUP_FIRST_TURN),
@@ -297,9 +294,10 @@ fn no_other_listed_effect_is_admitted_under_setup_first_turn() {
             MoveEffect::EVASION_UP,
             MoveEffect::ACCURACY_DOWN_2,
         ] {
-            if let Some(scoreable) = ScoreableEffect::from_raw(effect) {
-                assert!(!scoreable.supported_by(flags), "{effect:?} {flags:?}");
-            }
+            assert!(
+                ScoreableEffect::from_raw(effect).is_none_or(|row| !row.supported_by(flags)),
+                "{effect:?} {flags:?}"
+            );
         }
     }
 }
