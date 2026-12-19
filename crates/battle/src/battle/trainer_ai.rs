@@ -74,6 +74,8 @@ const SPEED_TIE_DRAW_MASK: u16 = 1;
 /// `AI_CV_Refresh` (`data/battle_ai_scripts.s:2514`-`:2520`): a target below
 /// this truncated HP percentage costs the move one point.
 const REFRESH_TARGET_HP_THRESHOLD: u32 = 50;
+/// `AI_CV_Poison` (`data/battle_ai_scripts.s:1516`-`:1522`).
+const POISON_HP_THRESHOLD: u32 = 50;
 /// `AI_CV_SpeedUp` (`data/battle_ai_scripts.s:956`-`:965`): a slower target
 /// costs three points; a faster one rolls `if_random_less_than 70` for +3.
 const SPEED_UP_BONUS_THRESHOLD: u16 = 70;
@@ -278,6 +280,11 @@ enum ScoreableEffect {
     FocusEnergy,
     /// `AI_CBM_LeechSeed` (`data/battle_ai_scripts.s:410-416`).
     LeechSeed,
+    /// `EFFECT_POISON`: `AI_CBM_Toxic` (`data/battle_ai_scripts.s:148`,
+    /// `:341`-`:352`) and `AI_CV_Poison` (`:703`, `:1516`-`:1522`). The
+    /// first-turn setup list names it (`:2684`), so `SETUP_FIRST_TURN` refuses
+    /// it.
+    Poison,
     /// `AI_CBM_Attract` (`data/battle_ai_scripts.s:456-478`). Attract has no
     /// `AI_CheckViability` branch and is absent from the first-turn setup
     /// list, so only `CHECK_BAD_MOVE` scores it.
@@ -327,6 +334,8 @@ impl ScoreableEffect {
             Some(Self::FocusEnergy)
         } else if effect == MoveEffect::LEECH_SEED {
             Some(Self::LeechSeed)
+        } else if effect == MoveEffect::POISON {
+            Some(Self::Poison)
         } else if effect == MoveEffect::ATTRACT {
             Some(Self::Attract)
         } else if effect == MoveEffect::REFRESH {
@@ -399,6 +408,7 @@ impl ScoreableEffect {
                         || TWO_STAGE_ATTACK_DEFENSE_DROPS.contains(&effect)
                         || !flags.contains(AiFlags::CHECK_VIABILITY))
             }
+            Self::Poison => !flags.contains(AiFlags::SETUP_FIRST_TURN),
             Self::HighRiskForDamage => flags == AiFlags::CHECK_BAD_MOVE,
             // Every unchanged-after-prologue row either has no `AI_CheckViability` branch
             // or has its branch ported (`data/battle_ai_scripts.s:686,706,708`).
@@ -1071,6 +1081,7 @@ fn score_bad_move(
             user.volatiles().focus_energy.then_some(STRONGLY_DISCOURAGE)
         }
         ScoreableEffect::LeechSeed => leech_seed_penalty(target),
+        ScoreableEffect::Poison => poison_penalty(target)?,
         ScoreableEffect::Attract => attract_penalty(user, target)?,
         ScoreableEffect::Refresh => refresh_penalty(user),
         ScoreableEffect::HighRiskForDamage | ScoreableEffect::SuperFang => {
@@ -1163,6 +1174,20 @@ fn confuse_penalty(target: &BattlePokemon) -> Result<Option<i8>, BattleError> {
     } else {
         Ok(None)
     }
+}
+
+/// `AI_CBM_Toxic`: a Steel or Poison target, Immunity, or any status ends at
+/// `-10` (`data/battle_ai_scripts.s:341`-`:352`). Safeguard, the row's last
+/// check, is not modelled because no admitted move sets it. It draws nothing.
+fn poison_penalty(target: &BattlePokemon) -> Result<Option<i8>, BattleError> {
+    let immune_type = target
+        .types()
+        .iter()
+        .any(|ty| matches!(ty, Type::Steel | Type::Poison));
+    let blocked = immune_type
+        || ai_get_ability(target)? == AbilityId::IMMUNITY
+        || target.status1() != Status1::Healthy;
+    Ok(blocked.then_some(STRONGLY_DISCOURAGE))
 }
 
 /// `AI_CBM_LeechSeed`: an already-seeded target or a target with Grass in
@@ -1318,6 +1343,7 @@ fn score_viability(
         ScoreableEffect::Confuse => score_confuse_viability(scores, slot, target, rng),
         ScoreableEffect::Paralyze => score_paralyze_viability(scores, slot, user, target, rng),
         ScoreableEffect::Refresh => score_refresh_viability(scores, slot, target),
+        ScoreableEffect::Poison => score_poison_viability(scores, slot, user, target),
         ScoreableEffect::LeechSeed => {
             score_leech_seed_viability(dex, scores, slot, user, target, rng)?;
         }
@@ -1495,6 +1521,21 @@ fn score_leech_seed_viability(
         scores.adjust(slot, ENCOURAGE);
     }
     Ok(())
+}
+
+/// `AI_CV_Poison` (`data/battle_ai_scripts.s:703`, `:1516`-`:1522`): a user
+/// below 50% HP or a target at or below 50% costs one point. It draws nothing.
+fn score_poison_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+) {
+    if current_hp_percent(user) < POISON_HP_THRESHOLD
+        || current_hp_percent(target) <= POISON_HP_THRESHOLD
+    {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
 }
 
 /// `AI_CV_Refresh` (`data/battle_ai_scripts.s:764`, `:2514`-`:2520`): a target
@@ -3130,6 +3171,8 @@ mod leech_seed_viability_tests;
 mod mud_sport_tests;
 #[cfg(test)]
 mod paralyze_viability_tests;
+#[cfg(test)]
+mod poison_tests;
 #[cfg(test)]
 mod prologue_tests;
 #[cfg(test)]

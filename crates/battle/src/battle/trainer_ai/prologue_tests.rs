@@ -786,7 +786,6 @@ fn status_handler_admission_is_flag_aware_and_exact() {
     for move_id in [
         MoveId::SAFEGUARD,
         MoveId::TOXIC,
-        MoveId::POISON_POWDER,
         MoveId::SWAGGER,
         MoveId::FLATTER,
         MoveId::TEETER_DANCE,
