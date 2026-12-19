@@ -4,7 +4,6 @@ use assets::MoveId;
 
 use crate::damage::BattleRng;
 use crate::error::BattleError;
-use crate::flail::flail_power;
 use crate::hit::resolve_hit_at_power;
 
 use super::{Battle, BattleEvent};
@@ -13,8 +12,9 @@ impl Battle {
     /// `BattleScript_EffectFlail` (`data/battle_scripts_1.s:1345`-`:1347`);
     /// `Battle::run_action` has already spent PP.
     ///
-    /// The power comes from the attacker's HP as it stands when the move
-    /// executes; the hit is otherwise the ordinary one.
+    /// The power is the one `remaininghptopower` stored when the Flail script
+    /// began, from the attacker's HP then ([`Battle::prepare_move_script`]);
+    /// the hit is otherwise the ordinary one.
     ///
     /// # Errors
     ///
@@ -29,11 +29,13 @@ impl Battle {
     ) -> Result<(), BattleError> {
         let resolution = {
             let (attacker, defender) = self.battlers(attacker_is_player);
-            let power = flail_power(attacker.current_hp(), attacker.stats().max_hp);
+            let Some(power) = self.dynamic_base_power else {
+                unreachable!("the Flail script's entry stores its power before it executes");
+            };
             resolve_hit_at_power(
                 &self.dex,
                 move_id,
-                u32::from(power),
+                power,
                 attacker,
                 defender,
                 self.is_first_battle(),
