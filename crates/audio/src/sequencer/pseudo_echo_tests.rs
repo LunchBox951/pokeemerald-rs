@@ -112,18 +112,18 @@ fn xcmd_iecv_and_iecl_extend_a_directsound_voices_lifetime() {
         let song = Song::new(voices, vec![make_track(with_echo)], 150);
         let mut seq = Sequencer::new(song);
         let mut out = vec![0.0; Sequencer::FRAME_SAMPLES];
-        let mut frames = 0;
-        loop {
+        // `None` is a timeout: the voice never retired within the frame cap.
+        (1..=200).find(|_| {
             seq.render_frame(&mut out);
-            frames += 1;
-            if seq.voice_count() == 0 || frames >= 200 {
-                break;
-            }
-        }
-        frames
+            seq.voice_count() == 0
+        })
     };
+    let without_echo = frames_to_silence(false)
+        .expect("the non-echo DirectSound voice must retire within 200 frames");
+    let with_echo = frames_to_silence(true)
+        .expect("the echo DirectSound voice must retire within 200 frames, not time out");
     assert!(
-        frames_to_silence(true) > frames_to_silence(false),
+        with_echo > without_echo,
         "xIECV/xIECL must extend the DirectSound voice's lifetime via its pseudo-echo tail"
     );
 }
@@ -167,18 +167,18 @@ fn xcmd_iecv_and_iecl_extend_a_cgb_voices_lifetime() {
         let song = Song::new(voices, vec![make_track(with_echo)], 150);
         let mut seq = Sequencer::new(song);
         let mut out = vec![0.0; Sequencer::FRAME_SAMPLES];
-        let mut frames = 0;
-        loop {
+        // `None` is a timeout: the voice never retired within the frame cap.
+        (1..=200).find(|_| {
             seq.render_frame(&mut out);
-            frames += 1;
-            if seq.voice_count() == 0 || frames >= 200 {
-                break;
-            }
-        }
-        frames
+            seq.voice_count() == 0
+        })
     };
+    let without_echo =
+        frames_to_silence(false).expect("the non-echo CGB voice must retire within 200 frames");
+    let with_echo = frames_to_silence(true)
+        .expect("the echo CGB voice must retire within 200 frames, not time out");
     assert!(
-        frames_to_silence(true) > frames_to_silence(false),
+        with_echo > without_echo,
         "xIECV/xIECL must extend the CGB voice's lifetime via its pseudo-echo tail"
     );
 }
