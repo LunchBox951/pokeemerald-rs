@@ -236,7 +236,11 @@ fn an_approach_without_its_live_entry_is_abandoned_cleanly() {
     assert!(phase.sight_approach.is_none());
     assert!(!phase.is_sight_trainer_battle_active());
     assert!(phase.lead_for_test().is_some(), "the lead was never lent");
-    assert_eq!(phase.rng.state(), rng, "cancelling draws nothing");
+    assert_eq!(
+        phase.rng.state(),
+        state_after_quiet_frames(rng, 1),
+        "cancelling draws nothing of its own"
+    );
     assert_eq!(
         phase
             .save1()

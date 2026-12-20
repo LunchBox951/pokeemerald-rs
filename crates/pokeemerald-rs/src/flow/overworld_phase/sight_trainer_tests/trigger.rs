@@ -83,13 +83,14 @@ fn start_does_not_preempt_the_sight_trainer_scan_on_its_trigger_frame() {
     );
 }
 
-/// Issue #264's review finding F1, pinned: a cone whose battle *cannot be
-/// constructed* is re-reached on every single frame the player stands in it
-/// (there is no button gate on this check), so the refusal has to cost
-/// nothing at all -- not "nothing on the first frame", nothing ever. Before
-/// the pre-flight screen (`crate::flow::npc_trainer_battle`'s module docs)
-/// this leaked `CreateNPCTrainerParty`'s per-mon OT-id draws sixty times a
-/// second off the one stream every wild encounter and battle turn shares.
+/// A cone whose battle *cannot be constructed* is re-reached on every single
+/// frame the player stands in it (there is no button gate on this check), so
+/// the refusal must draw nothing of its own -- not "nothing on the first
+/// frame", nothing ever: the stream moves only by each presented frame's own
+/// per-frame draw. A refusal that reached `CreateNPCTrainerParty` would spend
+/// its per-mon OT-id draws sixty times a second off the one stream every wild
+/// encounter and battle turn shares; the pre-flight screen
+/// (`crate::flow::npc_trainer_battle`'s module docs) prevents that.
 ///
 /// All three refusal shapes are covered: an unimplemented moveset (the Pursuit
 /// party at Rhett's cone, the trigger's own "Refusals cost nothing,
@@ -126,9 +127,9 @@ fn standing_in_a_cone_for_many_frames_never_touches_the_rng_stream() {
             );
             assert_eq!(
                 phase.rng.state(),
-                before,
-                "{name}: frame {frame} moved the shared RNG stream -- a refused cone must \
-                 draw nothing, on every frame, forever"
+                state_after_quiet_frames(before, frame + 1),
+                "{name}: frame {frame} left the shared RNG stream off the per-frame cadence -- \
+                 a refused cone must draw nothing of its own, on every frame, forever"
             );
         }
         assert!(
@@ -195,8 +196,8 @@ fn a_refused_sight_check_draws_nothing() {
     phase.step(ButtonState::new());
     assert_eq!(
         phase.rng.state(),
-        before,
-        "the geometry check must draw nothing"
+        state_after_quiet_frames(before, 1),
+        "the geometry check must draw nothing of its own"
     );
 }
 
@@ -220,8 +221,9 @@ fn a_refused_sight_check_draws_nothing() {
 // only pin on this shape.
 
 /// The fainted-lead refusal, end to end through the trigger: the shared
-/// constructor's screen (issue #347) refuses inside `step`, no battle
-/// starts, the lead stays in the party, and the stream never moves.
+/// constructor's screen refuses inside `step`, no battle starts, the lead
+/// stays in the party, and the refusal draws nothing beyond the frame's own
+/// per-frame draw.
 #[test]
 fn a_fainted_lead_is_refused_through_the_trigger_without_a_draw() {
     let (rx, ry) = RHETT_TILE;
@@ -238,7 +240,7 @@ fn a_fainted_lead_is_refused_through_the_trigger_without_a_draw() {
         phase.lead_for_test().is_some(),
         "the refused handoff leaves the lead in the party"
     );
-    assert_eq!(phase.rng.state(), before);
+    assert_eq!(phase.rng.state(), state_after_quiet_frames(before, 1));
 }
 
 /// The player-side item refusal, end to end through the trigger: Rhett's party constructs
@@ -261,7 +263,11 @@ fn a_loaded_lead_holding_a_battle_item_is_refused_through_the_trigger_without_a_
         Some(&lead),
         "the lead keeps its item"
     );
-    assert_eq!(phase.rng.state(), before, "the refusal must draw nothing");
+    assert_eq!(
+        phase.rng.state(),
+        state_after_quiet_frames(before, 1),
+        "the refusal must draw nothing of its own"
+    );
 
     let mut control = route_103_phase(PlayerState::new((rx, ry + 1), 3, Direction::North));
     control.set_fresh_lead_for_test(loaded_holding(&overwhelming_lead(), ItemId::NUGGET));
@@ -315,7 +321,11 @@ fn miguels_party_refuses_to_construct() {
         phase.lead_for_test().is_some(),
         "the refused handoff leaves the lead in the party"
     );
-    assert_eq!(phase.rng.state(), before, "the refusal must draw nothing");
+    assert_eq!(
+        phase.rng.state(),
+        state_after_quiet_frames(before, 1),
+        "the refusal must draw nothing of its own"
+    );
 }
 
 /// The doubles cut (issue #264): Amy's cone reaches, but her real party
@@ -452,9 +462,9 @@ fn real_pack_rhetts_cone_reaches_the_player_over_real_terrain_and_draws_nothing(
         );
         assert_eq!(
             phase.rng.state(),
-            before,
+            state_after_quiet_frames(before, frame + 1),
             "frame {frame}: standing in a real cone whose battle cannot start must leave the \
-             shared stream byte-identical (issue #264 review, F1)"
+             shared stream on the per-frame cadence and nothing more"
         );
     }
     assert!(

@@ -11,7 +11,7 @@ use engine::overworld::{Direction, PlayerState};
 use platform::{ButtonState, Buttons};
 
 use super::super::test_support::pressed;
-use super::super::trainer_party_tests::{file_party, healthy_reserve, into_egg, saved};
+use super::super::trainer_party_tests::{file_party, healthy_reserve, into_egg, saved, RIVAL_SEED};
 use super::super::OverworldPhase;
 use super::support::*;
 
@@ -93,15 +93,35 @@ fn two_usable_members_refuse_two_overlapping_single_trainers_in_either_scan_orde
     for first in [FirstInScan::Rhett, FirstInScan::Marcos] {
         let mut phase = phase_beside_the_overlap(first, &two_usable());
         phase.player = PlayerState::new(OVERLAP_TILE, 3, Direction::North);
+        // The setup presented one field frame (Rhett first) or two (Marcos first) from the
+        // filed party's seed.
+        let setup_frames = match first {
+            FirstInScan::Rhett => 1,
+            FirstInScan::Marcos => 2,
+        };
         let before = phase.rng.state();
+        assert_eq!(
+            before,
+            state_after_quiet_frames(RIVAL_SEED, setup_frames),
+            "{first:?} first: setup: the beside-the-overlap frames drew only their frame draw"
+        );
         for frame in 0..FRAMES_STOOD_IN_THE_CONES {
             phase.step(ButtonState::new());
             assert!(
                 phase.sight_approach.is_none() && !phase.is_sight_trainer_battle_active(),
                 "{first:?} first: frame {frame} must start no approach and no battle"
             );
+            assert_eq!(
+                phase.rng.state(),
+                state_after_quiet_frames(before, frame + 1),
+                "{first:?} first: frame {frame} drew beyond its frame draw"
+            );
         }
-        assert_eq!(phase.rng.state(), before, "{first:?} first: no RNG draw");
+        assert_eq!(
+            phase.rng.state(),
+            state_after_quiet_frames(before, FRAMES_STOOD_IN_THE_CONES),
+            "{first:?} first: no RNG draw but the per-frame cadence"
+        );
         assert!(
             phase.lead_for_test().is_some(),
             "{first:?} first: lead stays"

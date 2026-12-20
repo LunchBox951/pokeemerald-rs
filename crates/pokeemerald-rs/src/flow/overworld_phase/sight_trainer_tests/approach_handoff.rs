@@ -433,6 +433,12 @@ fn a_refused_handoff_abandons_the_approach_once_and_does_not_replay_it() {
     assert!(phase.sight_approach.is_some(), "setup: the cone admits");
     dismiss_intro_up_to_the_handoff(&mut phase);
     let stream = phase.rng.state();
+    assert_eq!(
+        stream,
+        state_after_quiet_frames(5, 1 + FRAMES_STANDING_STILL + 1),
+        "setup: the admitting frame, the box's waiting frames and the confirm each drew only \
+         their frame draw"
+    );
     phase
         .lead_mut_for_test()
         .expect("the lead is resident")
@@ -444,7 +450,11 @@ fn a_refused_handoff_abandons_the_approach_once_and_does_not_replay_it() {
     assert!(!phase.is_sight_trainer_battle_active());
     assert!(phase.dialog.is_none(), "the intro box closed");
     assert!(phase.lead_for_test().is_some(), "the lead was never lent");
-    assert_eq!(phase.rng.state(), stream, "a refused build draws nothing");
+    assert_eq!(
+        phase.rng.state(),
+        state_after_quiet_frames(stream, 1),
+        "a refused build draws nothing of its own: the refused handoff is still a field frame"
+    );
     let stats = &phase.save1.game_stats;
     assert_eq!(stats.get(engine::save::GameStat::TotalBattles), 0);
     assert_eq!(stats.get(engine::save::GameStat::TrainerBattles), 0);

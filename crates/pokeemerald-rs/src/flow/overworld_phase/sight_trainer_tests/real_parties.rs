@@ -26,6 +26,18 @@
 //! turn-order seed (`battle_main.c:3852-3861`). A Torchic lead is used
 //! because its Blaze ability and neutral typing keep every trainer's switch
 //! evaluation out of play, which the battle crate does not model.
+//!
+//! # Where the stream starts
+//!
+//! The goldens above name the stream the instant construction begins, after every presented
+//! field frame of the approach, and each such frame also spends the per-frame shared-stream
+//! draw ([`FRAME_DRAWS`]) after its callbacks. The tests therefore model the approach frame by
+//! frame (`shared_rng_test_support`): the approach lasts a number of frames fixed by
+//! `trainer_see.c` and the intro speech, and the stream starts from the seed that those frames
+//! carry to [`CONSTRUCTION_STREAM_STATE`]. The frame that builds the party and starts the battle
+//! hands the field to the battle, so it takes no frame draw; its callbacks (construction) draw
+//! first. Battle turns are battle-owned frames, which this model leaves without a frame draw: the
+//! field's frame draw is the only one it covers.
 
 use assets::trainers::TrainerId;
 use assets::{AbilityId, MoveId, SpeciesId};
@@ -33,14 +45,29 @@ use engine::overworld::{Direction, PlayerState};
 use platform::{ButtonState, Buttons};
 
 use super::super::test_support::{
-    pressed, quiet_field_frames, seed_before_frames, state_after_frames, FRAME_DRAWS,
+    advance_draws, pressed, quiet_field_frames, seed_before_frames, state_after_frames, FRAME_DRAWS,
 };
 use super::super::{ActiveBattle, OverworldPhase};
 use super::support::*;
+use crate::flow::shared_rng_test_support::FrameDraws;
 
 const TORCHIC: u16 = 280;
 const SLASH: u16 = 163;
-const RNG_SEED: u32 = 1;
+/// The shared stream's state when the handoff frame begins to build the party: the state the
+/// goldens below are computed from (module docs).
+const CONSTRUCTION_STREAM_STATE: u32 = 1;
+
+/// The frame, counted from the admitting frame as frame 0, on which the trainer starts its first
+/// walked tile (or, with none to walk, its face-the-player action): the lock handoff, the icon's
+/// sixty frames and its three dispatch frames (`trainer_see.c:150-154`, 490-505).
+const FIRST_TILE_FRAME: usize = LOCK_HANDOFF_AT_REST + EXCLAMATION_ICON_FRAMES + 3;
+/// Frames a trainer takes to cross one tile.
+const FRAMES_PER_TILE: usize = engine::overworld::WALK_FRAMES_PER_TILE as usize;
+/// Frames from the end of the trainer's walk ([`FIRST_TILE_FRAME`] plus sixteen per walked
+/// tile) to the frame the intro speech opens: the frame that turns the player, the face wait,
+/// the frame that enables the script, and the speech frame itself (`trainer_see.c:508-539`,
+/// 655-664).
+const FRAMES_FROM_WALK_END_TO_SPEECH: usize = 4;
 
 /// One mon of a trainer's party as `CreateNPCTrainerParty` builds it.
 struct Member {
@@ -57,8 +84,11 @@ struct Member {
 struct Fighter {
     name: &'static str,
     id: u16,
-    /// Where the player stands: one tile in front of the trainer.
+    /// Where the player stands.
     tile: (i32, i32),
+    /// Tiles the trainer walks before stopping beside the player: the distance from the
+    /// trainer's authored tile less one (`trainer_see.c:289-292`).
+    walk_tiles: usize,
     facing: Direction,
     elevation: u8,
     party: &'static [Member],
@@ -80,6 +110,7 @@ struct Fighter {
 const FIGHTERS: [Fighter; 4] = [
     Fighter {
         name: "Andrew",
+        walk_tiles: 1,
         id: 336,
         tile: (50, 10),
         facing: Direction::North,
@@ -120,6 +151,7 @@ const FIGHTERS: [Fighter; 4] = [
     },
     Fighter {
         name: "Rhett",
+        walk_tiles: 0,
         id: 703,
         tile: (67, 6),
         facing: Direction::North,
@@ -145,6 +177,7 @@ const FIGHTERS: [Fighter; 4] = [
     },
     Fighter {
         name: "Marcos",
+        walk_tiles: 0,
         id: 702,
         tile: (67, 8),
         facing: Direction::South,
@@ -170,6 +203,7 @@ const FIGHTERS: [Fighter; 4] = [
     },
     Fighter {
         name: "Pete",
+        walk_tiles: 0,
         id: 735,
         tile: (36, 12),
         facing: Direction::South,
@@ -208,7 +242,7 @@ fn phase_in_cone_of(fighter: &Fighter) -> OverworldPhase {
         crate::overworld::test_support::synthetic_scene_with_cell_elevations(80, 16, &cells)
     };
     let mut phase = OverworldPhase::for_test(scene, ROUTE_103, player, None);
-    phase.rng = engine::rng::Rng::new(RNG_SEED);
+    phase.rng = engine::rng::Rng::new(CONSTRUCTION_STREAM_STATE);
     phase.set_fresh_lead_for_test(lead(TORCHIC, 50, SLASH));
     phase
 }
@@ -243,11 +277,12 @@ fn the_four_fighting_trainers_carry_no_bag_items() {
 /// Steps `phase` until its approach hands off to the battle, a confirm press on every other
 /// frame (a pack on disk opens the real intro box, which waits for a fresh confirm edge;
 /// without one the documented fallback starts the battle directly). `between` runs after each
-/// frame that has not yet handed off, with the frame number.
+/// frame that has not yet handed off, with the frame number. Returns how many frames it
+/// presented, the handing-off one included.
 fn step_to_handoff(
     phase: &mut OverworldPhase,
     mut between: impl FnMut(usize, &mut OverworldPhase),
-) {
+) -> usize {
     for frame in 0..600 {
         phase.step(if frame % 2 == 1 {
             pressed(Buttons::A)
@@ -255,24 +290,74 @@ fn step_to_handoff(
             ButtonState::new()
         });
         if phase.is_sight_trainer_battle_active() {
-            return;
+            return frame + 1;
         }
         between(frame, phase);
     }
     panic!("the approach never handed off");
 }
 
+/// Whether this phase's pack source opens the real intro box: the same call production makes
+/// to open it, so a pack the test host has but cannot open counts as absent, as it does there.
+fn intro_box_opens() -> bool {
+    crate::overworld::dialog::NpcDialog::open_at_speed(
+        &crate::pack_source::PackSource::Runtime,
+        vec![engine::text::Token::End],
+        engine::text::render::TextSpeed::Mid,
+    )
+    .is_ok()
+}
+
 /// How many field frames `fighter`'s approach presents before the frame that hands off to the
-/// battle: the admitting frame and every frame of [`step_to_handoff`] but the last. The count is
-/// the same for any stream (the approach draws nothing), but it is not a constant: a pack on disk
-/// opens the real intro box and waits on its dismissal, where a pack-less phase takes the
-/// documented fallback, so it is read off a probe run on the same pack the test will use.
+/// battle, the admitting frame counted as the first.
+///
+/// Without an intro box (no pack) the documented fallback starts the battle the frame the speech
+/// would have opened, so the count follows from the upstream timing alone: the trainer's first
+/// tile starts on [`FIRST_TILE_FRAME`], each further walked tile takes sixteen frames, and the
+/// speech opens [`FRAMES_FROM_WALK_END_TO_SPEECH`] frames after the last one starts (the
+/// player-facing turn, `TRSEE_PLAYER_FACE_WAIT`, the script's enabling frame, the speech):
+/// 68 for a trainer who walks no tile, 84 for one tile.
+///
+/// With a pack the real box opens on that frame and waits for the speech to print and a fresh
+/// confirm, a duration the text printer owns. The count then comes from a probe run on the same
+/// pack, which the caller still checks frame by frame against the stream model.
 fn field_frames_before_handoff(fighter: &Fighter) -> usize {
+    if !intro_box_opens() {
+        return FIRST_TILE_FRAME
+            + FRAMES_PER_TILE * fighter.walk_tiles
+            + FRAMES_FROM_WALK_END_TO_SPEECH;
+    }
     let mut probe = phase_in_cone_of(fighter);
     probe.step(ButtonState::new());
-    let mut before = 1;
-    step_to_handoff(&mut probe, |_, _| before += 1);
-    before
+    step_to_handoff(&mut probe, |_, _| {})
+}
+
+/// The draws party construction makes: two for each member's original-trainer id and one for
+/// the battle's turn-order seed.
+fn construction_draws(fighter: &Fighter) -> usize {
+    2 * fighter.party.len() + 1
+}
+
+/// The draws one attacking turn of the Torchic lead's win makes, one turn per party member
+/// ([`Fighter::rng_after_battle`]).
+const BATTLE_TURN_DRAWS: usize = 10;
+
+/// The frames from admission through the handoff: the approach's field frames, then the frame
+/// whose callbacks build the party and hand the field to the battle.
+fn approach_to_construction(fighter: &Fighter) -> Vec<FrameDraws> {
+    let mut frames = quiet_field_frames(field_frames_before_handoff(fighter));
+    frames.push(FrameDraws::unowned(construction_draws(fighter)));
+    frames
+}
+
+/// The seed from which `fighter`'s approach reaches [`CONSTRUCTION_STREAM_STATE`] on the frame
+/// that builds the party.
+fn seed_for_construction(fighter: &Fighter) -> u32 {
+    seed_before_frames(
+        CONSTRUCTION_STREAM_STATE,
+        FRAME_DRAWS,
+        &quiet_field_frames(field_frames_before_handoff(fighter)),
+    )
 }
 
 /// The battle the phase handed off to, on the frame it started.
@@ -283,22 +368,15 @@ fn handed_off_battle(phase: &OverworldPhase) -> &battle::Battle {
     }
 }
 
-/// The cone only admits the trainer: nothing is built and the shared stream is untouched
-/// until the approach completes. The handoff then builds exactly the party and stream state
-/// upstream's `CreateNPCTrainerParty` would (it runs after the intro), and the approach
-/// spends no draw of its own before it.
+/// The cone only admits the trainer: nothing is built, and until the approach completes the
+/// shared stream moves only by the per-frame draw. The handoff then builds exactly the party
+/// and stream state upstream's `CreateNPCTrainerParty` would (it runs after the intro).
 #[test]
 fn each_cone_builds_the_real_party_with_upstream_construction_draws() {
     for fighter in &FIGHTERS {
         let mut phase = phase_in_cone_of(fighter);
-        // The handoff frame constructs the party from the stream as `RNG_SEED` documents it, so
-        // the stream starts where the frames before it, each drawing only `FRAME_DRAWS`, leave
-        // it at that state.
-        let start = seed_before_frames(
-            RNG_SEED,
-            FRAME_DRAWS,
-            &quiet_field_frames(field_frames_before_handoff(fighter)),
-        );
+        let frames_before_handoff = field_frames_before_handoff(fighter);
+        let start = seed_for_construction(fighter);
         phase.rng = engine::rng::Rng::new(start);
 
         phase.step(ButtonState::new());
@@ -315,14 +393,19 @@ fn each_cone_builds_the_real_party_with_upstream_construction_draws() {
             "{}: admission must not construct the party",
             fighter.name
         );
-        step_to_handoff(&mut phase, |frame, phase| {
+        let presented = step_to_handoff(&mut phase, |frame, phase| {
             assert_eq!(
                 phase.rng.state(),
                 state_after_frames(start, FRAME_DRAWS, &quiet_field_frames(frame + 2)),
-                "{}: the approach must not touch the shared stream",
+                "{}: the approach must draw nothing beyond each frame's own draw",
                 fighter.name
             );
         });
+        assert_eq!(
+            presented, frames_before_handoff,
+            "{}: the frame that hands off follows the field frames the approach lasts",
+            fighter.name
+        );
 
         let battle = handed_off_battle(&phase);
         let bench = battle.trainer().expect("a trainer battle").bench();
@@ -352,34 +435,83 @@ fn each_cone_builds_the_real_party_with_upstream_construction_draws() {
             "{}: draws spent by construction",
             fighter.name
         );
+        assert_eq!(
+            state_after_frames(start, FRAME_DRAWS, &approach_to_construction(fighter)),
+            fighter.rng_after_construction,
+            "{}: the frame-by-frame model of the approach reaches the same state",
+            fighter.name
+        );
     }
 }
 
 /// A draw that lands on the shared stream during the approach is part of the stream the
 /// party is built from: `CreateNPCTrainerParty` runs once the intro is done, so Rhett's
 /// original-trainer id and the battle's turn-order seed follow the stream as it stands at
-/// the handoff.
+/// the handoff. The draw is injected between frames, after the frame that has just been
+/// presented took its own, so it shifts the party exactly one draw however many frame draws
+/// the approach makes.
 #[test]
 fn a_draw_during_the_approach_shifts_the_party_built_at_its_end() {
     let rhett = &FIGHTERS[1];
     assert_eq!(rhett.name, "Rhett", "setup: the fixture row");
     let mut phase = phase_in_cone_of(rhett);
-    let mut reference = engine::rng::Rng::new(RNG_SEED);
+    let mut reference = engine::rng::Rng::new(CONSTRUCTION_STREAM_STATE);
     let draws: Vec<u16> = (0..4).map(|_| reference.next_u16()).collect();
     assert_eq!(draws, [0x41C6, 0xAC21, 0xD2EE, 0x1FB7], "setup: the stream");
+
+    // The same start as the undisturbed approach: the injected draw is the only difference.
+    let frames_before_handoff = field_frames_before_handoff(rhett);
+    let start = seed_for_construction(rhett);
+    phase.rng = engine::rng::Rng::new(start);
+    // The admitting frame and the four stepped ones before `between(3)` run.
+    let presented_at_injection = 5;
+    let before_injection = state_after_frames(
+        start,
+        FRAME_DRAWS,
+        &quiet_field_frames(presented_at_injection),
+    );
+    let after_injection = advance_draws(before_injection, 1);
 
     phase.step(ButtonState::new());
     assert!(phase.sight_approach.is_some(), "setup: the cone admits");
     let mut injected = None;
-    step_to_handoff(&mut phase, |frame, phase| {
+    let presented = step_to_handoff(&mut phase, |frame, phase| {
         if frame == 3 {
+            assert_eq!(
+                phase.rng.state(),
+                before_injection,
+                "setup: the stream stood where the frame draws alone leave it"
+            );
             injected = Some(phase.rng.next_u16());
+            assert_eq!(
+                phase.rng.state(),
+                after_injection,
+                "setup: the injected draw is one draw on that stream"
+            );
         }
     });
     assert_eq!(
+        presented, frames_before_handoff,
+        "setup: the approach length"
+    );
+    assert_eq!(
         injected,
-        Some(draws[0]),
-        "setup: the approach took one draw"
+        Some(u16::try_from(after_injection >> 16).unwrap()),
+        "setup: the approach took one draw, the first of the stream as the frames left it"
+    );
+
+    // Frames, then the draw between two of them (a callback-less event ahead of the frame
+    // that follows it), then the frame that builds the party.
+    let mut schedule = quiet_field_frames(presented_at_injection);
+    schedule.push(FrameDraws::unowned(1));
+    schedule.extend(quiet_field_frames(
+        frames_before_handoff - presented_at_injection,
+    ));
+    schedule.push(FrameDraws::unowned(construction_draws(rhett)));
+    assert_eq!(
+        state_after_frames(start, FRAME_DRAWS, &schedule),
+        advance_draws(CONSTRUCTION_STREAM_STATE, 1 + construction_draws(rhett)),
+        "setup: the model puts the injected draw ahead of the construction draws"
     );
 
     let battle = handed_off_battle(&phase);
@@ -392,7 +524,13 @@ fn a_draw_during_the_approach_shifts_the_party_built_at_its_end() {
     assert_eq!(
         phase.rng.state(),
         0x1FB7_5CF5,
-        "four draws are spent in all: one intervening, two for the OT id, one for the turn"
+        "four draws are spent in all beyond the frame draws: one intervening, two for the OT id, \
+         one for the turn"
+    );
+    assert_eq!(
+        phase.rng.state(),
+        state_after_frames(start, FRAME_DRAWS, &schedule),
+        "the frame-by-frame model reaches the same state"
     );
     assert_eq!(battle.enemy().personality(), rhett.party[0].personality);
     assert_eq!(battle.enemy().ivs().as_array(), [rhett.party[0].iv; 6]);
@@ -406,10 +544,11 @@ fn each_cone_runs_start_to_conclusion_and_rewards_the_win() {
         let mut phase = phase_in_cone_of(fighter);
         let flag = TRAINER_FLAGS_START + fighter.id;
         let money_before = phase.save1().money;
+        let start = seed_for_construction(fighter);
+        phase.rng = engine::rng::Rng::new(start);
 
         phase.step(ButtonState::new());
         assert!(phase.sight_approach.is_some(), "{}", fighter.name);
-        let before_handoff = phase.rng.state();
 
         let mut handed_off = false;
         for frame in 0..600 {
@@ -427,8 +566,8 @@ fn each_cone_runs_start_to_conclusion_and_rewards_the_win() {
             }
             assert_eq!(
                 phase.rng.state(),
-                before_handoff,
-                "{}: the approach must not touch the shared stream",
+                state_after_frames(start, FRAME_DRAWS, &quiet_field_frames(frame + 2)),
+                "{}: the approach must draw nothing beyond each frame's own draw",
                 fighter.name
             );
         }
@@ -456,6 +595,18 @@ fn each_cone_runs_start_to_conclusion_and_rewards_the_win() {
             phase.rng.state(),
             fighter.rng_after_battle,
             "{}: draws spent from construction to the win",
+            fighter.name
+        );
+        // Every battle frame is battle-owned; this model gives those no field frame draw.
+        let mut schedule = approach_to_construction(fighter);
+        schedule.extend(vec![
+            FrameDraws::unowned(BATTLE_TURN_DRAWS);
+            fighter.party.len()
+        ]);
+        assert_eq!(
+            state_after_frames(start, FRAME_DRAWS, &schedule),
+            fighter.rng_after_battle,
+            "{}: the frame-by-frame model of cone, battle and win reaches the same state",
             fighter.name
         );
         assert!(!phase.is_sight_trainer_battle_active(), "{}", fighter.name);
