@@ -100,7 +100,6 @@ fn mismatch(path: &Path, detail: String) -> ExtractError {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
 
     use assets::AssetPack;
     use pack_format::PackWriter;
