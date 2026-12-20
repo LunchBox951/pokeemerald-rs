@@ -246,115 +246,31 @@ mod tests {
     /// Changing one modelled field changes exactly its documented bytes.
     #[test]
     fn each_field_writes_only_its_own_bytes() {
-        let base = Roamer::from_bytes(&fixture()).unwrap();
-        let cases: [(&str, Roamer, std::ops::Range<usize>); 13] = [
-            (
-                "ivs",
-                Roamer {
-                    ivs: !base.ivs,
-                    ..base
-                },
-                0x00..0x04,
-            ),
+        type Edit = fn(&mut Roamer);
+        let cases: [(&str, Edit, std::ops::Range<usize>); 13] = [
+            ("ivs", |r| r.ivs = !r.ivs, 0x00..0x04),
             (
                 "personality",
-                Roamer {
-                    personality: !base.personality,
-                    ..base
-                },
+                |r| r.personality = !r.personality,
                 0x04..0x08,
             ),
-            (
-                "species",
-                Roamer {
-                    species: !base.species,
-                    ..base
-                },
-                0x08..0x0A,
-            ),
-            (
-                "hp",
-                Roamer {
-                    hp: !base.hp,
-                    ..base
-                },
-                0x0A..0x0C,
-            ),
-            (
-                "level",
-                Roamer {
-                    level: !base.level,
-                    ..base
-                },
-                0x0C..0x0D,
-            ),
-            (
-                "status",
-                Roamer {
-                    status: !base.status,
-                    ..base
-                },
-                0x0D..0x0E,
-            ),
-            (
-                "cool",
-                Roamer {
-                    cool: !base.cool,
-                    ..base
-                },
-                0x0E..0x0F,
-            ),
-            (
-                "beauty",
-                Roamer {
-                    beauty: !base.beauty,
-                    ..base
-                },
-                0x0F..0x10,
-            ),
-            (
-                "cute",
-                Roamer {
-                    cute: !base.cute,
-                    ..base
-                },
-                0x10..0x11,
-            ),
-            (
-                "smart",
-                Roamer {
-                    smart: !base.smart,
-                    ..base
-                },
-                0x11..0x12,
-            ),
-            (
-                "tough",
-                Roamer {
-                    tough: !base.tough,
-                    ..base
-                },
-                0x12..0x13,
-            ),
-            (
-                "active",
-                Roamer {
-                    active: !base.active,
-                    ..base
-                },
-                0x13..0x14,
-            ),
-            (
-                "filler",
-                Roamer {
-                    filler: base.filler.map(|b| !b),
-                    ..base
-                },
-                0x14..0x1C,
-            ),
+            ("species", |r| r.species = !r.species, 0x08..0x0A),
+            ("hp", |r| r.hp = !r.hp, 0x0A..0x0C),
+            ("level", |r| r.level = !r.level, 0x0C..0x0D),
+            ("status", |r| r.status = !r.status, 0x0D..0x0E),
+            ("cool", |r| r.cool = !r.cool, 0x0E..0x0F),
+            ("beauty", |r| r.beauty = !r.beauty, 0x0F..0x10),
+            ("cute", |r| r.cute = !r.cute, 0x10..0x11),
+            ("smart", |r| r.smart = !r.smart, 0x11..0x12),
+            ("tough", |r| r.tough = !r.tough, 0x12..0x13),
+            ("active", |r| r.active = !r.active, 0x13..0x14),
+            ("filler", |r| r.filler = r.filler.map(|b| !b), 0x14..0x1C),
         ];
+        let base = Roamer::from_bytes(&fixture()).unwrap();
         let before = base.to_bytes();
-        for (name, changed, range) in cases {
+        for (name, edit, range) in cases {
+            let mut changed = base;
+            edit(&mut changed);
             let after = changed.to_bytes();
             for (at, (old, new)) in before.iter().zip(after.iter()).enumerate() {
                 assert_eq!(
