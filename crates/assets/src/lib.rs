@@ -46,6 +46,7 @@
 //! offers with their mail messages (see [`ingame_trades`]), and the Lilycove
 //! Lady quiz, favor, and contest data (see [`lilycove_lady`]), the Frontier
 //! Brain appearance thresholds (see [`frontier_brain_thresholds`]), the
+//! Brain conversation bit masks (see [`frontier_brain_flags`]), the
 //! Frontier Maniac streak thresholds (see [`frontier_maniac`]), the
 //! Battle Frontier banned-species list (see [`frontier_banned_species`]), the
 //! Battle Pyramid wild Pokémon rosters (see [`battle_pyramid_wild_mons`]), the Petalburg Gym
@@ -135,6 +136,7 @@ pub mod fishing_rounds;
 pub mod fonts;
 pub mod frontier_banned_species;
 pub mod frontier_battle_points;
+pub mod frontier_brain_flags;
 pub mod frontier_brain_ids;
 pub mod frontier_brain_thresholds;
 pub mod frontier_exchange_corner;
@@ -296,6 +298,9 @@ pub use frontier_banned_species::{
 pub use frontier_battle_points::{
     battle_point_award, BattlePointAwardError, FrontierFacility, FrontierMode,
     BATTLE_POINT_AWARD_ROWS, FRONTIER_MODE_COUNT,
+};
+pub use frontier_brain_flags::{
+    frontier_brain_conversation_mask, BrainConversationTier, FrontierBrainFlagsError,
 };
 pub use frontier_brain_thresholds::{
     frontier_brain_thresholds, FrontierBrainThresholds, FrontierBrainThresholdsError,
