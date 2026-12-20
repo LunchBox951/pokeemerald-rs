@@ -280,13 +280,12 @@ fn the_two_speed_drop_effects_are_admitted_under_viability_only() {
 #[test]
 fn every_other_stat_label_stays_refused_under_viability() {
     let dex = Dex::new();
-    for move_id in [MoveId::MINIMIZE] {
-        assert_eq!(
-            ensure_scoreable(&dex, move_id, AiFlags::CHECK_VIABILITY),
-            Err(BattleError::UnscoreableMoveEffect(move_id)),
-            "{move_id:?}"
-        );
-    }
+    let move_id = MoveId::MINIMIZE;
+    assert_eq!(
+        ensure_scoreable(&dex, move_id, AiFlags::CHECK_VIABILITY),
+        Err(BattleError::UnscoreableMoveEffect(move_id)),
+        "{move_id:?}"
+    );
 }
 
 /// Chooses between String Shot (slot 0) and Tackle (slot 1, no viability

@@ -382,13 +382,12 @@ fn admission_widens_for_the_two_effects_under_check_viability_only() {
 #[test]
 fn other_unported_stat_labels_stay_refused_under_check_viability() {
     let dex = Dex::new();
-    for move_id in [MoveId::MINIMIZE] {
-        assert_eq!(
-            ensure_scoreable(&dex, move_id, AiFlags::CHECK_VIABILITY),
-            Err(BattleError::UnscoreableMoveEffect(move_id)),
-            "{move_id:?}"
-        );
-    }
+    let move_id = MoveId::MINIMIZE;
+    assert_eq!(
+        ensure_scoreable(&dex, move_id, AiFlags::CHECK_VIABILITY),
+        Err(BattleError::UnscoreableMoveEffect(move_id)),
+        "{move_id:?}"
+    );
 }
 
 #[test]

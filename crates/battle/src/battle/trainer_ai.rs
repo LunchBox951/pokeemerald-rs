@@ -1319,6 +1319,10 @@ fn score_try_to_faint(
     Ok(())
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "mirrors the script's inputs: the user, the target and the target's last move"
+)]
 fn score_viability(
     dex: &Dex,
     scores: &mut MoveScores,

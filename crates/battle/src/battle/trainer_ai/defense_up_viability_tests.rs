@@ -722,6 +722,14 @@ fn the_chooser_spends_the_defense_up_draws_before_the_tie_break() {
     assert_eq!(choose(MoveId::EMBER, &[], 0), EnemyAction::Move(1));
 }
 
+struct ZeroRng;
+
+impl BattleRng for ZeroRng {
+    fn next_u16(&mut self) -> u16 {
+        0
+    }
+}
+
 /// A trainer battle whose enemy runs `CHECK_VIABILITY` with Harden and Tackle at
 /// 69% HP, against a Meowth player.
 fn battle_with_harden() -> Battle {
@@ -739,12 +747,6 @@ fn battle_with_harden() -> Battle {
         .expect("dex-resident");
     let mut data = *trainer_data(MAY_ROUTE_103_MUDKIP).expect("known trainer");
     data.ai_flags = AiFlags::CHECK_VIABILITY;
-    struct ZeroRng;
-    impl BattleRng for ZeroRng {
-        fn next_u16(&mut self) -> u16 {
-            0
-        }
-    }
     let mut battle = Battle::new_trainer(
         dex,
         player,

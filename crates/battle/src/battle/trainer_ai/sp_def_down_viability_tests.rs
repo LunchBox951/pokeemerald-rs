@@ -284,11 +284,10 @@ fn check_viability_admits_these_moves_and_refuses_unported_effects() {
         );
     }
     // Stat labels with no ported `AI_CheckViability` branch stay refused.
-    for move_id in [MoveId::MINIMIZE] {
-        assert_eq!(
-            ensure_scoreable(&dex, move_id, viability_flags),
-            Err(BattleError::UnscoreableMoveEffect(move_id)),
-            "{move_id:?}"
-        );
-    }
+    let move_id = MoveId::MINIMIZE;
+    assert_eq!(
+        ensure_scoreable(&dex, move_id, viability_flags),
+        Err(BattleError::UnscoreableMoveEffect(move_id)),
+        "{move_id:?}"
+    );
 }
