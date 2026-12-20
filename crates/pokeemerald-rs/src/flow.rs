@@ -799,4 +799,6 @@ pub(crate) fn advance_scene(
 }
 
 #[cfg(test)]
+mod shared_rng_test_support;
+#[cfg(test)]
 mod tests;

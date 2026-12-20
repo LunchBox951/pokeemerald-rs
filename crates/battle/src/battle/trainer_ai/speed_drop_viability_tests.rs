@@ -79,7 +79,17 @@ fn viability(
     let mut rng = SequenceRng::new(script);
     let mut scores = MoveScores::initialize(user, &mut rng);
     assert_eq!(rng.draws(), INIT_DRAWS);
-    score_viability(&Dex::new(), &mut scores, 0, move_id, user, target, &mut rng).unwrap();
+    score_viability(
+        &Dex::new(),
+        &mut scores,
+        0,
+        move_id,
+        user,
+        target,
+        crate::pokemon::MOVE_NONE,
+        &mut rng,
+    )
+    .unwrap();
     rng.assert_exhausted();
     (scores.values[0], rng.draws() - INIT_DRAWS)
 }

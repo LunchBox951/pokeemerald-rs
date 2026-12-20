@@ -280,6 +280,25 @@ fn a_disobedient_user_prints_its_refusal_in_place_of_its_move() {
     );
 }
 
+/// A sleeping Snore or Sleep Talk refused by the obedience gate prints its own
+/// table string, not the alternate-move one (`BattleScript_IgnoresWhileAsleep`,
+/// `data/battle_scripts_1.s:4221`-`:4225`), naming the player's battler.
+#[test]
+fn a_sleeping_user_s_ignored_order_prints_the_asleep_string_for_the_player() {
+    let mut narrator = narrator(BattleKind::Trainer);
+    let asleep = narrator
+        .requests(&AssetNames, &BattleEvent::IgnoredOrdersWhileAsleep)
+        .unwrap();
+    let ordinary = narrator
+        .requests(&AssetNames, &BattleEvent::IgnoredOrders)
+        .unwrap();
+
+    assert_eq!(asleep.len(), 1);
+    assert_eq!(asleep[0].template, TemplateId::Table(275));
+    assert_eq!(asleep[0].context, ordinary[0].context);
+    assert_eq!(ordinary[0].template, TemplateId::Table(276));
+}
+
 #[test]
 fn a_stat_change_expands_its_nested_stat_and_degree_buffers() {
     let mut narrator = narrator(BattleKind::Wild);
@@ -320,6 +339,37 @@ fn a_users_own_stat_fall_names_the_user_not_the_target() {
     );
 }
 
+/// SUPERPOWER drops Attack then Defense (`BattleScript_AtkDefDown`).
+#[test]
+fn two_consecutive_user_stat_falls_narrate_two_lines_naming_the_user() {
+    let fell = |by_player, stat| BattleEvent::UserStatFell {
+        by_player,
+        move_id: MoveId::SUPERPOWER,
+        stat,
+        new_stage: StatStage::new(-1).unwrap(),
+        magnitude: 1,
+    };
+
+    for (by_player, user) in [(true, "TORCHIC"), (false, "Wild RATTATA")] {
+        let mut narrator = narrator(BattleKind::Wild);
+
+        assert_eq!(
+            lines(&narrate(
+                &mut narrator,
+                &[
+                    fell(by_player, ChangedStat::Attack),
+                    fell(by_player, ChangedStat::Defense),
+                ]
+            )),
+            [
+                format!("{user}'s ATTACK\nfell!"),
+                format!("{user}'s DEFENSE\nfell!"),
+            ],
+            "player={by_player}"
+        );
+    }
+}
+
 #[test]
 fn tickles_failure_names_the_target_while_every_other_failure_stays_generic() {
     let failed = |by_player, move_id| BattleEvent::ButItFailed { by_player, move_id };
@@ -343,6 +393,32 @@ fn tickles_failure_names_the_target_while_every_other_failure_stays_generic() {
             ["But it failed!"],
             "player={by_player}"
         );
+    }
+}
+
+/// Mud Sport's success prints `STRINGID_ELECTRICITYWEAKENED` (315) through
+/// `gSportsUsedStringIds[B_MSG_WEAKEN_ELECTRIC]`
+/// (`src/battle_message.c:1126`-`:1128`) from either side, with no battler
+/// named; a repeat is the generic failure line (229).
+#[test]
+fn mud_sport_prints_its_field_line_and_a_repeat_fails_generically() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        let move_id = MoveId::MUD_SPORT;
+
+        let set = narrate(
+            &mut narrator,
+            &[BattleEvent::ElectricityWeakened { by_player, move_id }],
+        );
+        assert_eq!(set.len(), 1, "player={by_player}");
+        assert_eq!(set[0].template, TemplateId::Table(315));
+
+        let repeat = narrate(
+            &mut narrator,
+            &[BattleEvent::ButItFailed { by_player, move_id }],
+        );
+        assert_eq!(repeat.len(), 1, "player={by_player}");
+        assert_eq!(repeat[0].template, TemplateId::Table(229));
     }
 }
 
@@ -401,6 +477,251 @@ fn a_status_passed_on_by_an_ability_names_its_holder_and_its_victim() {
             "TORCHIC's LIMBER\nprevents Wild RATTATA's SYNCHRONIZE from working!"
         ]
     );
+}
+
+/// A direct poison move names its target in both guard exits
+/// (`BattleScript_AlreadyPoisoned` / `_ImmunityProtected`,
+/// `data/battle_scripts_1.s:707-718`), from either side: the message ids are
+/// `STRINGID_PKMNALREADYPOISONED` (43) and
+/// `STRINGID_PKMNPREVENTSPOISONINGWITH` (201).
+#[test]
+fn a_direct_poison_guard_names_the_target_and_its_immunity() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        let target = Side::user(by_player).other();
+        let move_id = MoveId::POISON_POWDER;
+
+        let already = narrate(
+            &mut narrator,
+            &[BattleEvent::AlreadyPoisoned { by_player, move_id }],
+        );
+        assert_eq!(already.len(), 1, "player={by_player}");
+        assert_eq!(already[0].template, TemplateId::Table(43));
+        assert_eq!(already[0].context.attacker, Some(Side::user(by_player)));
+        assert_eq!(already[0].context.defender, Some(target));
+        assert_eq!(already[0].context.effect, Some(target));
+
+        let immune = narrate(
+            &mut narrator,
+            &[BattleEvent::ImmunityProtected { by_player, move_id }],
+        );
+        assert_eq!(immune.len(), 1, "player={by_player}");
+        assert_eq!(immune[0].template, TemplateId::Table(201));
+        assert_eq!(immune[0].context.defender, Some(target));
+        let holder = match target {
+            Side::Player => &immune[0].context.player,
+            Side::Opponent => &immune[0].context.opponent,
+        };
+        assert_eq!(
+            holder.as_ref().and_then(|battler| battler.ability),
+            Some(AbilityId::IMMUNITY),
+            "player={by_player}"
+        );
+    }
+}
+
+/// A direct burn move names its target in both guard exits
+/// (`BattleScript_AlreadyBurned` / `_WaterVeilPrevents`,
+/// `data/battle_scripts_1.s:2191-2202`), from either side: the message ids are
+/// `STRINGID_PKMNALREADYHASBURN` (348) and `STRINGID_PKMNSXPREVENTSBURNS`
+/// (305).
+#[test]
+fn a_direct_burn_guard_names_the_target_and_its_water_veil() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        let target = Side::user(by_player).other();
+        let move_id = MoveId::WILL_O_WISP;
+
+        let already = narrate(
+            &mut narrator,
+            &[BattleEvent::AlreadyBurned { by_player, move_id }],
+        );
+        assert_eq!(already.len(), 1, "player={by_player}");
+        assert_eq!(already[0].template, TemplateId::Table(348));
+        assert_eq!(already[0].context.attacker, Some(Side::user(by_player)));
+        assert_eq!(already[0].context.defender, Some(target));
+        assert_eq!(already[0].context.effect, Some(target));
+
+        let veil = narrate(
+            &mut narrator,
+            &[BattleEvent::WaterVeilProtected { by_player, move_id }],
+        );
+        assert_eq!(veil.len(), 1, "player={by_player}");
+        assert_eq!(veil[0].template, TemplateId::Table(305));
+        assert_eq!(veil[0].context.effect, Some(target));
+        let holder = match target {
+            Side::Player => &veil[0].context.player,
+            Side::Opponent => &veil[0].context.opponent,
+        };
+        assert_eq!(
+            holder.as_ref().and_then(|battler| battler.ability),
+            Some(AbilityId::WATER_VEIL),
+            "player={by_player}"
+        );
+    }
+}
+
+/// A burn a direct move put on a Synchronize holder reflects onto the user
+/// through the same strings as the poison reflection: burned by the holder's
+/// ability (47), the user's Water Veil blocking it (355) and its Fire typing
+/// (362).
+#[test]
+fn a_reflected_burn_names_the_synchronize_holder_and_each_block() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        let user = Side::user(by_player);
+        let move_id = MoveId::WILL_O_WISP;
+
+        let burned = narrate(
+            &mut narrator,
+            &[BattleEvent::BurnedBySynchronize { by_player, move_id }],
+        );
+        assert_eq!(burned.len(), 1, "player={by_player}");
+        assert_eq!(burned[0].template, TemplateId::Table(47));
+        assert_eq!(burned[0].context.scripting, Some(user.other()));
+        assert_eq!(burned[0].context.effect, Some(user));
+
+        let fire = narrate(
+            &mut narrator,
+            &[BattleEvent::SynchronizeFireTypeProtected { by_player, move_id }],
+        );
+        assert_eq!(fire.len(), 1, "player={by_player}");
+        assert_eq!(fire[0].template, TemplateId::Table(362));
+        assert_eq!(fire[0].context.scripting, Some(user.other()));
+        assert_eq!(fire[0].context.effect, Some(user));
+
+        let veil = narrate(
+            &mut narrator,
+            &[BattleEvent::SynchronizeWaterVeilProtected { by_player, move_id }],
+        );
+        assert_eq!(veil.len(), 1, "player={by_player}");
+        assert_eq!(veil[0].template, TemplateId::Table(355));
+        let holder = match user {
+            Side::Player => &veil[0].context.player,
+            Side::Opponent => &veil[0].context.opponent,
+        };
+        assert_eq!(
+            holder.as_ref().and_then(|battler| battler.ability),
+            Some(AbilityId::WATER_VEIL),
+            "player={by_player}"
+        );
+    }
+}
+
+/// A direct sleep move names its target in all three outcomes
+/// (`BattleScript_EffectSleep`, `data/battle_scripts_1.s:284`-`:317`), from
+/// either side: `STRINGID_PKMNFELLASLEEP` (35, the target as the effect
+/// battler), `STRINGID_PKMNALREADYASLEEP` (37) and
+/// `STRINGID_PKMNSTAYEDAWAKEUSING` (119, with the target's ability).
+#[test]
+fn a_direct_sleep_move_names_its_target_in_each_outcome() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        let target = Side::user(by_player).other();
+        let move_id = MoveId::HYPNOSIS;
+
+        let slept = narrate(
+            &mut narrator,
+            &[BattleEvent::SleepInflicted { by_player, move_id }],
+        );
+        assert_eq!(slept.len(), 1, "player={by_player}");
+        assert_eq!(slept[0].template, TemplateId::Table(35));
+        assert_eq!(slept[0].context.attacker, Some(Side::user(by_player)));
+        assert_eq!(slept[0].context.defender, Some(target));
+        assert_eq!(slept[0].context.effect, Some(target));
+
+        let already = narrate(
+            &mut narrator,
+            &[BattleEvent::AlreadyAsleep { by_player, move_id }],
+        );
+        assert_eq!(already.len(), 1, "player={by_player}");
+        assert_eq!(already[0].template, TemplateId::Table(37));
+        assert_eq!(already[0].context.defender, Some(target));
+
+        let awake = narrate(
+            &mut narrator,
+            &[BattleEvent::SleepAbilityProtected {
+                by_player,
+                move_id,
+                ability: AbilityId::VITAL_SPIRIT,
+            }],
+        );
+        assert_eq!(awake.len(), 1, "player={by_player}");
+        assert_eq!(awake[0].template, TemplateId::Table(119));
+        assert_eq!(awake[0].context.defender, Some(target));
+        let holder = match target {
+            Side::Player => &awake[0].context.player,
+            Side::Opponent => &awake[0].context.opponent,
+        };
+        assert_eq!(
+            holder.as_ref().and_then(|battler| battler.ability),
+            Some(AbilityId::VITAL_SPIRIT),
+            "player={by_player}"
+        );
+    }
+}
+
+/// Foresight and Odor Sleuth print `STRINGID_PKMNIDENTIFIED` (150) naming the
+/// user and the target (`BattleScript_EffectForesight`,
+/// `data/battle_scripts_1.s:1555`-`:1565`), on every landed use from either
+/// side. A miss takes the shared `STRINGID_ATTACKMISSED` (23).
+#[test]
+fn identifying_a_target_names_both_battlers_and_a_miss_stays_shared() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        for move_id in [MoveId::FORESIGHT, MoveId::ODOR_SLEUTH] {
+            let identified = narrate(
+                &mut narrator,
+                &[BattleEvent::Identified { by_player, move_id }],
+            );
+            assert_eq!(identified.len(), 1, "player={by_player} {move_id:?}");
+            assert_eq!(identified[0].template, TemplateId::Table(150));
+            assert_eq!(identified[0].context.attacker, Some(Side::user(by_player)));
+            assert_eq!(
+                identified[0].context.defender,
+                Some(Side::user(by_player).other())
+            );
+
+            let missed = narrate(&mut narrator, &[BattleEvent::Missed { by_player, move_id }]);
+            assert_eq!(missed.len(), 1, "player={by_player} {move_id:?}");
+            assert_eq!(missed[0].template, TemplateId::Table(23));
+        }
+    }
+}
+
+/// Fake Out's certain flinch refused by Inner Focus reports
+/// `STRINGID_PKMNSXPREVENTSFLINCHING` (347, `BattleScript_FlinchPrevention`,
+/// `data/battle_scripts_1.s:4146`-`:4150`), naming the target and its ability.
+#[test]
+fn inner_focus_naming_its_holder_when_it_refuses_a_flinch() {
+    let mut narrator = narrator(BattleKind::Wild);
+    for by_player in [true, false] {
+        let target = Side::user(by_player).other();
+        let requests = narrate(
+            &mut narrator,
+            &[BattleEvent::InnerFocusProtected {
+                by_player,
+                move_id: MoveId::FAKE_OUT,
+            }],
+        );
+        assert_eq!(requests.len(), 1, "player={by_player}");
+        assert_eq!(requests[0].template, TemplateId::Table(347));
+        assert_eq!(requests[0].context.defender, Some(target));
+        assert_eq!(
+            requests[0].context.effect,
+            Some(target),
+            "the message reads the effect battler's name and ability"
+        );
+        let holder = match target {
+            Side::Player => &requests[0].context.player,
+            Side::Opponent => &requests[0].context.opponent,
+        };
+        assert_eq!(
+            holder.as_ref().and_then(|battler| battler.ability),
+            Some(AbilityId::INNER_FOCUS),
+            "player={by_player}"
+        );
+    }
 }
 
 /// `ABILITY_EFFECT_SPORE` statuses the attacker through `SetMoveEffect`'s
@@ -476,6 +797,100 @@ fn yawn_names_the_user_the_target_and_the_battler_that_fell_asleep() {
             "Wild RATTATA\nfell asleep!",
         ]
     );
+}
+
+/// `BattleScript_EffectPsychUp` prints `STRINGID_PKMNCOPIEDSTATCHANGES` once
+/// (`data/battle_scripts_1.s:1797`), naming the user as attacker and the copied
+/// target as defender, and never a per-stat line.
+#[test]
+fn psych_up_prints_one_copied_stat_changes_line_naming_user_then_target() {
+    let copied = |by_player| BattleEvent::CopiedStatChanges {
+        by_player,
+        move_id: MoveId::PSYCH_UP,
+    };
+
+    for (by_player, expected) in [
+        (true, "TORCHIC copied\nWild RATTATA's stat changes!"),
+        (false, "Wild RATTATA copied\nTORCHIC's stat changes!"),
+    ] {
+        let mut narrator = narrator(BattleKind::Wild);
+        let requests = narrate(&mut narrator, &[copied(by_player)]);
+
+        assert_eq!(requests.len(), 1, "player={by_player}");
+        assert_eq!(requests[0].template, TemplateId::Table(156));
+        assert_eq!(lines(&requests), [expected], "player={by_player}");
+    }
+}
+
+/// `BattleScript_EffectSpite` prints `STRINGID_PKMNREDUCEDPP` once
+/// (`data/battle_scripts_1.s:1356`): the defender placeholder names the target
+/// that lost PP, buffer one holds the reduced move and buffer two the PP
+/// removed.
+#[test]
+fn spite_names_the_target_the_reduced_move_and_the_pp_removed() {
+    let fixture = Fixture::new(
+        &[(
+            141,
+            "{B_DEF_NAME_WITH_PREFIX} lost {B_BUFF2} from {B_BUFF1}",
+        )],
+        SPECIALS,
+    );
+    let reduced = |by_player, amount| BattleEvent::PpReduced {
+        by_player,
+        move_id: MoveId::SPITE,
+        reduced_move: MoveId::SPLASH,
+        amount,
+    };
+
+    for (by_player, amount, expected) in [
+        (true, 2, "Wild RATTATA lost 2 from SPLASH"),
+        (false, 5, "TORCHIC lost 5 from SPLASH"),
+    ] {
+        let mut narrator = narrator(BattleKind::Wild);
+        let requests = narrate(&mut narrator, &[reduced(by_player, amount)]);
+
+        assert_eq!(requests.len(), 1, "player={by_player}");
+        assert_eq!(requests[0].template, TemplateId::Table(141));
+        assert_eq!(
+            render(&expand(&fixture.table(), &AssetNames, &requests[0]).unwrap()),
+            expected,
+            "player={by_player}"
+        );
+    }
+}
+
+/// `BattleScript_EffectPainSplit` prints `STRINGID_SHAREDPAIN` once, after the
+/// target's HP update (`data/battle_scripts_1.s:1252`-`:1253`): the user's
+/// record is silent, whichever side used the move, and a record that changed
+/// nothing prints the same line.
+#[test]
+fn pain_split_prints_one_shared_pain_line_after_the_target_record() {
+    let record =
+        |by_player, battler_is_player, hp_before, hp_after| BattleEvent::PainSplitHpChanged {
+            by_player,
+            move_id: MoveId::PAIN_SPLIT,
+            battler_is_player,
+            hp_before,
+            hp_after,
+        };
+
+    for by_player in [true, false] {
+        for (user_after, target_after) in [(50, 50), (20, 20)] {
+            let mut narrator = narrator(BattleKind::Wild);
+            let user = narrate(
+                &mut narrator,
+                &[record(by_player, by_player, 10, user_after)],
+            );
+            let target = narrate(
+                &mut narrator,
+                &[record(by_player, !by_player, 90, target_after)],
+            );
+
+            assert!(user.is_empty(), "player={by_player}");
+            assert_eq!(target.len(), 1, "player={by_player}");
+            assert_eq!(target[0].template, TemplateId::Table(252));
+        }
+    }
 }
 
 /// `BattleScript_SpeedBoostActivates` names the holder as the scripting

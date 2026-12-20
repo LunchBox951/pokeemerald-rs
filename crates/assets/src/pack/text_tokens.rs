@@ -39,25 +39,55 @@ pub(super) fn validate_string(stream: &[u8]) -> Result<(), &'static str> {
 pub(super) fn string_len(bytes: &[u8]) -> Result<usize, &'static str> {
     let mut i = 0;
     while let Some(&byte) = bytes.get(i) {
-        i += match byte {
-            EOS => return Ok(i + 1),
-            // Placeholder, dynamic, keypad-icon, and extra-symbol leads take one byte.
-            0xFD | 0xF7 | 0xF8 | 0xF9 => {
-                if i + 1 >= bytes.len() {
-                    return Err("incomplete control sequence");
-                }
-                2
-            }
-            0xFC => {
-                let sub = *bytes.get(i + 1).ok_or("incomplete control sequence")?;
-                let args = ext_ctrl_args(sub).ok_or("unknown extended control")?;
-                if i + 2 + args > bytes.len() {
-                    return Err("incomplete control sequence");
-                }
-                2 + args
-            }
-            _ => 1,
-        };
+        if byte == EOS {
+            return Ok(i + 1);
+        }
+        i += token_len(bytes, i)?;
     }
     Err("missing terminator")
+}
+
+/// The width of the non-`EOS` token starting at `bytes[at]`.
+fn token_len(bytes: &[u8], at: usize) -> Result<usize, &'static str> {
+    Ok(match bytes[at] {
+        // Placeholder, dynamic, keypad-icon, and extra-symbol leads take one byte.
+        0xFD | 0xF7 | 0xF8 | 0xF9 => {
+            if at + 1 >= bytes.len() {
+                return Err("incomplete control sequence");
+            }
+            2
+        }
+        0xFC => {
+            let sub = *bytes.get(at + 1).ok_or("incomplete control sequence")?;
+            let args = ext_ctrl_args(sub).ok_or("unknown extended control")?;
+            if at + 2 + args > bytes.len() {
+                return Err("incomplete control sequence");
+            }
+            2 + args
+        }
+        _ => 1,
+    })
+}
+
+/// Whether the token string `stream` holds the `{PLAYER}` placeholder token
+/// (`FD 01` in the charmap) at a token boundary, so the same two bytes inside
+/// an extended-control argument do not count.
+///
+/// A malformed stream reports `false`; [`validate_string`] names the fault.
+pub(super) fn has_player_placeholder(stream: &[u8]) -> bool {
+    const PLAYER: [u8; 2] = [0xFD, 0x01];
+    let mut i = 0;
+    while let Some(&byte) = stream.get(i) {
+        if byte == EOS {
+            return false;
+        }
+        if stream[i..].starts_with(&PLAYER) {
+            return true;
+        }
+        match token_len(stream, i) {
+            Ok(width) => i += width,
+            Err(_) => return false,
+        }
+    }
+    false
 }

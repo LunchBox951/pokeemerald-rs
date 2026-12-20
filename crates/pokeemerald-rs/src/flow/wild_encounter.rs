@@ -12,6 +12,15 @@
 //! headless driver has no battle-vblank interleaving. The callback remains pending in the
 //! ledger.
 //!
+//! # Ability turn-away
+//!
+//! After the level and the Repel verdict, a Keen Eye or Intimidate party slot 0 may reject a
+//! level at least five below its own on one more coin (`IsAbilityAllowingEncounter`,
+//! `src/wild_encounter.c:897-913`). Slot 0 is the saved record, even when it is fainted behind
+//! another battle lead; only a live lead standing in slot 0 overrides its level, and an unsaved
+//! party is its live lead alone. A rejection starts no battle and draws nothing for the
+//! wild Pokémon.
+//!
 //! # Headless action policy
 //!
 //! With no battle menu, a wild battle attempts to run every turn: [`take_run_turn`], which
@@ -22,11 +31,12 @@
 //! the party alone withholds no encounter. That fallback must last the whole battle, so a member a
 //! rollable trap holds needs every move with PP to be one the engine can execute against that
 //! trapper ([`ensure_wild_action_available`]): the lead screen refuses the roll for such a
-//! lead, and a reserve like it is left out of the roster, both before any draw, and only on a
-//! map whose land table ([`WildTableScreen`]) can roll a trapping opponent that holds the
-//! member. A wild Trace holder counts as the trapper it copies off the lead
-//! ([`rolled_trapper`]). Scripted and trainer battles use separate drivers because they require different
-//! legal actions. A rolled encounter without a party lead is logged and dropped before
+//! lead before any draw, and a reserve like it refuses the rolled encounter, judged against
+//! the opponent that rolled, since a healthy reserve left out of the roster would let the
+//! roster's exhaustion end the battle on a loss the party has not suffered. Both apply only
+//! where the trapping opponent that holds the member can roll. A wild Trace holder counts as
+//! the trapper it copies off the lead ([`rolled_trapper`]). Scripted and trainer battles use
+//! separate drivers because they require different legal actions. A rolled encounter without a party lead is logged and dropped before
 //! construction, so it spends no battle-construction draws.
 //!
 //! # Wild-battle loss
@@ -44,9 +54,8 @@
 //! Wild losses white out in their terminal frame, the scripted first-battle conclusion heals
 //! the lead after every outcome, and save loading heals the single-member Route 101 rescue
 //! state that can otherwise contain a fainted lead. A fainted lead that survives anyway (an
-//! imported save, or an undecodable reserve that keeps the party's HP total nonzero) is
-//! refused by the shared lead screen (`lead_screen::ensure_lead_can_battle`), which disables
-//! the encounter roll before any draw.
+//! imported or continued save) is refused by the shared lead screen
+//! (`lead_screen::ensure_lead_can_battle`), which disables the encounter roll before any draw.
 
 use battle::{
     Battle, BattleError, BattleEvent, BattlePokemon, BattleRng, Dex, Gender, Nature, PlayerAction,
@@ -56,7 +65,8 @@ use engine::event_data::{EventData, VAR_REPEL_STEP_COUNT};
 use engine::overworld::metatile_behavior::MB_NORMAL;
 use engine::overworld::warp::WarpTrigger;
 use engine::overworld::wild_encounter::{
-    EncounterRateModifiers, RepelGate, WildEncounter, WildEncounterState,
+    EncounterGates, EncounterRateModifiers, LowLevelAbilityGate, RepelGate, WildEncounter,
+    WildEncounterState,
 };
 use engine::overworld::{MapRuntime, TilePos};
 use engine::rng::Rng;
@@ -66,7 +76,7 @@ use super::battle_finalize::{finalize_party_battle_turn, PartyBattleEnd};
 use super::first_usable_move::take_first_usable_move_turn;
 use super::lead_screen::ensure_lead_can_battle;
 use super::move_learn::settle_move_learn_prompts;
-use crate::party::{first_repel_qualifying_level, LoadedLead};
+use crate::party::{first_repel_qualifying_level, slot_zero_level, LoadedLead};
 
 /// Marks `lead` traded when its OT id differs from the save owner's -- the
 /// id half of `IsOtherTrainer` (`pokemon.c:6611-6620`); a lead the save
@@ -103,6 +113,8 @@ pub(super) struct StepEncounterInputs<'a> {
     pub(super) party: &'a [Pokemon],
     /// The owned lead, whose live HP and level override its saved slot.
     pub(super) lead: Option<&'a LoadedLead>,
+    /// Party slot 0's level for the low-level ability gate, if the party has a slot 0.
+    slot_zero_level: Option<u8>,
 }
 
 impl<'a> StepEncounterInputs<'a> {
@@ -112,11 +124,20 @@ impl<'a> StepEncounterInputs<'a> {
         save1: &'a SaveBlock1,
         lead: Option<&'a LoadedLead>,
     ) -> Self {
+        let stored = usize::from(save1.player_party_count).min(save1.player_party.len());
+        // As the slot-0 ability is resolved: an unsaved party is its live lead alone.
+        let slot_zero_level = if stored == 0 {
+            lead.filter(|lead| !lead.is_lent())
+                .map(|lead| lead.battler().level())
+        } else {
+            slot_zero_level(&save1.player_party[..stored], lead)
+        };
         Self {
             rate_modifiers,
             event_data: &save1.event_data,
             party: &save1.player_party,
             lead,
+            slot_zero_level,
         }
     }
 }
@@ -138,6 +159,17 @@ impl StepEncounterInputs<'_> {
     }
 }
 
+impl StepEncounterInputs<'_> {
+    /// `IsAbilityAllowingEncounter`'s slot-0 level (`src/wild_encounter.c:897-913`); the
+    /// ability it tests is the one passed to [`roll_for_step`].
+    fn low_level_ability_gate(&self) -> LowLevelAbilityGate {
+        self.slot_zero_level
+            .map_or(LowLevelAbilityGate::Inactive, |level| {
+                LowLevelAbilityGate::SlotZero { level }
+            })
+    }
+}
+
 pub(super) fn roll_for_step(
     state: &mut WildEncounterState,
     rng: &mut Rng,
@@ -150,12 +182,16 @@ pub(super) fn roll_for_step(
     let (x, y) = eligible_landing?;
     let metatile_behavior = runtime.metatile_behavior(x, y).unwrap_or(MB_NORMAL);
     let encounter_header = assets::WildEncounterTable::new().get_by_map(map);
-    state.check_standard_wild_encounter_with_repel(
+    let gates = EncounterGates {
+        repel: inputs.repel_gate(),
+        low_level_ability: inputs.low_level_ability_gate(),
+    };
+    state.check_standard_wild_encounter_with_gates(
         metatile_behavior,
         encounter_header,
         slot_zero_ability,
         inputs.rate_modifiers,
-        inputs.repel_gate(),
+        gates,
         rng,
     )
 }
@@ -477,8 +513,7 @@ pub(super) fn start_wild_battle_with_lead_effects(
 /// move after move as PP runs out, so the fallback lasts only while every move with PP is
 /// one the engine can execute against that trapper: with one it cannot, the turn after the
 /// executable moves are spent fails and ends the admitted encounter with no outcome. Such a
-/// member is kept out of the battle before any draw, as the other members the engine cannot
-/// play yet are.
+/// member refuses the encounter, as the other members the engine cannot play yet do.
 ///
 /// Only a trapper whose trap holds `member` ([`battle::escape::ensure_admissible`]) counts,
 /// which leaves a Run Away holder, a Flying or Levitate member against Arena Trap, and a
@@ -571,6 +606,8 @@ pub(super) fn advance_wild_battle(
     finalize_party_battle_turn(battle_slot, turn_failed)
 }
 
+#[cfg(test)]
+mod ability_gate_tests;
 #[cfg(test)]
 mod battle_write_back_tests;
 #[cfg(test)]
