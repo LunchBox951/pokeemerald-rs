@@ -385,6 +385,8 @@ fn stat_labels_are_admitted_only_where_the_other_scripts_are_ported() {
             effect,
             MoveEffect::ACCURACY_DOWN | MoveEffect::ACCURACY_DOWN_2
         );
+        let has_dedicated_evasion_raise_handler =
+            matches!(effect, MoveEffect::EVASION_UP | MoveEffect::EVASION_UP_2);
         let has_dedicated_special_attack_up_handler = matches!(
             effect,
             MoveEffect::SPECIAL_ATTACK_UP | MoveEffect::SPECIAL_ATTACK_UP_2
@@ -395,6 +397,7 @@ fn stat_labels_are_admitted_only_where_the_other_scripts_are_ported() {
             || has_dedicated_attack_up_handler
             || has_dedicated_evasion_drop_handler
             || has_dedicated_accuracy_drop_handler
+            || has_dedicated_evasion_raise_handler
             || has_dedicated_special_attack_up_handler
             || has_speed_drop_handler
             || has_two_stage_drop_handler

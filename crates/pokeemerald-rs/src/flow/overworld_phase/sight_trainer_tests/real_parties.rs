@@ -32,7 +32,9 @@ use assets::{AbilityId, MoveId, SpeciesId};
 use engine::overworld::{Direction, PlayerState};
 use platform::{ButtonState, Buttons};
 
-use super::super::test_support::pressed;
+use super::super::test_support::{
+    pressed, quiet_field_frames, seed_before_frames, state_after_frames, FRAME_DRAWS,
+};
 use super::super::{ActiveBattle, OverworldPhase};
 use super::support::*;
 
@@ -260,6 +262,19 @@ fn step_to_handoff(
     panic!("the approach never handed off");
 }
 
+/// How many field frames `fighter`'s approach presents before the frame that hands off to the
+/// battle: the admitting frame and every frame of [`step_to_handoff`] but the last. The count is
+/// the same for any stream (the approach draws nothing), but it is not a constant: a pack on disk
+/// opens the real intro box and waits on its dismissal, where a pack-less phase takes the
+/// documented fallback, so it is read off a probe run on the same pack the test will use.
+fn field_frames_before_handoff(fighter: &Fighter) -> usize {
+    let mut probe = phase_in_cone_of(fighter);
+    probe.step(ButtonState::new());
+    let mut before = 1;
+    step_to_handoff(&mut probe, |_, _| before += 1);
+    before
+}
+
 /// The battle the phase handed off to, on the frame it started.
 fn handed_off_battle(phase: &OverworldPhase) -> &battle::Battle {
     match phase.active_battle.as_ref() {
@@ -276,6 +291,15 @@ fn handed_off_battle(phase: &OverworldPhase) -> &battle::Battle {
 fn each_cone_builds_the_real_party_with_upstream_construction_draws() {
     for fighter in &FIGHTERS {
         let mut phase = phase_in_cone_of(fighter);
+        // The handoff frame constructs the party from the stream as `RNG_SEED` documents it, so
+        // the stream starts where the frames before it, each drawing only `FRAME_DRAWS`, leave
+        // it at that state.
+        let start = seed_before_frames(
+            RNG_SEED,
+            FRAME_DRAWS,
+            &quiet_field_frames(field_frames_before_handoff(fighter)),
+        );
+        phase.rng = engine::rng::Rng::new(start);
 
         phase.step(ButtonState::new());
 
@@ -285,17 +309,16 @@ fn each_cone_builds_the_real_party_with_upstream_construction_draws() {
             fighter.name
         );
         assert!(!phase.is_sight_trainer_battle_active(), "{}", fighter.name);
-        let seed_state = engine::rng::Rng::new(RNG_SEED).state();
         assert_eq!(
             phase.rng.state(),
-            seed_state,
+            state_after_frames(start, FRAME_DRAWS, &quiet_field_frames(1)),
             "{}: admission must not construct the party",
             fighter.name
         );
-        step_to_handoff(&mut phase, |_, phase| {
+        step_to_handoff(&mut phase, |frame, phase| {
             assert_eq!(
                 phase.rng.state(),
-                seed_state,
+                state_after_frames(start, FRAME_DRAWS, &quiet_field_frames(frame + 2)),
                 "{}: the approach must not touch the shared stream",
                 fighter.name
             );
