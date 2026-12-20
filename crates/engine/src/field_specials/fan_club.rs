@@ -415,7 +415,7 @@ mod tests {
             for fans in [0x07_00_u16, 0x2500, 0xFF00] {
                 let word = fans | 0x80 | counter;
                 let out = gain(word, 2, FanCounterActivity::FinishedContest, &[]);
-                assert_eq!(out, fans | 0x80 | 20, "word {word:#06x}");
+                assert_eq!(out, fans | 0x80 | 0x14, "word {word:#06x}");
             }
         }
     }
