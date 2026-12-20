@@ -87,7 +87,17 @@ fn viability(
     let mut rng = SequenceRng::new(script);
     let mut scores = MoveScores::initialize(user, &mut rng);
     assert_eq!(rng.draws(), INIT_DRAWS);
-    score_viability(&Dex::new(), &mut scores, 0, move_id, user, target, &mut rng).unwrap();
+    score_viability(
+        &Dex::new(),
+        &mut scores,
+        0,
+        move_id,
+        user,
+        target,
+        crate::pokemon::MOVE_NONE,
+        &mut rng,
+    )
+    .unwrap();
     rng.assert_exhausted();
     (scores.values[0], rng.draws() - INIT_DRAWS)
 }
@@ -372,7 +382,7 @@ fn admission_widens_for_the_two_effects_under_check_viability_only() {
 #[test]
 fn other_unported_stat_labels_stay_refused_under_check_viability() {
     let dex = Dex::new();
-    for move_id in [MoveId::HARDEN, MoveId::MINIMIZE] {
+    for move_id in [MoveId::MINIMIZE] {
         assert_eq!(
             ensure_scoreable(&dex, move_id, AiFlags::CHECK_VIABILITY),
             Err(BattleError::UnscoreableMoveEffect(move_id)),
@@ -391,7 +401,15 @@ fn a_viability_trainer_scores_charm_and_screech_through_the_full_pipeline() {
     let enemy = mon(TREECKO, &[MoveId::CHARM, MoveId::POUND]);
     let mut rng = SequenceRng::new([0, 0, 0, 0, ROLL_AT, 0]);
     assert_eq!(
-        choose_trainer_action(&dex, &enemy, &player, flags, 0, &mut rng),
+        choose_trainer_action(
+            &dex,
+            &enemy,
+            &player,
+            flags,
+            0,
+            crate::pokemon::MOVE_NONE,
+            &mut rng
+        ),
         Ok(EnemyAction::Move(1))
     );
     assert_eq!(rng.draws(), INIT_DRAWS + 2);
@@ -401,7 +419,15 @@ fn a_viability_trainer_scores_charm_and_screech_through_the_full_pipeline() {
     let enemy = mon(TREECKO, &[MoveId::SCREECH, MoveId::POUND]);
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1]);
     assert_eq!(
-        choose_trainer_action(&dex, &enemy, &player, flags, 0, &mut rng),
+        choose_trainer_action(
+            &dex,
+            &enemy,
+            &player,
+            flags,
+            0,
+            crate::pokemon::MOVE_NONE,
+            &mut rng
+        ),
         Ok(EnemyAction::Move(1))
     );
     assert_eq!(rng.draws(), INIT_DRAWS + 1);

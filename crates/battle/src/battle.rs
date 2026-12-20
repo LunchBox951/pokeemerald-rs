@@ -1136,6 +1136,7 @@ impl Battle {
                     &self.player,
                     context.ai_flags(),
                     self.turn_counter,
+                    self.battler_states[BattlerSide::Player.index()].last_move_for_ai(),
                     rng,
                 )
             }

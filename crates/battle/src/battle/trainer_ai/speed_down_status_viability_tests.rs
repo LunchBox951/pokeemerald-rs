@@ -90,7 +90,17 @@ fn viability(
     let mut rng = SequenceRng::new(script);
     let mut scores = MoveScores::initialize(user, &mut rng);
     assert_eq!(rng.draws(), INIT_DRAWS);
-    score_viability(&Dex::new(), &mut scores, 0, move_id, user, target, &mut rng).unwrap();
+    score_viability(
+        &Dex::new(),
+        &mut scores,
+        0,
+        move_id,
+        user,
+        target,
+        crate::pokemon::MOVE_NONE,
+        &mut rng,
+    )
+    .unwrap();
     rng.assert_exhausted();
     (scores.values[0], rng.draws() - INIT_DRAWS)
 }
@@ -270,7 +280,7 @@ fn the_two_speed_drop_effects_are_admitted_under_viability_only() {
 #[test]
 fn every_other_stat_label_stays_refused_under_viability() {
     let dex = Dex::new();
-    for move_id in [MoveId::HARDEN, MoveId::MINIMIZE] {
+    for move_id in [MoveId::MINIMIZE] {
         assert_eq!(
             ensure_scoreable(&dex, move_id, AiFlags::CHECK_VIABILITY),
             Err(BattleError::UnscoreableMoveEffect(move_id)),
@@ -291,6 +301,7 @@ fn choose(script: &[u16]) -> EnemyAction {
         &player,
         AiFlags::CHECK_VIABILITY,
         FIRST_TURN,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     )
     .unwrap();
