@@ -48,6 +48,8 @@ const INITIAL_MOVE_SCORE: i8 = 100;
 const UNUSABLE_MOVE_SCORE: i8 = 0;
 const STRONGLY_DISCOURAGE: i8 = -10;
 const TICKLE_DEFENSE_FLOOR_PENALTY: i8 = -8;
+/// `AI_CBM_DreamEater`'s `Score_Minus8` for a target that is not asleep.
+const DREAM_EATER_AWAKE_TARGET_PENALTY: i8 = -8;
 const REDUNDANT_CONFUSION_PENALTY: i8 = -5;
 const SLIGHTLY_DISCOURAGE: i8 = -1;
 const ABSORBED_MOVE_PENALTY: i8 = -12;
@@ -318,6 +320,11 @@ enum ScoreableEffect {
     /// power of 1 keeps it out of every simulated-damage read, and it is absent
     /// from the first-turn setup list.
     SuperFang,
+    /// `AI_CBM_DreamEater` (`data/battle_ai_scripts.s:107`, `:242`-`:245`) and
+    /// `AI_CV_DreamEater` (`:657`, `:828`-`:836`). It is on no first-turn setup
+    /// list, and the bad-move prologue skips its negation checks because the
+    /// effect is one of [`IGNORED_POWERFUL_MOVE_EFFECTS`].
+    DreamEater,
     /// One of [`UNCHANGED_AFTER_PROLOGUE_EFFECTS`].
     UnchangedAfterPrologue(MoveEffect),
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
@@ -359,6 +366,8 @@ impl ScoreableEffect {
             Some(Self::HighRiskForDamage)
         } else if effect == MoveEffect::SUPER_FANG {
             Some(Self::SuperFang)
+        } else if effect == MoveEffect::DREAM_EATER {
+            Some(Self::DreamEater)
         } else if let Some(label) = ai_stat_label(effect) {
             Some(Self::StatLabel(effect, label))
         } else {
@@ -435,6 +444,7 @@ impl ScoreableEffect {
             | Self::Tickle
             | Self::Attract
             | Self::SuperFang
+            | Self::DreamEater
             | Self::Refresh => true,
         }
     }
@@ -1101,6 +1111,7 @@ fn score_bad_move(
         ScoreableEffect::LeechSeed => leech_seed_penalty(target),
         ScoreableEffect::Attract => attract_penalty(user, target)?,
         ScoreableEffect::Refresh => refresh_penalty(user),
+        ScoreableEffect::DreamEater => dream_eater_penalty(dex, move_id, user, target)?,
         ScoreableEffect::HighRiskForDamage | ScoreableEffect::SuperFang => {
             high_risk_for_damage_penalty(dex, move_id, user, target)?
         }
@@ -1191,6 +1202,22 @@ fn high_risk_for_damage_penalty(
     let blocked = has_no_effect(dex, move_id, user, target)?
         || ai_wonder_guard_blocks(dex, move_id, user, target, ai_get_ability(target)?)?;
     Ok(blocked.then_some(STRONGLY_DISCOURAGE))
+}
+
+/// `AI_CBM_DreamEater` (`data/battle_ai_scripts.s:242`-`:245`): a target that
+/// is not asleep ends the row at `-8`; a sleeping target the chart makes
+/// immune ends it at `-10`; any other sleeping target takes no penalty. It
+/// draws nothing.
+fn dream_eater_penalty(
+    dex: &Dex,
+    move_id: MoveId,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+) -> Result<Option<i8>, BattleError> {
+    if !target.status1().is_asleep() {
+        return Ok(Some(DREAM_EATER_AWAKE_TARGET_PENALTY));
+    }
+    Ok(has_no_effect(dex, move_id, user, target)?.then_some(STRONGLY_DISCOURAGE))
 }
 
 /// `AI_CBM_Confuse`: active confusion ends at `-5` before any ability read;
@@ -1363,6 +1390,9 @@ fn score_viability(
         ScoreableEffect::Confuse => score_confuse_viability(scores, slot, target, rng),
         ScoreableEffect::Paralyze => score_paralyze_viability(scores, slot, user, target, rng),
         ScoreableEffect::Refresh => score_refresh_viability(scores, slot, target),
+        ScoreableEffect::DreamEater => {
+            score_dream_eater_viability(dex, scores, slot, move_id, user, target)?;
+        }
         ScoreableEffect::LeechSeed => {
             score_leech_seed_viability(dex, scores, slot, user, target, rng)?;
         }
@@ -1549,6 +1579,32 @@ fn score_refresh_viability(scores: &mut MoveScores, slot: usize, target: &Battle
     if current_hp_percent(target) < REFRESH_TARGET_HP_THRESHOLD {
         scores.adjust(slot, SLIGHTLY_DISCOURAGE);
     }
+}
+
+/// `AI_CV_DreamEater` (`data/battle_ai_scripts.s:657`, `:828`-`:836`): a
+/// quarter- or half-effectiveness result costs one point, whether or not the
+/// target sleeps. It draws nothing.
+fn score_dream_eater_viability(
+    dex: &Dex,
+    scores: &mut MoveScores,
+    slot: usize,
+    move_id: MoveId,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+) -> Result<(), BattleError> {
+    let resisted = matches!(
+        ai_type_effectiveness(dex, move_id, user, target)?,
+        Some(
+            AI_EFFECTIVENESS_HALF
+                | AI_EFFECTIVENESS_HALF_WITH_STAB
+                | AI_EFFECTIVENESS_QUARTER
+                | AI_EFFECTIVENESS_QUARTER_WITH_STAB
+        )
+    );
+    if resisted {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+    Ok(())
 }
 
 /// `AI_CV_VitalThrow` (`data/battle_ai_scripts.s:708`, `:1536`-`:1545`). The
@@ -3213,6 +3269,8 @@ mod charge_tests;
 mod confuse_viability_tests;
 #[cfg(test)]
 mod drain_viability_tests;
+#[cfg(test)]
+mod dream_eater_tests;
 #[cfg(test)]
 mod evasion_down_viability_tests;
 #[cfg(test)]
