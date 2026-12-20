@@ -483,6 +483,16 @@ impl ObjectEventState {
         self.step = None;
     }
 
+    /// Gives the object a new sprite, as `SpawnObjectEventOnReturnToField` does
+    /// (`event_object_movement.c:1728-1797`): the held action is dropped as [`Self::clear_step`]
+    /// drops it, and `CreateSprite` hands back a zeroed sprite whose face animation starts at
+    /// command 0 (`sprite.c:159-169,502-508,909-916`), so the next walk starts on the first foot
+    /// as a fresh object's does.
+    pub const fn recreate_sprite(&mut self) {
+        self.step = None;
+        self.go_command = 0;
+    }
+
     /// Returns the running normal-speed action, if any.
     #[must_use]
     pub const fn step(&self) -> Option<StepAction> {
