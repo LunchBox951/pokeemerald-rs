@@ -45,8 +45,7 @@ use engine::overworld::{Direction, PlayerState};
 use platform::{ButtonState, Buttons};
 
 use super::super::test_support::{
-    advance_draws, pressed, quiet_field_frames, seed_before_frames, state_after_frames,
-    FRAME_DRAWS,
+    advance_draws, pressed, quiet_field_frames, seed_before_frames, state_after_frames, FRAME_DRAWS,
 };
 use super::super::{ActiveBattle, OverworldPhase};
 use super::support::*;
@@ -491,7 +490,10 @@ fn a_draw_during_the_approach_shifts_the_party_built_at_its_end() {
             );
         }
     });
-    assert_eq!(presented, frames_before_handoff, "setup: the approach length");
+    assert_eq!(
+        presented, frames_before_handoff,
+        "setup: the approach length"
+    );
     assert_eq!(
         injected,
         Some(u16::try_from(after_injection >> 16).unwrap()),

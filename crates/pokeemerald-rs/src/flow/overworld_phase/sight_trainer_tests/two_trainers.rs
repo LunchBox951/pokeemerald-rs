@@ -11,9 +11,7 @@ use engine::overworld::{Direction, PlayerState};
 use platform::{ButtonState, Buttons};
 
 use super::super::test_support::pressed;
-use super::super::trainer_party_tests::{
-    file_party, healthy_reserve, into_egg, saved, RIVAL_SEED,
-};
+use super::super::trainer_party_tests::{file_party, healthy_reserve, into_egg, saved, RIVAL_SEED};
 use super::super::OverworldPhase;
 use super::support::*;
 
