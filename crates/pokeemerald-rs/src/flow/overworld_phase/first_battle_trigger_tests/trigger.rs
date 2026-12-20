@@ -345,7 +345,7 @@ fn after_the_battle_ends_the_trigger_tile_cannot_refire() {
         lab.source(),
     )
     .with_private_object_event_rng();
-    concluded.rng = Rng::new(4242);
+    concluded.rng = Rng::new(seed_for_landing_at(4242));
     concluded.set_fresh_lead_for_test(new_game::provisional_starter());
     walk_one_tile_east(&mut concluded);
     let mut frames = 0;
@@ -393,8 +393,9 @@ fn after_the_battle_ends_the_trigger_tile_cannot_refire() {
     );
     assert_eq!(
         phase.rng.state(),
-        rng_before,
-        "ordinary ground (this synthetic room's own default) draws nothing either way"
+        state_after_calls(rng_before, walk_calls(1)),
+        "ordinary ground (this synthetic room's own default) draws nothing either way: only the \
+         walk's own frames move the stream"
     );
 }
 
@@ -409,7 +410,8 @@ fn the_trigger_draws_off_the_phases_single_shared_stream() {
         ROUTE_101_TRIGGER_ELEVATION,
         Direction::East,
     ));
-    phase.rng = Rng::new(SEED);
+    // The stream stands at `SEED` when the landing call's callbacks construct the battle.
+    phase.rng = Rng::new(seed_for_landing_at(SEED));
     let lead = new_game::provisional_starter();
     phase.set_fresh_lead_for_test(lead.clone());
 
@@ -428,9 +430,9 @@ fn the_trigger_draws_off_the_phases_single_shared_stream() {
     assert_eq!(battle.enemy().ivs(), expected.enemy().ivs());
     assert_eq!(
         phase.rng.state(),
-        reference.state(),
+        state_after_calls(reference.state(), 1),
         "the trigger must draw exactly as many values as start_first_battle documents -- no \
-         more, no fewer"
+         more, no fewer -- before the landing frame's own draw"
     );
 }
 
@@ -525,8 +527,9 @@ fn an_aborted_first_battle_still_consumes_the_route_101_trigger() {
     assert!(!phase.is_wild_battle_active());
     assert_eq!(
         phase.rng.state(),
-        rng_before,
-        "a spent trigger draws nothing -- not even start_first_battle's construction draws"
+        state_after_calls(rng_before, walk_calls(1)),
+        "a spent trigger draws nothing -- not even start_first_battle's construction draws; only \
+         the walk's own frames move the stream"
     );
 }
 
@@ -571,8 +574,8 @@ fn an_inadmissible_lead_leaves_the_rescue_armed_without_drawing() {
     assert!(!phase.is_first_battle_active(), "no battle may start");
     assert_eq!(
         phase.rng.state(),
-        Rng::new(4242).state(),
-        "an inadmissible lead must not draw at all"
+        state_after_calls(4242, walk_calls(1)),
+        "an inadmissible lead must not draw at all: only the walk's own frames move the stream"
     );
     assert_eq!(
         phase.save1.event_data.var_get(VAR_ROUTE101_STATE),
@@ -605,8 +608,8 @@ fn a_fainted_lead_leaves_the_rescue_armed_without_drawing() {
     assert!(!phase.is_first_battle_active(), "no battle may start");
     assert_eq!(
         phase.rng.state(),
-        Rng::new(4242).state(),
-        "a fainted lead must not draw at all"
+        state_after_calls(4242, walk_calls(1)),
+        "a fainted lead must not draw at all: only the walk's own frames move the stream"
     );
     assert_eq!(
         phase.save1.event_data.var_get(VAR_ROUTE101_STATE),
@@ -635,7 +638,11 @@ fn a_loaded_lead_holding_a_battle_item_leaves_the_rescue_armed_without_drawing()
 
     assert_eq!(phase.player.position(), (tx, ty));
     assert!(!phase.is_first_battle_active(), "no battle may start");
-    assert_eq!(phase.rng.state(), Rng::new(4242).state());
+    assert_eq!(
+        phase.rng.state(),
+        state_after_calls(4242, walk_calls(1)),
+        "the refusal draws nothing: only the walk's own frames move the stream"
+    );
     assert_eq!(phase.save1.event_data.var_get(VAR_ROUTE101_STATE), Ok(1));
     assert_eq!(
         phase.lead_for_test(),
