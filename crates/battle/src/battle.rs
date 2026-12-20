@@ -18,6 +18,7 @@ use crate::badge_boosts::BadgeBoosts;
 use crate::damage::{BattleRng, STRUGGLE};
 use crate::dex::Dex;
 use crate::error::BattleError;
+use crate::eruption::{eruption_power, is_eruption_effect};
 use crate::escape::{ensure_admissible, try_run_from_battle};
 use crate::exp::{trainer_faint_exp, wild_faint_exp};
 use crate::flail::{flail_power, is_flail_effect};
@@ -1145,6 +1146,7 @@ impl Battle {
                     &self.player,
                     context.ai_flags(),
                     self.turn_counter,
+                    self.battler_states[BattlerSide::Player.index()].last_move_for_ai(),
                     rng,
                 )
             }
@@ -1968,7 +1970,8 @@ impl Battle {
         self.acted_this_turn[BattlerSide::from_is_player(player_is_attacker).index()] = true;
         // The selected script's own base-power command runs ahead of
         // `attackcanceler`, on the HP the attacker holds when its action
-        // begins (`BattleScript_EffectFlail`, `data/battle_scripts_1.s:1345`).
+        // begins (`BattleScript_EffectFlail`, `data/battle_scripts_1.s:1345`;
+        // `BattleScript_EffectEruption`, `:2493`).
         self.dynamic_base_power = None;
         self.script_carry = ScriptCarry::default();
         self.prepare_move_script(player_is_attacker, move_id)?;
@@ -2043,19 +2046,24 @@ impl Battle {
         self.admit_and_execute(player_is_attacker, move_id, slot, false, rng, events)
     }
 
-    /// A move script's commands that run ahead of `attackcanceler`: Flail and
-    /// Reversal's `remaininghptopower` (`data/battle_scripts_1.s:1345`-`:1347`),
-    /// which reads the attacker's HP as it stands now and leaves
-    /// `gDynamicBasePower` behind, and `SmellingSalt`'s certain paralysis cure
-    /// and, against a paralysed target, `sDMG_MULTIPLIER` of two
-    /// (`:2268`-`:2275`). Every other supported script leaves both untouched.
+    /// A move script's commands that run ahead of `attackcanceler`. Three
+    /// leave state behind for the rest of the action. Flail and Reversal's
+    /// `remaininghptopower` (`data/battle_scripts_1.s:1345`-`:1347`) reads the
+    /// attacker's HP as it stands now and always stores `gDynamicBasePower`.
+    /// Eruption and Water Spout's `scaledamagebyhealthratio`
+    /// (`:2493`-`:2495`) reads the same HP and stores a power only while none
+    /// is set (`battle_script_commands.c:9379`-`:9389`), so a disobedient
+    /// battler's replacement Eruption keeps the selected Flail's power.
+    /// `SmellingSalt` carries its certain paralysis cure and, against a
+    /// paralysed target, `sDMG_MULTIPLIER` of two (`:2268`-`:2275`). Every
+    /// other supported script leaves both untouched.
     fn prepare_move_script(
         &mut self,
         player_is_attacker: bool,
         move_id: MoveId,
     ) -> Result<(), BattleError> {
-        let effect = self.dex.move_data(move_id)?.effect;
-        if effect == MoveEffect::SMELLINGSALT {
+        let data = self.dex.move_data(move_id)?;
+        if data.effect == MoveEffect::SMELLINGSALT {
             let target = if player_is_attacker {
                 &self.enemy
             } else {
@@ -2063,16 +2071,18 @@ impl Battle {
             };
             self.script_carry = smellingsalt_carry(target);
         }
-        if !is_flail_effect(effect) {
-            return Ok(());
-        }
         let attacker = if player_is_attacker {
             &self.player
         } else {
             &self.enemy
         };
-        let power = flail_power(attacker.current_hp(), attacker.stats().max_hp);
-        self.dynamic_base_power = Some(u32::from(power));
+        if is_flail_effect(data.effect) {
+            let power = flail_power(attacker.current_hp(), attacker.stats().max_hp);
+            self.dynamic_base_power = Some(u32::from(power));
+        } else if is_eruption_effect(data.effect) && self.dynamic_base_power.is_none() {
+            let power = eruption_power(attacker.current_hp(), attacker.stats().max_hp, data.power);
+            self.dynamic_base_power = Some(power);
+        }
         Ok(())
     }
 
@@ -2147,8 +2157,9 @@ impl Battle {
                 secondary::ensure_admissible(&self.dex, alternate, &self.player, &self.enemy)?;
                 self.last_move_used = alternate;
                 // The replacement's own script entry runs its base-power
-                // command, if it has one; any other script leaves the power
-                // Flail's entry computed in place (`jumptocalledmove` does
+                // command, if it has one; Eruption's keeps a power already
+                // set, and any other script leaves the power the selected
+                // script's entry computed in place (`jumptocalledmove` does
                 // not clear it).
                 self.prepare_move_script(player_is_attacker, alternate)?;
                 self.admit_and_execute(player_is_attacker, alternate, Some(slot), true, rng, events)
