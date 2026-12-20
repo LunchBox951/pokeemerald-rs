@@ -212,7 +212,11 @@ fn local_selection_indexes_the_row_by_draw_modulo_five_without_compacting() {
 
         state.roamer_move(true, &mut rng).unwrap();
 
-        assert_eq!(state.location(), at_route(expected), "slot draw {slot_draw}");
+        assert_eq!(
+            state.location(),
+            at_route(expected),
+            "slot draw {slot_draw}"
+        );
         rng.assert_exhausted();
     }
 }
