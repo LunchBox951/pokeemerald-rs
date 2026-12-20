@@ -105,7 +105,7 @@ const SLASH: MoveId = MoveId::SLASH;
 const SUPER_FANG: MoveId = MoveId::SUPER_FANG;
 const SUPERSONIC: MoveId = MoveId::SUPERSONIC;
 const LEECH_SEED: MoveId = MoveId::LEECH_SEED;
-const HARDEN: MoveId = MoveId::HARDEN;
+const AMNESIA: MoveId = MoveId::AMNESIA;
 /// `MOVE_MEGA_KICK` (`include/constants/moves.h:25`): a plain-hit Normal
 /// move with far more power than Tackle's.
 const MEGA_KICK: MoveId = MoveId::MEGA_KICK;
@@ -1462,9 +1462,9 @@ fn a_healthy_player_reserve_survives_a_trainer_battle_lead_faint_and_is_itself_e
     rng.assert_exhausted();
 }
 
-/// `AI_CheckViability` routes `EFFECT_DEFENSE_UP`, a move the turn engine
-/// executes ([`battle::is_stat_change_effect`]), to `AI_CV_DefenseUp`
-/// (`data/battle_ai_scripts.s:660`), an unmodelled branch that draws RNG;
+/// `AI_CheckViability` routes `EFFECT_SPECIAL_DEFENSE_UP_2`, a move the turn
+/// engine executes ([`battle::is_stat_change_effect`]), to `AI_CV_SpDefUp`
+/// (`data/battle_ai_scripts.s:663`, `:692`), an unmodelled branch that draws RNG;
 /// admitting it would desynchronise the shared stream rather than merely
 /// mis-score it.
 #[test]
@@ -1472,15 +1472,15 @@ fn an_unscoreable_party_moveset_is_rejected_before_any_draw() {
     let dex = Dex::new();
     let player = max_iv_mon(&dex, MUDKIP, 5, vec![TACKLE]);
     assert!(
-        battle::is_stat_change_effect(dex.move_data(HARDEN).unwrap().effect),
-        "Harden must be executable, or this test proves nothing"
+        battle::is_stat_change_effect(dex.move_data(AMNESIA).unwrap().effect),
+        "Amnesia must be executable, or this test proves nothing"
     );
-    let party = vec![max_iv_mon(&dex, TORCHIC, 34, vec![SCRATCH, HARDEN])];
+    let party = vec![max_iv_mon(&dex, TORCHIC, 34, vec![SCRATCH, AMNESIA])];
 
     let mut rng = SequenceRng::new([]);
     let error =
         Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap_err();
-    assert_eq!(error, BattleError::UnscoreableMoveEffect(HARDEN));
+    assert_eq!(error, BattleError::UnscoreableMoveEffect(AMNESIA));
 }
 
 /// `TRAINER_GRUNT_AQUA_HIDEOUT_1` scores with `AI_SCRIPT_CHECK_BAD_MOVE` alone

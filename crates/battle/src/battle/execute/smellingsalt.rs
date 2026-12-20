@@ -12,6 +12,13 @@
 //! chance branch and spends one discarded draw; an accuracy miss never reaches
 //! it. Substitute, which the script routes to the plain hit, is outside this
 //! battle model.
+//!
+//! The script's two values are written at its entry, before `attackcanceler`
+//! (`Battle::prepare_move_script`), and `jumptocalledmove` clears neither
+//! (`battle_script_commands.c:5743`-`:5751`), so a disobedient battler's
+//! replacement move inherits the multiplier and the cure through
+//! `Battle::script_carry`; see [`crate::hit::spend_effect_chance_draw_carrying`]
+//! for which replacements keep the cure.
 
 use assets::{MoveEffect, MoveId};
 
@@ -125,7 +132,7 @@ impl Battle {
 
     /// `MOVE_EFFECT_REMOVE_PARALYSIS`; `SetMoveEffect` rejects a target with
     /// no HP before reaching the arm (`battle_script_commands.c:2261`-`:2264`).
-    fn cure_surviving_target(
+    pub(in crate::battle) fn cure_surviving_target(
         &mut self,
         attacker_is_player: bool,
         move_id: MoveId,
@@ -153,6 +160,7 @@ mod tests {
     use crate::damage::BattleRng;
     use crate::dex::Dex;
     use crate::error::BattleError;
+    use crate::hit::ScriptCarry;
     use crate::pokemon::BattlePokemon;
     use crate::status1::Status1;
 
@@ -279,6 +287,47 @@ mod tests {
             assert_eq!(battle.enemy.status1(), status);
             assert!(events.is_empty());
         }
+    }
+
+    #[test]
+    fn the_script_entry_carries_its_multiplier_and_cure_until_the_action_ends() {
+        let mut battle = battle(false, Status1::Healthy, Status1::Paralysed);
+        let mut rng = ScriptedRng::new(&[0; 8]);
+
+        battle
+            .prepare_move_script(true, MoveId::SMELLING_SALT)
+            .unwrap();
+        assert_eq!(
+            battle.script_carry,
+            ScriptCarry {
+                multiplier: 2,
+                certain_paralysis_cure: true,
+            }
+        );
+
+        battle
+            .act(
+                true,
+                MoveId::SMELLING_SALT,
+                Some(0),
+                &mut rng,
+                &mut Vec::new(),
+            )
+            .unwrap();
+        assert_eq!(battle.script_carry, ScriptCarry::default());
+
+        battle.enemy.set_status1(Status1::Healthy);
+        battle
+            .prepare_move_script(true, MoveId::SMELLING_SALT)
+            .unwrap();
+        assert_eq!(
+            battle.script_carry,
+            ScriptCarry {
+                multiplier: 1,
+                certain_paralysis_cure: true,
+            },
+            "a target that is not paralysed gets the cure byte but no multiplier"
+        );
     }
 
     #[test]

@@ -141,8 +141,16 @@ fn the_roll_decides_the_chosen_move_on_the_first_turn_only() {
     let target = mon(MUDKIP, &[MoveId::POUND]);
     let choose = |turn_counter: u8, draws: [u16; 2]| {
         let mut rng = SequenceRng::new([0, 0, 0, 0].into_iter().chain(draws));
-        let action =
-            choose_trainer_action(&dex, &enemy, &target, flags, turn_counter, &mut rng).unwrap();
+        let action = choose_trainer_action(
+            &dex,
+            &enemy,
+            &target,
+            flags,
+            turn_counter,
+            crate::pokemon::MOVE_NONE,
+            &mut rng,
+        )
+        .unwrap();
         (action, rng.draws())
     };
 
@@ -160,7 +168,15 @@ fn the_roll_decides_the_chosen_move_on_the_first_turn_only() {
     // No setup draw on a later turn, so the second value is never consumed.
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1]);
     assert_eq!(
-        choose_trainer_action(&dex, &enemy, &target, flags, SECOND_TURN, &mut rng),
+        choose_trainer_action(
+            &dex,
+            &enemy,
+            &target,
+            flags,
+            SECOND_TURN,
+            crate::pokemon::MOVE_NONE,
+            &mut rng
+        ),
         Ok(EnemyAction::Move(1))
     );
     rng.assert_exhausted();

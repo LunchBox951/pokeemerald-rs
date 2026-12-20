@@ -98,7 +98,17 @@ fn bad_move_score(user: &BattlePokemon, target: &BattlePokemon) -> i8 {
 
 fn viability_score(user: &BattlePokemon, target: &BattlePokemon, rolls: &[u16]) -> i8 {
     run_script(user, rolls, |scores, rng| {
-        score_viability(&Dex::new(), scores, 0, MoveId::TICKLE, user, target, rng).unwrap();
+        score_viability(
+            &Dex::new(),
+            scores,
+            0,
+            MoveId::TICKLE,
+            user,
+            target,
+            crate::pokemon::MOVE_NONE,
+            rng,
+        )
+        .unwrap();
     })
 }
 
@@ -357,6 +367,7 @@ fn the_chooser_spends_the_viability_roll_before_the_tie_break() {
             &target,
             AiFlags::CHECK_VIABILITY,
             FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
             &mut rng,
         )
         .unwrap();
@@ -384,6 +395,7 @@ fn a_healthy_user_against_a_neutral_target_takes_no_viability_draw() {
         &target,
         AiFlags::CHECK_VIABILITY,
         FIRST_TURN,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     )
     .unwrap();
@@ -402,8 +414,16 @@ fn the_chooser_runs_bad_move_viability_and_setup_in_order() {
         .union(AiFlags::CHECK_VIABILITY)
         .union(AiFlags::SETUP_FIRST_TURN);
     let mut rng = SequenceRng::new([0, 0, 0, 0, AT_THRESHOLD, AT_SETUP, 0]);
-    let action =
-        choose_trainer_action(&Dex::new(), &enemy, &target, flags, FIRST_TURN, &mut rng).unwrap();
+    let action = choose_trainer_action(
+        &Dex::new(),
+        &enemy,
+        &target,
+        flags,
+        FIRST_TURN,
+        crate::pokemon::MOVE_NONE,
+        &mut rng,
+    )
+    .unwrap();
     rng.assert_exhausted();
     assert_eq!(action, EnemyAction::Move(0));
 }
@@ -420,6 +440,7 @@ fn hp_aware_scripts_stay_unsupported_for_tickle() {
             &target,
             AiFlags::HP_AWARE,
             FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
             &mut rng
         ),
         Err(BattleError::UnsupportedAiFlags(AiFlags::HP_AWARE))
