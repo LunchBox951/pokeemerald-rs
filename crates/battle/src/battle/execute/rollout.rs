@@ -28,7 +28,11 @@ impl Battle {
     /// series' power, reporting a super- or not-very-effective matchup after
     /// the hit as the ordinary pipeline does. The effect-chance draw is spent
     /// although the move has no secondary effect, as `Cmd_seteffectwithchance`
-    /// evaluates `Random()` first (`battle_script_commands.c:2923`).
+    /// evaluates `Random()` first (`battle_script_commands.c:2923`). The one
+    /// exception is a replacement Rollout that inherits `SmellingSalt`'s
+    /// certain cure (`Battle::script_carry`): the certain byte is applied
+    /// ahead of that `Random()` call (`:2917`-`:2921`), so the hit cures the
+    /// target's paralysis and spends no effect-chance draw.
     ///
     /// # Errors
     ///

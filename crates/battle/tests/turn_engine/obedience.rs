@@ -8,7 +8,8 @@ use crate::common::{max_iv_mon, SequenceRng};
 use assets::MoveId;
 use battle::battle::BattlerSide;
 use battle::{
-    Battle, BattleError, BattleEvent, Dex, LoafMessage, PlayerAction, PlayerObedience, Status1,
+    Battle, BattleError, BattleEvent, ChangedStat, Dex, LoafMessage, PlayerAction, PlayerObedience,
+    Status1,
 };
 
 const TACKLE: MoveId = MoveId::TACKLE;
@@ -1394,6 +1395,19 @@ fn an_alternate_move_with_its_own_secondary_overwrites_the_carried_cure() {
     );
     assert_eq!(status, Status1::Paralysed);
     assert!(!traded.contains(&salt_cure(MoveId::MUD_SLAP)), "{traded:?}");
+    assert!(
+        traded.iter().any(|event| matches!(
+            event,
+            BattleEvent::StatFell {
+                by_player: true,
+                move_id: MoveId::MUD_SLAP,
+                stat: ChangedStat::Accuracy,
+                magnitude: 1,
+                ..
+            }
+        )),
+        "Mud-Slap's own accuracy drop still applies: {traded:?}"
+    );
     assert_eq!(pps, vec![10, 9]);
     assert_eq!(draws, 3 + 6 + 5);
 }
@@ -1418,6 +1432,72 @@ fn a_fixed_damage_alternate_after_smellingsalt_cures_without_doubling() {
     );
     assert_eq!(pps[0], 10);
     assert_eq!(draws, 3 + 6 + 1);
+}
+
+/// Endeavor runs its own HP check and resolver: a disobedient replacement
+/// Endeavor still deals the unscaled HP difference, cures from the carried
+/// certain byte without a chance draw, and a failed HP check cures nothing.
+#[test]
+fn an_endeavor_alternate_after_smellingsalt_cures_without_doubling() {
+    let moves = vec![MoveId::SMELLING_SALT, MoveId::ENDEAVOR];
+    let dex = Dex::new();
+    let max_hp = max_iv_mon(&dex, GASTLY, 20, moves.clone()).stats().max_hp;
+    let target_hp = max_iv_mon(&dex, ZIGZAGOON, 20, vec![MoveId::SPLASH])
+        .stats()
+        .max_hp;
+    let lost = max_hp - 5;
+    let (direct, direct_status, _, direct_draws) = hurt_salt_turn(
+        moves.clone(),
+        1,
+        PLAYER_ID,
+        lost,
+        Status1::Paralysed,
+        &[0, 0, 0],
+    );
+    let (traded, status, pps, draws) = hurt_salt_turn(
+        moves.clone(),
+        0,
+        OTHER_ID,
+        lost,
+        Status1::Paralysed,
+        &after_gate(&[0]),
+    );
+    assert_eq!(traded[0], BattleEvent::IgnoredOrders);
+    assert_eq!(direct_status, Status1::Paralysed);
+    assert_eq!(flail_hit_damage(&direct, MoveId::ENDEAVOR), target_hp - 5);
+    assert_eq!(flail_hit_damage(&traded, MoveId::ENDEAVOR), target_hp - 5);
+    assert_eq!(status, Status1::Healthy);
+    assert!(traded.contains(&salt_cure(MoveId::ENDEAVOR)), "{traded:?}");
+    assert_eq!(pps[0], 10);
+    assert_eq!(direct_draws, 3 + 3);
+    assert_eq!(draws, 3 + 6 + 1);
+
+    // A target hurt down to the Gastly's HP fails Endeavor's HP check before
+    // `seteffectwithchance`, so the paralysis and its draw remain.
+    let player = max_iv_mon(&dex, GASTLY, 20, moves).with_original_trainer_id(OTHER_ID);
+    let mut enemy = max_iv_mon(&dex, ZIGZAGOON, 20, vec![MoveId::SPLASH]);
+    enemy.apply_damage(target_hp - max_hp);
+    enemy.set_status1(Status1::Paralysed);
+    let mut values = vec![0, 0, 0];
+    values.extend_from_slice(&after_gate(&[0]));
+    let mut rng = SequenceRng::new(values);
+    let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+        .unwrap()
+        .with_player_obedience(no_badges());
+    let failed = battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+    rng.assert_exhausted();
+    assert_eq!(failed[0], BattleEvent::IgnoredOrders);
+    assert!(
+        failed
+            .iter()
+            .any(|event| matches!(event, BattleEvent::ButItFailed { .. })),
+        "{failed:?}"
+    );
+    assert_eq!(battle.enemy().status1(), Status1::Paralysed);
+    assert!(!failed.contains(&salt_cure(MoveId::ENDEAVOR)));
+    assert_eq!(rng.draws(), 3 + 6 + 1);
 }
 
 /// A drain move reads the carried multiplier in `damagecalc` but its script
