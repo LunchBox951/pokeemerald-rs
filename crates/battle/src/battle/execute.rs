@@ -14,10 +14,11 @@ use crate::defense_curl::is_defense_curl_effect;
 use crate::dex::Dex;
 use crate::drain::is_drain_effect;
 use crate::error::BattleError;
+use crate::eruption::is_eruption_effect;
 use crate::fixed_damage::is_fixed_damage_effect;
 use crate::flag_move::is_flag_move_effect;
 use crate::flail::is_flail_effect;
-use crate::hit::{resolve_hit, HitOutcome, HitResolution};
+use crate::hit::{resolve_hit_with_power, HitOutcome, HitResolution, ScriptedHit};
 use crate::leech_seed::{is_leech_seed_effect, resolve_leech_seed_move, LeechSeedOutcome};
 use crate::multi_hit::is_multi_hit_effect;
 use crate::paralyze::{
@@ -45,9 +46,11 @@ mod burn_move;
 mod color_change;
 mod cute_charm;
 mod effect_spore;
+mod eruption;
 mod fake_out;
 mod flail;
 mod foresight;
+mod haze;
 mod pain_split;
 mod pipelines;
 mod poison_move;
@@ -128,9 +131,11 @@ pub(super) enum MovePipeline {
     LeechSeed,
     Rollout,
     Flail,
+    Eruption,
     FakeOut,
     Attract,
     Yawn,
+    Haze,
     RestoreHp,
     Refresh,
     PsychUp,
@@ -201,12 +206,16 @@ impl MovePipeline {
             (Self::Rollout, crate::rollout::ensure_resolvable)
         } else if is_flail_effect(effect) {
             (Self::Flail, crate::flail::ensure_resolvable)
+        } else if is_eruption_effect(effect) {
+            (Self::Eruption, crate::eruption::ensure_resolvable)
         } else if crate::secondary::is_fake_out_effect(effect) {
             (Self::FakeOut, fake_out::ensure_resolvable)
         } else if is_attract_effect(effect) {
             (Self::Attract, crate::attract::ensure_resolvable)
         } else if yawn::is_yawn_effect(effect) {
             (Self::Yawn, yawn::ensure_resolvable)
+        } else if haze::is_haze_effect(effect) {
+            (Self::Haze, haze::ensure_resolvable)
         } else if restore_hp::is_restore_hp_effect(effect) {
             (Self::RestoreHp, restore_hp::ensure_resolvable)
         } else if refresh::is_refresh_effect(effect) {
@@ -640,6 +649,9 @@ impl Battle {
             MovePipeline::Flail => {
                 self.execute_flail_move(attacker_is_player, move_id, rng, events)
             }
+            MovePipeline::Eruption => {
+                self.execute_eruption_move(attacker_is_player, move_id, rng, events)
+            }
             MovePipeline::FakeOut => {
                 self.execute_fake_out_move(attacker_is_player, move_id, rng, events)
             }
@@ -648,6 +660,10 @@ impl Battle {
             }
             MovePipeline::Yawn => {
                 self.execute_yawn_move(attacker_is_player, move_id, events);
+                Ok(())
+            }
+            MovePipeline::Haze => {
+                self.execute_haze_move(attacker_is_player, move_id, events);
                 Ok(())
             }
             MovePipeline::RestoreHp => {
@@ -736,11 +752,16 @@ impl Battle {
         rng: &mut impl BattleRng,
         events: &mut Vec<BattleEvent>,
     ) -> Result<(), BattleError> {
+        let power = self.script_base_power(move_id)?;
         let resolution = {
             let (attacker, defender) = self.battlers(attacker_is_player);
-            resolve_hit(
+            resolve_hit_with_power(
                 &self.dex,
                 move_id,
+                ScriptedHit {
+                    power,
+                    carry: self.script_carry,
+                },
                 attacker,
                 defender,
                 self.is_first_battle(),
@@ -881,6 +902,9 @@ impl Battle {
             SecondaryApplication::Paralyze => {
                 synchronize_reflection =
                     self.apply_secondary_paralysis(attacker_is_player, move_id, events);
+            }
+            SecondaryApplication::RemoveParalysis => {
+                self.cure_surviving_target(attacker_is_player, move_id, events);
             }
             SecondaryApplication::ParalysisPrevented => {
                 self.report_secondary_paralysis_prevented(attacker_is_player, move_id, events);
@@ -1769,10 +1793,12 @@ mod pipeline_agreement_tests {
         (&[84], MovePipeline::LeechSeed),
         (&[117], MovePipeline::Rollout),
         (&[99], MovePipeline::Flail),
+        (&[190], MovePipeline::Eruption),
         (&[158], MovePipeline::FakeOut),
         (&[120], MovePipeline::Attract),
         (&[187], MovePipeline::Yawn),
-        (&[32], MovePipeline::RestoreHp),
+        (&[25], MovePipeline::Haze),
+        (&[32, 157], MovePipeline::RestoreHp),
         (&[193], MovePipeline::Refresh),
         (&[143], MovePipeline::PsychUp),
         (&[91], MovePipeline::PainSplit),
@@ -1824,13 +1850,19 @@ mod pipeline_agreement_tests {
                     || crate::leech_seed::ensure_resolvable(dex, move_id).is_ok()
                     || crate::rollout::ensure_resolvable(dex, move_id).is_ok()
                     || crate::flail::ensure_resolvable(dex, move_id).is_ok()
+                    || crate::eruption::ensure_resolvable(dex, move_id).is_ok()
                     || move_id == MoveId::FAKE_OUT
                     || crate::attract::ensure_resolvable(dex, move_id).is_ok()
                     || move_id == MoveId::TICKLE
                     || move_id == MoveId::YAWN
+                    || move_id == MoveId::HAZE
                     || matches!(
                         move_id,
-                        MoveId::RECOVER | MoveId::SLACK_OFF | MoveId::REFRESH
+                        MoveId::RECOVER
+                            | MoveId::SLACK_OFF
+                            | MoveId::SOFT_BOILED
+                            | MoveId::MILK_DRINK
+                            | MoveId::REFRESH
                     )
                     || move_id == MoveId::PSYCH_UP
                     || move_id == MoveId::PAIN_SPLIT

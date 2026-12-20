@@ -46,9 +46,10 @@
 //! | [`leech_seed`] | `BattleScript_EffectLeechSeed` ([`leech_seed::is_leech_seed_effect`]) |
 //! | [`rollout`] | `BattleScript_EffectRollout` ([`rollout::is_rollout_effect`]) |
 //! | [`flail`] | `BattleScript_EffectFlail` ([`flail::is_flail_effect`]) |
+//! | [`eruption`] | `BattleScript_EffectEruption` ([`eruption::is_eruption_effect`]) |
 //! | `battle::execute::tickle` | `BattleScript_EffectTickle` |
 //! | `battle::execute::yawn` | `BattleScript_EffectYawn` |
-//! | `battle::execute::restore_hp` | `BattleScript_EffectRestoreHp` |
+//! | `battle::execute::restore_hp` | `BattleScript_EffectRestoreHp`, `BattleScript_EffectSoftboiled` |
 //! | `battle::execute::refresh` | `BattleScript_EffectRefresh` |
 //! | `battle::execute::psych_up` | `BattleScript_EffectPsychUp` |
 //! | `battle::execute::pain_split` | `BattleScript_EffectPainSplit` |
@@ -315,6 +316,7 @@ pub mod defense_curl;
 pub mod dex;
 pub mod drain;
 pub mod error;
+pub mod eruption;
 pub mod escape;
 pub mod exp;
 pub mod factory_style;
@@ -368,6 +370,7 @@ pub use defense_curl::{
 pub use dex::Dex;
 pub use drain::{drain_amount, is_drain_effect, resolve_drain, DrainOutcome};
 pub use error::BattleError;
+pub use eruption::{eruption_power, is_eruption_effect, EFFECT_ERUPTION};
 pub use exp::{trainer_faint_exp, wild_faint_exp};
 pub use factory_style::{
     classify_move, classify_opponent_team, FactoryTeamMoves, OpponentStyle, FACTORY_MOVE_SLOTS,

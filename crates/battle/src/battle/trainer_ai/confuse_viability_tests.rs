@@ -83,6 +83,7 @@ fn viability_score(
         move_id,
         &user,
         target,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     )
     .unwrap();
@@ -271,7 +272,7 @@ fn check_viability_admits_confusion_and_keeps_the_other_refusals() {
             "{move_id:?}"
         );
     }
-    for move_id in [MoveId::LEECH_SEED, MoveId::SWAGGER, MoveId::FLATTER] {
+    for move_id in [MoveId::SWAGGER, MoveId::FLATTER] {
         assert_eq!(
             ensure_scoreable(&dex, move_id, viability),
             Err(BattleError::UnscoreableMoveEffect(move_id)),
@@ -292,6 +293,7 @@ fn the_chooser_spends_the_viability_draw_before_the_tie_break() {
             &player,
             AiFlags::CHECK_VIABILITY,
             FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
             &mut rng,
         )
         .unwrap();
@@ -317,6 +319,7 @@ fn a_healthy_target_leaves_the_chooser_tied_without_a_viability_draw() {
         &player,
         AiFlags::CHECK_VIABILITY,
         FIRST_TURN,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     );
     assert_eq!(action, Ok(EnemyAction::Move(0)));

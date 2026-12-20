@@ -95,7 +95,17 @@ fn viability(
     let mut rng = SequenceRng::new(script);
     let mut scores = MoveScores::initialize(user, &mut rng);
     assert_eq!(rng.draws(), INIT_DRAWS);
-    score_viability(&Dex::new(), &mut scores, 0, move_id, user, target, &mut rng).unwrap();
+    score_viability(
+        &Dex::new(),
+        &mut scores,
+        0,
+        move_id,
+        user,
+        target,
+        crate::pokemon::MOVE_NONE,
+        &mut rng,
+    )
+    .unwrap();
     rng.assert_exhausted();
     (scores.values[0], rng.draws() - INIT_DRAWS)
 }
@@ -252,7 +262,6 @@ fn admission_widens_for_paralysis_only() {
     }
     // The remaining status handlers stay refused.
     for move_id in [
-        MoveId::LEECH_SEED,
         MoveId::TOXIC,
         MoveId::SWAGGER,
         MoveId::HYPNOSIS,
@@ -279,7 +288,15 @@ fn a_combined_script_trainer_scores_and_picks_the_paralysing_move() {
     let player = mon(TREECKO, &[MoveId::POUND]);
     let mut rng = SequenceRng::new([0, 0, 0, 0, LOW_BYTE_AT_THRESHOLD, 0]);
     assert_eq!(
-        choose_trainer_action(&dex, &enemy, &player, flags, 0, &mut rng),
+        choose_trainer_action(
+            &dex,
+            &enemy,
+            &player,
+            flags,
+            0,
+            crate::pokemon::MOVE_NONE,
+            &mut rng
+        ),
         Ok(EnemyAction::Move(0))
     );
     assert_eq!(rng.draws(), INIT_DRAWS + 2);
@@ -291,7 +308,15 @@ fn a_combined_script_trainer_scores_and_picks_the_paralysing_move() {
     let player = mon(MUDKIP, &[MoveId::POUND]);
     let mut rng = SequenceRng::new([0, 0, 0, 0, 0]);
     assert_eq!(
-        choose_trainer_action(&dex, &enemy, &player, flags, 0, &mut rng),
+        choose_trainer_action(
+            &dex,
+            &enemy,
+            &player,
+            flags,
+            0,
+            crate::pokemon::MOVE_NONE,
+            &mut rng
+        ),
         Ok(EnemyAction::Move(1))
     );
     assert_eq!(rng.draws(), INIT_DRAWS + 1);
