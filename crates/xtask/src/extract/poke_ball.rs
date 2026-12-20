@@ -152,26 +152,41 @@ mod tests {
 
     /// Each regression runs the fixture under its own private base, so none
     /// of them can race another test or touch the shared temp directory.
+    /// The legacy name (`-<pid>`) is the one the old helper deleted before
+    /// creating; the first candidate name (`-<pid>-0`) is the one the fixture
+    /// tries first. Both are occupied and both must survive.
     #[test]
     fn the_fixture_leaves_a_preexisting_directory_intact() {
         let base = OwnedDir::create("pokeemerald-rs-poke-ball-base-populated").unwrap();
-        let occupied = base.path().join(format!(
-            "pokeemerald-rs-poke-ball-valid-{}-0",
-            std::process::id()
-        ));
-        std::fs::create_dir(&occupied).unwrap();
-        std::fs::write(occupied.join("unrelated-user-data.txt"), "keep me").unwrap();
+        let pid = std::process::id();
+        let occupied = [
+            base.path()
+                .join(format!("pokeemerald-rs-poke-ball-valid-{pid}")),
+            base.path()
+                .join(format!("pokeemerald-rs-poke-ball-valid-{pid}-0")),
+        ];
+        for dir in &occupied {
+            std::fs::create_dir(dir).unwrap();
+            std::fs::write(dir.join("unrelated-user-data.txt"), "keep me").unwrap();
+        }
 
         let claimed = scratch_dir_in(base.path(), "valid");
 
-        assert_ne!(claimed.path(), occupied, "the occupied name was reused");
+        assert!(
+            !occupied.iter().any(|dir| dir == claimed.path()),
+            "an occupied name was reused"
+        );
         let claimed_path = claimed.path().to_path_buf();
         drop(claimed);
         assert!(!claimed_path.exists(), "the claimed tree was not removed");
-        assert_eq!(
-            std::fs::read(occupied.join("unrelated-user-data.txt")).unwrap(),
-            b"keep me"
-        );
+        for dir in &occupied {
+            assert_eq!(
+                std::fs::read(dir.join("unrelated-user-data.txt")).unwrap(),
+                b"keep me",
+                "{} lost its contents",
+                dir.display()
+            );
+        }
     }
 
     #[test]
