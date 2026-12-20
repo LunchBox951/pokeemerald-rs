@@ -1214,3 +1214,80 @@ fn a_disobedient_flails_multi_hit_alternate_carries_flails_power_on_each_strike(
         "each strike hits at Flail's 200 power, not Double Kick's 30"
     );
 }
+
+/// One turn of a level-40 Gastly that has lost `damage` HP, choosing `slot` of
+/// `moves`, against the Splash-only Snorlax of [`flail_turn`].
+fn hp_power_turn(
+    moves: Vec<MoveId>,
+    slot: usize,
+    owner: u32,
+    damage: u32,
+    gate: &[u16],
+    post_gate: &[u16],
+) -> (Vec<BattleEvent>, Vec<u8>, usize) {
+    let dex = Dex::new();
+    let mut player = max_iv_mon(&dex, GASTLY, 40, moves).with_original_trainer_id(owner);
+    player.apply_damage(damage);
+    let enemy = max_iv_mon(&dex, assets::SpeciesId::SNORLAX.0, 30, vec![MoveId::SPLASH]);
+    let mut values = vec![0, 0, 0];
+    values.extend_from_slice(gate);
+    values.extend_from_slice(post_gate);
+    let mut rng = SequenceRng::new(values);
+    let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+        .unwrap()
+        .with_player_obedience(no_badges());
+    let events = battle
+        .take_turn(PlayerAction::UseMove(slot), &mut rng)
+        .unwrap();
+    rng.assert_exhausted();
+    let pps = battle.player().moves().iter().map(|s| s.pp).collect();
+    (events, pps, rng.draws())
+}
+
+/// `scaledamagebyhealthratio` stores a power only while `gDynamicBasePower`
+/// is still zero (`battle_script_commands.c:9379`-`:9389`), and a
+/// disobedient Flail's `remaininghptopower` already set it before
+/// `jumptocalledmove` entered Eruption's script, so the replacement Eruption
+/// hits at Flail's 200, not at the 1 HP Gastly's own Eruption power.
+#[test]
+fn a_disobedient_flails_eruption_alternate_keeps_flails_power() {
+    let post_gate = [0, 1, 7, 2];
+    let moves = vec![MoveId::FLAIL, MoveId::ERUPTION];
+    let (direct, _, _) = flail_turn(moves.clone(), 1, PLAYER_ID, &[], &post_gate);
+    // Eruption targets both foes, so the gate draws no target after the slot.
+    let gate = &FLAIL_ALTERNATE_GATE[..4];
+    let (traded, traded_pps, traded_draws) = flail_turn(moves, 0, OTHER_ID, gate, &post_gate);
+    assert_eq!(traded[0], BattleEvent::IgnoredOrders);
+    let own_power = flail_hit_damage(&direct, MoveId::ERUPTION);
+    let carried = flail_hit_damage(&traded, MoveId::ERUPTION);
+    assert_eq!(own_power, 1, "the 1 HP Gastly's own Eruption is power 1");
+    assert_eq!(
+        carried, 82,
+        "the alternate Eruption hits at Flail's 200 power"
+    );
+    assert_eq!(traded_pps, vec![15, 4], "only the alternate spends PP");
+    assert_eq!(traded_draws, 3 + 4 + 4);
+}
+
+/// Eruption's `scaledamagebyhealthratio` runs ahead of `attackcanceler`
+/// (`data/battle_scripts_1.s:2493`-`:2495`), so a disobedient battler that
+/// selected it at full HP carries its 150 power into the replacement Tackle
+/// (`battle_script_commands.c:1293`-`:1295`).
+#[test]
+fn a_disobedient_eruptions_alternate_move_inherits_eruptions_power() {
+    let post_gate = [0, 1, 7, 2];
+    let moves = vec![MoveId::ERUPTION, TACKLE];
+    let (direct, _, _) = hp_power_turn(moves.clone(), 1, PLAYER_ID, 0, &[], &post_gate);
+    let (traded, traded_pps, traded_draws) =
+        hp_power_turn(moves, 0, OTHER_ID, 0, &FLAIL_ALTERNATE_GATE, &post_gate);
+    assert_eq!(traded[0], BattleEvent::IgnoredOrders);
+    let own_power = flail_hit_damage(&direct, TACKLE);
+    let carried = flail_hit_damage(&traded, TACKLE);
+    assert_eq!(own_power, 11, "Tackle's own 35 power");
+    assert_eq!(
+        carried, 43,
+        "the alternate Tackle hits at Eruption's 150 power"
+    );
+    assert_eq!(traded_pps, vec![5, 34], "only the alternate spends PP");
+    assert_eq!(traded_draws, 3 + 6 + 4);
+}

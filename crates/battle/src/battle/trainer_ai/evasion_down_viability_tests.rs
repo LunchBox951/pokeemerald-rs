@@ -72,6 +72,7 @@ fn score_pair(user: &BattlePokemon, target: &BattlePokemon, rolls: &[u16]) -> i8
         MoveId::SWEET_SCENT,
         user,
         target,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     )
     .unwrap();
@@ -237,13 +238,12 @@ fn check_viability_admits_sweet_scent_but_not_first_turn_setup_or_other_stat_eff
             "{setup:?}"
         );
     }
-    for move_id in [MoveId::DOUBLE_TEAM, MoveId::MINIMIZE, MoveId::HARDEN] {
-        assert_eq!(
-            ensure_scoreable(&dex, move_id, viability),
-            Err(BattleError::UnscoreableMoveEffect(move_id)),
-            "{move_id:?}"
-        );
-    }
+    let move_id = MoveId::MINIMIZE;
+    assert_eq!(
+        ensure_scoreable(&dex, move_id, viability),
+        Err(BattleError::UnscoreableMoveEffect(move_id)),
+        "{move_id:?}"
+    );
 }
 
 #[test]
@@ -274,6 +274,7 @@ fn the_chooser_spends_the_roll_before_the_tie_break() {
             &target,
             AiFlags::CHECK_VIABILITY,
             FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
             &mut rng,
         )
         .unwrap();

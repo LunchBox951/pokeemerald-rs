@@ -166,6 +166,7 @@ fn the_chooser_spends_exactly_the_draws_each_enabled_script_takes() {
                 &mon(TREECKO, &[MoveId::POUND]),
                 flags,
                 turn,
+                crate::pokemon::MOVE_NONE,
                 &mut rng,
             )
             .unwrap();
@@ -186,6 +187,7 @@ fn choose_with_pound(turn: u8, script: &[u16]) -> EnemyAction {
         &mon(TREECKO, &[MoveId::POUND]),
         AiFlags::SETUP_FIRST_TURN,
         turn,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     )
     .unwrap();

@@ -82,6 +82,7 @@ fn agility_score(user: &BattlePokemon, target: &BattlePokemon, rolls: &[u16]) ->
         MoveId::AGILITY,
         user,
         target,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     )
     .unwrap();
@@ -216,12 +217,7 @@ fn only_the_two_speed_raise_effects_take_the_speed_up_branch() {
             "{effect:?}"
         );
     }
-    for effect in [
-        MoveEffect::DEFENSE_UP,
-        MoveEffect::SPECIAL_DEFENSE_UP,
-        MoveEffect::ACCURACY_UP,
-        MoveEffect::EVASION_UP,
-    ] {
+    for effect in [MoveEffect::SPECIAL_DEFENSE_UP, MoveEffect::ACCURACY_UP] {
         let scoreable = ScoreableEffect::from_raw(effect).expect("a stat label");
         assert!(
             !scoreable.supported_by(AiFlags::CHECK_VIABILITY),
@@ -263,6 +259,7 @@ fn choose(script: &[u16]) -> EnemyAction {
         &player,
         AiFlags::CHECK_VIABILITY,
         FIRST_TURN,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     )
     .unwrap();

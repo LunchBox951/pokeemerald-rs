@@ -44,6 +44,8 @@ mod double_hit;
 mod effect_spore_contact;
 #[path = "turn_engine/endeavor.rs"]
 mod endeavor;
+#[path = "turn_engine/eruption.rs"]
+mod eruption;
 #[path = "turn_engine/escape.rs"]
 mod escape;
 #[path = "turn_engine/fake_out.rs"]

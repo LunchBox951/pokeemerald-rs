@@ -67,6 +67,11 @@
 //!
 //! The Poké Mart clerk local ids are in [`mart_employees`].
 //! The Verdanturf Battle Tent Pokémon sets are in [`verdanturf_tent_mons`].
+//! The Frontier Battle Point awards are in [`frontier_battle_points`].
+//! The Battle Frontier apprentice's valid-move table is in [`apprentice_moves`].
+//! The elevator window-light metatiles and trip advance counts are in
+//! [`elevator_window_lights`].
+//! The Berry Blender arrow layout and slot-to-player tables are in [`blender_layout`].
 //!
 //! The backend-neutral song/voicegroup/sample pack schemas both
 //! audio-extraction backends emit into (S-4) live in [`audio`].
@@ -88,6 +93,7 @@
 //! see that module's docs).
 
 pub mod abilities;
+pub mod apprentice_moves;
 pub mod arena_mind_ratings;
 pub mod audio;
 pub mod bard_events;
@@ -108,6 +114,7 @@ pub mod battle_pyramid_prizes;
 pub mod battle_pyramid_wild_mons;
 pub mod battle_tent_rewards;
 pub mod berries;
+pub mod blender_layout;
 pub mod blender_npc_berries;
 pub mod bundled_overworld;
 pub mod contest_excitement;
@@ -116,6 +123,7 @@ pub mod decorations;
 pub mod easy_chat;
 pub mod easy_chat_events;
 pub mod egg_moves;
+pub mod elevator_window_lights;
 pub mod enemy_elevation;
 pub mod error;
 pub mod event_scripts;
@@ -126,6 +134,7 @@ pub mod favorite_pokeblocks;
 pub mod fishing_rounds;
 pub mod fonts;
 pub mod frontier_banned_species;
+pub mod frontier_battle_points;
 pub mod frontier_brain_ids;
 pub mod frontier_brain_thresholds;
 pub mod frontier_exchange_corner;
@@ -185,6 +194,7 @@ pub use abilities::{Abilities, AbilityData, ABILITIES_COUNT};
 // `audio::VoiceGroupId`/`audio::SampleId` are re-exported here alongside the
 // three schema types they identify; `audio`'s own internal cross-references
 // between them stay reachable through the `audio` module path too.
+pub use apprentice_moves::{is_valid_apprentice_move, APPRENTICE_VALID_MOVE_COUNT};
 pub use arena_mind_ratings::{
     arena_mind_rating, MIND_PENALISED_MOVE_COUNT, MIND_REWARDED_MOVE_COUNT,
 };
@@ -254,6 +264,11 @@ pub use egg_moves::{
     EggMoveList, EggMoveTable, EGG_MOVES_SPECIES_OFFSET, EGG_MOVES_TERMINATOR,
     EGG_MOVE_SPECIES_COUNT,
 };
+pub use elevator_window_lights::{
+    light_cycle_count, window_light_metatile, window_light_row, window_light_rows,
+    ElevatorDirection, ElevatorWindowLightError, WindowLightRow, FLOOR_DELTA_COUNT,
+    LIGHT_STAGE_COUNT, WINDOW_ROW_COUNT,
+};
 pub use enemy_elevation::{enemy_elevation, ENEMY_ELEVATED_SPECIES_COUNT};
 pub use error::AssetError;
 pub use evolution::{EvoMethod, Evolution, EvolutionTable};
@@ -277,6 +292,10 @@ pub use fonts::{
 };
 pub use frontier_banned_species::{
     is_frontier_banned, FRONTIER_BANNED_SPECIES, FRONTIER_BANNED_SPECIES_COUNT,
+};
+pub use frontier_battle_points::{
+    battle_point_award, BattlePointAwardError, FrontierFacility, FrontierMode,
+    BATTLE_POINT_AWARD_ROWS, FRONTIER_MODE_COUNT,
 };
 pub use frontier_brain_thresholds::{
     frontier_brain_thresholds, FrontierBrainThresholds, FrontierBrainThresholdsError,
@@ -363,6 +382,11 @@ pub use battle_anim::{
     BattleAnimationError, BattleAnimationProgram, EffectSpriteId, PanSweep, ProgramId,
 };
 pub use battle_arena_prizes::{prize_items, ArenaPrizePool};
+pub use blender_layout::{
+    arrow_layout, arrow_layouts, initial_arrow_angle, initial_arrow_angle_index, slot_players,
+    ArrowLayout, BlenderLayoutError, ARROW_SLOT_COUNT, ARROW_START_ANGLES, ARROW_TURN,
+    MAX_PARTICIPANTS, MIN_PARTICIPANTS,
+};
 pub use items::{
     BattleUsage, HoldEffect, ItemData, ItemDisplayData, ItemDisplayTable, ItemTable, ItemType,
     Pocket, ITEMS_COUNT,
