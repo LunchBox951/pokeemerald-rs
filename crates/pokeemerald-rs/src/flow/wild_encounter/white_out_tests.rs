@@ -2,8 +2,9 @@
 //! next grass step rolling again.
 
 use super::test_support::{
-    held, player_mon, route_101_phase_with_grass, route_101_phase_with_grass_from_source,
-    walk_east_and_land, ENCOUNTER_SEED, ROUTE_101,
+    held, player_mon, quiet_field_frames, route_101_phase_with_grass,
+    route_101_phase_with_grass_from_source, seed_reaching_the_encounter_seed_after,
+    state_after_frames, walk_east_and_land, walk_east_and_land_calls, FRAME_DRAWS, ROUTE_101,
 };
 use assets::MoveId;
 use battle::Dex;
@@ -17,6 +18,16 @@ use platform::Buttons;
 /// (`battle_util.c:463-468`) instead of succeeding outright -- which is what
 /// makes a *loss* reachable through the production path at all.
 const SHUCKLE: u16 = 213;
+
+/// The field frames [`walk_east_and_land`] presents before the landing call of its fifth tile:
+/// that call rolls, so the seed puts the stream at `ENCOUNTER_SEED` as it begins.
+const FRAMES_BEFORE_THE_ROLL: usize = walk_east_and_land_calls(5) - 1;
+
+/// The seed whose stream, after [`FRAMES_BEFORE_THE_ROLL`] quiet field frames, stands at
+/// `ENCOUNTER_SEED`.
+fn seed_for_the_fifth_landing() -> u32 {
+    seed_reaching_the_encounter_seed_after(FRAMES_BEFORE_THE_ROLL)
+}
 
 /// **Replaces** the former `a_lost_battle_leaves_a_fainted_lead_and_no_later_grass_step_draws`
 /// regression (issue #261, `flow::wild_encounter`'s module docs
@@ -52,7 +63,7 @@ fn a_lost_battle_now_heals_the_party_and_halves_money() {
         PlayerState::new((2, 5), 3, Direction::East),
         &[(7, 5)],
     );
-    phase.rng = Rng::new(ENCOUNTER_SEED);
+    phase.rng = Rng::new(seed_for_the_fifth_landing());
     phase.save1.money = 2001;
     // A level-2 Shuckle on its last hit point, with one PP already spent:
     // slow enough that the driver's run can fail (`TryRunFromBattle`'s RNG
@@ -136,7 +147,7 @@ fn after_a_white_out_a_later_grass_step_rolls_again() {
         PlayerState::new((2, 5), 3, Direction::East),
         &[(7, 5), (12, 5), (13, 5), (14, 5), (15, 5), (16, 5)],
     );
-    phase.rng = Rng::new(ENCOUNTER_SEED);
+    phase.rng = Rng::new(seed_for_the_fifth_landing());
     phase.save1.last_heal_location = engine::save::WarpData {
         map_group: -1,
         map_num: -1,
@@ -174,10 +185,16 @@ fn after_a_white_out_a_later_grass_step_rolls_again() {
     let after_battle = phase.rng.state();
     walk_east_and_land(&mut phase, 4);
     assert_eq!(phase.player.position(), (11, 5));
+    let after_immunity_walk = state_after_frames(
+        after_battle,
+        FRAME_DRAWS,
+        &quiet_field_frames(walk_east_and_land_calls(4)),
+    );
     assert_eq!(
         phase.rng.state(),
-        after_battle,
-        "the immunity window returns before StandardWildEncounter draws"
+        after_immunity_walk,
+        "the immunity window returns before StandardWildEncounter draws: only the frame draws \
+         moved the stream"
     );
     assert_eq!(
         phase.wild.immunity_steps(),
@@ -190,7 +207,11 @@ fn after_a_white_out_a_later_grass_step_rolls_again() {
     assert_eq!(phase.player.position(), (12, 5));
     assert_ne!(
         phase.rng.state(),
-        after_battle,
+        state_after_frames(
+            after_immunity_walk,
+            FRAME_DRAWS,
+            &quiet_field_frames(walk_east_and_land_calls(1)),
+        ),
         "a healed lead must roll again -- `AllowWildCheckOnNewMetatile`'s draw is \
          unconditional once the behavior changes to tall grass"
     );
@@ -218,7 +239,7 @@ fn real_pack_a_lost_wild_battle_warps_home_to_the_default_heal_location() {
         PlayerState::new((2, 5), 3, Direction::East),
         &[(7, 5)],
     );
-    phase.rng = Rng::new(ENCOUNTER_SEED);
+    phase.rng = Rng::new(seed_for_the_fifth_landing());
     let mut lead = player_mon(SHUCKLE, 2, vec![MoveId::POUND]);
     lead.apply_damage(lead.stats().max_hp - 1);
     phase.set_fresh_lead_for_test(lead);

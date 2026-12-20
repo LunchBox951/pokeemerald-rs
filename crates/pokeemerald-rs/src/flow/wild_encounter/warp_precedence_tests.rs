@@ -1,7 +1,10 @@
 //! Warp precedence: a door-shaped warp, an arrow-warp poll and field input each take the
 //! frame ahead of the encounter roll, as `ProcessPlayerFieldInput` orders them.
 
-use super::test_support::{player_mon, walk_east_and_land, ENCOUNTER_SEED, ROUTE_101};
+use super::test_support::{
+    player_mon, quiet_field_frames, state_after_frames, walk_east_and_land,
+    walk_east_and_land_calls, ENCOUNTER_SEED, FRAME_DRAWS, ROUTE_101,
+};
 use super::{arrow_poll_open, field_input_consumed, roll_eligible_landing};
 use crate::flow::overworld_phase::OverworldPhase;
 use assets::MoveId;
@@ -143,8 +146,12 @@ fn a_door_warp_frame_never_reaches_the_encounter_roll() {
     );
     assert_eq!(
         phase.rng.state(),
-        Rng::new(ENCOUNTER_SEED).state(),
-        "nothing in this whole walk may draw"
+        state_after_frames(
+            ENCOUNTER_SEED,
+            FRAME_DRAWS,
+            &quiet_field_frames(walk_east_and_land_calls(4) + walk_east_and_land_calls(1)),
+        ),
+        "nothing in this whole walk may draw beyond its frames' own draws"
     );
     assert!(!phase.is_wild_battle_active());
 }
