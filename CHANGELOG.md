@@ -6,7 +6,7 @@ Concise patch notes for development versions, carried from `dev` through the rel
 
 ## [0.0.155.0] - 2026-12-20
 
-- Townspeople who wander or patrol now walk smoothly from tile to tile with their walking animation, instead of jumping between tiles while standing still.
+- Townspeople and Pokémon who wander or patrol now walk smoothly from tile to tile with their walking animation, instead of jumping between tiles while standing still.
 
 ## [0.0.154.0] - 2026-12-07
 
