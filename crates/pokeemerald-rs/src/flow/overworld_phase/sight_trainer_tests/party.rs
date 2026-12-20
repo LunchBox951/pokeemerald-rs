@@ -121,14 +121,14 @@ fn assert_cone_refuses_while_healthy(unplayable: &battle::BattlePokemon) {
     file_party(&mut phase, &records, 0, lead.clone());
     phase.synthetic_sight_trainer = Some(stand_in);
 
-    for _ in 0..3 {
+    for frame in 0..3 {
         phase.step(ButtonState::new());
         assert!(phase.sight_approach.is_none(), "no approach may start");
         assert!(!phase.is_sight_trainer_battle_active());
         assert_eq!(
             phase.rng.state(),
-            engine::rng::Rng::new(RIVAL_SEED).state(),
-            "the refusal must draw nothing"
+            state_after_quiet_frames(RIVAL_SEED, frame + 1),
+            "the refusal must draw nothing of its own"
         );
     }
     assert_eq!(phase.sight_trainer_battle_outcome(), None);

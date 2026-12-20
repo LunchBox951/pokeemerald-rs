@@ -636,9 +636,15 @@ fn a_standing_trigger_walks_its_first_tile_after_the_icon_dispatch_frames() {
         "frame {first_tile_frame} commits the first tile"
     );
     assert_eq!(
-        phase.rng.state(),
         rng_after_trigger,
-        "the approach draws no RNG"
+        state_after_quiet_frames(7, 1),
+        "the trigger frame draws nothing of its own"
+    );
+    assert_eq!(
+        phase.rng.state(),
+        state_after_quiet_frames(7, 1 + first_tile_frame),
+        "the approach draws nothing of its own: the trigger frame and the {first_tile_frame} \
+         after it are field frames, and only their frame draw moved the stream"
     );
 }
 

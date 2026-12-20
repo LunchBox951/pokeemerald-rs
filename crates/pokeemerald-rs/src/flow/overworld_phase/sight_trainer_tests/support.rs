@@ -9,6 +9,7 @@ use engine::overworld::{ObjectEventState, PlayerState};
 use platform::ButtonState;
 
 use super::super::sight_trainer_approach::SightApproach;
+use super::super::test_support::{quiet_field_frames, state_after_frames, FRAME_DRAWS};
 use super::super::{ActiveBattle, OverworldPhase, PartyReserves};
 
 /// `MAP_ROUTE103`, used throughout the sight-trainer test modules.
@@ -241,6 +242,12 @@ pub(super) fn seed_approach_for(
         "Whoa!\nHow'd you get into a space this small?",
         assets::trainers::TrainerId(TRAINER_RHETT),
     ));
+}
+
+/// The shared stream's state after `frames` presented field frames from `state`, none of whose
+/// callbacks draws: only the per-frame draw ([`FRAME_DRAWS`] each) moves it.
+pub(super) fn state_after_quiet_frames(state: u32, frames: usize) -> u32 {
+    state_after_frames(state, FRAME_DRAWS, &quiet_field_frames(frames))
 }
 
 /// The live collection state of the entry `local_id` names.
