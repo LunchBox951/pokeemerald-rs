@@ -71,6 +71,16 @@ pub enum ExtractError {
         /// Available colour count.
         actual: usize,
     },
+    /// A palette that fills one fixed-size bank does not hold exactly that many
+    /// colours.
+    PaletteBankWrongColorCount {
+        /// Palette source path.
+        path: PathBuf,
+        /// Colour count the bank requires.
+        expected: usize,
+        /// Colour count the source declares.
+        actual: usize,
+    },
     /// A decoded source violates a [`pack_format`] entry-shape constraint.
     EntryShape(
         /// Source path.
@@ -97,11 +107,25 @@ pub enum ExtractError {
         /// Missing layout ID.
         &'static str,
     ),
-    /// A layout's `map.bin` is shorter than its declared cell grid.
+    /// A layout's `layouts.json` dimensions differ from the committed runtime
+    /// dimensions in `assets`, so its grid would be read with the wrong shape.
+    LayoutDimensionsMismatch {
+        /// Layout ID.
+        layout_id: &'static str,
+        /// Canonical runtime width in metatiles.
+        expected_width: u16,
+        /// Canonical runtime height in metatiles.
+        expected_height: u16,
+        /// Width the upstream manifest declares.
+        actual_width: u32,
+        /// Height the upstream manifest declares.
+        actual_height: u32,
+    },
+    /// A layout's `map.bin` is shorter than the canonical runtime cell grid.
     LayoutGridTooShort {
         /// Layout ID.
         layout_id: &'static str,
-        /// Minimum byte length for the declared dimensions.
+        /// Minimum byte length for the canonical dimensions.
         expected: usize,
         /// Actual byte length.
         actual: usize,
@@ -143,6 +167,28 @@ pub enum ExtractError {
     },
     /// The keypad-icon sheet violates its 128x32 four-bit contract.
     KeypadIconSheetWrongShape {
+        /// Source path.
+        path: PathBuf,
+        /// Decoded width in pixels.
+        width: u32,
+        /// Decoded height in pixels.
+        height: u32,
+        /// Decoded bit depth.
+        bit_depth: u8,
+    },
+    /// The tall-grass sheet violates its 80x16 four-bit contract.
+    TallGrassSheetWrongShape {
+        /// Source path.
+        path: PathBuf,
+        /// Decoded width in pixels.
+        width: u32,
+        /// Decoded height in pixels.
+        height: u32,
+        /// Decoded bit depth.
+        bit_depth: u8,
+    },
+    /// A text-printer down-arrow sheet violates its 8x48 four-bit contract.
+    DownArrowSheetWrongShape {
         /// Source path.
         path: PathBuf,
         /// Decoded width in pixels.
@@ -252,8 +298,23 @@ pub enum ExtractError {
         /// What differs from the expected shape.
         detail: String,
     },
+    /// A door-animation source differs from its upstream graphic's shape.
+    DoorAnimationAssetMismatch {
+        /// Source path.
+        path: PathBuf,
+        /// What differs from the expected shape.
+        detail: String,
+    },
     /// An ordinary-bag source differs from its upstream graphic's shape.
     BagAssetMismatch {
+        /// Source path.
+        path: PathBuf,
+        /// What differs from the expected shape.
+        detail: String,
+    },
+    /// A tileset metatile or metatile-attribute table is truncated, empty, or
+    /// does not cover the same metatiles as its companion table.
+    TilesetAssetMismatch {
         /// Source path.
         path: PathBuf,
         /// What differs from the expected shape.
@@ -279,6 +340,42 @@ pub enum ExtractError {
     },
     /// A trainer defeat-speech source does not parse as the pinned upstream shape.
     TrainerDefeatSpeechSource {
+        /// Source path.
+        path: PathBuf,
+        /// One-based line, or zero when the fault is not tied to one line.
+        line: usize,
+        /// What differs from the expected shape.
+        detail: String,
+    },
+    /// A sight-trainer intro-speech source does not parse as the pinned upstream shape.
+    SightTrainerIntroSpeechSource {
+        /// Source path.
+        path: PathBuf,
+        /// One-based line, or zero when the fault is not tied to one line.
+        line: usize,
+        /// What differs from the expected shape.
+        detail: String,
+    },
+    /// The intro-speech sources do not parse as the pinned upstream shape.
+    IntroSpeechSource {
+        /// Source path.
+        path: PathBuf,
+        /// One-based line, or zero when the fault is not tied to one line.
+        line: usize,
+        /// What differs from the expected shape.
+        detail: String,
+    },
+    /// The Mom fresh-save message source does not parse as the pinned upstream shape.
+    MomFreshSaveMessageSource {
+        /// Source path.
+        path: PathBuf,
+        /// One-based line, or zero when the fault is not tied to one line.
+        line: usize,
+        /// What differs from the expected shape.
+        detail: String,
+    },
+    /// A start-menu message source does not parse as the pinned upstream shape.
+    StartMenuMessageSource {
         /// Source path.
         path: PathBuf,
         /// One-based line, or zero when the fault is not tied to one line.
@@ -337,6 +434,26 @@ pub enum ExtractError {
         /// Decoder failure.
         WavError,
     ),
+    /// A voicegroup references a sample id that names no canonical sample source.
+    MalformedSampleId(
+        /// The referenced pack id.
+        String,
+    ),
+    /// A sample definitions file does not parse as the pinned upstream shape.
+    SampleDefinitions {
+        path: PathBuf,
+        /// One-based line.
+        line: usize,
+        /// What differs from the expected shape.
+        detail: String,
+    },
+    /// A voicegroup references a sample symbol its definitions file does not define.
+    UndefinedSample {
+        /// The assembler label the voicegroup references.
+        label: String,
+        /// The definitions file that lacks it.
+        path: PathBuf,
+    },
     /// A programmable-wave source is not the required 16 bytes.
     ProgrammableWaveWrongSize {
         /// Source path.
@@ -433,6 +550,15 @@ impl fmt::Display for ExtractError {
                  keeps",
                 path.display()
             ),
+            Self::PaletteBankWrongColorCount {
+                path,
+                expected,
+                actual,
+            } => write!(
+                f,
+                "palette `{}` has {actual} colours: a palette bank needs exactly {expected}",
+                path.display()
+            ),
             Self::PaletteColorCountUnrepresentable(path, colour_count) => write!(
                 f,
                 "palette `{}` has {colour_count} colours: the pack format's `color_count` field is a \
@@ -451,6 +577,16 @@ impl fmt::Display for ExtractError {
                 f,
                 "`{}` has no entry for layout id `{id}`",
                 path.display()
+            ),
+            Self::LayoutDimensionsMismatch {
+                layout_id,
+                expected_width,
+                expected_height,
+                actual_width,
+                actual_height,
+            } => write!(
+                f,
+                "layout `{layout_id}`: layouts.json declares {actual_width}x{actual_height} metatiles but the runtime layout table declares {expected_width}x{expected_height}"
             ),
             Self::LayoutGridTooShort {
                 layout_id,
@@ -499,6 +635,28 @@ impl fmt::Display for ExtractError {
                 f,
                 "keypad-icon sheet `{}` is {width}x{height} at {bit_depth}bpp: expected exactly \
                  128x32 at 4bpp",
+                path.display()
+            ),
+            Self::TallGrassSheetWrongShape {
+                path,
+                width,
+                height,
+                bit_depth,
+            } => write!(
+                f,
+                "tall-grass sheet `{}` is {width}x{height} at {bit_depth}bpp: expected exactly \
+                 80x16 at 4bpp",
+                path.display()
+            ),
+            Self::DownArrowSheetWrongShape {
+                path,
+                width,
+                height,
+                bit_depth,
+            } => write!(
+                f,
+                "text-printer down-arrow sheet `{}` is {width}x{height} at {bit_depth}bpp: \
+                 expected exactly 8x48 at 4bpp",
                 path.display()
             ),
             Self::TextWindowImageWrongDimensions {
@@ -552,8 +710,14 @@ impl fmt::Display for ExtractError {
             Self::PartyMenuAssetMismatch { path, detail } => {
                 write!(f, "party-menu asset `{}` {detail}", path.display())
             }
+            Self::DoorAnimationAssetMismatch { path, detail } => {
+                write!(f, "door-animation asset `{}` {detail}", path.display())
+            }
             Self::BagAssetMismatch { path, detail } => {
                 write!(f, "bag asset `{}` {detail}", path.display())
+            }
+            Self::TilesetAssetMismatch { path, detail } => {
+                write!(f, "tileset asset `{}` {detail}", path.display())
             }
             Self::BattleMessageSource { path, line, detail } => {
                 write!(f, "battle-message source `{}` line {line}: {detail}", path.display())
@@ -563,6 +727,18 @@ impl fmt::Display for ExtractError {
             }
             Self::TrainerDefeatSpeechSource { path, line, detail } => {
                 write!(f, "trainer defeat-speech source `{}` line {line}: {detail}", path.display())
+            }
+            Self::SightTrainerIntroSpeechSource { path, line, detail } => {
+                write!(f, "sight-trainer intro-speech source `{}` line {line}: {detail}", path.display())
+            }
+            Self::IntroSpeechSource { path, line, detail } => {
+                write!(f, "intro-speech source `{}` line {line}: {detail}", path.display())
+            }
+            Self::MomFreshSaveMessageSource { path, line, detail } => {
+                write!(f, "Mom fresh-save message source `{}` line {line}: {detail}", path.display())
+            }
+            Self::StartMenuMessageSource { path, line, detail } => {
+                write!(f, "start-menu message source `{}` line {line}: {detail}", path.display())
             }
             Self::TrainerClassNameSource { path, line, detail } => {
                 write!(f, "trainer class-name source `{}` line {line}: {detail}", path.display())
@@ -582,6 +758,18 @@ impl fmt::Display for ExtractError {
             Self::Wav(path, error) => {
                 write!(f, "decoding `{}` failed: {error}", path.display())
             }
+            Self::MalformedSampleId(id) => write!(
+                f,
+                "voicegroups reference sample id `{id}`, which names no sample source"
+            ),
+            Self::SampleDefinitions { path, line, detail } => {
+                write!(f, "sample definitions `{}` line {line}: {detail}", path.display())
+            }
+            Self::UndefinedSample { label, path } => write!(
+                f,
+                "a voicegroup references sample `{label}`, which `{}` does not define",
+                path.display()
+            ),
             Self::ProgrammableWaveWrongSize { path, actual } => write!(
                 f,
                 "programmable-wave source `{}` is {actual} bytes: expected exactly 16",

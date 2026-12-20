@@ -70,7 +70,8 @@ pub(super) fn decoded(record: &Pokemon) -> BattlePokemon {
     party::from_save_pokemon(&Dex::new(), record).expect("the record decodes")
 }
 
-fn into_egg(mut record: Pokemon) -> Pokemon {
+/// `record` with its egg flag set.
+pub(super) fn into_egg(mut record: Pokemon) -> Pokemon {
     let mut substructures = record.box_data.substructures().unwrap();
     let word = u32::from_le_bytes(substructures.misc[4..8].try_into().unwrap()) | IS_EGG_BIT;
     substructures.misc[4..8].copy_from_slice(&word.to_le_bytes());

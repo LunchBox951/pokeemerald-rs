@@ -4,13 +4,16 @@
 use super::interaction::InteractionOutcome;
 use super::test_support::*;
 use super::OverworldPhase;
+use crate::pack_test_support::{
+    invented_mom_message, invented_mom_message_for, mom_message_entry, mom_message_payload,
+    mom_message_raw_entry, saved_name_bytes, ScratchPack,
+};
 use engine::overworld::{select_interaction_target, Direction, InteractionTarget, PlayerState};
-use platform::Buttons;
+use platform::{ButtonState, Buttons};
 
 /// Mom's `local_id` and tile in Brendan's House 1F ([`ONE_F`]).
 const MOM_LOCAL_ID: u8 = 1;
 const MOM_TILE: (i32, i32) = (2, 6);
-const MOM_SCRIPT: &str = "PlayersHouse_1F_EventScript_Mom";
 /// The Vigoroth beside Mom, whose script this port does not model.
 const VIGOROTH_LOCAL_ID: u8 = 2;
 const VIGOROTH_SCRIPT: &str = "PlayersHouse_1F_EventScript_Vigoroth2";
@@ -54,32 +57,20 @@ fn selected_local_id(phase: &OverworldPhase) -> Option<u8> {
     }
 }
 
-/// A pack with just the assets Mom's dialog box loads, so the real `step` can open it.
-fn dialog_pack(label: &str) -> &'static std::path::Path {
-    use crate::pack_test_support::{image_entry, pack_bytes_with_fonts, palette_entry};
-    let bytes = pack_bytes_with_fonts(vec![
-        image_entry("text-window/image/message_box", 56, 16, 4, 0),
-        palette_entry("text-window/palette/message_box", 16),
-    ]);
-    let path = std::env::temp_dir().join(format!(
-        "pokeemerald-rs-mom-faceplayer-{label}-{}-{:?}.pack",
-        std::process::id(),
-        std::thread::current().id()
-    ));
-    crate::flow::tests::write_scratch_exclusive(&path, bytes);
-    // `PackSource::Test` needs a `'static` path, leaked once per call as the sibling
-    // dialog-pacing tests do.
-    Box::leak(path.into_boxed_path())
+/// A pack with the assets Mom's dialog box loads and an invented message record, so the real
+/// `step` can open it.
+fn dialog_pack(label: &str) -> ScratchPack {
+    ScratchPack::with_dialog_box(label, Some(mom_message_entry(&invented_mom_message())))
 }
 
 fn phase_beside_mom(
     position: (i32, i32),
     facing: Direction,
-    pack: Option<&'static std::path::Path>,
+    pack: Option<&ScratchPack>,
 ) -> OverworldPhase {
     let mut phase = synthetic_phase(PlayerState::new(position, FLOOR_ELEVATION, facing), None);
-    if let Some(path) = pack {
-        phase.pack_source = crate::pack_source::PackSource::Test(path);
+    if let Some(pack) = pack {
+        phase.pack_source = pack.source();
     }
     phase
 }
@@ -89,7 +80,7 @@ fn mom_turns_toward_the_player_from_each_side_before_her_dialog_prints() {
     for (position, facing) in SIDES {
         let label = format!("{}-{}", position.0, position.1);
         let pack = dialog_pack(&label);
-        let mut phase = phase_beside_mom(position, facing, Some(pack));
+        let mut phase = phase_beside_mom(position, facing, Some(&pack));
         turn_mom_to(&mut phase, facing);
         assert_eq!(
             mom_facing(&phase),
@@ -98,7 +89,6 @@ fn mom_turns_toward_the_player_from_each_side_before_her_dialog_prints() {
         );
 
         phase.step(pressed(Buttons::A));
-        let _ = std::fs::remove_file(pack);
 
         assert_eq!(
             mom_facing(&phase),
@@ -120,7 +110,8 @@ fn mom_turns_toward_the_player_from_each_side_before_her_dialog_prints() {
 #[test]
 fn mom_stays_at_her_tile_and_interactable_after_turning() {
     for (position, facing) in SIDES {
-        let mut phase = phase_beside_mom(position, facing, None);
+        let pack = dialog_pack("stays");
+        let mut phase = phase_beside_mom(position, facing, Some(&pack));
         phase.step(pressed(Buttons::A));
 
         let mom = phase.object_events.get(MOM_LOCAL_ID).unwrap();
@@ -137,9 +128,10 @@ fn mom_stays_at_her_tile_and_interactable_after_turning() {
 
 #[test]
 fn the_interaction_keeps_moms_dialog_text_and_adds_only_the_turn() {
-    let expected = crate::overworld::npc_scripts::script_text(MOM_SCRIPT).unwrap();
+    let pack = dialog_pack("text");
     for (position, facing) in SIDES {
-        let phase = phase_beside_mom(position, facing, None);
+        let mut phase = phase_beside_mom(position, facing, Some(&pack));
+        phase.save2.player_name = saved_name_bytes("ADA");
         let runtime = phase
             .scene
             .runtime()
@@ -148,9 +140,104 @@ fn the_interaction_keeps_moms_dialog_text_and_adds_only_the_turn() {
         let Some(InteractionOutcome::Dialog(script)) = outcome else {
             panic!("an A press on Mom from {position:?} must open her dialog, got {outcome:?}");
         };
-        let mut phase = phase;
-        assert_eq!(phase.start_script_dialog(script), expected);
+        assert_eq!(
+            phase.start_script_dialog(script),
+            Ok(invented_mom_message_for("ADA"))
+        );
         assert_eq!(mom_facing(&phase), facing.opposite());
+    }
+}
+
+#[test]
+fn each_interaction_reads_the_name_saved_at_that_moment() {
+    let pack = dialog_pack("rename");
+    let mut phase = phase_beside_mom((2, 7), Direction::North, Some(&pack));
+    for name in ["ADA", "JUNIPER", "ADA"] {
+        phase.save2.player_name = saved_name_bytes(name);
+        let runtime = phase
+            .scene
+            .runtime()
+            .with_object_events(&phase.object_events);
+        let outcome = phase.interaction_tokens_this_frame(pressed(Buttons::A), &runtime);
+        let Some(InteractionOutcome::Dialog(script)) = outcome else {
+            panic!("an A press on Mom must open her dialog, got {outcome:?}");
+        };
+        assert_eq!(
+            phase.start_script_dialog(script),
+            Ok(invented_mom_message_for(name))
+        );
+    }
+}
+
+/// The production `step` opens Mom's box from the packed record, and what prints is the
+/// message for the name saved when she was spoken to.
+#[test]
+fn the_opened_box_prints_the_packed_message_with_the_saved_name() {
+    let pack = dialog_pack("prints");
+    let mut shown = Vec::new();
+    for name in ["ADA", "JUNIPER"] {
+        let mut phase = phase_beside_mom((2, 7), Direction::North, Some(&pack));
+        phase.save2.player_name = saved_name_bytes(name);
+        phase.step(pressed(Buttons::A));
+        assert!(phase.dialog.is_some(), "the A press on Mom opens her box");
+        for _ in 0..400 {
+            phase.step(ButtonState::new());
+        }
+        let printed = phase.dialog.as_ref().unwrap().revealed_glyph_count();
+        let expected = invented_mom_message_for(name)
+            .iter()
+            .filter(|token| matches!(token, engine::text::Token::Char(_)))
+            .count();
+        assert_eq!(printed, expected, "saved name {name}");
+        shown.push(printed);
+    }
+    assert!(
+        shown[0] < shown[1],
+        "a longer saved name prints more glyphs: {shown:?}"
+    );
+}
+
+/// A recognised script whose record is unusable still takes the frame and still owes its
+/// `faceplayer` turn; it opens no box, and is never an unmodelled script.
+#[test]
+fn a_missing_or_malformed_record_turns_mom_claims_the_frame_and_opens_no_box() {
+    let mut malformed = mom_message_payload(&invented_mom_message());
+    malformed.truncate(malformed.len() - 2);
+    let packs = [
+        ScratchPack::with_dialog_box("no-record", None),
+        ScratchPack::with_dialog_box("bad-record", Some(mom_message_raw_entry(malformed))),
+    ];
+    for pack in &packs {
+        for (position, facing) in SIDES {
+            let mut phase = phase_beside_mom(position, facing, Some(pack));
+            turn_mom_to(&mut phase, facing);
+            let runtime = phase
+                .scene
+                .runtime()
+                .with_object_events(&phase.object_events);
+            let outcome = phase.interaction_tokens_this_frame(pressed(Buttons::A), &runtime);
+            assert!(
+                matches!(
+                    &outcome,
+                    Some(InteractionOutcome::Dialog(script)) if script.tokens.is_err()
+                ),
+                "an unusable record must stay a recognised dialog carrying its pack error,                  got {outcome:?}"
+            );
+
+            phase.step(pressed(Buttons::A | Buttons::LEFT | Buttons::RIGHT));
+
+            assert!(phase.dialog.is_none(), "no box opens without a message");
+            assert_eq!(
+                mom_facing(&phase),
+                facing.opposite(),
+                "the turn still lands"
+            );
+            assert_eq!(
+                phase.player.position(),
+                position,
+                "the press still consumes the frame"
+            );
+        }
     }
 }
 

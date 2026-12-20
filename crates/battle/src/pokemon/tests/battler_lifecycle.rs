@@ -669,6 +669,19 @@ fn a_temporary_type_is_battle_scratch_apart_from_species_typing() {
     );
 }
 
+/// `FaintClearSetData` zeroes `status2` (`battle_main.c:3272`), so the faint
+/// itself drops `STATUS2_FORESIGHT`, before any battle-end cleanup runs.
+#[test]
+fn a_faint_clears_the_foresight_flag_before_battle_end() {
+    let dex = Dex::new();
+    let mut mon = sample_mon(&dex);
+    mon.volatiles_mut().set_foresight();
+    assert!(mon.volatiles().foresight);
+
+    mon.clear_fainted_scratch();
+    assert!(!mon.volatiles().foresight);
+}
+
 #[test]
 fn ivs_validate_zero_through_max_iv() {
     assert!(Ivs::default().is_valid());
@@ -938,4 +951,26 @@ fn the_battle_counter_is_part_of_a_battlers_identity() {
 fn a_toxic_counter_beyond_four_bits_is_refused() {
     let mut mon = sample_mon(&Dex::new());
     mon.set_status1(Status1::BadPoisoned { counter: 16 });
+}
+
+/// Upstream `GetAbilityBySpecies` (`pokeemerald/src/pokemon.c:4546-4553`)
+/// reads `abilities[1]` verbatim for `abilityNum == 1`, so a slot-1
+/// single-ability Bulbasaur has `ABILITY_NONE`, not Overgrow.
+#[test]
+fn slot_one_single_ability_species_has_no_ability() {
+    let dex = Dex::new();
+    let mon = sample_mon(&dex).with_ability_slot(1);
+    assert_eq!(mon.ability_slot(), 1);
+    assert_eq!(mon.ability(), assets::AbilityId(0));
+    assert_eq!(mon.native_ability(), assets::AbilityId(0));
+}
+
+/// The construction-time rule still generates slot 0 for a single-ability
+/// species whatever the personality parity (`pokemon.c:2296-2300`).
+#[test]
+fn construction_keeps_a_single_ability_species_on_slot_zero() {
+    let dex = Dex::new();
+    let odd = BattlePokemon::new(&dex, BULBASAUR, 5, Ivs::default(), 1, vec![TACKLE]).unwrap();
+    assert_eq!(odd.ability_slot(), 0);
+    assert_eq!(odd.ability(), crate::ability::OVERGROW);
 }
