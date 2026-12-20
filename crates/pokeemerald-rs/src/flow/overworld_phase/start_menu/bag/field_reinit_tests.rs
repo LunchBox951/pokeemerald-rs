@@ -9,6 +9,10 @@ use super::test_support::Session;
 use super::{BagTrip, OverworldPhase};
 use crate::bag_menu::host_fixture;
 use crate::flow::overworld_phase::tall_grass_tests::shown_image;
+use crate::flow::overworld_phase::test_support::{
+    quiet_field_frames, state_after_frames, FRAME_DRAWS,
+};
+use crate::flow::shared_rng_test_support::FrameDraws;
 use crate::overworld::test_support::synthetic_scene_with_tall_grass_sprites;
 
 const GROUND: u8 = 3;
@@ -16,6 +20,12 @@ const GROUND: u8 = 3;
 /// the returned menu takes input on, both included: calls 2 to 23 of the
 /// fade, the two frames of the task handoff, and the menu's own.
 const OVERWORLD_FRAMES_BACK: u32 = 25;
+/// The frames `open_the_bag` and `close_the_bag` present: START and its release, the menu's
+/// choosing frame, the fade out, the bag's setup and fade in (50); then the bag's close, the fade
+/// out, the field's reload and `OVERWORLD_FRAMES_BACK` (61).
+const TRIP_FRAMES: usize = 50 + 61;
+/// The press and release of START that open the menu.
+const START_TAP_FRAMES: usize = 2;
 
 /// `ReturnToFieldLocal` state 1 runs `InitViewGraphics` -> `InitMapView` ->
 /// `InitTilesetAnimations`, zeroing the tileset animation counter
@@ -104,24 +114,48 @@ fn bag_return_restarts_a_pending_npc_movement_delay() {
     // Seed 0x1234: the youngster draws a 128-frame delay on his first frame.
     session.frame(Buttons::NONE);
     let after_delay_draw = session.phase().rng.state();
+    assert_eq!(
+        after_delay_draw,
+        state_after_frames(0x1234, FRAME_DRAWS, &[FrameDraws::field(1)]),
+        "the first frame's one delay draw, then the frame's own"
+    );
     session.idle(4);
-    assert_eq!(session.phase().rng.state(), after_delay_draw);
-
-    session.open_the_bag();
-    session.close_the_bag();
     assert_eq!(
         session.phase().rng.state(),
-        after_delay_draw,
-        "frozen on the trip"
+        state_after_frames(after_delay_draw, FRAME_DRAWS, &quiet_field_frames(4)),
+        "the pending delay draws nothing: only the frames' own draws"
+    );
+
+    // Every frame of the trip is presented, 50 to open the bag and 61 to return, and the
+    // frozen objects draw nothing on any of them.
+    let before_trip = session.phase().rng.state();
+    session.open_start_menu();
+    // Choosing BAG restarts the session's frame count, so the START press and release are not in it.
+    session.choose_bag();
+    session.wait_for_the_bag();
+    session.close_the_bag();
+    assert_eq!(
+        START_TAP_FRAMES + session.clock,
+        TRIP_FRAMES,
+        "the frames the trip presents"
+    );
+    assert_eq!(
+        session.phase().rng.state(),
+        state_after_frames(before_trip, FRAME_DRAWS, &quiet_field_frames(TRIP_FRAMES)),
+        "frozen on the trip: only the frames' own draws"
     );
     // B hides the menu and unfreezes the objects in the menu's task, before
     // that frame's sprite callbacks (`src/start_menu.c:629-633`,
     // `src/overworld.c:1465-1469`).
+    let before_close = session.phase().rng.state();
     session.frame(Buttons::B);
     assert!(session.phase().start_menu().is_none(), "B closes the menu");
-    let mut one_draw_later = Rng::new(after_delay_draw);
-    one_draw_later.next_u16();
-    assert_eq!(session.phase().rng.state(), one_draw_later.state());
+    let one_draw_later = state_after_frames(before_close, FRAME_DRAWS, &[FrameDraws::field(1)]);
+    assert_eq!(session.phase().rng.state(), one_draw_later);
     session.idle(8);
-    assert_eq!(session.phase().rng.state(), one_draw_later.state());
+    assert_eq!(
+        session.phase().rng.state(),
+        state_after_frames(one_draw_later, FRAME_DRAWS, &quiet_field_frames(8)),
+        "the fresh delay draws nothing while it runs"
+    );
 }

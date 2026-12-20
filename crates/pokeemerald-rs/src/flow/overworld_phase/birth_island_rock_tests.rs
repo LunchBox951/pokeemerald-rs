@@ -95,7 +95,15 @@ fn the_count_resets_once_it_passes_99_from_any_saved_value() {
         complete_step(&mut phase);
 
         assert_eq!(count(&phase), next, "from {saved}");
-        assert_eq!(phase.rng.state(), start.state(), "from {saved}: no draw");
+        assert_eq!(
+            phase.rng.state(),
+            state_after_frames(
+                start.state(),
+                FRAME_DRAWS,
+                &quiet_field_frames(usize::from(WALK_FRAMES_PER_TILE) + 1)
+            ),
+            "from {saved}: no draw but the step's frames"
+        );
     }
 }
 
