@@ -1,9 +1,14 @@
-//! The read side of the Lilycove Trainer Fan Club word (`src/field_specials.c:3940-3966`).
+//! The Lilycove Trainer Fan Club word (`src/field_specials.c:3940-3966`), its
+//! read side and the gain of new fans from the activity counter.
 //!
 //! Upstream keeps the club in one 16-bit script variable, `VAR_FANCLUB_FAN_COUNTER`.
-//! These are pure functions over that value; the caller supplies it. Gaining or
-//! losing fans, `VAR_LILYCOVE_FAN_CLUB_STATE`, name buffering and the special's
-//! dispatch are not modelled.
+//! These are pure functions over that value; the caller supplies it, along with
+//! the value of `VAR_LILYCOVE_FAN_CLUB_STATE` and a [`RandomSource`] where a
+//! draw is possible. Losing fans, the play-time timers, Champion
+//! initialisation, link-battle updates, name buffering, the activity callers
+//! and the special's dispatch are not modelled.
+
+use crate::rng::RandomSource;
 
 /// Low seven bits: progress towards a new fan (`FANCLUB_COUNTER`, `src/field_specials.c:3958`).
 const COUNTER_MASK: u16 = 0x007F;
@@ -66,9 +71,163 @@ pub const fn fan_counter(word: u16) -> u8 {
     word.to_le_bytes()[0] & COUNTER_MASK.to_le_bytes()[0]
 }
 
+/// `VAR_LILYCOVE_FAN_CLUB_STATE` once the player has met their initial fans;
+/// the only state in which the counter moves (`src/field_specials.c:3950-3953`,
+/// `:4013`).
+const STATE_MET_INITIAL_FANS: u16 = 2;
+
+/// The counter value at which a new fan is gained, and the value it is held at
+/// once the player already has three fans (`src/field_specials.c:4015-4025`).
+const COUNTER_THRESHOLD: u8 = 20;
+
+/// Fewer fans than this and reaching the threshold gains a new one
+/// (`src/field_specials.c:4017`).
+const FAN_LIMIT: u32 = 3;
+
+/// A counter-raising activity, named by upstream's `FANCOUNTER_*` id
+/// (`include/constants/field_specials.h:78-81`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum FanCounterActivity {
+    /// `FANCOUNTER_DEFEATED_DRAKE`: raises the counter by 2.
+    DefeatedDrake = 0,
+    /// `FANCOUNTER_BATTLED_AT_BASE`: a Secret Base battle, raises it by 1.
+    BattledAtBase = 1,
+    /// `FANCOUNTER_FINISHED_CONTEST`: raises it by 2.
+    FinishedContest = 2,
+    /// `FANCOUNTER_USED_BATTLE_TOWER`: raises it by 1.
+    UsedBattleTower = 3,
+}
+
+impl FanCounterActivity {
+    /// The activity whose `FANCOUNTER_*` id is `id`, or `None` for any other
+    /// value (upstream indexes its increment table with the id unchecked).
+    #[must_use]
+    pub const fn new(id: u8) -> Option<Self> {
+        match id {
+            0 => Some(Self::DefeatedDrake),
+            1 => Some(Self::BattledAtBase),
+            2 => Some(Self::FinishedContest),
+            3 => Some(Self::UsedBattleTower),
+            _ => None,
+        }
+    }
+
+    /// How much this activity adds to the counter (`sCounterIncrements`,
+    /// `src/field_specials.c:4005-4011`).
+    #[must_use]
+    pub const fn increment(self) -> u8 {
+        match self {
+            Self::DefeatedDrake | Self::FinishedContest => 2,
+            Self::BattledAtBase | Self::UsedBattleTower => 1,
+        }
+    }
+}
+
+/// Makes one absent member a fan, scanning members in ascending order
+/// (`PlayerGainRandomTrainerFan`, `src/field_specials.c:4036-4072`).
+///
+/// Each absent member in turn costs one draw: an odd draw selects it and the
+/// scan stops. If every draw is even the last absent member is selected. With
+/// all eight already fans nothing is drawn and the first member is selected, a
+/// redundant set. Returns the new word and the selected member.
+#[must_use]
+pub fn player_gain_random_trainer_fan(
+    word: u16,
+    rng: &mut impl RandomSource,
+) -> (u16, FanClubMember) {
+    let mut selected = 8;
+    for id in 8..=15 {
+        if word & (1 << id) == 0 {
+            selected = id;
+            if rng.next_u16() & 1 != 0 {
+                break;
+            }
+        }
+    }
+    (word | (1 << selected), FanClubMember(selected))
+}
+
+/// Raises the fan counter for `activity` and gains a fan when it reaches 20
+/// (`TryGainNewFanFromCounter`, `src/field_specials.c:4000-4033`).
+///
+/// `word` is `VAR_FANCLUB_FAN_COUNTER` and `club_state` is
+/// `VAR_LILYCOVE_FAN_CLUB_STATE`. Only state 2 changes the word. There, a
+/// counter that stays below 20 is stored with no draw. At 20 or more, with
+/// fewer than three fans, one fan is gained (see
+/// [`player_gain_random_trainer_fan`]) and the counter is cleared; with three
+/// or more the counter is set to exactly 20 and nothing is drawn. Returns the
+/// new word; its counter, which upstream returns, is [`fan_counter`] of it.
+#[must_use]
+pub fn try_gain_new_fan_from_counter(
+    word: u16,
+    club_state: u16,
+    activity: FanCounterActivity,
+    rng: &mut impl RandomSource,
+) -> u16 {
+    if club_state != STATE_MET_INITIAL_FANS {
+        return word;
+    }
+    let raised = fan_counter(word) + activity.increment();
+    if raised < COUNTER_THRESHOLD {
+        return (word & !COUNTER_MASK) | u16::from(raised);
+    }
+    if num_fans_of_player(word) < FAN_LIMIT {
+        let (gained, _) = player_gain_random_trainer_fan(word, rng);
+        gained & !COUNTER_MASK
+    } else {
+        (word & !COUNTER_MASK) | u16::from(COUNTER_THRESHOLD)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Replays fixed draws and fails on a draw past the end; `finish` fails on
+    /// a draw never taken, so each test pins the exact draw count.
+    struct Scripted {
+        draws: Vec<u16>,
+        taken: usize,
+    }
+
+    impl Scripted {
+        fn new(draws: &[u16]) -> Self {
+            Self {
+                draws: draws.to_vec(),
+                taken: 0,
+            }
+        }
+
+        fn finish(&self) {
+            assert_eq!(self.taken, self.draws.len(), "draws left unconsumed");
+        }
+    }
+
+    impl RandomSource for Scripted {
+        fn next_u16(&mut self) -> u16 {
+            let draw = *self
+                .draws
+                .get(self.taken)
+                .expect("the gain drew more than the script allows");
+            self.taken += 1;
+            draw
+        }
+    }
+
+    fn gain(word: u16, state: u16, activity: FanCounterActivity, draws: &[u16]) -> u16 {
+        let mut rng = Scripted::new(draws);
+        let out = try_gain_new_fan_from_counter(word, state, activity, &mut rng);
+        rng.finish();
+        out
+    }
+
+    fn pick(word: u16, draws: &[u16]) -> (u16, u8) {
+        let mut rng = Scripted::new(draws);
+        let (out, member) = player_gain_random_trainer_fan(word, &mut rng);
+        rng.finish();
+        (out, member.id())
+    }
 
     fn member(id: u8) -> FanClubMember {
         FanClubMember::new(id).expect("ids 8 to 15 are members")
@@ -146,5 +305,160 @@ mod tests {
         assert_eq!(fan_counter(0xFF80), 0);
         assert_eq!(fan_counter(0x2503), 3);
         assert_eq!(fan_counter(0x007F), 127);
+    }
+
+    #[test]
+    fn activity_ids_and_increments_match_upstream() {
+        let expected = [
+            (0, FanCounterActivity::DefeatedDrake, 2),
+            (1, FanCounterActivity::BattledAtBase, 1),
+            (2, FanCounterActivity::FinishedContest, 2),
+            (3, FanCounterActivity::UsedBattleTower, 1),
+        ];
+        for (id, activity, increment) in expected {
+            assert_eq!(FanCounterActivity::new(id), Some(activity));
+            assert_eq!(activity as u8, id);
+            assert_eq!(activity.increment(), increment);
+        }
+        for id in 4..=u8::MAX {
+            assert_eq!(FanCounterActivity::new(id), None, "id {id}");
+        }
+    }
+
+    #[test]
+    fn battle_tower_at_counter_19_gains_the_first_absent_member_on_an_odd_draw() {
+        // Counter 19, no fans, +1 reaches 20: one draw, odd, selects member 8.
+        let out = gain(0x0093, 2, FanCounterActivity::UsedBattleTower, &[1]);
+        assert_eq!(out, 0x0180);
+        assert_eq!(fan_counter(out), 0);
+        assert!(did_player_get_first_fans(out));
+    }
+
+    #[test]
+    fn battle_tower_at_counter_19_with_three_fans_holds_at_20_without_a_draw() {
+        let out = gain(0x2593, 2, FanCounterActivity::UsedBattleTower, &[]);
+        assert_eq!(out, 0x2594);
+    }
+
+    #[test]
+    fn other_club_states_change_nothing_and_draw_nothing() {
+        for state in [0, 1, 3, 4, 0x00FF, u16::MAX] {
+            for word in [0x0000, 0x0093, 0x2593, 0xFFFF] {
+                let out = gain(word, state, FanCounterActivity::DefeatedDrake, &[]);
+                assert_eq!(out, word, "state {state}, word {word:#06x}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_counter_that_stays_below_20_is_stored_without_a_draw() {
+        let cases = [
+            (0x2500, FanCounterActivity::DefeatedDrake, 0x2502),
+            (0x2511, FanCounterActivity::DefeatedDrake, 0x2513),
+            (0x2512, FanCounterActivity::BattledAtBase, 0x2513),
+            (0x2512, FanCounterActivity::UsedBattleTower, 0x2513),
+            (0x2593, FanCounterActivity::BattledAtBase, 0x2594),
+        ];
+        for (word, activity, expected) in cases {
+            // The last case reaches 20 with three fans and holds there.
+            assert_eq!(gain(word, 2, activity, &[]), expected, "{word:#06x}");
+        }
+    }
+
+    #[test]
+    fn the_counter_19_boundary_depends_on_the_increment() {
+        // Counter 18: a 1-point activity stores 19, a 2-point one reaches 20.
+        assert_eq!(
+            gain(0x0012, 2, FanCounterActivity::BattledAtBase, &[]),
+            0x0013
+        );
+        assert_eq!(
+            gain(0x0012, 2, FanCounterActivity::UsedBattleTower, &[]),
+            0x0013
+        );
+        assert_eq!(
+            gain(0x0012, 2, FanCounterActivity::DefeatedDrake, &[1]),
+            0x0100
+        );
+        assert_eq!(
+            gain(0x0012, 2, FanCounterActivity::FinishedContest, &[1]),
+            0x0100
+        );
+        // Counter 17 and a 2-point activity stores 19.
+        assert_eq!(
+            gain(0x0011, 2, FanCounterActivity::DefeatedDrake, &[]),
+            0x0013
+        );
+        // Counter 19 reaches 20 or 21 with every activity.
+        for activity in [
+            FanCounterActivity::DefeatedDrake,
+            FanCounterActivity::BattledAtBase,
+            FanCounterActivity::FinishedContest,
+            FanCounterActivity::UsedBattleTower,
+        ] {
+            assert_eq!(gain(0x0013, 2, activity, &[1]), 0x0100, "{activity:?}");
+        }
+    }
+
+    #[test]
+    fn with_fewer_than_three_fans_the_counter_is_cleared_and_one_fan_gained() {
+        // Two fans (members 9 and 10), counter 127 and the first-fans flag.
+        let out = gain(0x06FF, 2, FanCounterActivity::BattledAtBase, &[1]);
+        assert_eq!(out, 0x07 << 8 | 0x80);
+        assert_eq!(num_fans_of_player(out), 3);
+        assert_eq!(fan_counter(out), 0);
+    }
+
+    #[test]
+    fn three_or_more_fans_set_the_counter_to_exactly_20_from_any_counter() {
+        for counter in [0x14, 0x15, 0x40, 0x7F] {
+            for fans in [0x07_00_u16, 0x2500, 0xFF00] {
+                let word = fans | 0x80 | counter;
+                let out = gain(word, 2, FanCounterActivity::FinishedContest, &[]);
+                assert_eq!(out, fans | 0x80 | 20, "word {word:#06x}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_counter_already_past_20_with_few_fans_still_gains_one_fan() {
+        assert_eq!(
+            gain(0x007F, 2, FanCounterActivity::UsedBattleTower, &[3]),
+            0x0100
+        );
+    }
+
+    #[test]
+    fn gain_stops_at_the_first_odd_draw_among_absent_members() {
+        // Members 8, 10 and 13 are fans; the absent ones are 9, 11, 12, 14, 15.
+        assert_eq!(pick(0x2500, &[1]), (0x2700, 9));
+        assert_eq!(pick(0x2500, &[2, 3]), (0x2D00, 11));
+        assert_eq!(pick(0x2500, &[0, 0, 7]), (0x3500, 12));
+        assert_eq!(pick(0x2500, &[2, 4, 6, 9]), (0x6500, 14));
+    }
+
+    #[test]
+    fn gain_with_every_draw_even_selects_the_last_absent_member() {
+        assert_eq!(pick(0x0000, &[0, 2, 4, 6, 8, 10, 12, 14]), (0x8000, 15));
+        assert_eq!(pick(0x2500, &[0, 0, 0, 0, 0]), (0xA500, 15));
+        // Only member 8 is absent: it is selected after its one even draw.
+        assert_eq!(pick(0xFE00, &[2]), (0xFF00, 8));
+        // Only member 15 is absent.
+        assert_eq!(pick(0x7F00, &[4]), (0xFF00, 15));
+        assert_eq!(pick(0x7F00, &[5]), (0xFF00, 15));
+    }
+
+    #[test]
+    fn gain_draws_only_for_absent_members_and_keeps_the_low_byte() {
+        assert_eq!(pick(0x00FF, &[1]), (0x01FF, 8));
+        assert_eq!(pick(0xFD93, &[1]), (0xFF93, 9));
+    }
+
+    #[test]
+    fn gain_with_all_eight_fans_draws_nothing_and_changes_nothing() {
+        for low in [0x00, 0x13, 0x93, 0xFF] {
+            let word = 0xFF00 | low;
+            assert_eq!(pick(word, &[]), (word, 8));
+        }
     }
 }
