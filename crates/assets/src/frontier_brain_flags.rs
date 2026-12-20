@@ -24,10 +24,11 @@
 //! The flag word is the save's `battledBrainFlags` field. Upstream applies a
 //! mask in two ways, neither of which is implemented here:
 //!
-//! - Reading "has the player heard this speech": the mask is ANDed with the
-//!   flag word, and the speech counts as heard when the result is nonzero.
-//! - Recording that the speech was heard: the mask is ORed into the flag
-//!   word, which never clears a bit.
+//! - Reading "has the player heard this speech": the mask is combined with
+//!   the flag word by a bitwise AND, and the speech counts as heard when the
+//!   result is nonzero.
+//! - Recording that the speech was heard: the mask is combined into the flag
+//!   word by a bitwise OR, which never clears a bit.
 //!
 //! # Choosing the column
 //!
@@ -109,8 +110,9 @@ const MASKS: [[u16; 2]; FRONTIER_FACILITY_COUNT] = [
 /// the Battle Pyramid).
 ///
 /// The result is a single bit of the save's `battledBrainFlags` word. A
-/// consumer tests it by ANDing it with that word (nonzero means the speech was
-/// heard) and records it by ORing it in; see the module documentation.
+/// consumer tests it with a bitwise AND against that word (nonzero means the
+/// speech was heard) and records it with a bitwise OR; see the module
+/// documentation.
 ///
 /// # Errors
 ///
