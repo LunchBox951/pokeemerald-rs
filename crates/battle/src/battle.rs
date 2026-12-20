@@ -1796,6 +1796,13 @@ impl Battle {
         if self.outcome.is_some() || !self.enemy.is_fainted() {
             return Ok(());
         }
+        // `checkteamslost` runs after the award, so a level-up that zeroes the
+        // last member's HP is no clean win (`data/battle_scripts_1.s:2830`-
+        // `:2832`, `src/battle_script_commands.c:3563`-`:3577`).
+        if self.player.is_fainted() && self.usable_player_reserves() == 0 {
+            self.finish(events, BattleOutcome::PlayerLost);
+            return Ok(());
+        }
         let (replacement, money) = match &self.kind {
             BattleKind::Trainer(context) => (
                 context.select_replacement(
