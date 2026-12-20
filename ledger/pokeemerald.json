@@ -22973,6 +22973,12 @@
           "spec": "I-6",
           "status": "rewritten"
         },
+        "RoamerStruct": {
+          "reason": "struct Roamer (global.h:607-622) as engine::save::Roamer, a byte-preserving codec for the 0x1C-byte record: little-endian ivs 0x00, personality 0x04, species 0x08 and hp 0x0A, then the byte fields level 0x0C, status 0x0D, cool 0x0E, beauty 0x0F, cute 0x10, smart 0x11, tough 0x12 and active 0x13, and eight filler bytes at 0x14-0x1B. The status byte, a non-canonical active byte and the filler are kept as stored, and an input shorter than 0x1C bytes is refused. Record layout only: SaveBlock1::roamer at 0x31DC (global.h:1061-1065) is not modelled and the codec is not wired into the save block.",
+          "rust_target": "crates/engine/src/save/roamer.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "SaveBlockPartyMoneyWarpOffsets": {
           "reason": "Exact SaveBlock1 and SaveBlock2 sizes and modeled offsets for identity, encryption key, warps, party, money, the unencrypted registeredItem u16 at 0x496 (global.h:1004), bag, flags, vars, and the options bitfield's optionsTextSpeed and optionsWindowFrameType implemented in full-size zero-filled payloads",
           "rust_target": "crates/engine/src/save/block.rs",
