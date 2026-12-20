@@ -47,6 +47,7 @@ const MINIMUM_DAMAGING_MOVE_POWER: u8 = 2;
 const INITIAL_MOVE_SCORE: i8 = 100;
 const UNUSABLE_MOVE_SCORE: i8 = 0;
 const STRONGLY_DISCOURAGE: i8 = -10;
+const TICKLE_DEFENSE_FLOOR_PENALTY: i8 = -8;
 const REDUNDANT_CONFUSION_PENALTY: i8 = -5;
 const SLIGHTLY_DISCOURAGE: i8 = -1;
 const ABSORBED_MOVE_PENALTY: i8 = -12;
@@ -115,6 +116,23 @@ const ACCURACY_DROP_BONUS_ROLL_THRESHOLD: u16 = 70;
 const ACCURACY_DROP_TAIL_ROLL_THRESHOLD: u16 = 70;
 /// Raw stage 4 or below is offset -2 or lower (raw `r` is offset `r - 6`).
 const ACCURACY_DROP_USER_STAGE_CEILING: i8 = -2;
+
+/// `AI_CV_EvasionUp` (`data/battle_ai_scripts.s:1037`-`:1073`).
+const EVASION_RAISE_HEALTHY_HP_THRESHOLD: u32 = 90;
+const EVASION_RAISE_HEALTHY_ROLL_THRESHOLD: u16 = 100;
+/// Raw stage 9 or above is offset 3 or more (raw `r` is offset `r - 6`).
+const EVASION_RAISE_USER_STAGE_FLOOR: i8 = 3;
+const EVASION_RAISE_USER_STAGE_ROLL_THRESHOLD: u16 = 128;
+const EVASION_RAISE_POISON_HP_CEILING: u32 = 50;
+const EVASION_RAISE_POISON_GATE_THRESHOLD: u16 = 80;
+const EVASION_RAISE_POISON_ROLL_THRESHOLD: u16 = 50;
+const EVASION_RAISE_SEED_ROLL_THRESHOLD: u16 = 70;
+const EVASION_RAISE_BONUS: i8 = 3;
+const EVASION_RAISE_TAIL_USER_HP_CEILING: u32 = 70;
+const EVASION_RAISE_TAIL_LOW_HP_THRESHOLD: u32 = 40;
+const EVASION_RAISE_TAIL_ROLL_THRESHOLD: u16 = 70;
+/// The one- and two-stage Evasion raises, both routed to `AI_CV_EvasionUp`.
+const EVASION_RAISE_EFFECTS: [MoveEffect; 2] = [MoveEffect::EVASION_UP, MoveEffect::EVASION_UP_2];
 const HEAVILY_LOWERED_STAT_STAGE: i8 = -3;
 const FIRST_TURN: u8 = 0;
 const CONFUSE_PENALTY_ROLL_THRESHOLD: u16 = 128;
@@ -269,6 +287,10 @@ enum ScoreableEffect {
     Hit,
     AttackDown,
     DefenseDown,
+    /// `AI_CBM_Tickle` (`data/battle_ai_scripts.s:208,571-574`). Viability is
+    /// `AI_CV_DefenseDown` (`:769`) and it is on the first-turn setup list
+    /// (`:2700`).
+    Tickle,
     /// `AI_CBM_Paralyze` (`data/battle_ai_scripts.s:397-403`).
     Paralyze,
     /// `AI_CBM_Confuse` (`data/battle_ai_scripts.s:386-395`). `EFFECT_SWAGGER`
@@ -303,7 +325,7 @@ enum ScoreableEffect {
     /// except that Agility (`EFFECT_SPEED_UP_2`) has its `AI_SetupFirstTurn`
     /// roll ported, Defense Curl has no viability branch, Attack-up has
     /// `AI_CV_AttackUp`, Evasion-down has `AI_CV_EvasionDown`, Accuracy-down
-    /// has `AI_CV_AccuracyDown`, the Speed raises and drops have
+    /// has `AI_CV_AccuracyDown`, the Evasion raises have `AI_CV_EvasionUp`, the Speed raises and drops have
     /// `AI_CV_SpeedUp` and `AI_CV_SpeedDown`, the Special Attack raises have
     /// `AI_CV_SpAtkUp`, Special Defense Down 2 has `AI_CV_SpDefDown` and the
     /// two-stage Attack and Defense drops reuse `AI_CV_AttackDown` and
@@ -319,6 +341,8 @@ impl ScoreableEffect {
             Some(Self::AttackDown)
         } else if effect == MoveEffect::DEFENSE_DOWN {
             Some(Self::DefenseDown)
+        } else if effect == MoveEffect::TICKLE {
+            Some(Self::Tickle)
         } else if effect == MoveEffect::PARALYZE {
             Some(Self::Paralyze)
         } else if effect == MoveEffect::CONFUSE {
@@ -360,7 +384,7 @@ impl ScoreableEffect {
     }
 
     /// Whether `AI_SetupFirstTurn` takes its roll for this effect: the two
-    /// dedicated stat drops, Focus Energy (`:2667`) and Agility
+    /// dedicated stat drops, Tickle (`:2700`), Focus Energy (`:2667`) and Agility
     /// (`EFFECT_SPEED_UP_2`, `data/battle_ai_scripts.s:2649`-`:2679`, `:2671`).
     /// Every other listed effect is refused under `SETUP_FIRST_TURN` by
     /// [`Self::supported_by`].
@@ -369,6 +393,7 @@ impl ScoreableEffect {
             self,
             Self::AttackDown
                 | Self::DefenseDown
+                | Self::Tickle
                 | Self::FocusEnergy
                 | Self::StatLabel(MoveEffect::SPEED_UP_2, _)
         )
@@ -395,6 +420,7 @@ impl ScoreableEffect {
                             | MoveEffect::SPECIAL_ATTACK_UP_2
                             | MoveEffect::SPECIAL_DEFENSE_DOWN_2
                     ) || SPEED_RAISE_EFFECTS.contains(&effect)
+                        || EVASION_RAISE_EFFECTS.contains(&effect)
                         || SPEED_DROP_EFFECTS.contains(&effect)
                         || TWO_STAGE_ATTACK_DEFENSE_DROPS.contains(&effect)
                         || !flags.contains(AiFlags::CHECK_VIABILITY))
@@ -406,6 +432,7 @@ impl ScoreableEffect {
             | Self::Hit
             | Self::AttackDown
             | Self::DefenseDown
+            | Self::Tickle
             | Self::Attract
             | Self::SuperFang
             | Self::Refresh => true,
@@ -1064,6 +1091,7 @@ fn score_bad_move(
                 direction: StatChangeDirection::Lower,
             },
         )?,
+        ScoreableEffect::Tickle => tickle_penalty(target),
         ScoreableEffect::StatLabel(_, label) => stat_label_penalty(user, target, label)?,
         ScoreableEffect::Paralyze => paralyze_penalty(dex, move_id, user, target)?,
         ScoreableEffect::Confuse => confuse_penalty(target)?,
@@ -1100,6 +1128,19 @@ fn stat_label_penalty(
     let blocked = stat_specific_drop_guard(target, label.stat)?
         || ai_clear_body_or_white_smoke_blocks(ai_get_ability(target)?);
     Ok(blocked.then_some(STRONGLY_DISCOURAGE))
+}
+
+/// `AI_CBM_Tickle` (`data/battle_ai_scripts.s:571-574,616-622`): the first
+/// floor found ends the script, so a target at both floors takes `-10`, not
+/// `-18`. Unlike the stat labels it checks no ability.
+fn tickle_penalty(target: &BattlePokemon) -> Option<i8> {
+    if stage_of(target, ChangedStat::Attack) == StatStage::MIN {
+        Some(STRONGLY_DISCOURAGE)
+    } else if stage_of(target, ChangedStat::Defense) == StatStage::MIN {
+        Some(TICKLE_DEFENSE_FLOOR_PENALTY)
+    } else {
+        None
+    }
 }
 
 /// The guard a drop label runs before `CheckIfAbilityBlocksStatChange`
@@ -1293,6 +1334,9 @@ fn score_viability(
         ScoreableEffect::StatLabel(effect, _) if SPEED_RAISE_EFFECTS.contains(&effect) => {
             score_speed_up_viability(scores, slot, user, target, rng);
         }
+        ScoreableEffect::StatLabel(effect, _) if EVASION_RAISE_EFFECTS.contains(&effect) => {
+            score_evasion_raise_viability(scores, slot, user, target, rng);
+        }
         ScoreableEffect::StatLabel(effect, _) if SPEED_DROP_EFFECTS.contains(&effect) => {
             score_speed_drop_viability(scores, slot, user, target, rng);
         }
@@ -1312,6 +1356,7 @@ fn score_viability(
             score_attack_drop_viability(scores, slot, user, target, rng);
         }
         ScoreableEffect::DefenseDown
+        | ScoreableEffect::Tickle
         | ScoreableEffect::StatLabel(MoveEffect::DEFENSE_DOWN_2, _) => {
             score_defense_drop_viability(scores, slot, user, target, rng);
         }
@@ -1801,6 +1846,58 @@ fn score_accuracy_drop_viability(
         user_hp < ACCURACY_DROP_LOW_HP_THRESHOLD || target_hp < ACCURACY_DROP_LOW_HP_THRESHOLD;
     if either_side_is_nearly_fainted
         || random_roll_is_at_least(rng, ACCURACY_DROP_TAIL_ROLL_THRESHOLD)
+    {
+        scores.adjust(slot, DISCOURAGE);
+    }
+}
+
+/// `AI_CV_EvasionUp` (`data/battle_ai_scripts.s:665`, `:694`,
+/// `:1037`-`:1073`), shared by the one- and two-stage raises; Minimize routes
+/// here too (`:724`) but is not admitted.
+///
+/// The Rooted-user (`:1056`-`:1059`, +2 at 128) and Cursed-target
+/// (`:1060`-`:1063`, +3 at 70) rolls are absent: the crate has no such battler
+/// state, so neither can hold and neither draws.
+fn score_evasion_raise_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    let user_hp = current_hp_percent(user);
+    let user_evasion = user.stages().evasion;
+
+    if user_hp >= EVASION_RAISE_HEALTHY_HP_THRESHOLD
+        && random_roll_is_at_least(rng, EVASION_RAISE_HEALTHY_ROLL_THRESHOLD)
+    {
+        scores.adjust(slot, EVASION_RAISE_BONUS);
+    }
+    if user_evasion.offset() >= EVASION_RAISE_USER_STAGE_FLOOR
+        && random_roll_is_at_least(rng, EVASION_RAISE_USER_STAGE_ROLL_THRESHOLD)
+    {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+    if target.status1().is_bad_poisoned() {
+        let gate_passed = user_hp > EVASION_RAISE_POISON_HP_CEILING
+            || random_roll_is_at_least(rng, EVASION_RAISE_POISON_GATE_THRESHOLD);
+        if gate_passed && random_roll_is_at_least(rng, EVASION_RAISE_POISON_ROLL_THRESHOLD) {
+            scores.adjust(slot, EVASION_RAISE_BONUS);
+        }
+    }
+    if target.volatiles().seeded()
+        && random_roll_is_at_least(rng, EVASION_RAISE_SEED_ROLL_THRESHOLD)
+    {
+        scores.adjust(slot, EVASION_RAISE_BONUS);
+    }
+
+    if user_hp > EVASION_RAISE_TAIL_USER_HP_CEILING || user_evasion == StatStage::NEUTRAL {
+        return;
+    }
+    let either_side_is_nearly_fainted = user_hp < EVASION_RAISE_TAIL_LOW_HP_THRESHOLD
+        || current_hp_percent(target) < EVASION_RAISE_TAIL_LOW_HP_THRESHOLD;
+    if either_side_is_nearly_fainted
+        || random_roll_is_at_least(rng, EVASION_RAISE_TAIL_ROLL_THRESHOLD)
     {
         scores.adjust(slot, DISCOURAGE);
     }
@@ -3119,6 +3216,8 @@ mod drain_viability_tests;
 #[cfg(test)]
 mod evasion_down_viability_tests;
 #[cfg(test)]
+mod evasion_up_viability_tests;
+#[cfg(test)]
 mod focus_energy_setup_tests;
 #[cfg(test)]
 mod high_critical_viability_tests;
@@ -3154,5 +3253,7 @@ mod speed_raise_viability_tests;
 mod stat_stage_tests;
 #[cfg(test)]
 mod super_fang_viability_tests;
+#[cfg(test)]
+mod tickle_tests;
 #[cfg(test)]
 mod vital_throw_viability_tests;

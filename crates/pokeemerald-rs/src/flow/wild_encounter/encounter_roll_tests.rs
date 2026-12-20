@@ -17,8 +17,9 @@
 
 use super::start_wild_battle;
 use super::test_support::{
-    held, player_mon, route_101_phase, walk_east_and_land, ENCOUNTER_SEED, FRAMES_PER_STEP,
-    ROUTE_101, TEST_PLAYER_TRAINER_ID, WURMPLE,
+    held, player_mon, quiet_field_frames, route_101_phase, seed_reaching_the_encounter_seed_after,
+    state_after_frames, walk_east_and_land, walk_east_and_land_calls, ENCOUNTER_SEED,
+    FRAMES_PER_STEP, FRAME_DRAWS, ROUTE_101, TEST_PLAYER_TRAINER_ID, WURMPLE,
 };
 use crate::flow::lead_screen::loaded_holding;
 use crate::flow::overworld_phase::{ActiveBattle, OverworldPhase, WildBattle};
@@ -61,7 +62,12 @@ fn walking_in_route_101s_grass_fires_an_encounter_and_runs_a_battle() {
     // so the first four steps burn the post-transition immunity window on
     // ordinary ground and the fifth lands in the grass.
     let mut phase = route_101_phase(PlayerState::new((2, 5), 3, Direction::East), (7, 5));
-    phase.rng = Rng::new(ENCOUNTER_SEED);
+    // The seed whose stream stands at `ENCOUNTER_SEED` when the fifth landing call begins: the
+    // 84 frames before it (four landed steps of 17 calls each, and the fifth crossing) are field
+    // frames that draw only the per-frame `FRAME_DRAWS`.
+    let immune_frames = 4 * walk_east_and_land_calls(1);
+    let start = seed_reaching_the_encounter_seed_after(immune_frames + FRAMES_PER_STEP);
+    phase.rng = Rng::new(start);
     // A level-50 Treecko (species 277) knowing Pound (move 1) -- far faster than a level-2
     // Wurmple, so the driver's run attempt succeeds on the first turn.
     phase.set_fresh_lead_for_test(player_mon(277, 50, vec![MoveId::POUND]));
@@ -74,8 +80,8 @@ fn walking_in_route_101s_grass_fires_an_encounter_and_runs_a_battle() {
     }
     assert_eq!(
         phase.rng.state(),
-        Rng::new(ENCOUNTER_SEED).state(),
-        "the immunity window must not touch the RNG"
+        state_after_frames(start, FRAME_DRAWS, &quiet_field_frames(immune_frames)),
+        "the immunity window must draw nothing but the per-frame draw"
     );
     assert_eq!(
         phase.wild.immunity_steps(),

@@ -282,7 +282,7 @@ fn check_viability_admits_these_moves_and_refuses_unported_effects() {
         );
     }
     // Stat labels with no ported `AI_CheckViability` branch stay refused.
-    for move_id in [MoveId::HARDEN, MoveId::DOUBLE_TEAM] {
+    for move_id in [MoveId::HARDEN, MoveId::MINIMIZE] {
         assert_eq!(
             ensure_scoreable(&dex, move_id, viability_flags),
             Err(BattleError::UnscoreableMoveEffect(move_id)),
