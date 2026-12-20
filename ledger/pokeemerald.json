@@ -35233,7 +35233,7 @@
           "status": "rewritten"
         },
         "TrkVolPitSet": {
-          "reason": "TrkVolPitSet vol/pan+pitch resolution re-implemented as sequencer::track_volume/track_pitch (S-3 slice 1); slice 2 extends both with the MOD/MODT modM folding (amplitude/pan/pitch vibrato).",
+          "reason": "TrkVolPitSet vol/pan+pitch resolution re-implemented as sequencer::track_volume/track_pitch (S-3 slice 1); slice 2 extends both with the MOD/MODT modM folding (amplitude/pan/pitch vibrato). The external pitch written by m4aMPlayPitchControl (keyShiftX, pitX; m4a.c:797-798) is part of the same sum, held on the track as key_shift_x and pit_x.",
           "rust_target": "crates/audio/src/sequencer.rs",
           "spec": "S-3",
           "status": "rewritten"
@@ -35270,6 +35270,12 @@
         },
         "m4aMPlayPanpotControl": {
           "reason": "m4aMPlayPanpotControl (m4a.c:1314-1343) reimplemented as audio::MultiSequencer::pan_control with every track selected: each live track's panX becomes the s8 pan and its volume is recomputed by the next whole frame's propagation pass (TrkVolPitSet's y = 2 * pan + panX, m4a.c:775), so the pan reaches sounding voices and later notes alike. The trackBits mask and the ident lock are not modelled; MusicSession::pan_effects and start_cue_with_pan address only the effect players, never the background player. Stubbed: the unmodelled parts named above stay deferred. A newer immediate pan write drops an older one still waiting on a suspended tick, including after a stop, so the latest control wins (m4a.c:1314-1343).",
+          "rust_target": "crates/audio/src/sequencer/multi.rs",
+          "spec": "S-3",
+          "status": "stubbed"
+        },
+        "m4aMPlayPitchControl": {
+          "reason": "m4aMPlayPitchControl (m4a.c:1279-1312) reimplemented as audio::MultiSequencer::pitch_control with every track selected: each live track of the player takes the s16 pitch's signed high byte (pitch >> 8) as keyShiftX and its low byte as pitX, and raises the pitch-dirty flag, so the next whole frame's propagation pass retunes already-sounding DirectSound and CGB voices without a retrigger; ended tracks and other players are unchanged and an unknown player is ignored. TrkVolPitSet adds keyShiftX * 256 + pitX to the tune, bend, key shift and pitch modulation sum (m4a.c:791-805) with no saturation. A fresh track starts with both at zero; a control written before a song's first tick is cleared by that tick's START branch (m4a_1.s:1214-1227) unless m4aMPlayImmInit ran first. A newer write drops an older one still waiting on a suspended tick. The trackBits mask and the ident lock are not modelled, and no game caller is wired: the Berry Blender, Contest and Bard callers stay deferred. Stubbed: the unmodelled parts named above stay deferred.",
           "rust_target": "crates/audio/src/sequencer/multi.rs",
           "spec": "S-3",
           "status": "stubbed"
