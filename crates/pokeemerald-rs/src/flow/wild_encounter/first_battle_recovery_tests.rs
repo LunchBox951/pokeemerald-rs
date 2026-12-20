@@ -1,44 +1,40 @@
 //! First-battle recovery: a lost Route 101 first battle heals the lead the same frame it
 //! ends, so a fainted lead never reaches a later roll.
 
-use super::test_support::{held, route_101_phase_with_grass_from_source, walk_east_and_land};
+use super::test_support::{
+    held, quiet_field_frames, route_101_phase_with_grass_from_source, seed_before_frames,
+    walk_east_and_land, FRAMES_PER_STEP, FRAME_DRAWS,
+};
 use assets::{MoveId, SpeciesId};
 use battle::{BattleOutcome, BattlePokemon, Dex, Ivs, MAX_IV};
 use engine::overworld::{Direction, PlayerState};
 use engine::rng::Rng;
 use platform::Buttons;
 
-/// **Test-ratchet replacement.** Before issue #251, this test
-/// (`a_fainted_lead_from_a_lost_first_battle_draws_no_later_roll`) drove a
-/// *directly written* fainted lead through grass and proved every step drew
-/// nothing -- pinning `super::lead_can_fight`, the fail-closed guard that
-/// existed only because a lost Route 101 first battle left a fainted lead
-/// standing in the overworld with nothing to heal it (`CB2_EndFirstBattle`
-/// has no `IsPlayerDefeated` branch, so no white-out ever ran).
+/// The shared-stream state at the trigger's landing call that makes the crafted lead lose, at
+/// both values of [`FRAME_DRAWS`]. Seed `1` loses with no per-frame draw but wins with one, so
+/// this is the smallest state that loses in both modes, found by enumerating states `1..=600`
+/// against the prototype draw and `1..=200` without it. It is a stream state, not a seed: the
+/// fixture rewinds it over the crossing frames.
+const LOSING_STREAM_STATE: u32 = 6;
+
+/// A lost Route 101 first battle leaves no fainted lead: `conclude_first_battle`
+/// (`overworld_phase::first_battle_conclusion`) heals the lead in the very frame the battle ends,
+/// on every outcome (`CB2_EndFirstBattle` has no `IsPlayerDefeated` branch, so no white-out
+/// runs), so no later roll can meet a fainted lead -- `super`'s module docs, "Lead-health
+/// eligibility".
 ///
-/// `overworld_phase::first_battle_conclusion::OverworldPhase::conclude_first_battle`
-/// (issue #251) now heals that lead in the very same frame the battle ends,
-/// on every outcome -- so the guard's own precondition can no longer occur
-/// at all, and it has been removed (`super`'s own module docs, "Lead-health
-/// eligibility"). This test proves the *strictly stronger*
-/// claim the old one could not: not "a roll is suppressed while the lead is
-/// fainted," but "the lead is never fainted in the first place, past the
-/// frame the battle ends" -- a claim that makes the deleted guard's own
-/// precondition provably unreachable rather than merely refused.
-///
-/// Drives a real loss through the real trigger and driver -- not a directly
-/// written fainted lead -- so the heal under test is
-/// `conclude_first_battle`'s own, not asserted in isolation. The lead is a
-/// deliberately crafted level-1 Treecko (zero Defense IV, Pound only) whose
-/// 12 max HP a level-2 Zigzagoon's Tackle can overkill from `25%` (`3/12`,
-/// above `AI_FirstBattle`'s `<=20%` flee threshold) straight to `0` in one
-/// hit -- seed `1` was chosen by enumeration over the LCG (the same
-/// technique `ENCOUNTER_SEED`'s own doc comment names) to produce exactly
-/// that within a bounded number of turns; `crate::flow::first_battle::advance_first_battle`
-/// always picks move slot 0, so the sequence is fully deterministic. (Picked
-/// against the shared stream's current draw count -- `start_first_battle`'s
-/// discarded `SetWildMonHeldItem` draw included -- so a future change to
-/// that count would need to re-enumerate a working seed here too.)
+/// Drives a real loss through the real trigger and driver -- not a directly written fainted
+/// lead -- so the heal under test is `conclude_first_battle`'s own. The lead is a deliberately
+/// crafted level-1 Treecko (zero Defense IV, Pound only) whose 12 max HP a level-2 Zigzagoon's
+/// Tackle can overkill from `25%` (`3/12`, above `AI_FirstBattle`'s `<=20%` flee threshold)
+/// straight to `0` in one hit. [`LOSING_STREAM_STATE`] was chosen by enumeration over the LCG
+/// (the technique `ENCOUNTER_SEED`'s own doc comment names) to produce exactly that within a
+/// bounded number of turns, with and without the per-frame draw;
+/// `crate::flow::first_battle::advance_first_battle` always picks move slot 0, so the sequence
+/// is fully deterministic. It is picked against the shared stream's draw count --
+/// `start_first_battle`'s discarded `SetWildMonHeldItem` draw included -- so a change to that
+/// count needs a new state here.
 #[test]
 fn a_lost_route_101_first_battle_heals_the_lead_instead_of_leaving_it_fainted() {
     const TRIGGER_TILE: (i32, i32) = (10, 19);
@@ -57,7 +53,14 @@ fn a_lost_route_101_first_battle_heals_the_lead_instead_of_leaving_it_fainted() 
         PlayerState::new((tx - 1, ty), TRIGGER_ELEVATION, Direction::East),
         &[],
     );
-    phase.rng = Rng::new(1);
+    // The trigger fires on the walk's landing call, so the stream must stand at
+    // `LOSING_STREAM_STATE` when that call's callbacks construct the battle: the 16 crossing
+    // frames before it are field frames, each drawing `FRAME_DRAWS`.
+    phase.rng = Rng::new(seed_before_frames(
+        LOSING_STREAM_STATE,
+        FRAME_DRAWS,
+        &quiet_field_frames(FRAMES_PER_STEP),
+    ));
     let ivs = Ivs {
         hp: MAX_IV,
         attack: MAX_IV,

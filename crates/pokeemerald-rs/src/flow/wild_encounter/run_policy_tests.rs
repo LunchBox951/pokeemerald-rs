@@ -8,7 +8,10 @@
 //! so a turn's draws and results do not depend on a species' natural learnset (the table
 //! screen's natural-moveset gate is [`super::WildTableScreen`]'s and is tested apart).
 
-use super::test_support::{player_mon, ENCOUNTER_SEED};
+use super::test_support::{
+    player_mon, quiet_field_frames, seed_reaching_the_encounter_seed_after, state_after_frames,
+    walk_east_and_land_calls, ENCOUNTER_SEED, FRAME_DRAWS,
+};
 use super::{
     advance_wild_battle, ensure_wild_action_available, start_wild_battle, take_run_turn, SharedRng,
 };
@@ -440,11 +443,20 @@ fn a_lead_without_a_fallback_action_rolls_no_encounter() {
 
     assert_eq!(phase.player.position(), (7, 5));
     assert!(!phase.is_wild_battle_active());
-    assert_eq!(phase.rng.state(), Rng::new(TURN_SEED).state());
+    assert_eq!(
+        phase.rng.state(),
+        state_after_frames(
+            TURN_SEED,
+            FRAME_DRAWS,
+            &quiet_field_frames(walk_east_and_land_calls(5)),
+        ),
+        "no roll drew: only the walk's frame draws moved the stream"
+    );
 }
 
 /// A phase on `map`, five tiles west of a grass tile the seeded roll fires on, led by
-/// `lead`.
+/// `lead`. The stream stands at `TURN_SEED` when the fifth landing call, the one that rolls,
+/// begins: the 80 field frames before it draw only `FRAME_DRAWS`.
 fn phase_on(
     map: &'static str,
     lead: BattlePokemon,
@@ -460,7 +472,9 @@ fn phase_on(
         None,
     )
     .with_private_object_event_rng();
-    phase.rng = Rng::new(TURN_SEED);
+    phase.rng = Rng::new(seed_reaching_the_encounter_seed_after(
+        walk_east_and_land_calls(5) - 1,
+    ));
     phase.set_fresh_lead_for_test(lead);
     phase
 }
