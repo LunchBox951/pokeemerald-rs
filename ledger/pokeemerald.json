@@ -37000,8 +37000,32 @@
     },
     "src/roamer.c": {
       "artifacts": {
+        "ClearRoamerLocationData": {
+          "reason": "ClearRoamerLocationData (src/roamer.c:70-82): RoamerLocationState::clear and Default zero the three-entry sLocationHistory and sRoamerLocation to (0, 0), the file statics at :18-19. The roamer-data clearing (ClearRoamerData :64-68), InitRoamer and CreateInitialRoamerMon, which also place the roamer, are not modelled; RoamerLocationState::set_location stands in for the placement write (:103-104).",
+          "rust_target": "crates/engine/src/roamer.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "RoamerMove": {
+          "reason": "RoamerMove (src/roamer.c:149-184): RoamerLocationState::roamer_move. The first draw is always consumed, active or not; residue 0 modulo 16 takes RoamerMoveToOtherLocationSet, residues 1 to 15 the local path. The local path returns with no further draw when the roamer is inactive or no set starts at the current map number; otherwise it draws 'draw % 5 + 1' as a row entry without compacting empty slots, rejecting MAP_UNDEFINED and a map equal to history entry 2 only when that entry's group is 0, and leaves the group alone. Tests pin every consumed draw and assert RNG exhaustion. The callers of RoamerMove, IsRoamerAt, the roamer record and encounters are not modelled; src/roamer.c stays pending.",
+          "rust_target": "crates/engine/src/roamer.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "RoamerMoveToOtherLocationSet": {
+          "reason": "RoamerMoveToOtherLocationSet (src/roamer.c:127-147): RoamerLocationState::move_to_other_location_set. An inactive roamer returns with no draw; ROAMER->active is the saved record's, so it is an argument. An active roamer sets group 0, then draws 'draw % 20' (NUM_LOCATION_SETS, :61) per attempt, rejecting a set whose first map number equals the current one, and takes that set's first map. Tests pin every consumed draw and assert RNG exhaustion. Location-set maps come from crates/assets/src/roamer_locations.rs, resolved to map numbers through the map-header table.",
+          "rust_target": "crates/engine/src/roamer.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "UpdateLocationHistoryForRoamer": {
+          "reason": "UpdateLocationHistoryForRoamer (src/roamer.c:115-125): RoamerLocationState::update_history shifts history entry 1 to 2 and 0 to 1, then writes the supplied current map (upstream reads gSaveBlock1Ptr->location, the caller's to pass) at entry 0. The map-transition callers are not modelled and stay unclaimed.",
+          "rust_target": "crates/engine/src/roamer.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "sRoamerLocations": {
-          "reason": "sRoamerLocations (src/roamer.c:35-58): twenty location sets of six u8 entries, entry 0 the set's own map and entries 1-5 the candidate destinations in upstream order, then one all-empty terminal row (src/roamer.c:57) that NUM_LOCATION_SETS (src/roamer.c:61) excludes. Transcribed to typed MapId values with empty slots kept in place as None (MAP_UNDEFINED, never compacted), a checked set accessor and a checked candidate-slot lookup that refuse out-of-range indices including the terminal row. Data only: roamer state, Random() draws, the rejection loops in RoamerMoveToOtherLocationSet and RoamerMove, the location history, and roamer encounters are not ported; src/roamer.c stays pending.",
+          "reason": "sRoamerLocations (src/roamer.c:35-58): twenty location sets of six u8 entries, entry 0 the set's own map and entries 1-5 the candidate destinations in upstream order, then one all-empty terminal row (src/roamer.c:57) that NUM_LOCATION_SETS (src/roamer.c:61) excludes. Transcribed to typed MapId values with empty slots kept in place as None (MAP_UNDEFINED, never compacted), a checked set accessor and a checked candidate-slot lookup that refuse out-of-range indices including the terminal row. Data only: the roamer state, Random() draws, the rejection loops in RoamerMoveToOtherLocationSet and RoamerMove and the location history are modelled in crates/engine/src/roamer.rs (their own artifacts); roamer encounters and the saved roamer record are not ported; src/roamer.c stays pending.",
           "rust_target": "crates/assets/src/roamer_locations.rs",
           "spec": "S-4",
           "status": "ported"
