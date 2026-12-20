@@ -10,6 +10,9 @@ use platform::{ButtonState, Buttons};
 use crate::flow::lead_screen::loaded_holding;
 use crate::flow::tests::{held, pressed};
 
+use super::first_battle_conclusion_tests::{
+    seed_before_calls, state_after_calls, walk_calls, LOSING_STREAM_STATE,
+};
 use super::route103_rival_test_support::{
     lead, overmatched_treecko_lead, overwhelming_treecko_lead, play_out_rival_battle,
     route_103_phase_facing_the_rival, route_103_phase_facing_the_rival_repo,
@@ -441,9 +444,10 @@ fn an_out_of_range_starter_var_starts_no_battle() {
 ///
 /// Drives the Route 101 loss through the real trigger/driver on its own
 /// synthetic `MAP_ROUTE101` phase (the same crafted level-1, zero-Defense-IV
-/// Treecko and seed `1` as
+/// Treecko and losing stream state as
 /// `crate::flow::wild_encounter::first_battle_recovery_tests::a_lost_route_101_first_battle_heals_the_lead_instead_of_leaving_it_fainted`
-/// -- that test's own doc comment has the full derivation), then carries
+/// -- that test's own doc comment has the derivation of the lead; the stream state is
+/// `LOSING_STREAM_STATE`), then carries
 /// the concluded lead and `VAR_STARTER_MON` over onto this file's own
 /// `MAP_ROUTE103` fixture -- the same "each test file owns its own map
 /// fixture" split this whole suite already keeps, since no single synthetic
@@ -469,7 +473,9 @@ fn a_lost_route_101_first_battle_still_lets_the_healed_lead_fight_the_rival() {
         lab.source(),
     )
     .with_private_object_event_rng();
-    route_101.rng = Rng::new(1);
+    // The landing call's callbacks construct the battle, so the stream stands at the losing
+    // state as that call begins, after the crossing's field frames.
+    route_101.rng = Rng::new(seed_before_calls(LOSING_STREAM_STATE, walk_calls(1) - 1));
     let ivs = Ivs {
         hp: battle::MAX_IV,
         attack: battle::MAX_IV,
@@ -547,7 +553,7 @@ fn a_lost_route_101_first_battle_still_lets_the_healed_lead_fight_the_rival() {
     );
     assert_ne!(
         route_103.rng.state(),
-        before,
+        state_after_calls(before, 1),
         "the party build really drew -- nothing refused it before it could"
     );
     assert!(
@@ -635,7 +641,11 @@ fn a_loaded_lead_holding_a_battle_item_is_refused_and_returned() {
     phase.step(pressed(Buttons::A));
 
     assert!(!phase.is_rival_battle_active(), "no battle may start");
-    assert_eq!(phase.rng.state(), engine::rng::Rng::new(1).state());
+    assert_eq!(
+        phase.rng.state(),
+        state_after_calls(1, 1),
+        "the refusal draws nothing: only the A-press frame's own draw moves the stream"
+    );
     assert_eq!(
         phase.save1().event_data.flag_get(FLAG_HIDE_ROUTE_103_RIVAL),
         Ok(false)

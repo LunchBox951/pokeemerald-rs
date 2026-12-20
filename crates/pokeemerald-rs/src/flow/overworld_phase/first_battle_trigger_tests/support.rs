@@ -3,6 +3,10 @@
 use super::super::test_support::*;
 use super::super::OverworldPhase;
 use assets::{MapId, MoveId};
+
+pub(super) use super::super::first_battle_conclusion_tests::{
+    seed_before_calls, seed_for_landing_at, state_after_calls, walk_calls,
+};
 use engine::overworld::PlayerState;
 
 /// First Route 101 rescue coord event (`Route101/map.json`, elevation 3).

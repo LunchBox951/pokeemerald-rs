@@ -15,7 +15,7 @@ use super::route103_rival_test_support::{
     overwhelming_treecko_lead, route_103_phase_facing_the_rival, FLAG_HIDE_ROUTE_103_RIVAL,
     RIVAL_TILE, ROUTE_103,
 };
-use super::test_support::pressed;
+use super::test_support::{pressed, quiet_field_frames, state_after_frames, FRAME_DRAWS};
 use super::{ActiveBattle, OverworldPhase};
 use crate::flow::save_continue_support::dormant_party_member;
 use crate::party;
@@ -337,8 +337,8 @@ fn assert_rival_refuses_while_healthy(unplayable: &BattlePokemon) {
     assert_eq!(phase.rival_battle_outcome(), None);
     assert_eq!(
         phase.rng.state(),
-        Rng::new(RIVAL_SEED).state(),
-        "the refusal must draw nothing"
+        state_after_frames(RIVAL_SEED, FRAME_DRAWS, &quiet_field_frames(1)),
+        "the refusal must draw nothing: only the A-press frame's own draw moves the stream"
     );
     assert_eq!(phase.lead_for_test(), Some(&lead), "the lead stays put");
     for (slot, record) in records.iter().enumerate() {

@@ -28,11 +28,14 @@ fn the_route_101_trigger_suppresses_the_wild_encounter_roll_on_its_own_tile() {
     let (tx, ty) = ROUTE_101_TRIGGER_TILE;
     let grass = [(trigger_tile_cell(), MB_TALL_GRASS)];
 
+    // The fifth walk's landing call is where a roll or the trigger draws, so the stream stands at
+    // `SEED` as that call begins, after the four earlier walks and the fifth's crossing frames.
+    let start = seed_before_calls(SEED, walk_calls(5) - 1);
     let mut phase = route_101_trigger_phase_with_special_tiles(
         PlayerState::new((tx - 5, ty), ROUTE_101_TRIGGER_ELEVATION, Direction::East),
         &grass,
     );
-    phase.rng = Rng::new(SEED);
+    phase.rng = Rng::new(start);
     phase.set_fresh_lead_for_test(new_game::provisional_starter());
     // Four steps spend the immunity window, so the fifth onto the tile would roll.
     walk_east(&mut phase, 4);
@@ -43,8 +46,8 @@ fn the_route_101_trigger_suppresses_the_wild_encounter_roll_on_its_own_tile() {
     );
     assert_eq!(
         phase.rng.state(),
-        Rng::new(SEED).state(),
-        "setup: immune steps draw nothing, so the stream is still untouched"
+        state_after_calls(start, walk_calls(4)),
+        "setup: immune steps draw nothing, so only the four walks' own frames moved the stream"
     );
 
     walk_one_tile_east(&mut phase);
@@ -68,9 +71,9 @@ fn the_route_101_trigger_suppresses_the_wild_encounter_roll_on_its_own_tile() {
     .expect("the same construction must succeed off a reference stream");
     assert_eq!(
         phase.rng.state(),
-        reference.state(),
-        "the frame's only draws are start_first_battle's -- an encounter roll would add its \
-         own AllowWildCheckOnNewMetatile draw ahead of them"
+        state_after_calls(reference.state(), 1),
+        "the landing call's only draws are start_first_battle's, then the frame's own -- an \
+         encounter roll would add its own AllowWildCheckOnNewMetatile draw ahead of them"
     );
     assert_eq!(
         phase.wild.immunity_steps(),
@@ -95,7 +98,7 @@ fn the_route_101_trigger_suppresses_the_wild_encounter_roll_on_its_own_tile() {
         .event_data
         .var_set(VAR_ROUTE101_STATE, 2)
         .expect("VAR_ROUTE101_STATE is an ordinary var id");
-    control.rng = Rng::new(SEED);
+    control.rng = Rng::new(start);
     control.set_fresh_lead_for_test(new_game::provisional_starter());
     walk_east(&mut control, 5);
     assert!(
@@ -224,9 +227,9 @@ fn the_prevent_exit_coord_events_never_start_a_battle() {
     assert!(!phase.is_wild_battle_active());
     assert_eq!(
         phase.rng.state(),
-        rng_before,
+        state_after_calls(rng_before, walk_calls(1)),
         "and nothing was constructed off the shared stream either -- start_first_battle \
-         draws before it can fail"
+         draws before it can fail; only the walk's own frames moved the stream"
     );
 }
 
