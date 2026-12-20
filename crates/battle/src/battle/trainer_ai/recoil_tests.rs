@@ -134,10 +134,10 @@ fn every_scoring_flag_combination_admits_take_down_and_submission() {
             );
         }
     }
-    // Harden's `AI_CheckViability` handler is still unported, so admission stays selective.
+    // Minimize's `AI_CheckViability` handler is still unported, so admission stays selective.
     assert_eq!(
-        ensure_scoreable(&dex, MoveId::HARDEN, AiFlags::CHECK_VIABILITY),
-        Err(BattleError::UnscoreableMoveEffect(MoveId::HARDEN))
+        ensure_scoreable(&dex, MoveId::MINIMIZE, AiFlags::CHECK_VIABILITY),
+        Err(BattleError::UnscoreableMoveEffect(MoveId::MINIMIZE))
     );
 }
 
@@ -165,6 +165,7 @@ fn check_viability_leaves_recoil_unchanged_without_a_draw() {
             move_id,
             &user,
             &target,
+            crate::pokemon::MOVE_NONE,
             &mut rng,
         )
         .unwrap();
@@ -244,9 +245,16 @@ fn the_full_pipeline_spends_only_initialisation_and_selection_draws() {
         let enemy = mon(TREECKO, &[move_id]);
         // Initialisation draws, then the tie-break selection.
         let mut rng = SequenceRng::new([FULL_DAMAGE_DRAW; MAX_MON_MOVES + 1]);
-        let action =
-            choose_trainer_action(&Dex::new(), &enemy, &target, flags, FIRST_TURN, &mut rng)
-                .unwrap();
+        let action = choose_trainer_action(
+            &Dex::new(),
+            &enemy,
+            &target,
+            flags,
+            FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
+            &mut rng,
+        )
+        .unwrap();
         assert_eq!(action, EnemyAction::Move(0), "{move_id:?}");
         assert_eq!(rng.draws(), MAX_MON_MOVES + 1, "{move_id:?}");
         rng.assert_exhausted();
@@ -269,6 +277,7 @@ fn an_exhausted_recoil_party_still_forces_struggle_without_drawing() {
         &mon(MUDKIP, &[MoveId::POUND]),
         flags,
         FIRST_TURN,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     )
     .unwrap();

@@ -393,6 +393,8 @@ fn stat_labels_are_admitted_only_where_the_other_scripts_are_ported() {
         );
         let has_speed_drop_handler =
             matches!(effect, MoveEffect::SPEED_DOWN | MoveEffect::SPEED_DOWN_2);
+        let has_defense_up_handler =
+            matches!(effect, MoveEffect::DEFENSE_UP | MoveEffect::DEFENSE_UP_2);
         let expected_viability = if has_dedicated_stat_drop_handler
             || has_dedicated_attack_up_handler
             || has_dedicated_evasion_drop_handler
@@ -400,6 +402,7 @@ fn stat_labels_are_admitted_only_where_the_other_scripts_are_ported() {
             || has_dedicated_evasion_raise_handler
             || has_dedicated_special_attack_up_handler
             || has_speed_drop_handler
+            || has_defense_up_handler
             || has_two_stage_drop_handler
             || effect == MoveEffect::SPECIAL_DEFENSE_DOWN_2
             || matches!(move_id, MoveId::DEFENSE_CURL | MoveId::AGILITY)

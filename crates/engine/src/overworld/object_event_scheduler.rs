@@ -221,9 +221,10 @@ impl ObjectEventCollection {
     /// `event_object_movement.c:1715-1797`). `CreateSprite` hands back a zeroed sprite
     /// (`sprite.c:159-169,502-508`), so the movement type starts over at step 0 with no delay
     /// pending, and `ResetObjectEventFldEffData` drops the action the object was in the middle
-    /// of (`:1799-1809`). The object itself is kept: its tiles, the destination of an
-    /// interrupted walk included, its facing, range and `directionSequenceIndex`. Sprites are
-    /// created in `gObjectEvents` order, so the sprite slots follow the object slots.
+    /// of (`:1799-1809`); the new sprite's walk animation starts over on command 0. The object
+    /// itself is kept: its tiles, the destination of an interrupted walk included, its facing,
+    /// range and `directionSequenceIndex`. Sprites are created in `gObjectEvents` order, so the
+    /// sprite slots follow the object slots.
     pub fn recreate_sprites_on_return_to_field(&mut self) {
         let mut by_object_slot: Vec<(usize, usize)> = self
             .entries
@@ -234,7 +235,7 @@ impl ObjectEventCollection {
         by_object_slot.sort_unstable();
         for (new_sprite_slot, (_, index)) in by_object_slot.into_iter().enumerate() {
             let entry = &mut self.entries[index];
-            entry.state.clear_step();
+            entry.state.recreate_sprite();
             if let Lifecycle::Active {
                 sprite_slot,
                 type_func_id,
