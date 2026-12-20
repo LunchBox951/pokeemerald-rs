@@ -34786,6 +34786,12 @@
           "spec": "S-4",
           "status": "ported"
         },
+        "sBattledBrainBitFlags": {
+          "reason": "src/frontier_util.c:594-605 sBattledBrainBitFlags, transcribed as the seven facility rows of two single-bit u16 masks (before-Symbol, after-Symbol) in facility order, behind frontier_brain_conversation_mask, which takes a checked BrainConversationTier and refuses a facility id outside the table. The fourteen masks are distinct bits whose union is 0x3FFF. The doc states the contract of the consumers at src/frontier_util.c:846-847 (AND the mask with battledBrainFlags and read nonzero as heard) and :881-883 (OR the mask in), and that callers select the after-Symbol column for one or two Symbols as those consumers do. Pinned row by row by literal unit tests and by an ignored test that re-parses the source table and the facility constants. NOT modelled: GetFrontierData and SetFrontierData themselves (:818-885), reading or writing the save's battledBrainFlags, counting Symbols and clamping two to one, special dispatch, dialogue, and battle wiring.",
+          "rust_target": "crates/assets/src/frontier_brain_flags.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
         "sFrontierBrainObjEventGfx": {
           "reason": "src/frontier_util.c:668-677 sFrontierBrainObjEventGfx, transcribed as one overworld graphics id and female flag per facility in facility order, behind frontier_brain_identity. The Palace and Arena ids are out of numeric order and the Pyramid id is not contiguous with the rest. Pinned by unit tests and by an ignored test that re-parses the source table and the object-event constants. NOT modelled: the readers (src/frontier_util.c:2483-2493), graphics extraction, and object-event wiring.",
           "rust_target": "crates/assets/src/frontier_brain_ids.rs",
