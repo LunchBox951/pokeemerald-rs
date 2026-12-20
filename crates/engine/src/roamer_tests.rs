@@ -184,7 +184,11 @@ fn residue_zero_modulo_sixteen_takes_the_other_set_path_and_the_rest_the_local_o
 
         state.roamer_move(true, &mut rng).unwrap();
 
-        let expected = if first_draw % 16 == 0 { 117 } else { 118 };
+        let expected = if first_draw.is_multiple_of(16) {
+            117
+        } else {
+            118
+        };
         assert_eq!(state.location(), at_route(expected), "draw {first_draw}");
         rng.assert_exhausted();
     }

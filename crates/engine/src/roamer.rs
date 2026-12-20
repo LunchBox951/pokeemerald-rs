@@ -223,7 +223,7 @@ impl RoamerLocationState {
         rng: &mut (impl RandomSource + ?Sized),
     ) -> Result<(), RoamerError> {
         let sets = resolved_sets()?;
-        if rng.next_u16() % OTHER_SET_ODDS == 0 {
+        if rng.next_u16().is_multiple_of(OTHER_SET_ODDS) {
             return self.move_to_other_location_set(active, rng);
         }
         if !active {
