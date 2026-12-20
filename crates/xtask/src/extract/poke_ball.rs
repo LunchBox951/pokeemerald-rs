@@ -152,9 +152,8 @@ mod tests {
 
     /// Each regression runs the fixture under its own private base, so none
     /// of them can race another test or touch the shared temp directory.
-    /// The legacy name (`-<pid>`) is the one the old helper deleted before
-    /// creating; the first candidate name (`-<pid>-0`) is the one the fixture
-    /// tries first. Both are occupied and both must survive.
+    /// Two names are occupied and both must survive: the bare process-id name
+    /// (`-<pid>`) and the fixture's first candidate (`-<pid>-0`).
     #[test]
     fn the_fixture_leaves_a_preexisting_directory_intact() {
         let base = OwnedDir::create("pokeemerald-rs-poke-ball-base-populated").unwrap();
