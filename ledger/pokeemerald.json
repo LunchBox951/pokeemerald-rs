@@ -34878,6 +34878,14 @@
       "status": "pending"
     },
     "src/gym_leader_rematch.c": {
+      "artifacts": {
+        "UpdateGymLeaderRematch": {
+          "reason": "src/gym_leader_rematch.c:10-105 (the two candidate orders, UpdateGymLeaderRematch, UpdateGymLeaderRematchFromArray, GetRematchIndex). Re-expressed as engine::gym_leader_rematch::update_gym_leader_rematch(&RematchInputs, &mut impl RandomSource) -> Option<RematchMark>. Modelled: no draw without the game-clear flag; one draw modulo 100 that proceeds on 30 or below and stops on 31 or above; the eight-leader candidate order with a tier limit of 5 when the Wattson flag is set, seven leaders (Wattson omitted) and a limit of 1 otherwise; eligibility only for a zero saved rematch byte; the lowest next tier among eligible leaders, with no second draw when none is eligible or that tier is over the limit; a second draw modulo the count of eligible leaders at that tier picking among them in list order; the returned tier is the value to store (tier 0 stores 0). Tests use a scripted RNG that pins draw count and order. NOT modelled: the trainerRematches save array (the caller supplies each leader's saved byte and applies the returned mark), the gRematchTable lookup and HasTrainerBeenFought flags behind GetRematchIndex (the caller supplies the next unfought tier, 0 to 5), and the callers of UpdateGymLeaderRematch (TryUpdateGymLeaderRematchFromWild and FromTrainer in battle_setup.c, and the Battle Tower caller). Nothing calls it yet, so it is stubbed.",
+          "rust_target": "crates/engine/src/gym_leader_rematch.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
