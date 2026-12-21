@@ -229,7 +229,10 @@ pub(super) fn claim_quarantine<'a>(
 /// cannot be made, held or vouched for; nothing at the name is removed. A
 /// `mkdirat` that fails for want of room is `None` too, but unreported (see
 /// [`claim_in`]).
-#[cfg(test)]
+#[cfg(all(
+    test,
+    any(target_os = "linux", target_os = "android", target_vendor = "apple")
+))]
 pub(super) fn open_quarantine<'a>(
     home: BorrowedFd<'a>,
     home_level: &CreatedDirectory,
@@ -249,7 +252,10 @@ pub(super) fn open_quarantine<'a>(
 
 /// [`open_quarantine`] with `vouch` in place of [`is_fresh_quarantine`], so
 /// a test can make the freshness check fail with an error.
-#[cfg(test)]
+#[cfg(all(
+    test,
+    any(target_os = "linux", target_os = "android", target_vendor = "apple")
+))]
 pub(super) fn open_quarantine_vouched_by<'a>(
     home: BorrowedFd<'a>,
     home_level: &CreatedDirectory,

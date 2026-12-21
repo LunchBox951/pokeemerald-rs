@@ -28,6 +28,10 @@ struct AlreadyAtFinalName;
 #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
 impl AlreadyAtFinalName {
     /// The real routes: every level is made at its final name already.
+    #[expect(
+        clippy::unused_self,
+        reason = "the call site is the same as for a `ClaimSeam`"
+    )]
     fn restorers(&self) -> Restorers<'static> {
         REAL_RESTORERS
     }

@@ -501,7 +501,11 @@ fn open_existing_level(
 
 /// [`create_directories_pinned_with_restorers`] with the real restore
 /// routes, for a test that drives the walk's other hooks.
-#[cfg(all(unix, test))]
+#[cfg(all(
+    unix,
+    test,
+    any(target_os = "linux", target_os = "android", target_vendor = "apple")
+))]
 fn create_directories_pinned_with_hooks(
     dir: &Path,
     pin_limit: usize,

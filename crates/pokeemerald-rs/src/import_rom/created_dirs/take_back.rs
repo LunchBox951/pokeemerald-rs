@@ -62,7 +62,10 @@ use rustix::fs::AtFlags;
 use super::{same_directory_identity, CreatedDirectory};
 
 mod aside;
-#[cfg(test)]
+#[cfg(all(
+    test,
+    any(target_os = "linux", target_os = "android", target_vendor = "apple")
+))]
 mod hooks;
 mod occupied;
 mod quarantine;
@@ -70,7 +73,10 @@ mod report;
 mod restore;
 
 use aside::take_back_aside;
-#[cfg(test)]
+#[cfg(all(
+    test,
+    any(target_os = "linux", target_os = "android", target_vendor = "apple")
+))]
 pub(super) use hooks::{
     take_back_level_capture_check_failing, take_back_level_held_stat_failing,
     take_back_level_looking_up, take_back_level_revalidation_failing, take_back_level_via,
@@ -82,17 +88,30 @@ pub(super) use occupied::SetHeldMode;
 use occupied::{list_level, ModeLeft};
 #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 pub(super) use quarantine::unguessable_hex;
+#[cfg(test)]
+pub(super) use quarantine::unguessable_quarantine_name;
+#[cfg(all(
+    test,
+    any(target_os = "linux", target_os = "android", target_vendor = "apple")
+))]
+pub(super) use quarantine::QUARANTINE_ENTRY;
 use quarantine::{
     claim_in, claim_quarantine, make_private_directory, remove_quarantine, Claim, MakeDirectory,
 };
+#[cfg(all(
+    test,
+    any(target_os = "linux", target_os = "android", target_vendor = "apple")
+))]
+pub(super) use report::located_beside;
 #[cfg(test)]
-pub(super) use quarantine::{unguessable_quarantine_name, QUARANTINE_ENTRY};
+pub(super) use report::verified_location;
 use report::{level_location, standing, warn_if_moved_away, warn_left_standing, Standing};
-#[cfg(test)]
-pub(super) use report::{located_beside, verified_location};
 #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 pub(super) use restore::rename_without_replacing;
-#[cfg(test)]
+#[cfg(all(
+    test,
+    any(target_os = "linux", target_os = "android", target_vendor = "apple")
+))]
 pub(super) use restore::restore_capture;
 use restore::{
     holds_this_level, is_this_level, take_back_into, take_back_unwritable_in_place, unlink_in_place,
@@ -158,7 +177,10 @@ pub(super) fn undo_created_directories_setting_modes_with(
 /// taken back without a quarantine (see [`aside`]) reports its capture
 /// stages with the directory holding it, and its random name beside the
 /// level.
-#[cfg(test)]
+#[cfg(all(
+    test,
+    any(target_os = "linux", target_os = "android", target_vendor = "apple")
+))]
 pub(super) fn undo_created_directories_making_with(
     created: &[CreatedDirectory],
     before_take: &mut dyn FnMut(),

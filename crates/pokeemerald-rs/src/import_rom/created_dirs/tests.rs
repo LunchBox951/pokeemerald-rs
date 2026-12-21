@@ -17,7 +17,8 @@ mod creation;
 mod durability;
 #[cfg(unix)]
 mod final_name;
-#[cfg(unix)]
+// Takes back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 mod no_room;
 #[cfg(unix)]
 mod owner_access_restore;
@@ -29,9 +30,11 @@ mod quarantine;
 mod races;
 #[cfg(unix)]
 mod report;
-#[cfg(unix)]
+// Restores levels it took back; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 mod restore;
-#[cfg(unix)]
+// Reports levels it took back; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 mod unexamined;
 
 #[cfg(unix)]
@@ -47,6 +50,7 @@ fn entry_names(dir: &std::path::Path) -> Vec<String> {
 /// Writes `keep` into the level captured in the quarantine `held`, as a
 /// writer that fills the level after rollback moved it there would.
 #[cfg(unix)]
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 fn write_into_capture(held: std::os::fd::BorrowedFd<'_>) {
     use std::io::Write as _;
     let keep = rustix::fs::openat(
@@ -60,10 +64,12 @@ fn write_into_capture(held: std::os::fd::BorrowedFd<'_>) {
 }
 
 #[cfg(unix)]
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 const ROLLBACK_STDERR_CHILD: &str = "POKEEMERALD_IMPORT_ROLLBACK_STDERR_CHILD";
 
 /// Whether this process is the child [`rerun_alone_for_stderr`] spawned.
 #[cfg(unix)]
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 fn in_rollback_stderr_child() -> bool {
     std::env::var_os(ROLLBACK_STDERR_CHILD).is_some()
 }
@@ -71,6 +77,7 @@ fn in_rollback_stderr_child() -> bool {
 /// Reruns the test at `test_path` alone in a child, fails unless it passes
 /// there, and returns the child's stderr, where rollback warns.
 #[cfg(unix)]
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 fn rerun_alone_for_stderr(test_path: &str) -> String {
     let exe = std::env::current_exe().unwrap();
     let output = std::process::Command::new(exe)
@@ -101,6 +108,7 @@ fn rerun_alone_for_stderr_under_descriptor_pressure(test_path: &str) -> String {
 
 /// The stderr of a child that must have passed its one test.
 #[cfg(unix)]
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 fn child_stderr(output: &std::process::Output) -> String {
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
@@ -113,6 +121,7 @@ fn child_stderr(output: &std::process::Output) -> String {
 
 /// The path a `<lead><path><tail>` line in `stderr` names.
 #[cfg(unix)]
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 fn warned_path<'a>(stderr: &'a str, lead: &str, tail: &str) -> &'a str {
     stderr
         .lines()
@@ -128,6 +137,7 @@ fn warned_path<'a>(stderr: &'a str, lead: &str, tail: &str) -> &'a str {
 /// resolves symlinks, elsewhere it is the recorded path, which may run
 /// through one (macOS's `/var`).
 #[cfg(unix)]
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 fn assert_names_marked_path(stderr: &str, warned: &str, marker: &str) {
     let line = stderr
         .lines()
@@ -143,6 +153,7 @@ fn assert_names_marked_path(stderr: &str, warned: &str, marker: &str) {
 /// Prints `path` after `marker` as recorded and canonical, for
 /// [`assert_names_marked_path`] in the parent.
 #[cfg(unix)]
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 fn mark_path(marker: &str, path: &std::path::Path) {
     eprintln!(
         "{marker}{} | {}",
