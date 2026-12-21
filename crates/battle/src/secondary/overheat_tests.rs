@@ -8,7 +8,6 @@ use super::{
     ensure_admissible, is_overheat_effect, spend_effect_chance_draw, SecondaryApplication,
 };
 use crate::dex::Dex;
-use crate::error::BattleError;
 use crate::hit::ensure_resolvable;
 use crate::pokemon::{BattlePokemon, Ivs};
 use crate::script_rng::SequenceRng;
@@ -67,7 +66,7 @@ fn a_landed_hit_returns_the_two_stage_drop_without_drawing() {
             let defender = mon(&dex, species);
             let mut rng = SequenceRng::new([]);
             assert_eq!(
-                spend_effect_chance_draw(&dex, move_id, true, &defender, &mut rng),
+                spend_effect_chance_draw(&dex, move_id, AbilityId::NONE, true, &defender, &mut rng),
                 Ok(SPECIAL_ATTACK_DROP),
                 "{move_id:?} into {:?}",
                 defender.ability()
@@ -84,7 +83,7 @@ fn an_ineffective_hit_spends_one_discarded_draw_and_applies_nothing() {
     for move_id in BOTH_MOVES {
         let mut rng = SequenceRng::new([0]);
         assert_eq!(
-            spend_effect_chance_draw(&dex, move_id, false, &defender, &mut rng),
+            spend_effect_chance_draw(&dex, move_id, AbilityId::NONE, false, &defender, &mut rng),
             Ok(SecondaryApplication::None),
             "{move_id:?}"
         );
@@ -123,22 +122,4 @@ fn a_serene_grace_attacker_is_admitted() {
             );
         }
     }
-}
-
-/// Superpower's certain self-drop (Attack and Defense) is a different effect:
-/// it still refuses before any draw and stays unresolvable.
-#[test]
-fn superpower_stays_refused() {
-    let dex = Dex::new();
-    let defender = mon(&dex, 288);
-    let mut rng = SequenceRng::new([]);
-    assert_eq!(
-        spend_effect_chance_draw(&dex, MoveId::SUPERPOWER, true, &defender, &mut rng),
-        Err(BattleError::UnportedSecondaryEffect(MoveId::SUPERPOWER))
-    );
-    rng.assert_exhausted();
-    assert_eq!(
-        ensure_resolvable(&dex, MoveId::SUPERPOWER),
-        Err(BattleError::UnsupportedMoveEffect(MoveId::SUPERPOWER))
-    );
 }

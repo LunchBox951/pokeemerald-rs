@@ -51,6 +51,7 @@ mod connections;
 mod escalator_arrival;
 mod field_friendship;
 mod field_poison;
+mod field_repel;
 mod first_battle_conclusion;
 mod first_battle_trigger;
 mod frame;
@@ -1209,6 +1210,8 @@ mod field_input_ordering_tests;
 #[cfg(test)]
 mod field_poison_tests;
 #[cfg(test)]
+mod field_repel_tests;
+#[cfg(test)]
 mod first_battle_conclusion_tests;
 #[cfg(test)]
 mod first_battle_trigger_tests;
@@ -1246,6 +1249,8 @@ mod mat_field_input_gate_tests;
 #[cfg(test)]
 mod mom_faceplayer_tests;
 #[cfg(test)]
+mod npc_walking_real_pack_tests;
+#[cfg(test)]
 mod obedience_tests;
 #[cfg(test)]
 mod oldale_reposition_tests;
@@ -1266,6 +1271,8 @@ mod rematch_steps_tests;
 mod route103_rival_driver_tests;
 #[cfg(test)]
 mod route103_rival_frame_order_tests;
+#[cfg(test)]
+mod route103_rival_narration_tests;
 #[cfg(test)]
 mod route103_rival_test_support;
 #[cfg(test)]

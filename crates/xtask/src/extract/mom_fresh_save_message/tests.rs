@@ -1,5 +1,7 @@
+use super::super::owned_fixture::OwnedDir;
 use super::*;
 use assets::pack::AssetPack;
+use std::path::PathBuf;
 
 const CHARMAP: &str = "\
 ' ' = 00
@@ -154,27 +156,100 @@ fn a_message_without_the_player_placeholder_is_refused() {
     assert!(fault_.detail.contains("placeholder"), "{fault_:?}");
 }
 
-#[test]
-fn extractor_pushes_exactly_one_entry_and_nothing_on_failure() {
-    let dir = std::env::temp_dir().join(format!("pokeemerald-rs-mfsm-{}", std::process::id()));
+const FIXTURE_PREFIX: &str = "pokeemerald-rs-mfsm";
+
+/// Runs the extraction assertions in a directory claimed under `base`, and
+/// returns the path it claimed. The owner removes it on return (or unwind).
+fn check_extractor_pushes_exactly_one_entry_and_nothing_on_failure(base: &Path) -> PathBuf {
+    let dir = OwnedDir::create_in(base, FIXTURE_PREFIX).unwrap();
     for (path, text) in [(CHARMAP_PATH, CHARMAP), (SCRIPTS_PATH, SCRIPTS)] {
-        let target = dir.join(path);
+        let target = dir.path().join(path);
         std::fs::create_dir_all(target.parent().unwrap()).unwrap();
         std::fs::write(target, text).unwrap();
     }
     let mut writer = PackWriter::new();
-    extract_mom_fresh_save_message(&dir, &mut writer).unwrap();
+    extract_mom_fresh_save_message(dir.path(), &mut writer).unwrap();
     assert_eq!(writer.len(), 1);
 
-    std::fs::write(dir.join(SCRIPTS_PATH), "").unwrap();
+    std::fs::write(dir.path().join(SCRIPTS_PATH), "").unwrap();
     let mut writer = PackWriter::new();
     assert!(matches!(
-        extract_mom_fresh_save_message(&dir, &mut writer),
+        extract_mom_fresh_save_message(dir.path(), &mut writer),
         Err(ExtractError::MomFreshSaveMessageSource { line: 0, ref path, .. })
             if path.ends_with(SCRIPTS_PATH)
     ));
     assert_eq!(writer.len(), 0);
-    std::fs::remove_dir_all(dir).unwrap();
+    dir.path().to_path_buf()
+}
+
+#[test]
+fn extractor_pushes_exactly_one_entry_and_nothing_on_failure() {
+    let claimed =
+        check_extractor_pushes_exactly_one_entry_and_nothing_on_failure(&std::env::temp_dir());
+    assert!(!claimed.exists(), "the fixture was not cleaned up");
+}
+
+/// The name `OwnedDir` tries on attempt `attempt` under `base`.
+fn fixture_name(base: &Path, attempt: u64) -> PathBuf {
+    base.join(format!("{FIXTURE_PREFIX}-{}-{attempt}", std::process::id()))
+}
+
+/// Each regression runs the fixture under its own private base, so none of
+/// them can race another test or touch the shared temp directory's names.
+#[test]
+fn the_fixture_leaves_a_preexisting_directory_intact() {
+    let base = OwnedDir::create("pokeemerald-rs-mfsm-base-populated").unwrap();
+    let occupied = fixture_name(base.path(), 0);
+    std::fs::create_dir(&occupied).unwrap();
+    std::fs::write(occupied.join("unrelated-user-data.txt"), "keep me").unwrap();
+    std::fs::create_dir_all(occupied.join(CHARMAP_PATH).parent().unwrap()).unwrap();
+    std::fs::write(occupied.join(CHARMAP_PATH), "keep me too").unwrap();
+
+    let claimed = check_extractor_pushes_exactly_one_entry_and_nothing_on_failure(base.path());
+
+    assert_eq!(
+        claimed,
+        fixture_name(base.path(), 1),
+        "the occupied name was reused"
+    );
+    assert!(!claimed.exists(), "the fixture was not cleaned up");
+    assert_eq!(
+        std::fs::read(occupied.join("unrelated-user-data.txt")).unwrap(),
+        b"keep me"
+    );
+    assert_eq!(
+        std::fs::read(occupied.join(CHARMAP_PATH)).unwrap(),
+        b"keep me too"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn the_fixture_never_writes_through_or_removes_a_planted_symlink_target() {
+    let base = OwnedDir::create("pokeemerald-rs-mfsm-base-symlink").unwrap();
+    let victim = OwnedDir::create("pokeemerald-rs-mfsm-victim").unwrap();
+    let victim_charmap = victim.path().join(CHARMAP_PATH);
+    std::fs::create_dir_all(victim_charmap.parent().unwrap()).unwrap();
+    std::fs::write(&victim_charmap, "keep me").unwrap();
+    std::fs::write(victim.path().join("unrelated-user-data.txt"), "keep me").unwrap();
+    let link = fixture_name(base.path(), 0);
+    std::os::unix::fs::symlink(victim.path(), &link).unwrap();
+
+    let claimed = check_extractor_pushes_exactly_one_entry_and_nothing_on_failure(base.path());
+
+    assert_eq!(
+        claimed,
+        fixture_name(base.path(), 1),
+        "the symlink name was reused"
+    );
+    assert!(!claimed.exists(), "the fixture was not cleaned up");
+    assert!(link.is_symlink(), "the planted symlink was removed");
+    assert_eq!(std::fs::read(&victim_charmap).unwrap(), b"keep me");
+    assert!(!victim.path().join(SCRIPTS_PATH).exists());
+    assert_eq!(
+        std::fs::read(victim.path().join("unrelated-user-data.txt")).unwrap(),
+        b"keep me"
+    );
 }
 
 #[test]
