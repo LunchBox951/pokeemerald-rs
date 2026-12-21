@@ -31,9 +31,13 @@ use crate::reader::GbaPtr;
 
 mod door_animation;
 mod poke_ball;
+mod summary_identity;
+mod summary_move;
 
 pub use door_animation::{DoorAnimationRoots, DoorAnimationRow};
 pub use poke_ball::{PokeBallRoot, PokeBallRoots};
+pub use summary_identity::SummaryIdentityRoots;
+pub use summary_move::SummaryMoveRoots;
 
 /// How a root's bytes sit in the ROM.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -834,6 +838,10 @@ pub struct Roots {
     /// a charmap name, `EOS`, and zero padding. `None` when the profile
     /// records no class-name table.
     pub trainer_class_names: Option<GbaPtr>,
+    /// The summary screen's move descriptions and contest records.
+    pub summary_moves: SummaryMoveRoots,
+    /// The summary screen's nature names, region-map section names and species-to-National-Dex conversion.
+    pub summary_identity: SummaryIdentityRoots,
     /// The battle-animation program catalog.
     pub battle_anims: BattleAnimationRoots,
     /// The ordinary-bag images, palettes, and tilemap.
@@ -911,6 +919,8 @@ impl Roots {
         sight_trainer_intro_speeches: &[],
         mom_fresh_save_message: None,
         trainer_class_names: None,
+        summary_moves: SummaryMoveRoots::NONE,
+        summary_identity: SummaryIdentityRoots::NONE,
         battle_anims: BattleAnimationRoots::NONE,
         bag: BagRoots::NONE,
         starter_chooser: StarterChooserRoots::NONE,

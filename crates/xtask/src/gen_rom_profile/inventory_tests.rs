@@ -10,8 +10,8 @@ use super::{
     bag, battle_anims, battle_interface, battle_messages, battlers, door_animation,
     evolution_scene, field_messages, fonts, interface, intro_speeches, inventory, layouts,
     locate_profile, mom_fresh_save_message, naming_screen, opening_scene, party_menu, poke_ball,
-    sight_trainer_intro_speeches, sprites, start_menu_messages, starter_chooser, text_window,
-    tilesets, title, trainer_class_names, trainer_defeat_speeches,
+    sight_trainer_intro_speeches, sprites, start_menu_messages, starter_chooser, summary_identity,
+    summary_moves, text_window, tilesets, title, trainer_class_names, trainer_defeat_speeches,
 };
 use crate::extract::scope::{
     battle_interface_ids, door_animation_ids, evolution_scene_ids, healthbox_battle_bar_id,
@@ -57,6 +57,8 @@ fn complete_inventory() -> Vec<PackEntry> {
             rom_import::SIGHT_TRAINER_INTRO_SPEECH_PACK_ID.to_owned(),
             rom_import::MOM_FRESH_SAVE_MESSAGE_PACK_ID.to_owned(),
             rom_import::TRAINER_CLASS_NAME_PACK_ID.to_owned(),
+            rom_import::SUMMARY_MOVE_PACK_ID.to_owned(),
+            rom_import::SUMMARY_IDENTITY_PACK_ID.to_owned(),
             rom_import::BATTLE_ANIM_PACK_ID.to_owned(),
         ])
         .chain(synthetic_bag_ids())
@@ -140,6 +142,10 @@ fn assert_refused(label: &str, entries: Vec<PackEntry>, missing: &str, domain: &
             mom_fresh_save_message::locate(ctx, &mut report).map(|_| ())
         } else if domain == "trainer_class_names" {
             trainer_class_names::locate(ctx, &mut report).map(|_| ())
+        } else if domain == "summary_moves" {
+            summary_moves::locate(ctx, &mut report).map(|_| ())
+        } else if domain == "summary_identity" {
+            summary_identity::locate(ctx, &mut report).map(|_| ())
         } else {
             title::locate(ctx, &mut report).map(|_| ())
         }
@@ -399,6 +405,23 @@ fn a_pack_missing_the_trainer_class_name_table_is_refused() {
         without(id),
         id,
         "trainer_class_names",
+    );
+}
+
+#[test]
+fn a_pack_missing_the_summary_move_table_is_refused() {
+    let id = rom_import::SUMMARY_MOVE_PACK_ID;
+    assert_refused("no-summary-move-table", without(id), id, "summary_moves");
+}
+
+#[test]
+fn a_pack_missing_the_summary_identity_table_is_refused() {
+    let id = rom_import::SUMMARY_IDENTITY_PACK_ID;
+    assert_refused(
+        "no-summary-identity-table",
+        without(id),
+        id,
+        "summary_identity",
     );
 }
 

@@ -2,6 +2,8 @@ use std::fmt::Write as _;
 
 mod door_animation;
 mod poke_ball;
+mod summary_identity;
+mod summary_moves;
 
 use rom_import::Encoding;
 
@@ -81,12 +83,7 @@ use crate::roots::StartMenuMessageRoot;
 use crate::roots::{{
     AnimProgramRoot, AnimSymbolRoot, AudioRoots, BagRoots, BattleAnimationRoots,
     BattleInterfaceRoots, BattleMessageRoots, BattlerRoot, BattlerRoots, BlobRoot, CryRoots,
-    DoorAnimationRoots, DoorAnimationRow, Encoding, EvolutionSceneRoots, FieldMessageRoot,
-    FontRoot, ImageRoot, InterfaceRoots, IntroSpeechRoot, KeysplitRoot, MapLayoutRoot,
-    NamingScreenRoots, OpeningSceneRoots, PaletteRoot, PartyMenuRoots, PokeBallRoot, PokeBallRoots,
-    Roots, SampleRoot, SongRoot, SpecialMessageRoot, SpriteRoots, StarterChooserRoots,
-    TextWindowRoots, TileAnimRoot, TilesetRoot, TitleScreenRoots, TrainerDefeatSpeechRoot,
-    VoicegroupRoot,
+    DoorAnimationRoots, DoorAnimationRow, Encoding, EvolutionSceneRoots, FieldMessageRoot, FontRoot, ImageRoot, InterfaceRoots, IntroSpeechRoot, KeysplitRoot, MapLayoutRoot, NamingScreenRoots, OpeningSceneRoots, PaletteRoot, PartyMenuRoots, PokeBallRoot, PokeBallRoots, Roots, SampleRoot, SongRoot, SpecialMessageRoot, SpriteRoots, StarterChooserRoots, SummaryIdentityRoots, SummaryMoveRoots, TextWindowRoots, TileAnimRoot, TilesetRoot, TitleScreenRoots, TrainerDefeatSpeechRoot, VoicegroupRoot,
 }};
 use crate::roots::{{TrainerBackRoot, TrainerBattlerRoots}};
 use crate::roots::{{TrainerFrontRoot, TrainerFrontRoots}};
@@ -151,6 +148,8 @@ pub fn module(plan: &ProfilePlan, sha1: &str, lines: &[ReportLine]) -> String {
     sight_trainer_intro_speech_roots(&mut out, &plan.sight_trainer_intro_speeches);
     mom_fresh_save_message_root(&mut out, &plan.mom_fresh_save_message);
     trainer_class_name_roots(&mut out, &plan.trainer_class_names);
+    summary_moves::summary_move_roots(&mut out, &plan.summary_moves);
+    summary_identity::summary_identity_roots(&mut out, &plan.summary_identity);
     battle_anim_roots(&mut out, &plan.battle_anims);
 
     bag_roots(&mut out, &plan.bag);
@@ -1029,8 +1028,9 @@ mod bag_field_tests {
         BattlerPlan, BlobPlan, EvolutionScenePlan, FieldMessagePlan, ImagePlan, InterfacePlan,
         IntroSpeechPlan, MomFreshSaveMessagePlan, NamingScreenPlan, OpeningScenePlan, PalettePlan,
         PartyMenuPlan, ProfilePlan, SightTrainerIntroSpeechPlan, SpritePlan, StartMenuMessagePlan,
-        StartMenuMessageRootPlan, StarterChooserPlan, TextWindowPlan, TitleScreenPlan,
-        TrainerBattlerPlan, TrainerClassNamePlan, TrainerDefeatSpeechPlan, TrainerFrontPlan,
+        StartMenuMessageRootPlan, StarterChooserPlan, SummaryIdentityPlan, SummaryMovePlan,
+        TextWindowPlan, TitleScreenPlan, TrainerBattlerPlan, TrainerClassNamePlan,
+        TrainerDefeatSpeechPlan, TrainerFrontPlan,
     };
     use rom_import::Encoding;
 
@@ -1456,6 +1456,26 @@ mod bag_field_tests {
         assert!(!module.contains("OpeningSceneRoots::NONE"), "{module}");
     }
 
+    fn summary_moves_plan(base: u32) -> SummaryMovePlan {
+        SummaryMovePlan {
+            descriptions: base,
+            contest_moves: base,
+            contest_effects: base,
+            effect_descriptions: base,
+        }
+    }
+
+    fn summary_identity_plan(base: u32) -> SummaryIdentityPlan {
+        SummaryIdentityPlan {
+            natures: base,
+            region_map_entries: base,
+            ferry: base,
+            secret_base: base,
+            hideout: base,
+            species_to_national: base,
+        }
+    }
+
     fn assert_bag_roots(module: &str) {
         assert!(module.contains("    bag: BagRoots {"), "{module}");
         assert!(
@@ -1524,6 +1544,8 @@ mod bag_field_tests {
                 script: base,
             },
             trainer_class_names: TrainerClassNamePlan { addr: base },
+            summary_moves: summary_moves_plan(base),
+            summary_identity: summary_identity_plan(base),
             battle_anims: BattleAnimationPlan {
                 tables: [base; 4],
                 programs: vec![],

@@ -402,6 +402,22 @@ pub enum ImportError {
         /// What the schema objected to.
         source: assets::pack::BattleMessageError,
     },
+    /// The summary-move schema refused what the ROM holds: a stream with no
+    /// well-formed terminator, or a record the tables cannot be filled from.
+    SummaryMove {
+        /// The pack id being built.
+        id: &'static str,
+        /// What the schema objected to.
+        source: assets::pack::SummaryMoveError,
+    },
+    /// The summary-identity schema refused what the ROM holds: a stream with no
+    /// well-formed terminator, or a record the tables cannot be filled from.
+    SummaryIdentity {
+        /// The pack id being built.
+        id: &'static str,
+        /// What the schema objected to.
+        source: assets::pack::SummaryIdentityError,
+    },
     /// The field-message schema refused what the ROM holds: a stream with no
     /// well-formed terminator, or roots the inventory cannot be filled from.
     FieldMessage {
@@ -663,6 +679,8 @@ impl fmt::Display for ImportError {
             Self::SightTrainerIntroSpeech { id, source } => write!(f, "`{id}`: {source}"),
             Self::MomFreshSaveMessage { id, source } => write!(f, "`{id}`: {source}"),
             Self::TrainerClassName { id, source } => write!(f, "`{id}`: {source}"),
+            Self::SummaryMove { id, source } => write!(f, "`{id}`: {source}"),
+            Self::SummaryIdentity { id, source } => write!(f, "`{id}`: {source}"),
             Self::BattleAnimation { id, source } => write!(f, "`{id}`: {}", OneLineText(source)),
             Self::AnimationOpcode { at, opcode } => write!(
                 f,
@@ -734,6 +752,8 @@ impl std::error::Error for ImportError {
             Self::SightTrainerIntroSpeech { source, .. } => Some(source),
             Self::MomFreshSaveMessage { source, .. } => Some(source),
             Self::TrainerClassName { source, .. } => Some(source),
+            Self::SummaryMove { source, .. } => Some(source),
+            Self::SummaryIdentity { source, .. } => Some(source),
             Self::BattleAnimation { source, .. } => Some(source),
             _ => None,
         }
@@ -978,6 +998,14 @@ mod tests {
             ImportError::TrainerClassName {
                 id: "trainer-class-name/table",
                 source: assets::pack::TrainerClassNameError::Truncated,
+            },
+            ImportError::SummaryMove {
+                id: "summary-move/table",
+                source: assets::pack::SummaryMoveError::Truncated,
+            },
+            ImportError::SummaryIdentity {
+                id: "summary-identity/table",
+                source: assets::pack::SummaryIdentityError::Truncated,
             },
             ImportError::BattleAnimation {
                 id: "battle-anim/catalog",

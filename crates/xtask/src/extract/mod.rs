@@ -50,7 +50,10 @@
 //!   transitive voicegroup closure of those songs and every sample that closure
 //!   references;
 //! - the battle-message token table (`gBattleStringsTable` plus the special
-//!   templates `BufferStringBattle` selects); and
+//!   templates `BufferStringBattle` selects);
+//! - the summary screen's move and contest records (`gMoveDescriptionPointers`,
+//!   each `gContestMoves` row's effect and category, `gContestEffects`, and
+//!   `gContestEffectDescriptionPointers`); and
 //! - the naming screen's 15 sheets (the three cursors cut to their first five
 //!   tiles), seven palettes, and four decoded tilemaps;
 //! - the party menu's background (cut to its first 62 tiles, with all 176 palette
@@ -102,6 +105,7 @@
 //! - `mom-fresh-save-message/table`
 //! - `start-menu-message/table`
 //! - `trainer-class-name/table`
+//! - `summary-move/table`
 //! - `naming-screen/{image,palette,raw}/<stem>`
 //! - `party-menu/{image,palette,raw}/<name>`
 //! - `door-animation/image/<sheet>` and `door-animation/table`
@@ -154,6 +158,8 @@ mod sight_trainer_intro_speech;
 mod sprites;
 mod start_menu_message;
 mod starter_chooser;
+mod summary_identity;
+mod summary_move;
 mod text_source;
 mod text_window;
 mod tilesets;
@@ -262,6 +268,8 @@ fn extract_from(upstream: &Path, output_path: &Path) -> Result<ExtractReport, Ex
     mom_fresh_save_message::extract_mom_fresh_save_message(&upstream, &mut writer)?;
     start_menu_message::extract_start_menu_message(&upstream, &mut writer)?;
     trainer_class_names::extract_trainer_class_names(&upstream, &mut writer)?;
+    summary_move::extract_summary_move(&upstream, &mut writer)?;
+    summary_identity::extract_summary_identity(&upstream, &mut writer)?;
     let catalog = battle_anim::extract_battle_anim(&upstream, &mut writer)?;
     battle_effect::extract_battle_effects(&upstream, &catalog, &mut writer)?;
     battle_interface::extract_healthbox_frames(&upstream, &mut writer)?;

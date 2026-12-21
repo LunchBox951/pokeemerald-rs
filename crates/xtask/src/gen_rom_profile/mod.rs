@@ -54,6 +54,8 @@ mod sight_trainer_intro_speeches;
 mod sprites;
 mod start_menu_messages;
 mod starter_chooser;
+mod summary_identity;
+mod summary_moves;
 mod text_window;
 mod tilesets;
 mod title;
@@ -193,6 +195,8 @@ fn locate_profile(
         sight_trainer_intro_speeches: sight_trainer_intro_speeches::locate(ctx, lines)?,
         mom_fresh_save_message: mom_fresh_save_message::locate(ctx, lines)?,
         trainer_class_names: trainer_class_names::locate(ctx, lines)?,
+        summary_moves: summary_moves::locate(ctx, lines)?,
+        summary_identity: summary_identity::locate(ctx, lines)?,
         battle_anims: battle_anims::locate(ctx, lines)?,
         bag: bag::locate(ctx, lines)?,
         starter_chooser: starter_chooser::locate(ctx, lines)?,
@@ -561,6 +565,10 @@ mod intro_speech_tests;
 mod inventory_tests;
 #[cfg(test)]
 mod start_menu_message_tests;
+#[cfg(test)]
+mod summary_identity_tests;
+#[cfg(test)]
+mod summary_move_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

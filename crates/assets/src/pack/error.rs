@@ -14,6 +14,8 @@ use super::intro_speech::IntroSpeechError;
 use super::mom_fresh_save_message::MomFreshSaveMessageError;
 use super::sight_trainer_intro_speech::SightTrainerIntroSpeechError;
 use super::start_menu_message::StartMenuMessageError;
+use super::summary_identity::SummaryIdentityError;
+use super::summary_move::SummaryMoveError;
 use super::trainer_class_names::TrainerClassNameError;
 use super::trainer_defeat_speech::TrainerDefeatSpeechError;
 use crate::battle_anim::BattleAnimationError;
@@ -273,6 +275,20 @@ pub enum PackError {
         /// Underlying schema error.
         source: StartMenuMessageError,
     },
+    /// The summary-screen move table failed its schema's structural decode.
+    SummaryMoveDecode {
+        /// Table asset id.
+        id: String,
+        /// Underlying schema error.
+        source: SummaryMoveError,
+    },
+    /// The summary-screen identity table failed its schema's structural decode.
+    SummaryIdentityDecode {
+        /// Table asset id.
+        id: String,
+        /// Underlying schema error.
+        source: SummaryIdentityError,
+    },
     /// The `battle-anim/catalog` entry failed its schema's decode.
     BattleAnimationDecode {
         /// Catalog asset id.
@@ -508,6 +524,18 @@ impl fmt::Display for PackError {
                     "asset pack: trainer defeat-speech entry `{id}` failed to decode: {source}"
                 )
             }
+            Self::SummaryMoveDecode { id, source } => {
+                write!(
+                    f,
+                    "asset pack: summary-move entry `{id}` failed to decode: {source}"
+                )
+            }
+            Self::SummaryIdentityDecode { id, source } => {
+                write!(
+                    f,
+                    "asset pack: summary-identity entry `{id}` failed to decode: {source}"
+                )
+            }
             Self::BattleAnimationDecode { id, source } => {
                 write!(
                     f,
@@ -548,6 +576,8 @@ impl std::error::Error for PackError {
             Self::IntroSpeechDecode { source, .. } => Some(source),
             Self::MomFreshSaveMessageDecode { source, .. } => Some(source),
             Self::StartMenuMessageDecode { source, .. } => Some(source),
+            Self::SummaryMoveDecode { source, .. } => Some(source),
+            Self::SummaryIdentityDecode { source, .. } => Some(source),
             Self::PokedexDecode { source, .. } => Some(source),
             Self::EventScriptDecode { source, .. } | Self::EventScriptResolve { source, .. } => {
                 Some(source)

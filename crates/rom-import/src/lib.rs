@@ -144,6 +144,14 @@ pub use domains::sprites::palette_table as sprite_palette_table;
 pub use domains::start_menu_messages::{
     decode_start_menu_message_payload, PACK_ID as START_MENU_MESSAGE_PACK_ID,
 };
+pub use domains::summary_identity::{
+    decode_summary_identity_payload, PACK_ID as SUMMARY_IDENTITY_PACK_ID, REGION_NAME_OFFSET,
+    REGION_ROW_BYTES,
+};
+pub use domains::summary_moves::{
+    decode_summary_move_payload, CONTEST_EFFECT_BYTES, CONTEST_MOVE_BYTES,
+    PACK_ID as SUMMARY_MOVE_PACK_ID,
+};
 pub use domains::trainer_class_names::{
     decode_trainer_class_name_payload, PACK_ID as TRAINER_CLASS_NAME_PACK_ID,
     TABLE_BYTES as TRAINER_CLASS_NAME_TABLE_BYTES,
@@ -170,8 +178,8 @@ pub use roots::{
     FontRoot, ImageRoot, InterfaceRoots, IntroSpeechRoot, KeysplitRoot, MapLayoutRoot,
     NamingScreenRoots, OpeningSceneRoots, PaletteRoot, PartyMenuRoots, PokeBallRoot, PokeBallRoots,
     Roots, SampleRoot, SongRoot, SpecialMessageRoot, SpriteRoots, StarterChooserRoots,
-    TextWindowRoots, TileAnimRoot, TilesetRoot, TitleScreenRoots, TrainerDefeatSpeechRoot,
-    VoicegroupRoot,
+    SummaryIdentityRoots, SummaryMoveRoots, TextWindowRoots, TileAnimRoot, TilesetRoot,
+    TitleScreenRoots, TrainerDefeatSpeechRoot, VoicegroupRoot,
 };
 pub use roots::{MomFreshSaveMessageRoot, SightTrainerIntroSpeechRoot, StartMenuMessageRoot};
 pub use roots::{TrainerBackRoot, TrainerBattlerRoots};

@@ -27,6 +27,8 @@ mod real_pack;
 mod sight_trainer_intro_speech;
 mod start_menu_message;
 mod starter_chooser;
+mod summary_identity;
+mod summary_move;
 mod text_printer;
 mod trainer_battler;
 mod trainer_class_names;

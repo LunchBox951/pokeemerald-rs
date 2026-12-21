@@ -29,6 +29,7 @@ mod pokedex_graphics;
 mod sight_trainer_intro_speech;
 mod start_menu_message;
 mod starter_chooser;
+mod summary_move;
 mod text_printer;
 mod text_tokens;
 mod trainer_battler;
@@ -87,6 +88,18 @@ pub use start_menu_message::{
     StartMenuMessage, StartMenuMessageError, StartMenuMessageTable, START_MENU_MESSAGE_COUNT,
 };
 pub use starter_chooser::{StarterChooserHandle, StarterPreviewHandle, StarterSpecies};
+pub use summary_move::{
+    ContestCategory, ContestEffect, ContestEffectId, ContestEffectRecord, ContestEffectType,
+    ContestMove, ContestMoveRecord, SummaryMoveError, SummaryMoveSection, SummaryMoveTable,
+    CONTEST_CATEGORY_COUNT, CONTEST_EFFECT_COUNT, CONTEST_MOVE_COUNT,
+    DESCRIPTION_COUNT as MOVE_DESCRIPTION_COUNT,
+};
+mod summary_identity;
+pub use summary_identity::{
+    NatureId, SpecialLocationNames, SummaryIdentityError, SummaryIdentitySection,
+    SummaryIdentityTable, MAPSEC_AQUA_HIDEOUT_OLD, MAPSEC_DYNAMIC, MAPSEC_SECRET_BASE,
+    NATURE_COUNT, REGION_MAP_SECTION_COUNT, SPECIES_TO_NATIONAL_COUNT,
+};
 pub use text_printer::TextPrinterDownArrow;
 pub use trainer_class_names::TrainerClassNameError;
 pub use trainer_defeat_speech::TrainerDefeatSpeechError;
