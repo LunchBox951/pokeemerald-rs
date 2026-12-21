@@ -129,15 +129,8 @@ fn the_sequencer_queues_a_replacement_send_out_print_with_no_hold() {
         trainer: None,
         hp_scale: 0,
     };
-    let mut sequence = BattleSequence::begin(
-        pack,
-        0,
-        scene,
-        TurnPolicy::Run,
-        vec![battler("WURMPLE")],
-        false,
-    )
-    .unwrap();
+    let mut sequence =
+        BattleSequence::begin(pack, 0, scene, TurnPolicy::Run, vec![battler("WURMPLE")]).unwrap();
     let steps = sequence
         .print_steps(&battle, &[replacement_send_out()])
         .unwrap();
@@ -224,15 +217,9 @@ fn the_replacement_wording_follows_the_opponents_health_at_the_send_out() {
             trainer: None,
             hp_scale: 0,
         };
-        let mut sequence = BattleSequence::begin(
-            pack,
-            0,
-            scene,
-            TurnPolicy::Run,
-            vec![battler("WURMPLE")],
-            false,
-        )
-        .unwrap();
+        let mut sequence =
+            BattleSequence::begin(pack, 0, scene, TurnPolicy::Run, vec![battler("WURMPLE")])
+                .unwrap();
         let events = sequence.take_turn(&mut battle, &mut rng);
         if !events
             .iter()

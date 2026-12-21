@@ -131,7 +131,7 @@ impl OverworldPhase {
         match first_battle::start_first_battle(lead.clone(), player_trainer_id, &mut staged_rng) {
             Ok(battle) => {
                 let battle = battle.with_player_obedience(self.player_obedience());
-                match self.open_wild_battle_text(&battle, TurnPolicy::FirstUsableMove, &[], false) {
+                match self.open_wild_battle_text(&battle, TurnPolicy::FirstUsableMove, &[]) {
                     Ok(sequence) => {
                         self.battle_sequence = sequence;
                         self.rng = staged_rng;
