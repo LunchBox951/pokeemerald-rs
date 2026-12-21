@@ -1043,3 +1043,76 @@ fn a_waiting_restore_follows_the_frames_remaining_ticks() {
         "both ticks' notes play at the restored volume"
     );
 }
+
+fn first_note_track() -> Vec<Event> {
+    vec![
+        Event::Voice(0),
+        Event::Volume(127),
+        tied_note(60),
+        Event::Wait(48),
+        Event::Fine,
+    ]
+}
+
+fn base_volumes(seq: &Sequencer) -> Vec<(u8, u8)> {
+    seq.mixer.voices().iter().map(|v| v.base_volume()).collect()
+}
+
+/// Upstream's first `MPlayMain` runs `FadeOutBody` (`m4a_1.s:1163`) and then
+/// the first tick resets every `START` track's `volX` to 64
+/// (`m4a_1.s:1214`-`:1225`), so a fade step staged before the first tick
+/// does not attenuate the first note.
+#[test]
+fn a_fade_step_before_the_first_tick_is_reset_by_the_start_tick() {
+    let mut out = vec![0.0; Sequencer::FRAME_SAMPLES];
+    let mut faded = Sequencer::new(test_song(vec![first_note_track()], 150));
+    faded.render_frame_with_fade(&mut out, Some(32));
+    let mut unfaded = Sequencer::new(test_song(vec![first_note_track()], 150));
+    unfaded.render_frame(&mut out);
+    let (f, u) = (base_volumes(&faded), base_volumes(&unfaded));
+    assert_eq!(u.len(), 1);
+    assert_eq!(
+        f, u,
+        "the START tick resets volX to 64 before the first note"
+    );
+}
+
+/// The reset belongs to the first tick, not the first frame: at 30 BPM the
+/// tempo accumulator crosses a tick only on the fifth frame, so the fade
+/// steps of the four frames before it are all discarded by the `START` tick.
+#[test]
+fn fade_steps_before_a_delayed_first_tick_are_reset_by_the_start_tick() {
+    let mut out = vec![0.0; Sequencer::FRAME_SAMPLES];
+    let mut faded = Sequencer::new(test_song(vec![first_note_track()], 30));
+    let mut unfaded = Sequencer::new(test_song(vec![first_note_track()], 30));
+    for step in [32, 16, 24, 8] {
+        faded.render_frame_with_fade(&mut out, Some(step));
+        unfaded.render_frame(&mut out);
+        assert!(faded.mixer.voices().is_empty(), "no tick has fired yet");
+        assert!(faded.first_tick_pending, "the START tick is still ahead");
+    }
+    faded.render_frame_with_fade(&mut out, Some(32));
+    unfaded.render_frame(&mut out);
+    let (f, u) = (base_volumes(&faded), base_volumes(&unfaded));
+    assert_eq!(u.len(), 1, "the first tick started the note");
+    assert_eq!(f, u, "the first note plays at the unfaded base volume");
+    assert_eq!(faded.tracks[0].vol_x, TRACK_VOLUME_SCALE);
+}
+
+/// The reset is a one-time `START` branch: a fade step taken on a frame after
+/// the first tick still attenuates the voice that tick started.
+#[test]
+fn a_fade_step_after_the_first_tick_still_attenuates() {
+    let mut out = vec![0.0; Sequencer::FRAME_SAMPLES];
+    let mut faded = Sequencer::new(test_song(vec![first_note_track()], 150));
+    let mut unfaded = Sequencer::new(test_song(vec![first_note_track()], 150));
+    faded.render_frame_with_fade(&mut out, None);
+    unfaded.render_frame(&mut out);
+    assert_eq!(base_volumes(&faded), base_volumes(&unfaded));
+    faded.render_frame_with_fade(&mut out, Some(32));
+    unfaded.render_frame(&mut out);
+    assert_eq!(faded.tracks[0].vol_x, 32, "the later step is kept");
+    let (f, u) = (base_volumes(&faded), base_volumes(&unfaded));
+    assert_eq!((f.len(), u.len()), (1, 1));
+    assert!(f[0].0 < u[0].0 && f[0].1 < u[0].1, "{f:?} below {u:?}");
+}

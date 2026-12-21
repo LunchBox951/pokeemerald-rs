@@ -29,7 +29,9 @@
 //! [`battle_factory_styles`]), the Battle Factory fixed-IV rows and rental ranges
 //! (see [`battle_factory_rentals`]), the Battle Pike wild Pokémon rosters (see
 //! [`battle_pike_wild_mons`]), the Battle Pike room hint and Queen-healing
-//! tables (see [`battle_pike_rooms`]), the Battle Pyramid floor-item and Pickup
+//! tables (see [`battle_pike_rooms`]), the Battle Pike NPC graphics and
+//! speech-index records (see [`battle_pike_npcs`]), the Battle Pyramid floor templates and
+//! their per-floor options (see [`battle_pyramid_floors`]), the Battle Pyramid floor-item and Pickup
 //! distributions (see [`battle_pyramid_items`]), the Battle Pyramid square
 //! adjacency table (see [`pyramid_adjacency`]), the Trainer Hill prize
 //! lists (see [`trainer_hill_prizes`]), the slot-machine reel strips and
@@ -63,6 +65,14 @@
 //! excitement matrix (see [`contest_excitement`]); more data follows as
 //! the crate fills out.
 //!
+//! The Poké Mart clerk local ids are in [`mart_employees`].
+//! The Verdanturf Battle Tent Pokémon sets are in [`verdanturf_tent_mons`].
+//! The Frontier Battle Point awards are in [`frontier_battle_points`].
+//! The Battle Frontier apprentice's valid-move table is in [`apprentice_moves`].
+//! The elevator window-light metatiles and trip advance counts are in
+//! [`elevator_window_lights`].
+//! The Berry Blender arrow layout and slot-to-player tables are in [`blender_layout`].
+//!
 //! The backend-neutral song/voicegroup/sample pack schemas both
 //! audio-extraction backends emit into (S-4) live in [`audio`].
 //!
@@ -83,23 +93,28 @@
 //! see that module's docs).
 
 pub mod abilities;
+pub mod apprentice_moves;
 pub mod arena_mind_ratings;
 pub mod audio;
 pub mod bard_events;
 pub mod battle_anim;
 pub mod battle_arena_prizes;
 pub mod battle_dome_matches;
+pub mod battle_environment_moves;
 pub mod battle_factory_rentals;
 pub mod battle_factory_styles;
 pub mod battle_moves;
 pub mod battle_palace;
+pub mod battle_pike_npcs;
 pub mod battle_pike_rooms;
 pub mod battle_pike_wild_mons;
+pub mod battle_pyramid_floors;
 pub mod battle_pyramid_items;
 pub mod battle_pyramid_prizes;
 pub mod battle_pyramid_wild_mons;
 pub mod battle_tent_rewards;
 pub mod berries;
+pub mod blender_layout;
 pub mod blender_npc_berries;
 pub mod bundled_overworld;
 pub mod contest_excitement;
@@ -108,6 +123,7 @@ pub mod decorations;
 pub mod easy_chat;
 pub mod easy_chat_events;
 pub mod egg_moves;
+pub mod elevator_window_lights;
 pub mod enemy_elevation;
 pub mod error;
 pub mod event_scripts;
@@ -115,8 +131,10 @@ pub mod evolution;
 pub mod experience;
 pub mod facility_classes;
 pub mod favorite_pokeblocks;
+pub mod fishing_rounds;
 pub mod fonts;
 pub mod frontier_banned_species;
+pub mod frontier_battle_points;
 pub mod frontier_brain_ids;
 pub mod frontier_brain_thresholds;
 pub mod frontier_exchange_corner;
@@ -136,6 +154,7 @@ pub mod low_kick_power;
 pub mod map_events;
 pub mod map_headers;
 pub mod map_layouts;
+pub mod mart_employees;
 pub mod mauville_gym_switches;
 pub mod metatile_attributes;
 pub mod move_names;
@@ -167,6 +186,7 @@ pub mod trainer_hill_prizes;
 pub mod trainers;
 pub mod tutor_learnsets;
 pub mod type_chart;
+pub mod verdanturf_tent_mons;
 pub mod weather_cycles;
 pub mod wild_encounters;
 
@@ -174,6 +194,7 @@ pub use abilities::{Abilities, AbilityData, ABILITIES_COUNT};
 // `audio::VoiceGroupId`/`audio::SampleId` are re-exported here alongside the
 // three schema types they identify; `audio`'s own internal cross-references
 // between them stay reachable through the `audio` module path too.
+pub use apprentice_moves::{is_valid_apprentice_move, APPRENTICE_VALID_MOVE_COUNT};
 pub use arena_mind_ratings::{
     arena_mind_rating, MIND_PENALISED_MOVE_COUNT, MIND_REWARDED_MOVE_COUNT,
 };
@@ -188,6 +209,9 @@ pub use battle_dome_matches::{
     match_number, match_number_at, match_numbers, DomeMatchError, DomeRound, TournamentPosition,
     DOME_ROUND_COUNT, TOURNAMENT_POSITION_COUNT,
 };
+pub use battle_environment_moves::{
+    BattleEnvironment, BattleEnvironmentError, BATTLE_ENVIRONMENT_COUNT,
+};
 pub use battle_factory_rentals::{
     fixed_iv_row, initial_rental_range, FactoryIvRow, FactoryLevelMode, FactoryRentalRange,
     FactoryRentalsError, FIXED_IV_ROWS, RENTAL_RANGE_ROWS,
@@ -200,6 +224,10 @@ pub use battle_palace::{
     battle_palace_flavor_text, battle_palace_move_group_likelihood, battle_palace_move_target,
     BattlePalaceError, MoveGroupLikelihood, PalaceFlavorText, PalaceTarget, NATURES_COUNT,
 };
+pub use battle_pike_npcs::{
+    pike_npc, pike_npcs, PikeNpc, PikeNpcError, PIKE_NPC_COUNT, PIKE_NPC_FIRST_SPEECH_LAST_BATTLE,
+    PIKE_NPC_SECOND_SPEECH_LAST_BATTLE, PIKE_NPC_SPEECHES, PIKE_NPC_SPEECH_TABLE_LEN,
+};
 pub use battle_pike_rooms::{
     queen_heal_count, room_hint, PikeHint, PikeRoomError, PikeRoomType, PIKE_QUEEN_HEAL_ROWS,
     PIKE_ROOM_POSITIONS, PIKE_ROOM_TYPES,
@@ -207,6 +235,12 @@ pub use battle_pike_rooms::{
 pub use battle_pike_wild_mons::{
     pike_header, pike_wild_mon, PikeLevelDecrement, PikeLevelMode, PikeWildMon, PikeWildMonError,
     PIKE_WILD_HEADERS, PIKE_WILD_MON_MOVES, PIKE_WILD_MON_SLOTS,
+};
+pub use battle_pyramid_floors::{
+    all_floor_template_options, floor_template, floor_template_option_offset,
+    floor_template_options, floor_templates, FloorTemplateOption, ObjectPositions,
+    PyramidFloorError, PyramidFloorTemplate, FLOOR_TEMPLATE_COUNT, FLOOR_TEMPLATE_OPTION_COUNT,
+    LAYOUT_OFFSETS_PER_TEMPLATE,
 };
 pub use battle_pyramid_items::{
     floor_item_row_offset, floor_item_rows, pickup_threshold, pickup_thresholds, pyramid_item,
@@ -230,6 +264,11 @@ pub use egg_moves::{
     EggMoveList, EggMoveTable, EGG_MOVES_SPECIES_OFFSET, EGG_MOVES_TERMINATOR,
     EGG_MOVE_SPECIES_COUNT,
 };
+pub use elevator_window_lights::{
+    light_cycle_count, window_light_metatile, window_light_row, window_light_rows,
+    ElevatorDirection, ElevatorWindowLightError, WindowLightRow, FLOOR_DELTA_COUNT,
+    LIGHT_STAGE_COUNT, WINDOW_ROW_COUNT,
+};
 pub use enemy_elevation::{enemy_elevation, ENEMY_ELEVATED_SPECIES_COUNT};
 pub use error::AssetError;
 pub use evolution::{EvoMethod, Evolution, EvolutionTable};
@@ -242,6 +281,10 @@ pub use favorite_pokeblocks::{
     favorite_pokeblock, favorite_pokeblock_at, favorite_pokeblocks, FavoritePokeblock,
     FavoritePokeblockError,
 };
+pub use fishing_rounds::{
+    extra_round_chance, required_rounds, rod_from_raw, FishingRoundsError, RequiredRounds,
+    EXTRA_ROUND_CHANCE_ROUNDS, ROD_COUNT,
+};
 pub use fonts::{
     FontGlyphSheet, FontId, FontImageRef, Glyph, GlyphSource, GlyphSources, OwnedFontGlyphSheet,
     OwnedGlyphSources, GLYPH_COLUMNS, GLYPH_COUNT, GLYPH_PIXELS, GLYPH_ROWS, GLYPH_SIZE,
@@ -249,6 +292,10 @@ pub use fonts::{
 };
 pub use frontier_banned_species::{
     is_frontier_banned, FRONTIER_BANNED_SPECIES, FRONTIER_BANNED_SPECIES_COUNT,
+};
+pub use frontier_battle_points::{
+    battle_point_award, BattlePointAwardError, FrontierFacility, FrontierMode,
+    BATTLE_POINT_AWARD_ROWS, FRONTIER_MODE_COUNT,
 };
 pub use frontier_brain_thresholds::{
     frontier_brain_thresholds, FrontierBrainThresholds, FrontierBrainThresholdsError,
@@ -294,6 +341,10 @@ pub use map_layouts::{
     BorderGrid, LayoutGrid, LayoutId, LayoutTable, MapLayout, MetatileCell, BORDER_CELLS,
     BORDER_HEIGHT, BORDER_WIDTH, LAYOUT_COUNT,
 };
+pub use mart_employees::{
+    mart_employee, mart_employee_at, mart_employees, MartEmployee, MartEmployeeError,
+    MART_EMPLOYEE_COUNT,
+};
 pub use mauville_gym_switches::{
     switch_coords, switch_coords_table, MauvilleGymSwitchError, SwitchCoords, MAP_OFFSET,
     SWITCH_COUNT,
@@ -331,6 +382,11 @@ pub use battle_anim::{
     BattleAnimationError, BattleAnimationProgram, EffectSpriteId, PanSweep, ProgramId,
 };
 pub use battle_arena_prizes::{prize_items, ArenaPrizePool};
+pub use blender_layout::{
+    arrow_layout, arrow_layouts, initial_arrow_angle, initial_arrow_angle_index, slot_players,
+    ArrowLayout, BlenderLayoutError, ARROW_SLOT_COUNT, ARROW_START_ANGLES, ARROW_TURN,
+    MAX_PARTICIPANTS, MIN_PARTICIPANTS,
+};
 pub use items::{
     BattleUsage, HoldEffect, ItemData, ItemDisplayData, ItemDisplayTable, ItemTable, ItemType,
     Pocket, ITEMS_COUNT,
@@ -397,6 +453,11 @@ pub use trainers::{
 };
 pub use tutor_learnsets::{TutorLearnsets, TutorSlot};
 pub use type_chart::{Effectiveness, Type, TypeChart};
+pub use verdanturf_tent_mons::{
+    verdanturf_tent_mon, verdanturf_tent_roster, TentEvSpread, TentHeldItemIndex,
+    VerdanturfTentMon, VerdanturfTentMonError, VerdanturfTentSetId, VERDANTURF_TENT_MON_COUNT,
+    VERDANTURF_TENT_MON_MOVES,
+};
 pub use weather_cycles::{
     weather_cycle_stage, WeatherCycle, WeatherCycleError, WEATHER_CYCLE_LENGTH,
 };
