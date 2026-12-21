@@ -2,3 +2,9 @@
 # inventory. Alerts are triaged; this configuration does not fail pull requests.
 queries:
   - uses: ./.github/codeql/queries
+# `queries/CleartextLogging.ql` replaces the stock cleartext-logging query: it
+# keeps its sources and flow but does not report sinks in test code, whose
+# assertion messages are not logs.
+query-filters:
+  - exclude:
+      id: rust/cleartext-logging
