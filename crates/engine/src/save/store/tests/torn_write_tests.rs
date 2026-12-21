@@ -500,6 +500,41 @@ fn a_legacy_head_over_a_stale_tail_with_any_two_blanks_stays_legacy() {
     }
 }
 
+/// A lone blank away from position 5 lies in the older tail's own rotation,
+/// so it does not spend the tail's one-outlier budget: a legacy head over a
+/// tail with one blank and one stale outlier stays intact, as it does when a
+/// second blank joins the first.
+#[test]
+fn a_lone_blank_beside_one_stale_outlier_stays_legacy() {
+    let outlier = 7;
+    for rotation in [0, 3] {
+        for blank in usize::from(SECTOR_ID_PKMN_STORAGE_START) + 1..NUM_SECTORS_PER_SLOT {
+            if blank == outlier {
+                continue;
+            }
+            for extra_blank in [None, Some(if blank == 13 { 12 } else { 13 })] {
+                if extra_blank == Some(outlier) {
+                    continue;
+                }
+                let mut store = SaveStore::new();
+                write_full_slot_rotated(&mut store, 1, rotation, 12);
+                tear_rotation_zero_write(&mut store, 1, 5, 14);
+                let sector = store.read_physical(1, outlier);
+                let id = sector.id();
+                let len = sector_payload_len(id).unwrap();
+                store.write_physical(1, outlier, &Sector::write(id, &sector.data()[..len], 10));
+                for position in std::iter::once(blank).chain(extra_blank) {
+                    store.write_physical(1, position, &Sector::from_bytes([0xFF; SECTOR_SIZE]));
+                }
+                let scan = store.scan_slot(1);
+                let case = format!("rotation {rotation}, blanks {blank} and {extra_blank:?}");
+                assert_eq!(scan.integrity, SlotIntegrity::Ok, "{case}");
+                assert!(scan.legacy, "{case}");
+            }
+        }
+    }
+}
+
 /// A partially erased tail whose signed remainder is not one coherent older
 /// generation is no stale tail: the slot reads Error, as it does with the
 /// same remainder and no blank.
