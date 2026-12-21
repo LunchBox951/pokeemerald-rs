@@ -1,5 +1,5 @@
-//! Focus Energy, Charge, Defense Curl, Confusion, Flash Fire, Leech Seed, and
-//! infatuation state carried by one battler.
+//! Focus Energy, Charge, Defense Curl, Confusion, Flash Fire, Leech Seed,
+//! infatuation, Yawn and Mud Sport state carried by one battler.
 //!
 //! Ordinary switches clear every one of them. Baton Pass preserves Focus Energy but
 //! clears Charge's timer and Defense Curl's flag: its `status2` mask keeps
@@ -9,9 +9,21 @@
 //! clears every one of them (`Battle::switch_enemy_to` and the player's reserve
 //! send-out call `BattlePokemon::clear_battle_scratch`).
 //!
+//! Yawn's drowsiness is `STATUS3_YAWN` (`src/battle_script_commands.c:9352`)
+//! and, unlike a primary status, is neither cleared nor refreshed when
+//! another status lands. [`Volatiles::tick_yawn`] reports only the terminal
+//! zero transition, at which `ENDTURN_YAWN` (`src/battle_util.c:1753`) tries
+//! the guarded sleep.
+//!
 //! Charge's timer is also its active flag because upstream raises and clears
 //! `STATUS3_CHARGED_UP` in lockstep with `chargeTimer`
 //! (`src/battle_script_commands.c:9102`; `src/battle_util.c:1743`).
+//!
+//! The flinch flag (`STATUS2_FLINCHED`) is a one-turn latch rather than a
+//! duration: a landed flinch secondary sets it, `CANCELER_FLINCH` consumes it,
+//! and `HandleEndTurn_ContinueBattle` clears it for every battler at the end of
+//! the turn (`src/battle_main.c:3941`-`:3945`); a switch clears it with the
+//! rest of the scratch.
 //!
 //! Infatuation records the attracting battler beside `STATUS2_INFATUATION`
 //! (`Cmd_tryinfatuating`, `src/battle_script_commands.c:7693`). It clears with
@@ -26,10 +38,16 @@
 //! [`draws_confusion_self_hit`] is the coin draw for a duration that is
 //! still active after that decrement.
 
+use assets::Type;
+
 use crate::battle::BattlerSide;
 use crate::damage::BattleRng;
 
 /// The transient conditions carried by one battler.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag mirrors a distinct upstream status2/status3 bit"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Volatiles {
     /// Whether Focus Energy is active.
@@ -45,6 +63,12 @@ pub struct Volatiles {
     /// own Fire moves (`RESOURCE_FLAG_FLASH_FIRE`, `src/battle_util.c:2703-2726`).
     /// Cleared with the rest of the battle scratch on switch or faint.
     pub flash_fire: bool,
+    /// Whether this battler flinched this turn (`STATUS2_FLINCHED`): a
+    /// one-turn latch, set by a landed flinch secondary and consumed by
+    /// `CANCELER_FLINCH` (`src/battle_util.c:2110`-`:2121`) or cleared for
+    /// every battler at the end of the turn (`HandleEndTurn_ContinueBattle`,
+    /// `src/battle_main.c:3941`-`:3945`).
+    pub flinched: bool,
     /// The field slot that planted Leech Seed on this battler, or `None` when
     /// it is not seeded. Upstream stores the seeder's battler id beside
     /// `STATUS3_LEECHSEED` (`Cmd_setseeded`, `src/battle_script_commands.c:6733`
@@ -54,11 +78,44 @@ pub struct Volatiles {
     /// The field slot whose Attract infatuated this battler, or `None` when
     /// it is not infatuated (`STATUS2_INFATUATED_WITH`).
     pub infatuated_by: Option<BattlerSide>,
+    /// The remaining end-of-turn ticks before Yawn puts this battler to
+    /// sleep. Zero means not drowsy.
+    pub yawn_turns: u8,
+    /// Whether this battler has been identified by Foresight or Odor Sleuth
+    /// (`STATUS2_FORESIGHT`). Accuracy checks against it ignore its Evasion
+    /// stage and type calculations drop the Normal and Fighting Ghost
+    /// immunities. It has no timer and is not tied to the battler that set
+    /// it.
+    pub foresight: bool,
+    /// Whether this battler carries Mud Sport (`STATUS3_MUDSPORT`, set by
+    /// `Cmd_settypebasedhalvers`, `src/battle_script_commands.c:9764`-
+    /// `:9769`). The flag has no timer; an ordinary switch or a faint clears
+    /// it with the rest of the battle scratch (`src/battle_main.c:3173`-
+    /// `:3192`), and it is never part of saved data.
+    pub mud_sport: bool,
+}
+
+/// Whether a field sport on either active battler halves a move of
+/// `move_type` once. `AbilityBattleEffects(ABILITYEFFECT_FIELD_SPORT)` scans
+/// every battler for the status bit and reports one hit however many carry
+/// it (`src/battle_util.c:3111`-`:3120`), with no HP or attacker/defender
+/// distinction, so two flags never halve twice. Callers pass the two active
+/// occupants' volatiles.
+#[must_use]
+pub const fn field_sport_halves_power(
+    move_type: Type,
+    attacker: Volatiles,
+    defender: Volatiles,
+) -> bool {
+    attacker.sport_halves_power(move_type) || defender.sport_halves_power(move_type)
 }
 
 impl Volatiles {
     /// The number of end-of-turn ticks before Charge expires.
     pub const CHARGE_TURNS: u8 = 2;
+
+    /// The number of end-of-turn ticks before Yawn's drowsiness expires.
+    pub const YAWN_TURNS: u8 = 2;
 
     /// Whether Charge's Electric-type power boost is active.
     #[must_use]
@@ -69,6 +126,13 @@ impl Volatiles {
     /// Activates Focus Energy.
     pub const fn set_focus_energy(&mut self) {
         self.focus_energy = true;
+    }
+
+    /// Marks this battler as identified. `Cmd_setforesight`
+    /// (`src/battle_script_commands.c:8502`-`:8505`) unconditionally ORs in
+    /// `STATUS2_FORESIGHT`, with no already-set guard and no `Random()`.
+    pub const fn set_foresight(&mut self) {
+        self.foresight = true;
     }
 
     /// Activates Defense Curl. `Cmd_setdefensecurlbit`
@@ -84,6 +148,39 @@ impl Volatiles {
         let first = !self.flash_fire;
         self.flash_fire = true;
         first
+    }
+
+    /// Latches Mud Sport on this battler, reporting whether this activation
+    /// was the first. An already-flagged user fails the move
+    /// (`Cmd_settypebasedhalvers`, `src/battle_script_commands.c:9764`-
+    /// `:9769`); the other battler's flag is not consulted.
+    pub const fn activate_mud_sport(&mut self) -> bool {
+        let first = !self.mud_sport;
+        self.mud_sport = true;
+        first
+    }
+
+    /// Whether the field sport this battler carries halves a move of
+    /// `move_type`: Mud Sport halves Electric moves
+    /// (`CalculateBaseDamage`, `src/pokemon.c:3215`-`:3216`). Water Sport's
+    /// matching Fire branch (`:3217`-`:3218`) is a separate move and is not
+    /// modelled yet.
+    #[must_use]
+    pub const fn sport_halves_power(self, move_type: Type) -> bool {
+        self.mud_sport && matches!(move_type, Type::Electric)
+    }
+
+    /// Latches the flinch flag.
+    pub const fn set_flinched(&mut self) {
+        self.flinched = true;
+    }
+
+    /// Clears the flinch flag, reporting whether it was set. Both the
+    /// canceller that consumes it and the end-of-turn clear use this.
+    pub const fn take_flinched(&mut self) -> bool {
+        let was_set = self.flinched;
+        self.flinched = false;
+        was_set
     }
 
     /// Whether Leech Seed is draining this battler.
@@ -130,6 +227,30 @@ impl Volatiles {
         if self.charge_timer > 0 {
             self.charge_timer -= 1;
         }
+    }
+
+    /// Whether Yawn's drowsiness is active.
+    #[must_use]
+    pub const fn drowsy(self) -> bool {
+        self.yawn_turns > 0
+    }
+
+    /// Makes this battler drowsy for [`Self::YAWN_TURNS`] end-of-turn ticks
+    /// (`Cmd_setyawn`, `src/battle_script_commands.c:9352`-`:9364`). The
+    /// caller refuses an already-drowsy battler first.
+    pub const fn set_yawn(&mut self) {
+        self.yawn_turns = Self::YAWN_TURNS;
+    }
+
+    /// Advances Yawn by one end-of-turn tick, reporting whether this tick is
+    /// the one that expired it (`ENDTURN_YAWN`, `src/battle_util.c:1753`-
+    /// `:1771`). An inactive drowsiness reports no transition.
+    pub const fn tick_yawn(&mut self) -> bool {
+        if self.yawn_turns == 0 {
+            return false;
+        }
+        self.yawn_turns -= 1;
+        self.yawn_turns == 0
     }
 
     /// Whether confusion is active.
@@ -218,10 +339,24 @@ mod tests {
         assert!(!volatiles.defense_curl);
         assert!(!volatiles.confused());
         assert_eq!(volatiles.confusion_turns, 0);
+        assert!(!volatiles.flinched);
         assert!(!volatiles.seeded());
         assert_eq!(volatiles.leech_seed_source, None);
         assert!(!volatiles.infatuated());
         assert_eq!(volatiles.infatuated_by, None);
+        assert_eq!(volatiles.yawn_turns, 0);
+    }
+
+    #[test]
+    fn flinch_latches_once_and_is_consumed_by_take() {
+        let mut volatiles = Volatiles::default();
+        assert!(!volatiles.take_flinched(), "nothing to consume yet");
+        volatiles.set_flinched();
+        volatiles.set_flinched();
+        assert!(volatiles.flinched);
+        assert!(volatiles.take_flinched());
+        assert!(!volatiles.flinched);
+        assert!(!volatiles.take_flinched(), "consumed exactly once");
     }
 
     #[test]
@@ -251,6 +386,22 @@ mod tests {
         volatiles.set_seeded_by(BattlerSide::Enemy);
         assert!(volatiles.seeded());
         assert_eq!(volatiles.leech_seed_source, Some(BattlerSide::Enemy));
+    }
+
+    #[test]
+    fn yawn_drowsiness_expires_on_the_second_tick() {
+        let mut volatiles = Volatiles::default();
+        assert!(!volatiles.drowsy());
+        assert!(!volatiles.tick_yawn(), "inactive drowsiness never expires");
+        volatiles.set_yawn();
+        assert_eq!(volatiles.yawn_turns, 2);
+        assert!(volatiles.drowsy());
+        assert!(!volatiles.tick_yawn(), "first tick leaves one");
+        assert_eq!(volatiles.yawn_turns, 1);
+        assert!(volatiles.tick_yawn(), "second tick expires");
+        assert!(!volatiles.drowsy());
+        assert!(!volatiles.tick_yawn(), "and does not underflow");
+        assert_eq!(volatiles.yawn_turns, 0);
     }
 
     #[test]

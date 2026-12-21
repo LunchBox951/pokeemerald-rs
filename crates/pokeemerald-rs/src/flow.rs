@@ -63,8 +63,10 @@ use platform::{ButtonState, Buttons, Frame};
 
 use crate::game_save::{SaveSlot, SavedGame};
 use crate::intro::{self, IntroScene, IntroStatus};
-use crate::main_menu::{self, MainMenuItem, MainMenuScene, MainMenuSceneError, MainMenuType};
-use crate::new_game::NewGameOptions;
+use crate::main_menu::{
+    self, MainMenuItem, MainMenuScene, MainMenuSceneError, MainMenuType, SaveSummary,
+};
+use crate::new_game::{NewGameOptions, RngSeedSource};
 use crate::title::TitleScene;
 use fade_wait::{
     advance_main_menu, advance_main_menu_fade_in, advance_main_menu_fade_wait, advance_title,
@@ -73,6 +75,7 @@ use fade_wait::{
 use options::{advance_options, OptionsState};
 use title_init::advance_title_init;
 pub(crate) use title_init::TitleInit;
+use title_task::TitleTask;
 
 /// The battle-turn finalization (issue #405) shared by all three headless
 /// battle drivers -- see that module's docs for the shared decision and
@@ -130,12 +133,17 @@ mod title_button_mode_tests;
 mod title_init;
 #[cfg(test)]
 mod title_init_tests;
+mod title_task;
 mod wild_encounter;
 pub(crate) use overworld_phase::OverworldPhase;
 
 /// Shared save/continue fixtures and drivers for the sibling `save_continue_*_tests` modules.
 #[cfg(test)]
 mod save_continue_support;
+
+/// I-6: the saved play time ticks from game entry and is what a save writes.
+#[cfg(test)]
+mod play_time_tests;
 
 /// Elevation-history and stale-image regressions across save and continue.
 #[cfg(test)]
@@ -160,6 +168,9 @@ mod save_continue_warp_tests;
 /// `#[ignore]`d real-pack lane for continue-time room loading, warps and gender.
 #[cfg(test)]
 mod save_continue_real_pack_tests;
+/// `#[ignore]`d real-pack lane for the session RNG seed reaching a new game and a continue.
+#[cfg(test)]
+mod session_seed_real_pack_tests;
 
 /// Legacy/malformed-save migrations on continue: facing, elevation, heal
 /// location, and fainted-lead fallbacks.
@@ -197,6 +208,8 @@ mod start_menu_tests;
 /// `(oop-boundaries)`.
 #[cfg(test)]
 mod take_lead_held_item_tests;
+#[cfg(test)]
+mod take_lead_mail_tests;
 
 /// The main menu's B path back to the title (I-2): priority against A and
 /// the D-pad, the white fade with `WIN0` open, the gated hand-off. Its own
@@ -215,6 +228,9 @@ pub(crate) struct AnimatedTitle {
     pub(crate) scene: TitleScene,
     pub(crate) tick: u32,
     pub(crate) presented: bool,
+    /// Which of the title task's phases runs next ([`TitleTask`]): only Phase 3
+    /// reads the press that leaves the title.
+    pub(crate) task: TitleTask,
     /// The session save the title carries: the boot load's, with boot defaults
     /// applied, or the live one a main-menu B carried back
     /// (`pokeemerald/src/main_menu.c:1109-1120`: `gSaveBlock2Ptr` and
@@ -228,12 +244,15 @@ pub(crate) struct AnimatedTitle {
 }
 
 impl AnimatedTitle {
-    /// The fresh, un-presented title at tick 0 carrying `saved`.
+    /// The fresh, un-presented title at tick 0 carrying `saved`, already in
+    /// Phase 3 ([`TitleTask::Third`]): the settled title. The initializer
+    /// ([`TitleInit::new`]) starts it at Phase 1 instead.
     pub(crate) const fn new(scene: TitleScene, saved: SavedGame) -> Self {
         Self {
             scene,
             tick: 0,
             presented: false,
+            task: TitleTask::Third,
             saved,
         }
     }
@@ -264,7 +283,8 @@ pub(crate) enum AppScene {
     /// Input is ignored until it installs `MainCB2`, which becomes
     /// [`AppScene::Title`].
     TitleInit(Box<TitleInit>),
-    /// The idle/animating title screen, waiting for A or Start
+    /// The idle/animating title screen: its task ([`TitleTask`]) skips Phases 1
+    /// and 2 on a fresh A/B/Start/Select, and Phase 3 waits for A or Start
     /// ([`title_advance_pressed`]).
     Title(Box<AnimatedTitle>),
     /// Waiting for the title's white front-end palette fade before
@@ -395,6 +415,16 @@ const fn menu_type_for(saved: &SavedGame) -> MainMenuType {
     } else {
         MainMenuType::NoSavedGame
     }
+}
+
+/// The CONTINUE window's summary lines, present exactly when the menu shows
+/// CONTINUE (`MainMenu_FormatSavegameText` runs only in the `HAS_SAVED_GAME`
+/// layouts, `main_menu.c:794-803`).
+fn summary_for(saved: &SavedGame) -> Option<SaveSummary> {
+    saved
+        .status
+        .menu_shows_continue()
+        .then(|| SaveSummary::from_save(&saved.block1, &saved.block2))
 }
 
 /// The boot load of `save_slot`, before the title's first frame: upstream's
@@ -606,6 +636,7 @@ fn load_menu_for(
         pack_source,
         menu_type_for(saved),
         window_frame_for(saved),
+        summary_for(saved).as_ref(),
     ) {
         Ok(menu) => Some(menu),
         Err(err) => {
@@ -650,11 +681,16 @@ fn load_menu_for(
 /// own pack loads -- and, for the `Overworld` arm, into the
 /// [`OverworldPhase`] it builds, which retains it for every load *it*
 /// performs afterwards (`crate::pack_source`'s own module docs).
-pub(crate) fn advance_scene(
+///
+/// `seeds` is where a new game's and a continue's RNG seed comes from
+/// ([`RngSeedSource`]): [`App`](crate::App) holds one for the whole session,
+/// varying for a real window and fixed for a headless scenario.
+pub(crate) fn advance_scene_seeded(
     scene: AppScene,
     buttons: ButtonState,
     save_slot: &mut SaveSlot,
     pack_source: crate::pack_source::PackSource,
+    seeds: RngSeedSource,
 ) -> (AppScene, Box<Frame>) {
     // `ReadKeys` (`pokeemerald/src/main.c:279-288`) applies the saved L=A
     // mode before any scene reads input, so the projection lives here, ahead
@@ -673,7 +709,7 @@ pub(crate) fn advance_scene(
             let frame = state.scene.compose_frame();
             (AppScene::MainMenu(state), frame)
         }
-        AppScene::MainMenuFadeWait(wait) => advance_main_menu_fade_wait(wait, pack_source),
+        AppScene::MainMenuFadeWait(wait) => advance_main_menu_fade_wait(wait, pack_source, seeds),
         AppScene::Options(state) => advance_options(state, buttons, &pack_source),
         AppScene::MainMenuFadeIn(fade) => advance_main_menu_fade_in(fade),
         // Issue #393: B is an ordinary dialogue-advance button here, not a
@@ -682,10 +718,11 @@ pub(crate) fn advance_scene(
             let status = intro_scene.tick(intro_printer_input(buttons));
 
             if status == IntroStatus::Finished {
-                match OverworldPhase::load(
+                match OverworldPhase::load_seeded(
                     pack_source,
                     intro_scene.new_game_options(),
                     intro_scene.new_game_identity(),
+                    seeds.draw(),
                 ) {
                     Ok(phase) => {
                         log_new_game_started(&phase);
@@ -711,10 +748,11 @@ pub(crate) fn advance_scene(
         }
         AppScene::OverworldLoadFailed(intro_scene) => {
             if should_retry_overworld_load(buttons) {
-                match OverworldPhase::load(
+                match OverworldPhase::load_seeded(
                     pack_source,
                     intro_scene.new_game_options(),
                     intro_scene.new_game_identity(),
+                    seeds.draw(),
                 ) {
                     Ok(phase) => {
                         log_new_game_started(&phase);
@@ -747,5 +785,20 @@ pub(crate) fn advance_scene(
     }
 }
 
+/// [`advance_scene_seeded`] with the fixed [`RngSeedSource::FIXED`] seed, so
+/// every test that drives a new game or a continue through it stays
+/// deterministic.
+#[cfg(test)]
+pub(crate) fn advance_scene(
+    scene: AppScene,
+    buttons: ButtonState,
+    save_slot: &mut SaveSlot,
+    pack_source: crate::pack_source::PackSource,
+) -> (AppScene, Box<Frame>) {
+    advance_scene_seeded(scene, buttons, save_slot, pack_source, RngSeedSource::FIXED)
+}
+
+#[cfg(test)]
+mod shared_rng_test_support;
 #[cfg(test)]
 mod tests;

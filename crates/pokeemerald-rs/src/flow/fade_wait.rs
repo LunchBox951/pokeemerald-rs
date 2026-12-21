@@ -16,6 +16,7 @@ use super::{
 };
 use crate::frame::to_platform_frame;
 use crate::main_menu::{MainMenuItem, MainMenuScene};
+use crate::new_game::RngSeedSource;
 use engine::save::ButtonMode;
 
 /// [`AppScene::TitleFadeWait`]'s state: the title retained for its
@@ -128,9 +129,10 @@ fn faded_menu_frame(state: &MainMenuState, exit: MenuExit, fade: &NormalPaletteF
 }
 
 /// The [`AppScene::Title`] arm of [`super::advance_scene`]: on a fresh
-/// advance press, begins the white fade over the just-composed frame and
-/// hands off to [`AppScene::TitleFadeWait`] instead of loading the main
-/// menu directly.
+/// advance press in Phase 3 of the title task ([`super::title_task`]; Phases
+/// 1 and 2 spend the frame's press on skipping), begins the white fade over
+/// the just-composed frame and hands off to [`AppScene::TitleFadeWait`]
+/// instead of loading the main menu directly.
 pub(super) fn advance_title(
     mut title: Box<AnimatedTitle>,
     buttons: ButtonState,
@@ -140,7 +142,10 @@ pub(super) fn advance_title(
     }
     title.presented = true;
 
-    if title_advance_pressed(buttons) {
+    // Phases 1 and 2 spend the frame's press on skipping; only a Phase 3 call
+    // reads A/Start (`title_screen.c:684-787`).
+    let phase_three = title.task.run(buttons);
+    if phase_three && title_advance_pressed(buttons) {
         // The sprite clock above has already taken this frame's `AnimateSprites` step; the
         // clouds keep the previous frame's offset (`confirm_background_tick`).
         let background_tick = confirm_background_tick(title.tick);
@@ -255,6 +260,7 @@ fn navigate(
 pub(super) fn advance_main_menu_fade_wait(
     mut wait: Box<MainMenuFadeWait>,
     pack_source: crate::pack_source::PackSource,
+    seeds: RngSeedSource,
 ) -> (AppScene, Box<Frame>) {
     if wait.fade.is_done() {
         let action = match wait.exit {
@@ -270,7 +276,7 @@ pub(super) fn advance_main_menu_fade_wait(
                 }
             };
         }
-        if let Some(result) = dispatch_main_menu_action(action, pack_source, &wait.state) {
+        if let Some(result) = dispatch_main_menu_action(action, pack_source, seeds, &wait.state) {
             return result;
         }
         let frame = wait.state.scene.compose_frame();
@@ -442,6 +448,7 @@ pub(super) fn advance_main_menu_fade_in(mut wait: Box<MainMenuFadeIn>) -> (AppSc
 fn dispatch_main_menu_action(
     action: MainMenuAction,
     pack_source: crate::pack_source::PackSource,
+    seeds: RngSeedSource,
     state: &MainMenuState,
 ) -> Option<(AppScene, Box<Frame>)> {
     match action {
@@ -464,7 +471,12 @@ fn dispatch_main_menu_action(
         // save it could not resume.
         MainMenuAction::Continue => {
             let (block1, block2) = (state.saved.block1.clone(), state.saved.block2.clone());
-            match OverworldPhase::continue_saved_game(pack_source, block1, block2) {
+            match OverworldPhase::continue_saved_game_seeded(
+                pack_source,
+                block1,
+                block2,
+                seeds.draw(),
+            ) {
                 Ok(phase) => {
                     log_game_continued(&phase);
                     let frame = phase.compose_frame();
