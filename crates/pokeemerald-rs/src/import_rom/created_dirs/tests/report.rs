@@ -39,6 +39,8 @@ fn a_quarantine_whose_removal_fails_is_reported_under_its_homes_current_name() {
 }
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_level_whose_name_was_retaken_before_rollback_is_reported_left_in_place() {
     // The name is swapped before rollback starts, so the first check fails:
@@ -74,6 +76,8 @@ fn a_level_whose_name_was_retaken_before_rollback_is_reported_left_in_place() {
 }
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_level_rollback_no_longer_holds_is_reported_left_in_place() {
     // The reopen failed, so no pin vouches for the level: it is left
@@ -106,6 +110,8 @@ fn a_level_rollback_no_longer_holds_is_reported_left_in_place() {
 }
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_level_that_cannot_be_examined_is_reported_left_in_place() {
     // The name check fails with something other than ENOENT (here
@@ -131,6 +137,8 @@ fn a_level_that_cannot_be_examined_is_reported_left_in_place() {
 }
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn an_unpinned_level_is_reported_left_in_place() {
     // A pin budget of one sheds the outer levels' pins as the inner ones
@@ -221,6 +229,8 @@ fn a_level_removed_by_another_writer_after_validation_is_not_reported() {
 }
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn an_unpinned_level_missing_from_its_path_is_reported() {
     // A pin budget of one leaves `a` and `a/b` unpinned; `a` is renamed
@@ -267,6 +277,8 @@ fn an_unpinned_level_missing_from_its_path_is_reported() {
 }
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_level_removed_and_replaced_after_validation_is_not_reported_as_moved() {
     // The validated level is removed outright and another directory made at

@@ -1,9 +1,12 @@
 //! The quarantine a rollback makes: claiming it under an unguessable name, refusing
 //! one that is not ours, taking a level back through it, and removing it.
 
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 use super::*;
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_quarantine_whose_check_fails_is_reported_with_the_error() {
     // The freshly made quarantine's check fails with an error (an `EIO`
@@ -42,6 +45,8 @@ fn a_quarantine_whose_check_fails_is_reported_with_the_error() {
 }
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn rollback_refuses_a_quarantine_name_already_taken() {
     // The quarantine name is injected so a directory (or symlink) is already
@@ -78,6 +83,8 @@ fn rollback_refuses_a_quarantine_name_already_taken() {
 }
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn rollback_refuses_a_quarantine_swapped_between_mkdir_and_open() {
     use std::os::unix::fs::PermissionsExt;
@@ -128,6 +135,8 @@ fn quarantine_names_are_random_and_hidden() {
 }
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn rollback_takes_back_a_level_when_the_quarantine_open_takes_the_last_descriptor() {
     // The quarantine's `openat` takes the table's last free slot. Checking
@@ -155,6 +164,8 @@ fn rollback_takes_back_a_level_when_the_quarantine_open_takes_the_last_descripto
 }
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_swapped_quarantine_is_not_removed_when_its_open_fails() {
     // Between `mkdirat` and `openat` the quarantine name is swapped for
@@ -189,9 +200,12 @@ fn a_swapped_quarantine_is_not_removed_when_its_open_fails() {
 }
 
 #[cfg(unix)]
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 const UMASK_CHILD: &str = "POKEEMERALD_IMPORT_ROLLBACK_UMASK_CHILD";
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn rollback_takes_back_a_level_under_a_umask_that_masks_owner_bits() {
     // Under umask 0177 the quarantine's `mkdirat(0700)` yields 0600: still
@@ -379,6 +393,8 @@ fn a_quarantine_swapped_for_an_unreadable_directory_is_pinned_then_refused_with_
 }
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_quarantine_that_cannot_be_made_reports_the_level_left_standing() {
     // A file already sits at the quarantine name, so `mkdirat` fails with
@@ -410,6 +426,8 @@ fn a_quarantine_that_cannot_be_made_reports_the_level_left_standing() {
 }
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_taken_back_level_removes_its_quarantine_without_a_warning() {
     // The happy path leaves no trace: the level and its quarantine are both
@@ -435,6 +453,8 @@ fn a_taken_back_level_removes_its_quarantine_without_a_warning() {
 }
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_quarantine_whose_removal_fails_is_reported_at_its_path() {
     // Something lands in the quarantine before its removal, so
@@ -476,6 +496,8 @@ fn a_quarantine_whose_removal_fails_is_reported_at_its_path() {
 }
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_directory_swapped_in_at_the_quarantine_name_is_left_standing_and_reported() {
     // Before the quarantine's re-check, it is moved away and a directory of
@@ -527,6 +549,8 @@ fn a_directory_swapped_in_at_the_quarantine_name_is_left_standing_and_reported()
 }
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_deep_rollback_takes_back_every_level_and_its_quarantine() {
     // Three levels are taken back through one quarantine made beside the
