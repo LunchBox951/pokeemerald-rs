@@ -94,7 +94,13 @@ fn a_level_is_created_under_a_parent_that_is_writable_but_not_readable() {
         let created = created
             .map_err(|(_, source)| source)
             .expect("a writable, searchable parent takes a new level");
-        assert_eq!(created_paths(&created), std::slice::from_ref(&level));
+        // A level made at its final name is never recorded (`acquire`).
+        let recorded: &[PathBuf] = if RECORDS_LEVELS {
+            std::slice::from_ref(&level)
+        } else {
+            &[]
+        };
+        assert_eq!(created_paths(&created), recorded);
         assert!(level.is_dir());
     } else {
         // A privileged user is not closed off by `0o300`, so the assertion
@@ -430,7 +436,10 @@ fn a_valid_deep_destination_creates_or_fully_rolls_back() {
     }
     let _fillers = fill_descriptor_table_leaving(4);
     match create_directories(&level) {
-        Ok(created) => assert_eq!(created.len(), if RECORDS_LEVELS { total } else { 0 }),
+        Ok(created) => {
+            assert_eq!(created.len(), if RECORDS_LEVELS { total } else { 0 });
+            assert!(level.is_dir(), "a successful walk made the whole chain");
+        }
         Err((created, source)) => {
             let recorded = created.len();
             super::undo_created_directories(&created);
