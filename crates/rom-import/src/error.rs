@@ -426,6 +426,58 @@ pub enum ImportError {
         /// What the schema objected to.
         source: assets::pack::FieldMessageError,
     },
+    /// The start-menu message schema refused what the ROM holds: a stream with
+    /// no well-formed terminator, a missing `{PLAYER}` placeholder, or roots
+    /// the inventory cannot be filled from.
+    StartMenuMessage {
+        /// The pack id being built.
+        id: &'static str,
+        /// What the schema objected to.
+        source: assets::pack::StartMenuMessageError,
+    },
+    /// The intro-speech schema refused what the ROM holds: a stream with no
+    /// well-formed terminator, a missing `{PLAYER}` placeholder, or roots the
+    /// inventory cannot be filled from.
+    IntroSpeech {
+        /// The pack id being built.
+        id: &'static str,
+        /// What the schema objected to.
+        source: assets::pack::IntroSpeechError,
+    },
+    /// The trainer defeat-speech schema refused what the ROM holds: a stream
+    /// with no well-formed terminator, or roots the inventory cannot be filled
+    /// from.
+    TrainerDefeatSpeech {
+        /// The pack id being built.
+        id: &'static str,
+        /// What the schema objected to.
+        source: assets::pack::TrainerDefeatSpeechError,
+    },
+    /// The sight-trainer intro-speech schema refused what the ROM holds: a
+    /// stream with no well-formed terminator, or roots the inventory cannot be
+    /// filled from.
+    SightTrainerIntroSpeech {
+        /// The pack id being built.
+        id: &'static str,
+        /// What the schema objected to.
+        source: assets::pack::SightTrainerIntroSpeechError,
+    },
+    /// Mom's fresh-save message schema refused what the ROM holds: a stream
+    /// with no well-formed terminator or no player placeholder.
+    MomFreshSaveMessage {
+        /// The pack id being built.
+        id: &'static str,
+        /// What the schema objected to.
+        source: assets::pack::MomFreshSaveMessageError,
+    },
+    /// The trainer class-name schema refused what the ROM holds: a fixed-width
+    /// row with no well-formed terminator, or a nonzero byte after a name.
+    TrainerClassName {
+        /// The pack id being built.
+        id: &'static str,
+        /// What the schema objected to.
+        source: assets::pack::TrainerClassNameError,
+    },
     /// The battle-animation schema refused what the ROM holds: a program
     /// whose shape or operands the catalog cannot carry, or roots it cannot
     /// be assembled from.
@@ -621,6 +673,12 @@ impl fmt::Display for ImportError {
             Self::Audio { id, source } => write!(f, "`{id}`: {source}"),
             Self::BattleMessage { id, source } => write!(f, "`{id}`: {source}"),
             Self::FieldMessage { id, source } => write!(f, "`{id}`: {source}"),
+            Self::StartMenuMessage { id, source } => write!(f, "`{id}`: {source}"),
+            Self::IntroSpeech { id, source } => write!(f, "`{id}`: {source}"),
+            Self::TrainerDefeatSpeech { id, source } => write!(f, "`{id}`: {source}"),
+            Self::SightTrainerIntroSpeech { id, source } => write!(f, "`{id}`: {source}"),
+            Self::MomFreshSaveMessage { id, source } => write!(f, "`{id}`: {source}"),
+            Self::TrainerClassName { id, source } => write!(f, "`{id}`: {source}"),
             Self::SummaryMove { id, source } => write!(f, "`{id}`: {source}"),
             Self::SummaryIdentity { id, source } => write!(f, "`{id}`: {source}"),
             Self::BattleAnimation { id, source } => write!(f, "`{id}`: {}", OneLineText(source)),
@@ -688,6 +746,12 @@ impl std::error::Error for ImportError {
             Self::Audio { source, .. } => Some(source),
             Self::BattleMessage { source, .. } => Some(source),
             Self::FieldMessage { source, .. } => Some(source),
+            Self::StartMenuMessage { source, .. } => Some(source),
+            Self::IntroSpeech { source, .. } => Some(source),
+            Self::TrainerDefeatSpeech { source, .. } => Some(source),
+            Self::SightTrainerIntroSpeech { source, .. } => Some(source),
+            Self::MomFreshSaveMessage { source, .. } => Some(source),
+            Self::TrainerClassName { source, .. } => Some(source),
             Self::SummaryMove { source, .. } => Some(source),
             Self::SummaryIdentity { source, .. } => Some(source),
             Self::BattleAnimation { source, .. } => Some(source),
@@ -837,6 +901,10 @@ mod tests {
         );
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one flat list of a case per ImportError variant; splitting it scatters the single-line claim"
+    )]
     #[test]
     #[expect(
         clippy::too_many_lines,
@@ -910,6 +978,30 @@ mod tests {
             ImportError::FieldMessage {
                 id: "field-message/table",
                 source: assets::pack::FieldMessageError::Truncated,
+            },
+            ImportError::StartMenuMessage {
+                id: "start-menu-message/table",
+                source: assets::pack::StartMenuMessageError::Truncated,
+            },
+            ImportError::IntroSpeech {
+                id: "intro-speech/table",
+                source: assets::pack::IntroSpeechError::Truncated,
+            },
+            ImportError::TrainerDefeatSpeech {
+                id: "trainer-defeat-speech/table",
+                source: assets::pack::TrainerDefeatSpeechError::Truncated,
+            },
+            ImportError::SightTrainerIntroSpeech {
+                id: "sight-trainer-intro-speech/table",
+                source: assets::pack::SightTrainerIntroSpeechError::Truncated,
+            },
+            ImportError::MomFreshSaveMessage {
+                id: "mom-fresh-save-message/table",
+                source: assets::pack::MomFreshSaveMessageError::Truncated,
+            },
+            ImportError::TrainerClassName {
+                id: "trainer-class-name/table",
+                source: assets::pack::TrainerClassNameError::Truncated,
             },
             ImportError::SummaryMove {
                 id: "summary-move/table",

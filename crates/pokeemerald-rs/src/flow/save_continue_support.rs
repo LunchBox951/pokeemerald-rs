@@ -40,7 +40,7 @@ use super::tests::{held, pressed};
 use crate::game_save::SaveSlot;
 use crate::new_game;
 use crate::start_menu::StartMenuItem;
-use engine::event_data::EventData;
+use engine::event_data::{EventData, VAR_REPEL_STEP_COUNT};
 use engine::overworld::{Direction, PlayerState};
 use engine::save::{BoxPokemon, Pokemon, SaveBlock1, SaveBlock2, WarpData};
 use platform::Buttons;
@@ -50,10 +50,6 @@ use platform::Buttons;
 /// real mid-play mutation rather than something the reloaded blocks would
 /// have anyway.
 const FLAG_RECEIVED_RUNNING_SHOES: u16 = 0x112;
-
-/// `VAR_REPEL_STEP_COUNT` (`pokeemerald/include/constants/vars.h:51`) — an
-/// ordinary (non-temp) var, likewise untouched by new-game init.
-const VAR_REPEL_STEP_COUNT: u16 = 0x4021;
 
 /// How many frames a save flow gets before the fixture calls it wedged.
 /// Deliberately generous: `gText_DifferentSaveFile`'s four-page WARNING is
@@ -266,6 +262,11 @@ pub(super) fn drive_start_menu(
                     std::cmp::Ordering::Less => pressed(Buttons::DOWN),
                 }
             }
+            // The cursor is on whichever item the menu last held, so walk it
+            // to SAVE before choosing.
+            None if !menu.saving() && menu.selected() != StartMenuItem::Save => {
+                pressed(Buttons::DOWN)
+            }
             // No prompt waiting: A advances whatever message is printing,
             // picks SAVE off the item list, and dismisses the result
             // message once the write is done.
@@ -285,11 +286,6 @@ pub(super) fn save_from_the_start_menu(
     save_slot: &mut SaveSlot,
 ) -> Vec<u8> {
     phase.open_synthetic_start_menu();
-    assert_eq!(
-        phase.start_menu().unwrap().selected(),
-        StartMenuItem::Save,
-        "SAVE is the first item, so a fresh menu opens on it"
-    );
     let prompts = drive_start_menu(phase, save_slot, &[]);
     assert!(
         phase.start_menu().is_none(),

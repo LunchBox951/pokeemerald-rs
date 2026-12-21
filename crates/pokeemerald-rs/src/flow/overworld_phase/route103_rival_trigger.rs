@@ -150,13 +150,18 @@
 //! [`super::OverworldPhase::begin_wild_battle`] before it -- the trigger
 //! check itself draws nothing.
 
+use assets::{
+    AssetPack, TrainerClassNameTable, TrainerDefeatSpeechContext, TrainerDefeatSpeechTable,
+    TrainerTable,
+};
 use engine::event_data::EventData;
 use engine::save::PlayerGender;
 
+use crate::battle_narration::{Trainer, TrainerTextError};
 use crate::flow::npc_trainer_battle;
 use crate::flow::route103_rival::{self, PlayerStarter, Rival};
 
-use super::{ActiveBattle, OverworldPhase};
+use super::{ActiveBattle, OverworldPhase, PartyReserves};
 
 /// `MAP_ROUTE103` -- the only map this trigger, and
 /// [`setup_rival_gfx_id_on_transition`], are wired to.
@@ -284,6 +289,89 @@ pub(super) fn is_rival_trigger(map: assets::MapId, script: &str) -> bool {
     map == ROUTE_103 && script == RIVAL_SCRIPT
 }
 
+/// The defeat-speech script context of `rival`: the speech each of
+/// `Route103_EventScript_StartMayBattle*` and `..._StartBrendanBattle*` names
+/// in its `trainerbattle_no_intro` (`data/maps/Route103/scripts.inc:62`-`:87`).
+/// One speech serves a rival's three starter variants, so the starter selects
+/// the trainer but not the speech.
+const fn rival_defeat_speech(rival: Rival) -> TrainerDefeatSpeechContext {
+    match rival {
+        Rival::May => TrainerDefeatSpeechContext::Route103May,
+        Rival::Brendan => TrainerDefeatSpeechContext::Route103Brendan,
+    }
+}
+
+/// The rival's narration trainer from the pack's two tables: the class, name,
+/// and `{PLAYER}`/`{KUN}`-expanded defeat speech of
+/// [`route103_rival::route103_rival_for`]`(rival, starter)`, ready to be the
+/// `trainer` of a battle scene (S-6).
+///
+/// The live trainer sequencer (#3180) consumes this when it opens the rival
+/// battle's text; nothing in the overworld reads it yet.
+///
+/// # Errors
+///
+/// [`TrainerTextError`] for a trainer identity or stream the tables cannot
+/// supply.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the live trainer sequencer (#3180) is the production caller"
+    )
+)]
+pub(super) fn route103_rival_narration_trainer_from_tables(
+    classes: &TrainerClassNameTable<'_>,
+    speeches: &TrainerDefeatSpeechTable<'_>,
+    rival: Rival,
+    starter: PlayerStarter,
+    player_name: &str,
+    gender: PlayerGender,
+) -> Result<Trainer, TrainerTextError> {
+    let data = TrainerTable::new()
+        .trainer(route103_rival::route103_rival_for(rival, starter))
+        .map_err(|_| TrainerTextError::UnknownTrainer)?;
+    Trainer::from_tables(
+        classes,
+        speeches,
+        data.class,
+        data.name,
+        rival_defeat_speech(rival),
+        player_name,
+        gender,
+    )
+}
+
+/// [`route103_rival_narration_trainer_from_tables`] over `pack`'s tables.
+///
+/// # Errors
+///
+/// [`TrainerTextError::Pack`] when the pack cannot supply a table, and the
+/// errors of [`route103_rival_narration_trainer_from_tables`].
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the live trainer sequencer (#3180) is the production caller"
+    )
+)]
+pub(super) fn route103_rival_narration_trainer(
+    pack: &AssetPack,
+    rival: Rival,
+    starter: PlayerStarter,
+    player_name: &str,
+    gender: PlayerGender,
+) -> Result<Trainer, TrainerTextError> {
+    route103_rival_narration_trainer_from_tables(
+        &pack.trainer_class_names()?,
+        &pack.trainer_defeat_speeches()?,
+        rival,
+        starter,
+        player_name,
+        gender,
+    )
+}
+
 impl OverworldPhase {
     /// Start the Route 103 rival battle in [`OverworldPhase::active_battle`]'s
     /// `Rival` variant (module docs, step 2) -- the interaction-trigger
@@ -368,13 +456,31 @@ impl OverworldPhase {
             return;
         };
         let trainer = route103_rival::route103_rival_for(rival, starter);
-        match npc_trainer_battle::start_npc_trainer_battle(lead.clone(), trainer, &mut self.rng) {
+        // The saved party behind the lead goes in with it; the start consumes the copies, and
+        // the lent originals return through `file_trainer_party`. A healthy saved member that
+        // cannot join refuses the fight here, before any draw.
+        let (player_reserves, reserves) = match self.trainer_party_reserves(trainer) {
+            Ok(party) => party,
+            Err(error) => {
+                eprintln!("route 103 rival: can't start ({error})");
+                self.restore_lead_battler(lead);
+                return;
+            }
+        };
+        match npc_trainer_battle::start_npc_trainer_battle_with_reserves(
+            lead.clone(),
+            player_reserves,
+            trainer,
+            &mut self.rng,
+        ) {
             Ok(battle) => {
                 let battle = battle.with_player_obedience(self.player_obedience());
                 self.active_battle = Some(ActiveBattle::Rival {
                     battle,
                     trainer_id: trainer,
+                    reserves,
                 });
+                self.count_trainer_battle_start();
                 // Mirrors `begin_first_battle`'s own
                 // `RestartWildEncounterImmunitySteps` call
                 // (`CB2_StartFirstBattle`-equivalent reasoning): unobservable
@@ -403,20 +509,26 @@ impl OverworldPhase {
         &mut self,
         battle: battle::Battle,
         trainer_id: assets::trainers::TrainerId,
+        reserves: PartyReserves,
     ) -> Option<ActiveBattle> {
         self.take_field_lock();
         let mut slot = Some(battle);
-        let mut returned_lead = None;
-        let outcome = npc_trainer_battle::advance_npc_trainer_battle(
+        let end = npc_trainer_battle::advance_npc_trainer_party_battle(
             &mut slot,
-            &mut returned_lead,
             &mut self.save1.money,
             &mut self.rng,
         );
-        // Back with the owner before the flags, the white-out or any routing.
-        if let Some(lead) = returned_lead {
-            self.restore_lead_battler(lead);
-        }
+        let Some(end) = end else {
+            // Ongoing: the whole variant stays, party included.
+            return slot.map(|battle| ActiveBattle::Rival {
+                battle,
+                trainer_id,
+                reserves,
+            });
+        };
+        let outcome = end.outcome;
+        // Back with the owners before the flags, the white-out or any routing.
+        let filed = self.file_trainer_party(end, reserves);
         if let Some(outcome) = outcome {
             eprintln!("route 103 rival: ended -- {outcome:?}");
             self.rival_battle_outcome = Some(outcome);
@@ -441,20 +553,14 @@ impl OverworldPhase {
                     );
                 }
             }
-            // `CB2_EndTrainerBattle`'s `IsPlayerDefeated` branch
-            // (`src/battle_setup.c:1333-1338`) -> `CB2_WhiteOut` (issue
-            // #261, module docs' "The loss decision (issue #261: now the
-            // real one)"): heal, halve money, warp home -- the same shared
-            // `Self::white_out` the wild-battle driver calls.
-            if outcome == battle::BattleOutcome::PlayerLost {
-                self.white_out();
-            }
         }
-        if slot.is_none() {
-            self.reinit_field_tileset_animations();
-        }
-        // A failed turn ends the battle with no outcome; the whole variant
-        // goes with it either way.
-        slot.map(|battle| ActiveBattle::Rival { battle, trainer_id })
+        // `CB2_EndTrainerBattle`'s `IsPlayerDefeated` branch
+        // (`src/battle_setup.c:1333-1338`) -> `CB2_WhiteOut`: heal, halve money, warp
+        // home, through the `Self::white_out` the wild-battle driver also calls, once
+        // the whole party is exhausted (`settle_trainer_party`).
+        self.settle_trainer_party(outcome, filed);
+        self.return_to_field_after_battle();
+        // The battle slot emptied: the whole variant goes with it.
+        None
     }
 }

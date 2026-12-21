@@ -116,10 +116,10 @@
 //!
 //! [`music`] (S-3) bridges the asset pack's song/voicegroup/
 //! sample entries into the `audio` crate's sequencer and owns the
-//! frame-driven [`music::MusicPlayer`] `App::step` ticks while the title
-//! screen is showing -- see that module's docs for the resolution shape and
-//! Discussion #227's owner decision on why playback is frame-driven rather
-//! than a background thread.
+//! frame-driven [`music::MusicSession`] `App::step` ticks while the title
+//! screen is showing, with its sound-effect players -- see that module's
+//! docs for the resolution shape and Discussion #227's owner decision on why
+//! playback is frame-driven rather than a background thread.
 
 pub mod app;
 mod authored_message;
@@ -140,6 +140,8 @@ pub mod overworld;
 mod pack_source;
 mod palette_overlay;
 mod party;
+mod party_menu;
+mod pokemon_summary_screen;
 pub mod scene;
 mod start_menu;
 pub mod starter_chooser;

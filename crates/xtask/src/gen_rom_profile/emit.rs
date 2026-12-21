@@ -1,5 +1,6 @@
 use std::fmt::Write as _;
 
+mod door_animation;
 mod poke_ball;
 mod summary_identity;
 mod summary_moves;
@@ -8,11 +9,14 @@ use rom_import::Encoding;
 
 use super::plan::{
     BagPlan, BattleAnimationPlan, BattleInterfacePlan, BattleMessagePlan, BattlerPlan, BlobPlan,
-    CryPlan, EvolutionScenePlan, FieldMessagePlan, ImagePlan, MapLayoutPlan, NamingScreenPlan,
-    OpeningScenePlan, PalettePlan, PartyMenuPlan, ProfilePlan, ReportLine, Resolution,
+    CryPlan, EvolutionScenePlan, FieldMessagePlan, ImagePlan, IntroSpeechPlan, MapLayoutPlan,
+    MomFreshSaveMessagePlan, NamingScreenPlan, OpeningScenePlan, PalettePlan, PartyMenuPlan,
+    ProfilePlan, ReportLine, Resolution, SightTrainerIntroSpeechPlan, StartMenuMessagePlan,
     StarterChooserPlan, TileAnimPlan, TilesetPlan,
 };
-use super::plan::{TrainerBattlerPlan, TrainerFrontPlan};
+use super::plan::{
+    TrainerBattlerPlan, TrainerClassNamePlan, TrainerDefeatSpeechPlan, TrainerFrontPlan,
+};
 
 /// The header paragraph saying how roots were settled, as `//!` lines.
 ///
@@ -73,11 +77,13 @@ fn header(sha1: &str, lines: &[ReportLine]) -> String {
 //! machine derived and checked it; change the generator and regenerate.
 
 use crate::reader::GbaPtr;
+use crate::roots::MomFreshSaveMessageRoot;
+use crate::roots::SightTrainerIntroSpeechRoot;
+use crate::roots::StartMenuMessageRoot;
 use crate::roots::{{
     AnimProgramRoot, AnimSymbolRoot, AudioRoots, BagRoots, BattleAnimationRoots,
     BattleInterfaceRoots, BattleMessageRoots, BattlerRoot, BattlerRoots, BlobRoot, CryRoots,
-    Encoding, EvolutionSceneRoots, FieldMessageRoot, FontRoot, ImageRoot, InterfaceRoots,
-    KeysplitRoot, MapLayoutRoot, NamingScreenRoots, OpeningSceneRoots, PaletteRoot, PartyMenuRoots, PokeBallRoot, PokeBallRoots, Roots, SampleRoot, SongRoot, SpecialMessageRoot, SpriteRoots, StarterChooserRoots, SummaryIdentityRoots, SummaryMoveRoots, TextWindowRoots, TileAnimRoot, TilesetRoot, TitleScreenRoots, VoicegroupRoot,
+    DoorAnimationRoots, DoorAnimationRow, Encoding, EvolutionSceneRoots, FieldMessageRoot, FontRoot, ImageRoot, InterfaceRoots, IntroSpeechRoot, KeysplitRoot, MapLayoutRoot, NamingScreenRoots, OpeningSceneRoots, PaletteRoot, PartyMenuRoots, PokeBallRoot, PokeBallRoots, Roots, SampleRoot, SongRoot, SpecialMessageRoot, SpriteRoots, StarterChooserRoots, SummaryIdentityRoots, SummaryMoveRoots, TextWindowRoots, TileAnimRoot, TilesetRoot, TitleScreenRoots, TrainerDefeatSpeechRoot, VoicegroupRoot,
 }};
 use crate::roots::{{TrainerBackRoot, TrainerBattlerRoots}};
 use crate::roots::{{TrainerFrontRoot, TrainerFrontRoots}};
@@ -136,6 +142,12 @@ pub fn module(plan: &ProfilePlan, sha1: &str, lines: &[ReportLine]) -> String {
     audio_roots(&mut out, plan);
     battle_message_roots(&mut out, &plan.battle_messages);
     field_message_roots(&mut out, &plan.field_messages);
+    start_menu_message_roots(&mut out, &plan.start_menu_messages);
+    intro_speech_roots(&mut out, &plan.intro_speeches);
+    trainer_defeat_speech_roots(&mut out, &plan.trainer_defeat_speeches);
+    sight_trainer_intro_speech_roots(&mut out, &plan.sight_trainer_intro_speeches);
+    mom_fresh_save_message_root(&mut out, &plan.mom_fresh_save_message);
+    trainer_class_name_roots(&mut out, &plan.trainer_class_names);
     summary_moves::summary_move_roots(&mut out, &plan.summary_moves);
     summary_identity::summary_identity_roots(&mut out, &plan.summary_identity);
     battle_anim_roots(&mut out, &plan.battle_anims);
@@ -150,6 +162,7 @@ pub fn module(plan: &ProfilePlan, sha1: &str, lines: &[ReportLine]) -> String {
 
     battler_roots(&mut out, &plan.battlers);
     poke_ball::poke_ball_roots(&mut out, &plan.poke_ball);
+    door_animation::door_animation_roots(&mut out, &plan.door_animation);
 
     trainer_front_roots(&mut out, &plan.trainer_front);
 
@@ -499,12 +512,86 @@ fn battle_message_roots(out: &mut String, messages: &BattleMessagePlan) {
     let _ = writeln!(out, "    }},");
 }
 
+fn trainer_defeat_speech_roots(out: &mut String, speeches: &TrainerDefeatSpeechPlan) {
+    let _ = writeln!(out, "    trainer_defeat_speeches: &[");
+    for speech in &speeches.speeches {
+        let script = speech.script.map_or_else(
+            || "None".to_owned(),
+            |script| format!("Some({})", gba_ptr_expression(script)),
+        );
+        let _ = writeln!(
+            out,
+            "        TrainerDefeatSpeechRoot {{ symbol: {:?}, addr: {}, script: {script} }},",
+            speech.symbol,
+            gba_ptr_expression(speech.addr)
+        );
+    }
+    let _ = writeln!(out, "    ],");
+}
+
+fn sight_trainer_intro_speech_roots(out: &mut String, speeches: &SightTrainerIntroSpeechPlan) {
+    let _ = writeln!(out, "    sight_trainer_intro_speeches: &[");
+    for speech in &speeches.speeches {
+        let _ = writeln!(
+            out,
+            "        SightTrainerIntroSpeechRoot {{ symbol: {:?}, addr: {}, script: {} }},",
+            speech.symbol,
+            gba_ptr_expression(speech.addr),
+            gba_ptr_expression(speech.script)
+        );
+    }
+    let _ = writeln!(out, "    ],");
+}
+
+fn mom_fresh_save_message_root(out: &mut String, message: &MomFreshSaveMessagePlan) {
+    let _ = writeln!(
+        out,
+        "    mom_fresh_save_message: Some(MomFreshSaveMessageRoot {{ addr: {}, script: {} }}),",
+        gba_ptr_expression(message.addr),
+        gba_ptr_expression(message.script)
+    );
+}
+
+fn trainer_class_name_roots(out: &mut String, names: &TrainerClassNamePlan) {
+    let _ = writeln!(
+        out,
+        "    trainer_class_names: Some({}),",
+        gba_ptr_expression(names.addr)
+    );
+}
+
 fn field_message_roots(out: &mut String, messages: &FieldMessagePlan) {
     let _ = writeln!(out, "    field_messages: &[");
     for message in &messages.messages {
         let _ = writeln!(
             out,
             "        FieldMessageRoot {{ symbol: {:?}, addr: {} }},",
+            message.symbol,
+            gba_ptr_expression(message.addr)
+        );
+    }
+    let _ = writeln!(out, "    ],");
+}
+
+fn start_menu_message_roots(out: &mut String, messages: &StartMenuMessagePlan) {
+    let _ = writeln!(out, "    start_menu_messages: &[");
+    for message in &messages.messages {
+        let _ = writeln!(
+            out,
+            "        StartMenuMessageRoot {{ symbol: {:?}, addr: {} }},",
+            message.symbol,
+            gba_ptr_expression(message.addr)
+        );
+    }
+    let _ = writeln!(out, "    ],");
+}
+
+fn intro_speech_roots(out: &mut String, messages: &IntroSpeechPlan) {
+    let _ = writeln!(out, "    intro_speeches: &[");
+    for message in &messages.messages {
+        let _ = writeln!(
+            out,
+            "        IntroSpeechRoot {{ symbol: {:?}, addr: {} }},",
             message.symbol,
             gba_ptr_expression(message.addr)
         );
@@ -727,6 +814,19 @@ mod tests {
     }
 
     #[test]
+    fn the_trainer_class_name_root_renders_as_one_present_address() {
+        use super::trainer_class_name_roots;
+        use crate::gen_rom_profile::plan::TrainerClassNamePlan;
+
+        let mut out = String::new();
+        trainer_class_name_roots(&mut out, &TrainerClassNamePlan { addr: 0x083C_4E10 });
+        assert_eq!(
+            out,
+            "    trainer_class_names: Some(GbaPtr::at(0x083C_4E10)),\n"
+        );
+    }
+
+    #[test]
     fn battle_message_roots_render_one_address_per_line() {
         use super::battle_message_roots;
         use crate::gen_rom_profile::plan::{BattleMessagePlan, SpecialMessagePlan};
@@ -926,9 +1026,11 @@ mod bag_field_tests {
     use crate::gen_rom_profile::plan::{
         AudioPlan, BagPlan, BattleAnimationPlan, BattleInterfacePlan, BattleMessagePlan,
         BattlerPlan, BlobPlan, EvolutionScenePlan, FieldMessagePlan, ImagePlan, InterfacePlan,
-        NamingScreenPlan, OpeningScenePlan, PalettePlan, PartyMenuPlan, ProfilePlan, SpritePlan,
-        StarterChooserPlan, SummaryIdentityPlan, SummaryMovePlan, TextWindowPlan, TitleScreenPlan,
-        TrainerBattlerPlan, TrainerFrontPlan,
+        IntroSpeechPlan, MomFreshSaveMessagePlan, NamingScreenPlan, OpeningScenePlan, PalettePlan,
+        PartyMenuPlan, ProfilePlan, SightTrainerIntroSpeechPlan, SpritePlan, StartMenuMessagePlan,
+        StartMenuMessageRootPlan, StarterChooserPlan, SummaryIdentityPlan, SummaryMovePlan,
+        TextWindowPlan, TitleScreenPlan, TrainerBattlerPlan, TrainerClassNamePlan,
+        TrainerDefeatSpeechPlan, TrainerFrontPlan,
     };
     use rom_import::Encoding;
 
@@ -1396,6 +1498,11 @@ mod bag_field_tests {
     #[test]
     fn the_emitted_roots_literal_populates_the_bag_family() {
         let base = 0x0800_0000;
+        let front_plan = || TrainerFrontPlan {
+            front_table: base,
+            palette_table: base,
+            trainers: vec![],
+        };
         let plan = ProfilePlan {
             tilesets: vec![],
             title_screen: TitleScreenPlan {
@@ -1428,6 +1535,15 @@ mod bag_field_tests {
                 specials: vec![],
             },
             field_messages: FieldMessagePlan { messages: vec![] },
+            start_menu_messages: StartMenuMessagePlan { messages: vec![] },
+            intro_speeches: IntroSpeechPlan { messages: vec![] },
+            trainer_defeat_speeches: TrainerDefeatSpeechPlan { speeches: vec![] },
+            sight_trainer_intro_speeches: SightTrainerIntroSpeechPlan { speeches: vec![] },
+            mom_fresh_save_message: MomFreshSaveMessagePlan {
+                addr: base,
+                script: base,
+            },
+            trainer_class_names: TrainerClassNamePlan { addr: base },
             summary_moves: summary_moves_plan(base),
             summary_identity: summary_identity_plan(base),
             battle_anims: BattleAnimationPlan {
@@ -1444,17 +1560,9 @@ mod bag_field_tests {
                 shiny_palette_table: base,
                 species: vec![],
             },
-            trainer_front: TrainerFrontPlan {
-                front_table: base,
-                palette_table: base,
-                trainers: vec![],
-            },
+            trainer_front: front_plan(),
             trainer_battlers: TrainerBattlerPlan {
-                front: TrainerFrontPlan {
-                    front_table: base,
-                    palette_table: base,
-                    trainers: vec![],
-                },
+                front: front_plan(),
                 back_table: base,
                 back_palette_table: base,
                 backs: vec![],
@@ -1464,6 +1572,7 @@ mod bag_field_tests {
             opening_scene: scene_plan(),
             evolution_scene: evolution_plan(),
             poke_ball: super::poke_ball::tests::plan(),
+            door_animation: super::door_animation::tests::plan(),
             battle_interface: interface_plan(),
             naming_screen: naming_plan(),
             party_menu: party_menu_plan(),
@@ -1482,6 +1591,31 @@ mod bag_field_tests {
         assert_naming_roots(&module);
         assert_party_menu_roots(&module);
         assert_bag_roots(&module);
+    }
+
+    #[test]
+    fn the_start_menu_message_roots_are_emitted_one_record_per_line() {
+        let plan = StartMenuMessagePlan {
+            messages: vec![
+                StartMenuMessageRootPlan {
+                    symbol: "gText_First",
+                    addr: 0x0812_3450,
+                },
+                StartMenuMessageRootPlan {
+                    symbol: "gText_Second",
+                    addr: 0x0812_3460,
+                },
+            ],
+        };
+        let mut out = String::new();
+        super::start_menu_message_roots(&mut out, &plan);
+        assert_eq!(
+            out,
+            "    start_menu_messages: &[\n\
+             \x20       StartMenuMessageRoot { symbol: \"gText_First\", addr: GbaPtr::at(0x0812_3450) },\n\
+             \x20       StartMenuMessageRoot { symbol: \"gText_Second\", addr: GbaPtr::at(0x0812_3460) },\n\
+             \x20   ],\n"
+        );
     }
 
     #[test]

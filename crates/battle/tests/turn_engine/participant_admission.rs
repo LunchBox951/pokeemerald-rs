@@ -1,6 +1,6 @@
 //! Both constructors refuse move-end-cured status/ability pairs
 //! (`battle_util.c:2873-2951`) and always-refused abilities (Intimidate,
-//! Flame Body, Drizzle, Drought, Sand Stream), before any RNG draw.
+//! Drizzle, Drought, Sand Stream), before any RNG draw.
 
 use crate::common::{admission_script, max_iv_mon, SequenceRng};
 use assets::trainers::TrainerId;
@@ -20,18 +20,13 @@ fn healthy(species: SpeciesId) -> BattlePokemon {
     mon(species, 0, Status1::Healthy)
 }
 
-fn refused() -> [(BattlePokemon, AbilityId); 18] {
+fn refused() -> [(BattlePokemon, AbilityId); 16] {
     [
         (healthy(SpeciesId::MIGHTYENA), AbilityId::INTIMIDATE),
         (healthy(SpeciesId::EKANS), AbilityId::INTIMIDATE),
         (
             mon(SpeciesId::MAWILE, 1, Status1::Healthy),
             AbilityId::INTIMIDATE,
-        ),
-        (healthy(SpeciesId::MAGMAR), AbilityId::FLAME_BODY),
-        (
-            mon(SpeciesId::SLUGMA, 1, Status1::Healthy),
-            AbilityId::FLAME_BODY,
         ),
         (healthy(SpeciesId::KYOGRE), AbilityId::DRIZZLE),
         (healthy(SpeciesId::GROUDON), AbilityId::DROUGHT),
@@ -444,7 +439,6 @@ fn confusion_is_refused_only_for_own_tempo() {
 fn an_always_refused_ability_is_refused_whatever_the_status() {
     for (species, ability) in [
         (SpeciesId::MIGHTYENA, AbilityId::INTIMIDATE),
-        (SpeciesId::MAGMAR, AbilityId::FLAME_BODY),
         (SpeciesId::KYOGRE, AbilityId::DRIZZLE),
         (SpeciesId::GROUDON, AbilityId::DROUGHT),
         (SpeciesId::TYRANITAR, AbilityId::SAND_STREAM),
@@ -558,10 +552,10 @@ fn a_speed_boost_holder_does_not_excuse_an_unrelated_refusal() {
     let result = trainer(
         healthy(SpeciesId::ZIGZAGOON),
         vec![],
-        vec![holder(), healthy(SpeciesId::MAGMAR)],
+        vec![holder(), healthy(SpeciesId::KYOGRE)],
         &mut rng,
     );
-    assert_refused_without_draws(&result, AbilityId::FLAME_BODY, &rng);
+    assert_refused_without_draws(&result, AbilityId::DRIZZLE, &rng);
 }
 
 /// Color Change is modelled: its type change lives in the on-damage seam and the
@@ -598,4 +592,163 @@ fn color_change_holders_are_admitted_on_every_side_and_slot() {
         trainer(foe(), vec![], vec![holder()], &mut rng).unwrap();
         rng.assert_exhausted();
     }
+}
+
+/// Flame Body is modelled: its contact burn lives in the on-damage seam, so
+/// every side and bench slot admits it, whatever the holder's status, while
+/// unrelated refusals stay.
+#[test]
+fn flame_body_holders_are_admitted_on_every_side_and_slot() {
+    let tie_script = |player: &BattlePokemon, enemy: &BattlePokemon| {
+        SequenceRng::new(admission_script(
+            player.speed_for_turn_order() == enemy.speed_for_turn_order(),
+        ))
+    };
+    for (species, slot) in [(SpeciesId::MAGMAR, 0), (SpeciesId::SLUGMA, 1)] {
+        for status in [Status1::Healthy, Status1::Paralysed, Status1::Poisoned] {
+            let holder = || mon(species, slot, status);
+            assert_eq!(holder().ability(), AbilityId::FLAME_BODY);
+            let foe = || healthy(SpeciesId::ZIGZAGOON);
+
+            let mut rng = tie_script(&holder(), &foe());
+            wild(holder(), vec![], foe(), false, &mut rng).unwrap();
+            rng.assert_exhausted();
+            let mut rng = tie_script(&foe(), &holder());
+            wild(foe(), vec![], holder(), false, &mut rng).unwrap();
+            rng.assert_exhausted();
+            let mut rng = tie_script(&foe(), &foe());
+            wild(foe(), vec![holder()], foe(), false, &mut rng).unwrap();
+            rng.assert_exhausted();
+            // The trainer AI cannot score against a two-ability player
+            // (Slugma) it cannot tell apart, an unrelated refusal that stays.
+            if species == SpeciesId::MAGMAR {
+                let mut rng = tie_script(&foe(), &foe());
+                trainer(foe(), vec![holder()], vec![foe()], &mut rng).unwrap();
+                rng.assert_exhausted();
+            }
+            let mut rng = tie_script(&foe(), &foe());
+            trainer(foe(), vec![], vec![foe(), holder()], &mut rng).unwrap();
+            rng.assert_exhausted();
+            let mut rng = tie_script(&foe(), &holder());
+            trainer(foe(), vec![], vec![holder()], &mut rng).unwrap();
+            rng.assert_exhausted();
+        }
+    }
+}
+
+/// Admitting Flame Body weakens no other refusal: a Flame Body holder beside
+/// an Intimidate holder is still refused for Intimidate.
+#[test]
+fn a_flame_body_holder_does_not_excuse_an_unrelated_refusal() {
+    let mut rng = SequenceRng::new([]);
+    let result = wild(
+        healthy(SpeciesId::MAGMAR),
+        vec![healthy(SpeciesId::MIGHTYENA)],
+        healthy(SpeciesId::ZIGZAGOON),
+        false,
+        &mut rng,
+    );
+    assert_refused_without_draws(&result, AbilityId::INTIMIDATE, &rng);
+}
+
+fn fainted(mut mon: BattlePokemon) -> BattlePokemon {
+    mon.apply_damage(u32::MAX);
+    assert!(mon.is_fainted());
+    mon
+}
+
+fn bide_user() -> BattlePokemon {
+    let mon = max_iv_mon(&Dex::new(), SpeciesId::ZIGZAGOON.0, 20, vec![MoveId::BIDE]);
+    assert!(mon.moves()[0].pp > 0);
+    mon
+}
+
+#[test]
+fn a_fainted_trainer_bench_member_with_an_unsupported_move_does_not_refuse_construction() {
+    let mut rng = SequenceRng::new(admission_script(false));
+    trainer(
+        healthy(SpeciesId::MUDKIP),
+        vec![],
+        vec![healthy(SpeciesId::ZIGZAGOON), fainted(bide_user())],
+        &mut rng,
+    )
+    .expect("a fainted bench member can never enter, so its moves are never screened");
+    rng.assert_exhausted();
+}
+
+#[test]
+fn a_non_fainted_trainer_bench_member_with_an_unsupported_move_still_refuses_construction() {
+    let mut rng = SequenceRng::new([]);
+    let result = trainer(
+        healthy(SpeciesId::MUDKIP),
+        vec![],
+        vec![healthy(SpeciesId::ZIGZAGOON), bide_user()],
+        &mut rng,
+    );
+    assert!(matches!(
+        result,
+        Err(BattleError::UnsupportedMoveEffect(MoveId::BIDE))
+    ));
+    assert_eq!(rng.draws(), 0);
+}
+
+#[test]
+fn a_fainted_active_trainer_member_is_still_refused_whatever_its_moves() {
+    let mut rng = SequenceRng::new([]);
+    let result = trainer(
+        healthy(SpeciesId::MUDKIP),
+        vec![],
+        vec![fainted(bide_user()), healthy(SpeciesId::ZIGZAGOON)],
+        &mut rng,
+    );
+    assert!(matches!(result, Err(BattleError::FaintedBattler(false))));
+}
+
+/// A Serene Grace poison move is refused only against a defender it could
+/// poison, so a Poison-type lead alone does not trip it.
+fn serene_grace_poisoner() -> BattlePokemon {
+    let mon = max_iv_mon(
+        &Dex::new(),
+        SpeciesId::DUNSPARCE.0,
+        20,
+        vec![MoveId::POISON_STING],
+    );
+    assert_eq!(mon.ability(), AbilityId::SERENE_GRACE);
+    mon
+}
+
+fn poison_immune_lead() -> BattlePokemon {
+    healthy(SpeciesId::KOFFING)
+}
+
+/// Pins the player-side half of the same rule, which already held.
+#[test]
+fn a_fainted_player_reserve_is_not_a_defender_for_a_trainer_move() {
+    let mut rng = SequenceRng::new(admission_script(false));
+    trainer(
+        poison_immune_lead(),
+        vec![fainted(healthy(SpeciesId::ZIGZAGOON))],
+        vec![serene_grace_poisoner()],
+        &mut rng,
+    )
+    .expect("a fainted reserve can never be sent out, so no trainer move is screened against it");
+    rng.assert_exhausted();
+}
+
+#[test]
+fn a_non_fainted_player_reserve_is_still_a_defender_for_a_trainer_move() {
+    let mut rng = SequenceRng::new([]);
+    let result = trainer(
+        poison_immune_lead(),
+        vec![healthy(SpeciesId::ZIGZAGOON)],
+        vec![serene_grace_poisoner()],
+        &mut rng,
+    );
+    assert!(matches!(
+        result,
+        Err(BattleError::UnportedAbilityInteraction(
+            AbilityId::SERENE_GRACE
+        ))
+    ));
+    assert_eq!(rng.draws(), 0);
 }

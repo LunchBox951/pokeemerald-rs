@@ -37,6 +37,8 @@ use crate::stat_stage::StatStage;
 use crate::status1::Status1;
 
 const PERCENT_SCALE: u32 = 100;
+/// `AI_CalcDmg`'s `gBattleMoveDamage *= 2` for a charged Electric move.
+const CHARGE_DAMAGE_MULTIPLIER: u32 = 2;
 const AI_RANDOM_ROLL_MODULUS: u16 = 256;
 const SIMULATED_DAMAGE_VARIANCE: u16 = 16;
 const MINIMUM_DAMAGE: u32 = 1;
@@ -45,22 +47,162 @@ const MINIMUM_DAMAGING_MOVE_POWER: u8 = 2;
 const INITIAL_MOVE_SCORE: i8 = 100;
 const UNUSABLE_MOVE_SCORE: i8 = 0;
 const STRONGLY_DISCOURAGE: i8 = -10;
+const TICKLE_DEFENSE_FLOOR_PENALTY: i8 = -8;
 const REDUNDANT_CONFUSION_PENALTY: i8 = -5;
 const SLIGHTLY_DISCOURAGE: i8 = -1;
 const ABSORBED_MOVE_PENALTY: i8 = -12;
 const DISCOURAGE: i8 = -2;
+const SLIGHTLY_ENCOURAGE: i8 = 1;
 const ENCOURAGE: i8 = 2;
 const STRONGLY_ENCOURAGE: i8 = 4;
+/// `AI_TryToFaint_TryToEncourageQuickAttack`'s extra `score +2` for a Quick
+/// Attack finisher, applied before the shared `+4` it falls through into
+/// (`data/battle_ai_scripts.s:2629-2635`).
+const QUICK_ATTACK_FINISHER_BONUS: i8 = 2;
 
 const QUADRUPLE_EFFECTIVENESS_BONUS_THRESHOLD: u16 = 80;
+const RESISTED_DRAIN_PENALTY_THRESHOLD: u16 = 50;
+const RESISTED_DRAIN_PENALTY: i8 = -3;
 const STAT_DROP_DISCOURAGEMENT_THRESHOLD: u16 = 50;
+/// `AI_CV_Paralyze` (`data/battle_ai_scripts.s:1524`-`:1534`): a faster target
+/// rolls `if_random_less_than 20` for +3; otherwise a user at or below 70% HP
+/// scores -1.
+const PARALYZE_FASTER_BONUS_THRESHOLD: u16 = 20;
+const PARALYZE_FASTER_BONUS: i8 = 3;
+const PARALYZE_USER_HP_THRESHOLD: u32 = 70;
+/// The tie-break draw is `Random() & 1` (`src/battle_main.c:4745`).
+const SPEED_TIE_DRAW_MASK: u16 = 1;
+/// `AI_CV_Refresh` (`data/battle_ai_scripts.s:2514`-`:2520`): a target below
+/// this truncated HP percentage costs the move one point.
+const REFRESH_TARGET_HP_THRESHOLD: u32 = 50;
+/// `AI_CV_SpeedUp` (`data/battle_ai_scripts.s:956`-`:965`): a slower target
+/// costs three points; a faster one rolls `if_random_less_than 70` for +3.
+const SPEED_UP_BONUS_THRESHOLD: u16 = 70;
+const SPEED_UP_BONUS: i8 = 3;
+const SPEED_UP_SLOWER_TARGET_PENALTY: i8 = -3;
+/// The one- and two-stage Speed raises, both routed to `AI_CV_SpeedUp`.
+const SPEED_RAISE_EFFECTS: [MoveEffect; 2] = [MoveEffect::SPEED_UP, MoveEffect::SPEED_UP_2];
+/// The two-stage Attack and Defense drops, routed to `AI_CV_AttackDown` and
+/// `AI_CV_DefenseDown` (`data/battle_ai_scripts.s:695-696`).
+const TWO_STAGE_ATTACK_DEFENSE_DROPS: [MoveEffect; 2] =
+    [MoveEffect::ATTACK_DOWN_2, MoveEffect::DEFENSE_DOWN_2];
+/// The one- and two-stage Speed drops, both routed to `AI_CV_SpeedDown`.
+const SPEED_DROP_EFFECTS: [MoveEffect; 2] = [MoveEffect::SPEED_DOWN, MoveEffect::SPEED_DOWN_2];
+/// Cutoffs and rolls of `AI_CV_VitalThrow` (`data/battle_ai_scripts.s:1536`-`:1545`).
+const VITAL_THROW_USER_HP_CEILING: u32 = 60;
+const VITAL_THROW_USER_HP_FLOOR: u32 = 40;
+const VITAL_THROW_GATE_THRESHOLD: u16 = 180;
+const VITAL_THROW_PENALTY_THRESHOLD: u16 = 50;
+/// `AI_CV_SpeedDown` (`data/battle_ai_scripts.s:1142`-`:1151`): a target that
+/// is not faster scores -3; a faster one rolls `if_random_less_than 70` for +2.
+const SPEED_DROP_NOT_FASTER_PENALTY: i8 = -3;
+const SPEED_DROP_FASTER_BONUS_THRESHOLD: u16 = 70;
+/// `AI_CV_Toxic` (`data/battle_ai_scripts.s:1353`-`:1371`), reached by Leech Seed.
+const LEECH_SEED_HP_THRESHOLD: u32 = 50;
+const LEECH_SEED_PENALTY_THRESHOLD: u16 = 50;
+const LEECH_SEED_PENALTY: i8 = -3;
+const LEECH_SEED_BONUS_THRESHOLD: u16 = 60;
 const FIRST_TURN_SETUP_BONUS_THRESHOLD: u16 = 80;
 const ATTACK_DROP_USER_HP_THRESHOLD: u32 = 90;
 const DEFENSE_DROP_USER_HP_THRESHOLD: u32 = 70;
 const STAT_DROP_TARGET_HP_THRESHOLD: u32 = 70;
+
+/// `AI_CV_AccuracyDown` (`data/battle_ai_scripts.s:1198`-`:1233`).
+const ACCURACY_DROP_HP_THRESHOLD: u32 = 70;
+const ACCURACY_DROP_LOW_HP_THRESHOLD: u32 = 40;
+const ACCURACY_DROP_HP_ROLL_THRESHOLD: u16 = 100;
+const ACCURACY_DROP_USER_STAGE_ROLL_THRESHOLD: u16 = 80;
+const ACCURACY_DROP_BONUS_ROLL_THRESHOLD: u16 = 70;
+const ACCURACY_DROP_TAIL_ROLL_THRESHOLD: u16 = 70;
+/// Raw stage 4 or below is offset -2 or lower (raw `r` is offset `r - 6`).
+const ACCURACY_DROP_USER_STAGE_CEILING: i8 = -2;
+
+/// `AI_CV_EvasionUp` (`data/battle_ai_scripts.s:1037`-`:1073`).
+const EVASION_RAISE_HEALTHY_HP_THRESHOLD: u32 = 90;
+const EVASION_RAISE_HEALTHY_ROLL_THRESHOLD: u16 = 100;
+/// Raw stage 9 or above is offset 3 or more (raw `r` is offset `r - 6`).
+const EVASION_RAISE_USER_STAGE_FLOOR: i8 = 3;
+const EVASION_RAISE_USER_STAGE_ROLL_THRESHOLD: u16 = 128;
+const EVASION_RAISE_POISON_HP_CEILING: u32 = 50;
+const EVASION_RAISE_POISON_GATE_THRESHOLD: u16 = 80;
+const EVASION_RAISE_POISON_ROLL_THRESHOLD: u16 = 50;
+const EVASION_RAISE_SEED_ROLL_THRESHOLD: u16 = 70;
+const EVASION_RAISE_BONUS: i8 = 3;
+const EVASION_RAISE_TAIL_USER_HP_CEILING: u32 = 70;
+const EVASION_RAISE_TAIL_LOW_HP_THRESHOLD: u32 = 40;
+const EVASION_RAISE_TAIL_ROLL_THRESHOLD: u16 = 70;
+/// The one- and two-stage Evasion raises, both routed to `AI_CV_EvasionUp`.
+const EVASION_RAISE_EFFECTS: [MoveEffect; 2] = [MoveEffect::EVASION_UP, MoveEffect::EVASION_UP_2];
 const HEAVILY_LOWERED_STAT_STAGE: i8 = -3;
 const FIRST_TURN: u8 = 0;
+const CONFUSE_PENALTY_ROLL_THRESHOLD: u16 = 128;
+const CONFUSE_UNDISCOURAGED_TARGET_HP: u32 = 70;
+const CONFUSE_SECOND_PENALTY_TARGET_HP: u32 = 50;
+const CONFUSE_THIRD_PENALTY_TARGET_HP: u32 = 30;
 
+/// `AI_CV_AlwaysHit` compares raw stages (`0..=12`, neutral `6`)
+/// (`data/battle_ai_scripts.s:1076`-`:1079`); these are the same cut-offs as
+/// signed offsets, so "above raw 10" is offset 5 or more.
+const ALWAYS_HIT_EVASION_IMMEDIATE_STAGE: i8 = 4;
+const ALWAYS_HIT_ACCURACY_IMMEDIATE_STAGE: i8 = -4;
+const ALWAYS_HIT_EVASION_RANDOM_STAGE: i8 = 2;
+const ALWAYS_HIT_ACCURACY_RANDOM_STAGE: i8 = -2;
+const ALWAYS_HIT_BONUS_THRESHOLD: u16 = 100;
+const HIGH_CRITICAL_ROLL_THRESHOLD: u16 = 128;
+
+/// `AI_CV_SuperFang` spares a target above this HP percentage
+/// (`data/battle_ai_scripts.s:1431`).
+const SUPER_FANG_HEALTHY_TARGET_HP: u32 = 50;
+
+/// `AI_CV_SpAtkUp` compares the user's raw Special Attack stage with 9
+/// (`data/battle_ai_scripts.s:967`-`:984`); as a signed offset that is 3.
+const SP_ATK_UP_BOOSTED_STAGE: i8 = 3;
+const SP_ATK_UP_FULL_HP_PERCENT: u32 = 100;
+const SP_ATK_UP_FULL_HP_BONUS_THRESHOLD: u16 = 128;
+const SP_ATK_UP_BOOSTED_PENALTY_THRESHOLD: u16 = 100;
+const SP_ATK_UP_HEALTHY_HP_PERCENT: u32 = 70;
+const SP_ATK_UP_LOW_HP_PERCENT: u32 = 40;
+const SP_ATK_UP_LOW_HP_PENALTY_THRESHOLD: u16 = 70;
+
+/// `AI_CV_AttackUp` compares the user's raw Attack stage with 9
+/// (`data/battle_ai_scripts.s:896`-`:913`); as a signed offset that is 3.
+const ATTACK_UP_BOOSTED_STAGE: i8 = 3;
+const ATTACK_UP_FULL_HP_PERCENT: u32 = 100;
+const ATTACK_UP_FULL_HP_BONUS_THRESHOLD: u16 = 128;
+const ATTACK_UP_BOOSTED_PENALTY_THRESHOLD: u16 = 100;
+const ATTACK_UP_HEALTHY_HP_PERCENT: u32 = 70;
+const ATTACK_UP_LOW_HP_PERCENT: u32 = 40;
+const ATTACK_UP_LOW_HP_PENALTY_THRESHOLD: u16 = 40;
+
+/// `AI_CV_DefenseUp` compares the user's raw Defense stage with 9
+/// (`data/battle_ai_scripts.s:915`-`:954`); as a signed offset that is 3.
+const DEFENSE_UP_BOOSTED_STAGE: i8 = 3;
+const DEFENSE_UP_FULL_HP_PERCENT: u32 = 100;
+const DEFENSE_UP_FULL_HP_BONUS_THRESHOLD: u16 = 128;
+const DEFENSE_UP_BOOSTED_PENALTY_THRESHOLD: u16 = 100;
+const DEFENSE_UP_HEALTHY_HP_PERCENT: u32 = 70;
+const DEFENSE_UP_HEALTHY_END_THRESHOLD: u16 = 200;
+const DEFENSE_UP_LOW_HP_PERCENT: u32 = 40;
+const DEFENSE_UP_LAST_MOVE_END_THRESHOLD: u16 = 60;
+
+/// `AI_CV_DefenseUp_PhysicalTypes` (`data/battle_ai_scripts.s:941`-`:951`):
+/// unlike the six-entry Attack-down list, it keeps Flying, Poison and Ghost.
+const DEFENSE_UP_PHYSICAL_TYPES: [Type; 9] = [
+    Type::Normal,
+    Type::Fighting,
+    Type::Poison,
+    Type::Ground,
+    Type::Flying,
+    Type::Rock,
+    Type::Bug,
+    Type::Ghost,
+    Type::Steel,
+];
+
+const AI_EFFECTIVENESS_QUARTER: u32 = 10;
+const AI_EFFECTIVENESS_QUARTER_WITH_STAB: u32 = 15;
+const AI_EFFECTIVENESS_HALF: u32 = 20;
+const AI_EFFECTIVENESS_HALF_WITH_STAB: u32 = 30;
 const AI_EFFECTIVENESS_NEUTRAL: u32 = 40;
 const AI_EFFECTIVENESS_SUPER: u32 = 80;
 const AI_EFFECTIVENESS_SUPER_WITH_STAB: u32 = 120;
@@ -101,7 +243,7 @@ fn is_ignored_powerful_move_effect(effect: MoveEffect) -> bool {
 /// passes: none appears in its `if_effect` chain
 /// (`data/battle_ai_scripts.s:105-214`). `EFFECT_HIT` has its own variant. Any
 /// other effect is never an implicit no-op.
-const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 18] = [
+const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 20] = [
     MoveEffect::ABSORB,
     MoveEffect::POISON_HIT,
     MoveEffect::THAW_HIT,
@@ -120,31 +262,9 @@ const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 18] = [
     MoveEffect::FLINCH_HIT,
     MoveEffect::FLINCH_MINIMIZE_HIT,
     MoveEffect::ROLLOUT,
+    MoveEffect::RECOIL,
+    MoveEffect::SMELLINGSALT,
 ];
-
-/// Rows whose `AI_CheckViability` branch is not ported
-/// (`data/battle_ai_scripts.s:655,666,686,706,708`).
-const UNPORTED_VIABILITY_EFFECTS: [MoveEffect; 5] = [
-    MoveEffect::ABSORB,
-    MoveEffect::ALWAYS_HIT,
-    MoveEffect::HIGH_CRITICAL,
-    MoveEffect::SPEED_DOWN_HIT,
-    MoveEffect::VITAL_THROW,
-];
-
-/// Effects `AI_TryToFaint` refuses until its extra scoring is ported.
-///
-/// `Charge` doubles the next Electric move's damage, which upstream's
-/// `AI_CalcDmg` folds into every simulated-damage read
-/// (`src/battle_script_commands.c:1306-1316`); `estimated_damage` does not, so
-/// the one damage-reading script, `TRY_TO_FAINT` (`if_can_faint`,
-/// `data/battle_ai_scripts.s:2618`), refuses it. `AI_CheckViability` neither
-/// dispatches `EFFECT_CHARGE` nor reads damage (`:619-743`).
-///
-/// `QUICK_ATTACK` earns an extra +2 from `AI_TryToFaint` when it can faint the
-/// target (`data/battle_ai_scripts.s:2629-2634`).
-const UNPORTED_TRY_TO_FAINT_EFFECTS: [MoveEffect; 2] =
-    [MoveEffect::CHARGE, MoveEffect::QUICK_ATTACK];
 
 /// AI-only: effects `AI_CheckBadMove` routes to an `AI_CBM_*Up` / `*Down` label
 /// that execution does not map (`data/battle_ai_scripts.s:108-121,133-146,163,186`).
@@ -192,6 +312,10 @@ enum ScoreableEffect {
     Hit,
     AttackDown,
     DefenseDown,
+    /// `AI_CBM_Tickle` (`data/battle_ai_scripts.s:208,571-574`). Viability is
+    /// `AI_CV_DefenseDown` (`:769`) and it is on the first-turn setup list
+    /// (`:2700`).
+    Tickle,
     /// `AI_CBM_Paralyze` (`data/battle_ai_scripts.s:397-403`).
     Paralyze,
     /// `AI_CBM_Confuse` (`data/battle_ai_scripts.s:386-395`). `EFFECT_SWAGGER`
@@ -205,14 +329,32 @@ enum ScoreableEffect {
     /// `AI_CheckViability` branch and is absent from the first-turn setup
     /// list, so only `CHECK_BAD_MOVE` scores it.
     Attract,
+    /// `AI_CBM_Refresh` (`data/battle_ai_scripts.s:205`, `:563`-`:565`) and
+    /// `AI_CV_Refresh` (`:764`, `:2514`-`:2520`). Refresh is absent from the
+    /// first-turn setup list (`:2649`-`:2705`); its other list entry (`:1759`)
+    /// belongs to `AI_CV_Encore`, which is not scoreable.
+    Refresh,
     /// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom
     /// (`data/battle_ai_scripts.s:177,368-376`).
     HighRiskForDamage,
+    /// `EFFECT_SUPER_FANG`: `AI_CheckBadMove` routes it to
+    /// `AI_CBM_HighRiskForDamage` (`data/battle_ai_scripts.s:129`) and
+    /// `AI_CheckViability` to `AI_CV_SuperFang` (`:684`, `:1430`-`:1433`). Its
+    /// power of 1 keeps it out of every simulated-damage read, and it is absent
+    /// from the first-turn setup list.
+    SuperFang,
     /// One of [`UNCHANGED_AFTER_PROLOGUE_EFFECTS`].
     UnchangedAfterPrologue(MoveEffect),
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
     /// `AI_CheckViability` and `AI_SetupFirstTurn` branches are not ported,
-    /// except that Defense Curl has no viability branch.
+    /// except that Agility (`EFFECT_SPEED_UP_2`) has its `AI_SetupFirstTurn`
+    /// roll ported, Defense Curl has no viability branch, Attack-up has
+    /// `AI_CV_AttackUp`, Evasion-down has `AI_CV_EvasionDown`, Accuracy-down
+    /// has `AI_CV_AccuracyDown`, the Evasion raises have `AI_CV_EvasionUp`, the Speed raises and drops have
+    /// `AI_CV_SpeedUp` and `AI_CV_SpeedDown`, the Special Attack raises have
+    /// `AI_CV_SpAtkUp`, Special Defense Down 2 has `AI_CV_SpDefDown` and the
+    /// two-stage Attack and Defense drops reuse `AI_CV_AttackDown` and
+    /// `AI_CV_DefenseDown`.
     StatLabel(MoveEffect, StatChangeEffect),
 }
 
@@ -224,6 +366,8 @@ impl ScoreableEffect {
             Some(Self::AttackDown)
         } else if effect == MoveEffect::DEFENSE_DOWN {
             Some(Self::DefenseDown)
+        } else if effect == MoveEffect::TICKLE {
+            Some(Self::Tickle)
         } else if effect == MoveEffect::PARALYZE {
             Some(Self::Paralyze)
         } else if effect == MoveEffect::CONFUSE {
@@ -234,8 +378,12 @@ impl ScoreableEffect {
             Some(Self::LeechSeed)
         } else if effect == MoveEffect::ATTRACT {
             Some(Self::Attract)
+        } else if effect == MoveEffect::REFRESH {
+            Some(Self::Refresh)
         } else if effect == MoveEffect::SONICBOOM {
             Some(Self::HighRiskForDamage)
+        } else if effect == MoveEffect::SUPER_FANG {
+            Some(Self::SuperFang)
         } else if let Some(label) = ai_stat_label(effect) {
             Some(Self::StatLabel(effect, label))
         } else {
@@ -245,40 +393,77 @@ impl ScoreableEffect {
         }
     }
 
-    /// `AI_CheckViability` branches on Paralyze, Confuse and Leech Seed
-    /// (`data/battle_ai_scripts.s:687,704,711`), and `AI_SetupFirstTurn` rolls
-    /// for all four (`:2667,2668,2685,2687`); neither is ported. Focus Energy
-    /// has no viability branch.
+    /// None of the four still has an unported `AI_CheckViability` branch:
+    /// Confuse's (`data/battle_ai_scripts.s:687`), Paralyze's (`:704`) and Leech
+    /// Seed's (`:711`) are ported and Focus Energy has none. `AI_SetupFirstTurn`
+    /// rolls for Paralyze, Confuse and Leech Seed (`:2668,2685,2687`), none of
+    /// them ported; Focus Energy's setup roll (`:2667`) is ported.
     const fn supported_with_status_handler(self, flags: AiFlags) -> bool {
-        let viability_branch = !matches!(self, Self::FocusEnergy);
-        !(flags.contains(AiFlags::SETUP_FIRST_TURN)
+        let viability_branch = !matches!(
+            self,
+            Self::FocusEnergy | Self::Confuse | Self::Paralyze | Self::LeechSeed
+        );
+        let setup_roll = !matches!(self, Self::FocusEnergy);
+        !(flags.contains(AiFlags::SETUP_FIRST_TURN) && setup_roll
             || viability_branch && flags.contains(AiFlags::CHECK_VIABILITY))
     }
 
-    const fn is_stat_drop(self) -> bool {
-        matches!(self, Self::AttackDown | Self::DefenseDown)
+    /// Whether `AI_SetupFirstTurn` takes its roll for this effect: the two
+    /// dedicated stat drops, Tickle (`:2700`), Focus Energy (`:2667`) and Agility
+    /// (`EFFECT_SPEED_UP_2`, `data/battle_ai_scripts.s:2649`-`:2679`, `:2671`).
+    /// Every other listed effect is refused under `SETUP_FIRST_TURN` by
+    /// [`Self::supported_by`].
+    fn rolls_first_turn_setup(self) -> bool {
+        matches!(
+            self,
+            Self::AttackDown
+                | Self::DefenseDown
+                | Self::Tickle
+                | Self::FocusEnergy
+                | Self::StatLabel(MoveEffect::SPEED_UP_2, _)
+        )
     }
 
     /// Whether every enabled script has a ported branch for this effect.
     fn supported_by(self, flags: AiFlags) -> bool {
-        let effect = match self {
+        match self {
             Self::Paralyze | Self::Confuse | Self::FocusEnergy | Self::LeechSeed => {
-                return self.supported_with_status_handler(flags);
+                self.supported_with_status_handler(flags)
             }
-            Self::UnchangedAfterPrologue(effect) => effect,
             Self::StatLabel(effect, _) => {
-                return !flags.contains(AiFlags::SETUP_FIRST_TURN)
-                    && (effect == MoveEffect::DEFENSE_CURL
-                        || !flags.contains(AiFlags::CHECK_VIABILITY));
+                (!flags.contains(AiFlags::SETUP_FIRST_TURN) || effect == MoveEffect::SPEED_UP_2)
+                    && (matches!(
+                        effect,
+                        MoveEffect::DEFENSE_CURL
+                            | MoveEffect::ATTACK_UP
+                            | MoveEffect::ATTACK_UP_2
+                            | MoveEffect::DEFENSE_UP
+                            | MoveEffect::DEFENSE_UP_2
+                            | MoveEffect::EVASION_DOWN
+                            | MoveEffect::EVASION_DOWN_2
+                            | MoveEffect::ACCURACY_DOWN
+                            | MoveEffect::ACCURACY_DOWN_2
+                            | MoveEffect::SPECIAL_ATTACK_UP
+                            | MoveEffect::SPECIAL_ATTACK_UP_2
+                            | MoveEffect::SPECIAL_DEFENSE_DOWN_2
+                    ) || SPEED_RAISE_EFFECTS.contains(&effect)
+                        || EVASION_RAISE_EFFECTS.contains(&effect)
+                        || SPEED_DROP_EFFECTS.contains(&effect)
+                        || TWO_STAGE_ATTACK_DEFENSE_DROPS.contains(&effect)
+                        || !flags.contains(AiFlags::CHECK_VIABILITY))
             }
-            Self::HighRiskForDamage => return flags == AiFlags::CHECK_BAD_MOVE,
-            Self::Hit | Self::AttackDown | Self::DefenseDown | Self::Attract => return true,
-        };
-        if flags.contains(AiFlags::CHECK_VIABILITY) && UNPORTED_VIABILITY_EFFECTS.contains(&effect)
-        {
-            return false;
+            Self::HighRiskForDamage => flags == AiFlags::CHECK_BAD_MOVE,
+            // Every unchanged-after-prologue row either has no `AI_CheckViability` branch
+            // or has its branch ported (`data/battle_ai_scripts.s:686,706,708`).
+            Self::UnchangedAfterPrologue(_)
+            | Self::Hit
+            | Self::AttackDown
+            | Self::DefenseDown
+            | Self::Tickle
+            | Self::Attract
+            | Self::SuperFang
+            | Self::Refresh => true,
         }
-        !(flags.contains(AiFlags::TRY_TO_FAINT) && UNPORTED_TRY_TO_FAINT_EFFECTS.contains(&effect))
     }
 }
 
@@ -294,9 +479,9 @@ fn scoreable_effect(dex: &Dex, move_id: MoveId) -> Result<ScoreableEffect, Battl
 /// move's dex residency is checked.
 ///
 /// The unchanged-after-prologue rows are admitted when `CHECK_BAD_MOVE` is the
-/// only script that would reach them, and refused when `CHECK_VIABILITY` or
-/// `TRY_TO_FAINT` would take an unported branch. `SETUP_FIRST_TURN` has no
-/// branch for any of them.
+/// only script that would reach them, and refused when `CHECK_VIABILITY` would
+/// take an unported branch. `TRY_TO_FAINT` and `SETUP_FIRST_TURN` have no
+/// unported branch for any of them.
 ///
 /// # Errors
 ///
@@ -404,6 +589,7 @@ pub(crate) fn choose_trainer_action(
     player: &BattlePokemon,
     ai_flags: AiFlags,
     turn_counter: u8,
+    target_last_move: MoveId,
     rng: &mut impl BattleRng,
 ) -> Result<EnemyAction, BattleError> {
     ensure_supported_flags(ai_flags)?;
@@ -441,7 +627,16 @@ pub(crate) fn choose_trainer_action(
                     score_try_to_faint(dex, &mut scores, slot, move_id, enemy, player, rng)?;
                 }
                 ScoringScript::CheckViability => {
-                    score_viability(dex, &mut scores, slot, move_id, enemy, player, rng)?;
+                    score_viability(
+                        dex,
+                        &mut scores,
+                        slot,
+                        move_id,
+                        enemy,
+                        player,
+                        target_last_move,
+                        rng,
+                    )?;
                 }
                 ScoringScript::SetupFirstTurn => {
                     score_first_turn_setup(dex, &mut scores, slot, move_id, turn_counter, rng)?;
@@ -488,9 +683,12 @@ fn select_highest_scoring_move(
 
 /// A loaded stat cache is adopted verbatim ([`BattlePokemon::with_cached_stats`]),
 /// so a malformed save can carry a zero maximum; it reads as full-scale rather
-/// than dividing by zero.
+/// than dividing by zero. The product widens to `u64` because the cache may
+/// also carry `u32` HP past what `u32` can scale, and the quotient saturates.
 fn current_hp_percent(pokemon: &BattlePokemon) -> u32 {
-    PERCENT_SCALE * pokemon.current_hp() / pokemon.stats().max_hp.max(1)
+    let percent = u64::from(PERCENT_SCALE) * u64::from(pokemon.current_hp())
+        / u64::from(pokemon.stats().max_hp.max(1));
+    u32::try_from(percent).unwrap_or(u32::MAX)
 }
 
 fn random_roll_is_at_least(rng: &mut impl BattleRng, threshold: u16) -> bool {
@@ -500,11 +698,24 @@ fn random_roll_is_at_least(rng: &mut impl BattleRng, threshold: u16) -> bool {
 /// Preserves Emerald's dual non-immunity glitch: its AI type command folds
 /// rows without carrying an immunity flag, so a later non-immune row can lift
 /// zero damage back to one (`src/battle_ai_script_commands.c:1515`-`:1556`).
-fn fold_ai_type_effectiveness(damage: u32, move_type: Type, defender_types: [Type; 2]) -> u32 {
+/// A defender carrying Foresight (`foresight`) is folded over the chart prefix
+/// that omits the Normal and Fighting Ghost immunities (`TypeCalc`,
+/// `src/battle_script_commands.c:1562`-`:1567`).
+fn fold_ai_type_effectiveness(
+    damage: u32,
+    move_type: Type,
+    defender_types: [Type; 2],
+    foresight: bool,
+) -> u32 {
     let defender_has_two_types = defender_types[1] != defender_types[0];
     let mut damage = damage;
+    let rows = if foresight {
+        TypeChart::rows_with_foresight()
+    } else {
+        TypeChart::rows()
+    };
 
-    for &(attacker_type, defender_type, effectiveness) in TypeChart::rows() {
+    for &(attacker_type, defender_type, effectiveness) in rows {
         if attacker_type != move_type {
             continue;
         }
@@ -535,6 +746,7 @@ fn ai_type_effectiveness(
         neutral_with_stab,
         move_type,
         defender.types(),
+        defender.volatiles().foresight,
     )))
 }
 
@@ -598,7 +810,10 @@ pub(crate) fn ensure_target_ability_unambiguous(target: &BattlePokemon) -> Resul
 /// one history entry the read can reach: the drain ends in `RecordAbilityBattle`
 /// for the copied ability (`src/battle_util.c:3194`-`:3195`, `ABILITYEFFECT_TRACE`
 /// is below `ABILITYEFFECT_CHECK_OTHER_SIDE`), so a single-ability Trace
-/// holder reads as the ability it copied.
+/// holder reads as the ability it copied. Otherwise a single-ability species
+/// reads as its first slot's ability, not the battler's own: a restored
+/// battler whose saved slot is empty holds `ABILITY_NONE`, but upstream's guess
+/// returns `abilities[0]` for it (`src/battle_ai_script_commands.c:1383-1390`).
 ///
 /// # Errors
 ///
@@ -606,7 +821,12 @@ pub(crate) fn ensure_target_ability_unambiguous(target: &BattlePokemon) -> Resul
 /// whose selected ability is not a trapping one.
 fn ai_get_ability(target: &BattlePokemon) -> Result<AbilityId, BattleError> {
     ensure_target_ability_unambiguous(target)?;
-    Ok(target.ability())
+    let ability = target.ability();
+    if ability == AbilityId::NONE {
+        let [first, _] = target.ability_slots();
+        return Ok(first);
+    }
+    Ok(ability)
 }
 
 /// The nine moves `AI_CheckBadMove` compares against Soundproof
@@ -725,6 +945,13 @@ fn score_bad_move_prologue(
     Ok(false)
 }
 
+/// Saturated stats can already yield `u32::MAX` damage, so the product with the
+/// percentage needs the `u64` width `apply_damage_roll` uses.
+fn scale_by_simulated_percent(damage: u32, simulated_damage_percent: u32) -> u32 {
+    let scaled = u64::from(damage) * u64::from(simulated_damage_percent) / u64::from(PERCENT_SCALE);
+    u32::try_from(scaled).unwrap_or(u32::MAX)
+}
+
 fn estimated_damage(
     dex: &Dex,
     move_id: MoveId,
@@ -771,22 +998,43 @@ fn estimated_damage(
             attacker.current_hp(),
             attacker.stats().max_hp,
         ),
+        // `CalculateBaseDamage` halves Electric power under either active
+        // battler's Mud Sport in every simulated read too (`pokemon.c:3215`).
+        type_power_halved: crate::volatile::field_sport_halves_power(
+            move_type,
+            attacker.volatiles(),
+            defender.volatiles(),
+        ),
     };
     // `CalculateBaseDamage` applies the attacker's Flash Fire latch to a Fire
     // move in every simulated read too (`pokemon.c:3366-3371`).
     let damage = base_damage_with_flash_fire(&input, attacker.volatiles().flash_fire);
+    // `AI_CalcDmg` doubles a charged attacker's Electric move before the
+    // caller's STAB and chart rows, as live damage does
+    // (`battle_script_commands.c:1306-1316`). Saturated stats can already
+    // yield `u32::MAX`, so the doubling saturates.
+    let damage = if attacker.volatiles().charged_up() && move_type == Type::Electric {
+        damage.saturating_mul(CHARGE_DAMAGE_MULTIPLIER)
+    } else {
+        damage
+    };
     // `TypeCalc` returns for Struggle before STAB and the chart (`battle_script_commands.c:1541`);
     // the caller's percentage and floor still apply (`battle_ai_script_commands.c:1208`-`:1213`).
     if move_id == MoveId::STRUGGLE {
-        return Ok((damage * simulated_damage_percent / PERCENT_SCALE).max(MINIMUM_DAMAGE));
+        return Ok(scale_by_simulated_percent(damage, simulated_damage_percent).max(MINIMUM_DAMAGE));
     }
     let damage = apply_stab(damage, has_stab(attacker.types(), move_id, move_type));
     let damage = if defender_levitate_blocked(move_type, defender.ability()) {
         damage
     } else {
-        fold_ai_type_effectiveness(damage, move_type, defender.types())
+        fold_ai_type_effectiveness(
+            damage,
+            move_type,
+            defender.types(),
+            defender.volatiles().foresight,
+        )
     };
-    Ok((damage * simulated_damage_percent / PERCENT_SCALE).max(MINIMUM_DAMAGE))
+    Ok(scale_by_simulated_percent(damage, simulated_damage_percent).max(MINIMUM_DAMAGE))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -880,6 +1128,7 @@ fn score_bad_move(
                 direction: StatChangeDirection::Lower,
             },
         )?,
+        ScoreableEffect::Tickle => tickle_penalty(target),
         ScoreableEffect::StatLabel(_, label) => stat_label_penalty(user, target, label)?,
         ScoreableEffect::Paralyze => paralyze_penalty(dex, move_id, user, target)?,
         ScoreableEffect::Confuse => confuse_penalty(target)?,
@@ -888,7 +1137,8 @@ fn score_bad_move(
         }
         ScoreableEffect::LeechSeed => leech_seed_penalty(target),
         ScoreableEffect::Attract => attract_penalty(user, target)?,
-        ScoreableEffect::HighRiskForDamage => {
+        ScoreableEffect::Refresh => refresh_penalty(user),
+        ScoreableEffect::HighRiskForDamage | ScoreableEffect::SuperFang => {
             high_risk_for_damage_penalty(dex, move_id, user, target)?
         }
     };
@@ -915,6 +1165,19 @@ fn stat_label_penalty(
     let blocked = stat_specific_drop_guard(target, label.stat)?
         || ai_clear_body_or_white_smoke_blocks(ai_get_ability(target)?);
     Ok(blocked.then_some(STRONGLY_DISCOURAGE))
+}
+
+/// `AI_CBM_Tickle` (`data/battle_ai_scripts.s:571-574,616-622`): the first
+/// floor found ends the script, so a target at both floors takes `-10`, not
+/// `-18`. Unlike the stat labels it checks no ability.
+fn tickle_penalty(target: &BattlePokemon) -> Option<i8> {
+    if stage_of(target, ChangedStat::Attack) == StatStage::MIN {
+        Some(STRONGLY_DISCOURAGE)
+    } else if stage_of(target, ChangedStat::Defense) == StatStage::MIN {
+        Some(TICKLE_DEFENSE_FLOOR_PENALTY)
+    } else {
+        None
+    }
 }
 
 /// The guard a drop label runs before `CheckIfAbilityBlocksStatChange`
@@ -951,9 +1214,10 @@ fn paralyze_penalty(
     }
 }
 
-/// `AI_CBM_HighRiskForDamage`: a chart-immune target or a Wonder Guard target
-/// the move does not hit for exactly double damage ends at `-10`
-/// (`data/battle_ai_scripts.s:368-376`). Unlike the prologue, it runs for
+/// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom and Super Fang
+/// (`data/battle_ai_scripts.s:129,177`): a chart-immune target or a Wonder
+/// Guard target the move does not hit for exactly double damage ends at `-10`
+/// (`:368-376`). Unlike the prologue, it runs for
 /// power-1 moves too, and it draws nothing.
 fn high_risk_for_damage_penalty(
     dex: &Dex,
@@ -985,6 +1249,15 @@ fn confuse_penalty(target: &BattlePokemon) -> Result<Option<i8>, BattleError> {
 fn leech_seed_penalty(target: &BattlePokemon) -> Option<i8> {
     (target.volatiles().seeded() || target.types().contains(&Type::Grass))
         .then_some(STRONGLY_DISCOURAGE)
+}
+
+/// `AI_CBM_Refresh`: a user with none of poison, burn, paralysis or toxic
+/// ends at `-10` (`data/battle_ai_scripts.s:563`-`:565`). Sleep and freeze are
+/// outside that mask. It draws nothing.
+fn refresh_penalty(user: &BattlePokemon) -> Option<i8> {
+    let status = user.status1();
+    let curable = status.is_poisoned_any() || status.is_burned() || status.is_paralysed();
+    (!curable).then_some(STRONGLY_DISCOURAGE)
 }
 
 /// `AI_CBM_Attract`: an already-infatuated target ends at `-10`, then an
@@ -1023,6 +1296,9 @@ fn score_try_to_faint(
             scores.simulated_damage_percent[slot],
         )?;
         if target.current_hp() <= damage {
+            if move_data.effect == MoveEffect::QUICK_ATTACK {
+                scores.adjust(slot, QUICK_ATTACK_FINISHER_BONUS);
+            }
             scores.adjust(slot, STRONGLY_ENCOURAGE);
             return Ok(());
         }
@@ -1043,7 +1319,439 @@ fn score_try_to_faint(
     Ok(())
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "mirrors the script's inputs: the user, the target and the target's last move"
+)]
 fn score_viability(
+    dex: &Dex,
+    scores: &mut MoveScores,
+    slot: usize,
+    move_id: MoveId,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    target_last_move: MoveId,
+    rng: &mut impl BattleRng,
+) -> Result<(), BattleError> {
+    match scoreable_effect(dex, move_id)? {
+        ScoreableEffect::UnchangedAfterPrologue(MoveEffect::ALWAYS_HIT) => {
+            score_always_hit_viability(scores, slot, user, target, rng);
+        }
+        ScoreableEffect::UnchangedAfterPrologue(MoveEffect::ABSORB) => {
+            score_drain_viability(dex, scores, slot, move_id, user, target, rng)?;
+        }
+        ScoreableEffect::UnchangedAfterPrologue(MoveEffect::HIGH_CRITICAL) => {
+            score_high_critical_viability(dex, scores, slot, move_id, user, target, rng)?;
+        }
+        ScoreableEffect::UnchangedAfterPrologue(MoveEffect::SPEED_DOWN_HIT) => {
+            score_speed_down_hit_viability(scores, slot, move_id, user, target, rng);
+        }
+        ScoreableEffect::UnchangedAfterPrologue(MoveEffect::VITAL_THROW) => {
+            score_vital_throw_viability(scores, slot, user, target, rng);
+        }
+        ScoreableEffect::SuperFang => score_super_fang_viability(scores, slot, target),
+        // `AI_CV_SmellingSalt` (`data/battle_ai_scripts.s:2313`-`:2319`): one
+        // point for a paralysed target, with no draw and no HP or Speed test.
+        ScoreableEffect::UnchangedAfterPrologue(MoveEffect::SMELLINGSALT) => {
+            if target.status1().is_paralysed() {
+                scores.adjust(slot, SLIGHTLY_ENCOURAGE);
+            }
+        }
+        ScoreableEffect::Hit
+        | ScoreableEffect::UnchangedAfterPrologue(_)
+        | ScoreableEffect::FocusEnergy
+        | ScoreableEffect::Attract => {}
+        ScoreableEffect::HighRiskForDamage => {
+            return Err(BattleError::UnscoreableMoveEffect(move_id))
+        }
+        ScoreableEffect::StatLabel(MoveEffect::ATTACK_UP | MoveEffect::ATTACK_UP_2, _) => {
+            score_attack_up_viability(scores, slot, user, rng);
+        }
+        ScoreableEffect::StatLabel(MoveEffect::DEFENSE_UP | MoveEffect::DEFENSE_UP_2, _) => {
+            score_defense_up_viability(dex, scores, slot, user, target_last_move, rng)?;
+        }
+        ScoreableEffect::StatLabel(MoveEffect::EVASION_DOWN | MoveEffect::EVASION_DOWN_2, _) => {
+            score_evasion_drop_viability(scores, slot, user, target, rng);
+        }
+        ScoreableEffect::StatLabel(MoveEffect::ACCURACY_DOWN | MoveEffect::ACCURACY_DOWN_2, _) => {
+            score_accuracy_drop_viability(scores, slot, user, target, rng);
+        }
+        ScoreableEffect::StatLabel(effect, _) if SPEED_RAISE_EFFECTS.contains(&effect) => {
+            score_speed_up_viability(scores, slot, user, target, rng);
+        }
+        ScoreableEffect::StatLabel(effect, _) if EVASION_RAISE_EFFECTS.contains(&effect) => {
+            score_evasion_raise_viability(scores, slot, user, target, rng);
+        }
+        ScoreableEffect::StatLabel(effect, _) if SPEED_DROP_EFFECTS.contains(&effect) => {
+            score_speed_drop_viability(scores, slot, user, target, rng);
+        }
+        ScoreableEffect::StatLabel(MoveEffect::SPECIAL_DEFENSE_DOWN_2, _) => {
+            score_sp_def_drop_viability(scores, slot, user, target, rng);
+        }
+        ScoreableEffect::StatLabel(
+            MoveEffect::SPECIAL_ATTACK_UP | MoveEffect::SPECIAL_ATTACK_UP_2,
+            _,
+        ) => {
+            score_special_attack_up_viability(scores, slot, user, rng);
+        }
+        // Defense Curl is absent from `AI_CheckViability`'s dispatch
+        // (`data/battle_ai_scripts.s:652-776`); every other remaining label is unported.
+        ScoreableEffect::StatLabel(effect, _) if effect == MoveEffect::DEFENSE_CURL => {}
+        ScoreableEffect::AttackDown | ScoreableEffect::StatLabel(MoveEffect::ATTACK_DOWN_2, _) => {
+            score_attack_drop_viability(scores, slot, user, target, rng);
+        }
+        ScoreableEffect::DefenseDown
+        | ScoreableEffect::Tickle
+        | ScoreableEffect::StatLabel(MoveEffect::DEFENSE_DOWN_2, _) => {
+            score_defense_drop_viability(scores, slot, user, target, rng);
+        }
+        ScoreableEffect::Confuse => score_confuse_viability(scores, slot, target, rng),
+        ScoreableEffect::Paralyze => score_paralyze_viability(scores, slot, user, target, rng),
+        ScoreableEffect::Refresh => score_refresh_viability(scores, slot, target),
+        ScoreableEffect::LeechSeed => {
+            score_leech_seed_viability(dex, scores, slot, user, target, rng)?;
+        }
+        ScoreableEffect::StatLabel(..) => {
+            return Err(BattleError::UnscoreableMoveEffect(move_id));
+        }
+    }
+    Ok(())
+}
+
+/// `AI_CV_Confuse` (`data/battle_ai_scripts.s:1467`-`:1477`).
+fn score_confuse_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    let target_hp = current_hp_percent(target);
+    if target_hp > CONFUSE_UNDISCOURAGED_TARGET_HP {
+        return;
+    }
+    if random_roll_is_at_least(rng, CONFUSE_PENALTY_ROLL_THRESHOLD) {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+    if target_hp > CONFUSE_SECOND_PENALTY_TARGET_HP {
+        return;
+    }
+    scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    if target_hp <= CONFUSE_THIRD_PENALTY_TARGET_HP {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+}
+
+/// `AI_CV_AlwaysHit` (`data/battle_ai_scripts.s:1075`-`:1088`); upstream's
+/// raw stages are the signed offsets plus six.
+fn score_always_hit_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    let evasion = target.stages().evasion.offset();
+    let accuracy = user.stages().accuracy.offset();
+    let rolls = if evasion > ALWAYS_HIT_EVASION_IMMEDIATE_STAGE
+        || accuracy < ALWAYS_HIT_ACCURACY_IMMEDIATE_STAGE
+    {
+        scores.adjust(slot, SLIGHTLY_ENCOURAGE);
+        true
+    } else {
+        evasion > ALWAYS_HIT_EVASION_RANDOM_STAGE || accuracy < ALWAYS_HIT_ACCURACY_RANDOM_STAGE
+    };
+    if rolls && random_roll_is_at_least(rng, ALWAYS_HIT_BONUS_THRESHOLD) {
+        scores.adjust(slot, SLIGHTLY_ENCOURAGE);
+    }
+}
+
+/// `AI_CV_AttackUp` (`data/battle_ai_scripts.s:896`-`:913`).
+fn score_attack_up_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    let hp_percent = current_hp_percent(user);
+    if user.stages().attack.offset() < ATTACK_UP_BOOSTED_STAGE {
+        if hp_percent == ATTACK_UP_FULL_HP_PERCENT
+            && random_roll_is_at_least(rng, ATTACK_UP_FULL_HP_BONUS_THRESHOLD)
+        {
+            scores.adjust(slot, ENCOURAGE);
+        }
+    } else if random_roll_is_at_least(rng, ATTACK_UP_BOOSTED_PENALTY_THRESHOLD) {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+
+    if hp_percent > ATTACK_UP_HEALTHY_HP_PERCENT {
+        return;
+    }
+    if hp_percent < ATTACK_UP_LOW_HP_PERCENT
+        || random_roll_is_at_least(rng, ATTACK_UP_LOW_HP_PENALTY_THRESHOLD)
+    {
+        scores.adjust(slot, DISCOURAGE);
+    }
+}
+
+/// `AI_CV_DefenseUp` (`data/battle_ai_scripts.s:915`-`:954`).
+///
+/// `target_last_move` is the target's `gLastMoves` value
+/// (`src/battle_ai_script_commands.c:1242`-`:1249`), read for its power and
+/// move type (`:2151`-`:2162`) only once the script reaches it.
+///
+/// # Errors
+///
+/// Returns [`BattleError::UnknownMove`] when the script reads a last move the
+/// move table does not hold, such as `MOVE_UNAVAILABLE`.
+fn score_defense_up_viability(
+    dex: &Dex,
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target_last_move: MoveId,
+    rng: &mut impl BattleRng,
+) -> Result<(), BattleError> {
+    let hp_percent = current_hp_percent(user);
+    if user.stages().defense.offset() < DEFENSE_UP_BOOSTED_STAGE {
+        if hp_percent == DEFENSE_UP_FULL_HP_PERCENT
+            && random_roll_is_at_least(rng, DEFENSE_UP_FULL_HP_BONUS_THRESHOLD)
+        {
+            scores.adjust(slot, ENCOURAGE);
+        }
+    } else if random_roll_is_at_least(rng, DEFENSE_UP_BOOSTED_PENALTY_THRESHOLD) {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+
+    if hp_percent >= DEFENSE_UP_HEALTHY_HP_PERCENT
+        && !random_roll_is_at_least(rng, DEFENSE_UP_HEALTHY_END_THRESHOLD)
+    {
+        return Ok(());
+    }
+    if hp_percent < DEFENSE_UP_LOW_HP_PERCENT {
+        scores.adjust(slot, DISCOURAGE);
+        return Ok(());
+    }
+
+    let last_move = dex.move_data(target_last_move)?;
+    if last_move.power != 0 {
+        let physical = last_move
+            .move_type
+            .battle_type()
+            .is_some_and(|move_type| DEFENSE_UP_PHYSICAL_TYPES.contains(&move_type));
+        if !physical {
+            scores.adjust(slot, DISCOURAGE);
+            return Ok(());
+        }
+        if !random_roll_is_at_least(rng, DEFENSE_UP_LAST_MOVE_END_THRESHOLD) {
+            return Ok(());
+        }
+    }
+    if random_roll_is_at_least(rng, DEFENSE_UP_LAST_MOVE_END_THRESHOLD) {
+        scores.adjust(slot, DISCOURAGE);
+    }
+    Ok(())
+}
+
+/// `if_target_faster` (`asm/macros/battle_ai_script.inc:595`-`:597`), i.e.
+/// `GetWhoStrikesFirst(user, target, TRUE) == 1`
+/// (`src/battle_ai_script_commands.c:1268`-`:1273`). `ignoreChosenMoves` zeroes
+/// both moves, so priority never decides (`src/battle_main.c:4743`-`:4753`).
+/// An equal Speed draws once (`Random() & 1`, `:4745`) and neither
+/// result means "target faster": the draw selects between the user going first
+/// and upstream's third, tied outcome, so it is spent and discarded.
+fn target_is_faster(
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) -> bool {
+    let user_speed = user.speed_for_turn_order();
+    let target_speed = target.speed_for_turn_order();
+    if user_speed == target_speed {
+        let _ = rng.next_u16() & SPEED_TIE_DRAW_MASK;
+    }
+    user_speed < target_speed
+}
+
+/// `AI_CV_SpeedUp` (`data/battle_ai_scripts.s:661`, `:690`, `:956`-`:965`),
+/// shared by the one- and two-stage raises: a user that is not already
+/// outsped loses three; otherwise one roll of 70 or more gains three.
+fn score_speed_up_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    if !target_is_faster(user, target, rng) {
+        scores.adjust(slot, SPEED_UP_SLOWER_TARGET_PENALTY);
+    } else if random_roll_is_at_least(rng, SPEED_UP_BONUS_THRESHOLD) {
+        scores.adjust(slot, SPEED_UP_BONUS);
+    }
+}
+
+/// `AI_CV_Paralyze` (`data/battle_ai_scripts.s:704`, `:1524`-`:1534`): a
+/// faster target rolls once and gains three from a low byte of 20; otherwise a
+/// user whose truncated HP percentage is at most 70 loses one, with no roll.
+fn score_paralyze_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    if target_is_faster(user, target, rng) {
+        if random_roll_is_at_least(rng, PARALYZE_FASTER_BONUS_THRESHOLD) {
+            scores.adjust(slot, PARALYZE_FASTER_BONUS);
+        }
+    } else if current_hp_percent(user) <= PARALYZE_USER_HP_THRESHOLD {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+}
+
+/// `AI_CV_Toxic`'s bonus effects (`data/battle_ai_scripts.s:1364`-`:1365`).
+fn is_leech_seed_defensive_effect(effect: MoveEffect) -> bool {
+    effect == MoveEffect::SPECIAL_DEFENSE_UP || effect == MoveEffect::PROTECT
+}
+
+/// `AI_CV_Toxic` (`data/battle_ai_scripts.s:711`, `:1353`-`:1371`). Both scans
+/// read known moves, so a depleted slot counts
+/// (`src/battle_ai_script_commands.c:1092`-`:1106`, `:1901`-`:1917`).
+fn score_leech_seed_viability(
+    dex: &Dex,
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) -> Result<(), BattleError> {
+    let mut has_attacking_move = false;
+    let mut has_defensive_move = false;
+    for known in user.moves() {
+        let move_data = dex.move_data(known.move_id)?;
+        has_attacking_move |= move_data.power != 0;
+        has_defensive_move |= is_leech_seed_defensive_effect(move_data.effect);
+    }
+    if has_attacking_move {
+        for pokemon in [user, target] {
+            if current_hp_percent(pokemon) <= LEECH_SEED_HP_THRESHOLD
+                && random_roll_is_at_least(rng, LEECH_SEED_PENALTY_THRESHOLD)
+            {
+                scores.adjust(slot, LEECH_SEED_PENALTY);
+            }
+        }
+    }
+    if has_defensive_move && random_roll_is_at_least(rng, LEECH_SEED_BONUS_THRESHOLD) {
+        scores.adjust(slot, ENCOURAGE);
+    }
+    Ok(())
+}
+
+/// `AI_CV_Refresh` (`data/battle_ai_scripts.s:764`, `:2514`-`:2520`): a target
+/// whose truncated HP percentage is below 50 costs one point. Upstream reads
+/// `AI_TARGET` here, not the user; it draws nothing.
+fn score_refresh_viability(scores: &mut MoveScores, slot: usize, target: &BattlePokemon) {
+    if current_hp_percent(target) < REFRESH_TARGET_HP_THRESHOLD {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+}
+
+/// `AI_CV_VitalThrow` (`data/battle_ai_scripts.s:708`, `:1536`-`:1545`). The
+/// speed query runs first, so a tie's draw is spent before any HP check.
+fn score_vital_throw_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    if target_is_faster(user, target, rng) {
+        return;
+    }
+    let user_hp = current_hp_percent(user);
+    if user_hp > VITAL_THROW_USER_HP_CEILING {
+        return;
+    }
+    if user_hp >= VITAL_THROW_USER_HP_FLOOR
+        && !random_roll_is_at_least(rng, VITAL_THROW_GATE_THRESHOLD)
+    {
+        return;
+    }
+    if random_roll_is_at_least(rng, VITAL_THROW_PENALTY_THRESHOLD) {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+}
+
+/// `AI_CV_SpeedDown` (`data/battle_ai_scripts.s:669`, `:697`, `:1142`-`:1151`),
+/// shared by the one- and two-stage drops and the whitelisted damaging moves.
+fn score_speed_drop_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    if !target_is_faster(user, target, rng) {
+        scores.adjust(slot, SPEED_DROP_NOT_FASTER_PENALTY);
+    } else if random_roll_is_at_least(rng, SPEED_DROP_FASTER_BONUS_THRESHOLD) {
+        scores.adjust(slot, ENCOURAGE);
+    }
+}
+
+/// `AI_CV_SpeedDownFromChance` (`data/battle_ai_scripts.s:1136`-`:1140`): only
+/// Icy Wind, Rock Tomb and Mud Shot reach `AI_CV_SpeedDown`
+/// (`:1142`-`:1151`); any other move with the effect ends at once, with no
+/// draw and no score change.
+fn score_speed_down_hit_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    move_id: MoveId,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    if !matches!(
+        move_id,
+        MoveId::ICY_WIND | MoveId::ROCK_TOMB | MoveId::MUD_SHOT
+    ) {
+        return;
+    }
+    score_speed_drop_viability(scores, slot, user, target, rng);
+}
+
+/// `AI_CV_SpAtkUp` (`data/battle_ai_scripts.s:967`-`:984`).
+fn score_special_attack_up_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    let hp_percent = current_hp_percent(user);
+    if user.stages().sp_attack.offset() < SP_ATK_UP_BOOSTED_STAGE {
+        if hp_percent == SP_ATK_UP_FULL_HP_PERCENT
+            && random_roll_is_at_least(rng, SP_ATK_UP_FULL_HP_BONUS_THRESHOLD)
+        {
+            scores.adjust(slot, ENCOURAGE);
+        }
+    } else if random_roll_is_at_least(rng, SP_ATK_UP_BOOSTED_PENALTY_THRESHOLD) {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+
+    if hp_percent > SP_ATK_UP_HEALTHY_HP_PERCENT {
+        return;
+    }
+    if hp_percent < SP_ATK_UP_LOW_HP_PERCENT
+        || random_roll_is_at_least(rng, SP_ATK_UP_LOW_HP_PENALTY_THRESHOLD)
+    {
+        scores.adjust(slot, DISCOURAGE);
+    }
+}
+
+/// `AI_CV_Absorb` (`data/battle_ai_scripts.s:789`-`:798`): a draining move the
+/// target resists (half or quarter, with or without same-type bonus, as folded
+/// by `Cmd_if_type_effectiveness`, `src/battle_ai_script_commands.c:1515`-`:1556`)
+/// rolls once and loses three on a low byte of 50 or more. Every other class
+/// leaves the score alone and spends no draw.
+fn score_drain_viability(
     dex: &Dex,
     scores: &mut MoveScores,
     slot: usize,
@@ -1052,29 +1760,67 @@ fn score_viability(
     target: &BattlePokemon,
     rng: &mut impl BattleRng,
 ) -> Result<(), BattleError> {
-    match scoreable_effect(dex, move_id)? {
-        ScoreableEffect::Hit
-        | ScoreableEffect::UnchangedAfterPrologue(_)
-        | ScoreableEffect::FocusEnergy
-        | ScoreableEffect::Attract => {}
-        ScoreableEffect::HighRiskForDamage => {
-            return Err(BattleError::UnscoreableMoveEffect(move_id))
-        }
-        // Defense Curl is absent from `AI_CheckViability`'s dispatch
-        // (`data/battle_ai_scripts.s:652-776`); every other label is unported.
-        ScoreableEffect::StatLabel(effect, _) if effect == MoveEffect::DEFENSE_CURL => {}
-        ScoreableEffect::Paralyze
-        | ScoreableEffect::Confuse
-        | ScoreableEffect::LeechSeed
-        | ScoreableEffect::StatLabel(..) => {
-            return Err(BattleError::UnscoreableMoveEffect(move_id));
-        }
-        ScoreableEffect::AttackDown => {
-            score_attack_drop_viability(scores, slot, user, target, rng);
-        }
-        ScoreableEffect::DefenseDown => {
-            score_defense_drop_viability(scores, slot, user, target, rng);
-        }
+    let resisted = matches!(
+        ai_type_effectiveness(dex, move_id, user, target)?,
+        Some(
+            AI_EFFECTIVENESS_HALF
+                | AI_EFFECTIVENESS_HALF_WITH_STAB
+                | AI_EFFECTIVENESS_QUARTER
+                | AI_EFFECTIVENESS_QUARTER_WITH_STAB
+        )
+    );
+    if resisted && random_roll_is_at_least(rng, RESISTED_DRAIN_PENALTY_THRESHOLD) {
+        scores.adjust(slot, RESISTED_DRAIN_PENALTY);
+    }
+    Ok(())
+}
+
+/// `AI_CV_SuperFang` (`data/battle_ai_scripts.s:684`, `:1430`-`:1433`): a
+/// target at or below half HP costs the move one point. It draws nothing.
+fn score_super_fang_viability(scores: &mut MoveScores, slot: usize, target: &BattlePokemon) {
+    if current_hp_percent(target) <= SUPER_FANG_HEALTHY_TARGET_HP {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+}
+
+/// `AI_CV_HighCrit` (`data/battle_ai_scripts.s:1449`-`:1460`). Immunity takes
+/// the neutral path: the handler tests no x0 class.
+fn score_high_critical_viability(
+    dex: &Dex,
+    scores: &mut MoveScores,
+    slot: usize,
+    move_id: MoveId,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) -> Result<(), BattleError> {
+    let effectiveness = ai_type_effectiveness(dex, move_id, user, target)?;
+    let resisted = matches!(
+        effectiveness,
+        Some(
+            AI_EFFECTIVENESS_HALF
+                | AI_EFFECTIVENESS_HALF_WITH_STAB
+                | AI_EFFECTIVENESS_QUARTER
+                | AI_EFFECTIVENESS_QUARTER_WITH_STAB
+        )
+    );
+    let super_effective = matches!(
+        effectiveness,
+        Some(
+            AI_EFFECTIVENESS_SUPER
+                | AI_EFFECTIVENESS_SUPER_WITH_STAB
+                | AI_EFFECTIVENESS_QUADRUPLE
+                | AI_EFFECTIVENESS_QUADRUPLE_WITH_STAB
+        )
+    );
+    if resisted {
+        return Ok(());
+    }
+    if !super_effective && !random_roll_is_at_least(rng, HIGH_CRITICAL_ROLL_THRESHOLD) {
+        return Ok(());
+    }
+    if random_roll_is_at_least(rng, HIGH_CRITICAL_ROLL_THRESHOLD) {
+        scores.adjust(slot, SLIGHTLY_ENCOURAGE);
     }
     Ok(())
 }
@@ -1134,10 +1880,147 @@ fn score_defense_drop_viability(
     target: &BattlePokemon,
     rng: &mut impl BattleRng,
 ) {
+    score_stage_guarded_drop_viability(scores, slot, user, target, target.stages().defense, rng);
+}
+
+/// `AI_CV_SpDefDown` (`data/battle_ai_scripts.s:1186`-`:1196`, dispatched at
+/// `:699` for Fake Tears and Metal Sound): `AI_CV_DefenseDown`'s body over the
+/// target's Special Defense stage.
+fn score_sp_def_drop_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    score_stage_guarded_drop_viability(scores, slot, user, target, target.stages().sp_defense, rng);
+}
+
+/// `AI_CV_EvasionDown` (`data/battle_ai_scripts.s:1235`-`:1245`).
+fn score_evasion_drop_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    score_stage_guarded_drop_viability(scores, slot, user, target, target.stages().evasion, rng);
+}
+
+/// `AI_CV_AccuracyDown` (`data/battle_ai_scripts.s:1198`-`:1233`, dispatched at
+/// `:672`, `:700`).
+///
+/// Unlike the guarded drops it rolls on a different condition and adds bonuses,
+/// so it does not use [`score_stage_guarded_drop_viability`]. The Rooted
+/// (`:1216`-`:1219`) and Cursed (`:1220`-`:1223`) bonuses are absent: the crate
+/// has no such battler state, so neither can hold and neither draws.
+fn score_accuracy_drop_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    let user_hp = current_hp_percent(user);
+    let target_hp = current_hp_percent(target);
+
+    if (user_hp < ACCURACY_DROP_HP_THRESHOLD || target_hp <= ACCURACY_DROP_HP_THRESHOLD)
+        && random_roll_is_at_least(rng, ACCURACY_DROP_HP_ROLL_THRESHOLD)
+    {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+    if user.stages().accuracy.offset() <= ACCURACY_DROP_USER_STAGE_CEILING
+        && random_roll_is_at_least(rng, ACCURACY_DROP_USER_STAGE_ROLL_THRESHOLD)
+    {
+        scores.adjust(slot, DISCOURAGE);
+    }
+    for target_is_afflicted in [
+        target.status1().is_bad_poisoned(),
+        target.volatiles().seeded(),
+    ] {
+        if target_is_afflicted && random_roll_is_at_least(rng, ACCURACY_DROP_BONUS_ROLL_THRESHOLD) {
+            scores.adjust(slot, ENCOURAGE);
+        }
+    }
+
+    if user_hp > ACCURACY_DROP_HP_THRESHOLD || target.stages().accuracy == StatStage::NEUTRAL {
+        return;
+    }
+    let either_side_is_nearly_fainted =
+        user_hp < ACCURACY_DROP_LOW_HP_THRESHOLD || target_hp < ACCURACY_DROP_LOW_HP_THRESHOLD;
+    if either_side_is_nearly_fainted
+        || random_roll_is_at_least(rng, ACCURACY_DROP_TAIL_ROLL_THRESHOLD)
+    {
+        scores.adjust(slot, DISCOURAGE);
+    }
+}
+
+/// `AI_CV_EvasionUp` (`data/battle_ai_scripts.s:665`, `:694`,
+/// `:1037`-`:1073`), shared by the one- and two-stage raises; Minimize routes
+/// here too (`:724`) but is not admitted.
+///
+/// The Rooted-user (`:1056`-`:1059`, +2 at 128) and Cursed-target
+/// (`:1060`-`:1063`, +3 at 70) rolls are absent: the crate has no such battler
+/// state, so neither can hold and neither draws.
+fn score_evasion_raise_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    let user_hp = current_hp_percent(user);
+    let user_evasion = user.stages().evasion;
+
+    if user_hp >= EVASION_RAISE_HEALTHY_HP_THRESHOLD
+        && random_roll_is_at_least(rng, EVASION_RAISE_HEALTHY_ROLL_THRESHOLD)
+    {
+        scores.adjust(slot, EVASION_RAISE_BONUS);
+    }
+    if user_evasion.offset() >= EVASION_RAISE_USER_STAGE_FLOOR
+        && random_roll_is_at_least(rng, EVASION_RAISE_USER_STAGE_ROLL_THRESHOLD)
+    {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+    if target.status1().is_bad_poisoned() {
+        let gate_passed = user_hp > EVASION_RAISE_POISON_HP_CEILING
+            || random_roll_is_at_least(rng, EVASION_RAISE_POISON_GATE_THRESHOLD);
+        if gate_passed && random_roll_is_at_least(rng, EVASION_RAISE_POISON_ROLL_THRESHOLD) {
+            scores.adjust(slot, EVASION_RAISE_BONUS);
+        }
+    }
+    if target.volatiles().seeded()
+        && random_roll_is_at_least(rng, EVASION_RAISE_SEED_ROLL_THRESHOLD)
+    {
+        scores.adjust(slot, EVASION_RAISE_BONUS);
+    }
+
+    if user_hp > EVASION_RAISE_TAIL_USER_HP_CEILING || user_evasion == StatStage::NEUTRAL {
+        return;
+    }
+    let either_side_is_nearly_fainted = user_hp < EVASION_RAISE_TAIL_LOW_HP_THRESHOLD
+        || current_hp_percent(target) < EVASION_RAISE_TAIL_LOW_HP_THRESHOLD;
+    if either_side_is_nearly_fainted
+        || random_roll_is_at_least(rng, EVASION_RAISE_TAIL_ROLL_THRESHOLD)
+    {
+        scores.adjust(slot, DISCOURAGE);
+    }
+}
+
+/// The branch `AI_CV_DefenseDown`, `AI_CV_SpDefDown` and `AI_CV_EvasionDown`
+/// share (`data/battle_ai_scripts.s:1124`-`:1134`, `:1186`-`:1196`,
+/// `:1235`-`:1245`).
+fn score_stage_guarded_drop_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    dropped_stage: StatStage,
+    rng: &mut impl BattleRng,
+) {
     let user_is_healthy = current_hp_percent(user) >= DEFENSE_DROP_USER_HP_THRESHOLD;
-    let defense_is_not_heavily_lowered =
-        target.stages().defense.offset() > HEAVILY_LOWERED_STAT_STAGE;
-    let skip_discouragement_roll = user_is_healthy && defense_is_not_heavily_lowered;
+    let stage_is_not_heavily_lowered = dropped_stage.offset() > HEAVILY_LOWERED_STAT_STAGE;
+    let skip_discouragement_roll = user_is_healthy && stage_is_not_heavily_lowered;
 
     if !skip_discouragement_roll && random_roll_is_at_least(rng, STAT_DROP_DISCOURAGEMENT_THRESHOLD)
     {
@@ -1159,7 +2042,7 @@ fn score_first_turn_setup(
     if turn_counter != FIRST_TURN {
         return Ok(());
     }
-    if !scoreable_effect(dex, move_id)?.is_stat_drop() {
+    if !scoreable_effect(dex, move_id)?.rolls_first_turn_setup() {
         return Ok(());
     }
     if random_roll_is_at_least(rng, FIRST_TURN_SETUP_BONUS_THRESHOLD) {
@@ -1253,7 +2136,15 @@ mod tests {
         for (tie, slot) in [(0, 0), (1, 1), (2, 0)] {
             let mut rng = SequenceRng::new([0, 1, 2, 3, tie]);
             assert_eq!(
-                choose_trainer_action(&dex, &enemy, &player, AiFlags::NONE, FIRST_TURN, &mut rng),
+                choose_trainer_action(
+                    &dex,
+                    &enemy,
+                    &player,
+                    AiFlags::NONE,
+                    FIRST_TURN,
+                    crate::pokemon::MOVE_NONE,
+                    &mut rng
+                ),
                 Ok(EnemyAction::Move(slot))
             );
             assert_eq!(rng.draws(), FLAGLESS_DRAWS);
@@ -1493,6 +2384,7 @@ mod tests {
                 &player,
                 AiFlags::TRY_TO_FAINT,
                 FIRST_TURN,
+                crate::pokemon::MOVE_NONE,
                 &mut rng,
             )
             .unwrap(),
@@ -1533,8 +2425,16 @@ mod tests {
             (SELECT_SECOND_TIED_MOVE, EnemyAction::Move(1)),
         ] {
             let mut rng = rng_with_maximum_simulated_damage([selection]);
-            let action =
-                choose_trainer_action(&dex, &enemy, &target, flags, FIRST_TURN, &mut rng).unwrap();
+            let action = choose_trainer_action(
+                &dex,
+                &enemy,
+                &target,
+                flags,
+                FIRST_TURN,
+                crate::pokemon::MOVE_NONE,
+                &mut rng,
+            )
+            .unwrap();
             assert_eq!(action, expected);
             assert_eq!(rng.draws(), MAX_MON_MOVES + 1);
             rng.assert_exhausted();
@@ -1566,6 +2466,7 @@ mod tests {
                 &target,
                 AiFlags::TRY_TO_FAINT,
                 FIRST_TURN,
+                crate::pokemon::MOVE_NONE,
                 &mut rng,
             )
             .unwrap();
@@ -1618,6 +2519,7 @@ mod tests {
                 &player,
                 route_103_flags(),
                 FIRST_TURN,
+                crate::pokemon::MOVE_NONE,
                 &mut rng,
             )
             .unwrap(),
@@ -1642,6 +2544,7 @@ mod tests {
             &player,
             route_103_flags(),
             FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
             &mut rng,
         )
         .unwrap();
@@ -1664,6 +2567,7 @@ mod tests {
                 &player,
                 route_103_flags(),
                 FIRST_TURN,
+                crate::pokemon::MOVE_NONE,
                 &mut choose_pound,
             )
             .unwrap(),
@@ -1677,6 +2581,7 @@ mod tests {
                 &player,
                 route_103_flags(),
                 FIRST_TURN,
+                crate::pokemon::MOVE_NONE,
                 &mut choose_leer,
             )
             .unwrap(),
@@ -1706,6 +2611,7 @@ mod tests {
                 &player,
                 route_103_flags(),
                 FIRST_TURN,
+                crate::pokemon::MOVE_NONE,
                 &mut rng,
             )
             .unwrap(),
@@ -1729,6 +2635,7 @@ mod tests {
                 &player,
                 first_turn_setup_flags(),
                 FIRST_TURN,
+                crate::pokemon::MOVE_NONE,
                 &mut first_turn_rng,
             )
             .unwrap(),
@@ -1744,6 +2651,7 @@ mod tests {
                 &player,
                 first_turn_setup_flags(),
                 SECOND_TURN,
+                crate::pokemon::MOVE_NONE,
                 &mut second_turn_rng,
             )
             .unwrap(),
@@ -1769,6 +2677,7 @@ mod tests {
                 &player,
                 route_103_flags(),
                 FIRST_TURN,
+                crate::pokemon::MOVE_NONE,
                 &mut rng,
             )
             .unwrap(),
@@ -2069,6 +2978,7 @@ mod tests {
             &player,
             AiFlags::CHECK_BAD_MOVE,
             FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
             &mut rng,
         )
         .unwrap();
@@ -2100,6 +3010,7 @@ mod tests {
             &player,
             AiFlags::CHECK_BAD_MOVE,
             FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
             &mut rng,
         )
         .unwrap();
@@ -2126,6 +3037,7 @@ mod tests {
             &player,
             AiFlags::CHECK_BAD_MOVE,
             FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
             &mut rng,
         )
         .unwrap();
@@ -2154,6 +3066,7 @@ mod tests {
             &player,
             AiFlags::CHECK_BAD_MOVE,
             FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
             &mut rng,
         )
         .unwrap();
@@ -2183,6 +3096,7 @@ mod tests {
                 &target,
                 AiFlags::CHECK_BAD_MOVE,
                 FIRST_TURN,
+                crate::pokemon::MOVE_NONE,
                 &mut rng,
             );
 
@@ -2223,6 +3137,7 @@ mod tests {
             &arena_trap,
             AiFlags::CHECK_BAD_MOVE,
             FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
             &mut admitted,
         );
         let single_ability_choice = choose_trainer_action(
@@ -2231,6 +3146,7 @@ mod tests {
             &pokemon(TREECKO, vec![POUND]),
             AiFlags::CHECK_BAD_MOVE,
             FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
             &mut single,
         );
         assert!(trapping_choice.is_ok());
@@ -2317,6 +3233,79 @@ mod tests {
         assert!(boosted > control, "{boosted} vs {control}");
     }
 
+    fn cached_hp_pokemon(max_hp: u32, current_hp: u32) -> BattlePokemon {
+        BattlePokemon::new(
+            &Dex::new(),
+            TREECKO,
+            ROUTE_103_LEVEL,
+            Ivs::default(),
+            DEFAULT_PERSONALITY,
+            vec![MoveId::POUND],
+        )
+        .unwrap()
+        .with_cached_stats(
+            crate::pokemon::Stats {
+                max_hp,
+                attack: 0,
+                defense: 0,
+                speed: 0,
+                sp_attack: 0,
+                sp_defense: 0,
+            },
+            current_hp,
+        )
+    }
+
+    #[test]
+    fn a_cache_adopted_hp_past_the_u32_percent_product_does_not_overflow() {
+        // 100 * 50_000_000 exceeds u32::MAX before the divide.
+        let half = cached_hp_pokemon(100_000_000, 50_000_000);
+        assert_eq!(super::current_hp_percent(&half), 50);
+        let full = cached_hp_pokemon(u32::MAX, u32::MAX);
+        assert_eq!(super::current_hp_percent(&full), PERCENT_SCALE);
+        let tenth = cached_hp_pokemon(4_000_000_000, 400_000_000);
+        assert_eq!(super::current_hp_percent(&tenth), 10);
+    }
+
+    #[test]
+    fn a_cached_hp_percent_above_u32_saturates() {
+        let malformed = cached_hp_pokemon(1, u32::MAX);
+        assert_eq!(super::current_hp_percent(&malformed), u32::MAX);
+    }
+
+    #[test]
+    fn a_saturated_estimate_does_not_overflow_the_percentage() {
+        let dex = Dex::new();
+        let planted = |species, moves, stat| {
+            BattlePokemon::new(
+                &dex,
+                species,
+                100,
+                Ivs::default(),
+                DEFAULT_PERSONALITY,
+                moves,
+            )
+            .unwrap()
+            .with_cached_stats(
+                crate::pokemon::Stats {
+                    max_hp: 1000,
+                    attack: stat,
+                    defense: stat,
+                    speed: stat,
+                    sp_attack: stat,
+                    sp_defense: stat,
+                },
+                1000,
+            )
+        };
+        let enemy = planted(TREECKO, vec![POUND, MoveId::STRUGGLE], u32::MAX);
+        let player = planted(TORCHIC, vec![SCRATCH], 1);
+        for move_id in [POUND, MoveId::STRUGGLE] {
+            let estimate = estimated_damage(&dex, move_id, &enemy, &player, PERCENT_SCALE);
+            assert_eq!(estimate, Ok(u32::MAX), "{move_id:?}");
+        }
+    }
+
     #[test]
     fn a_zero_cached_maximum_does_not_divide_by_zero() {
         let malformed = BattlePokemon::new(
@@ -2344,10 +3333,66 @@ mod tests {
 }
 
 #[cfg(test)]
+mod accuracy_down_viability_tests;
+#[cfg(test)]
+mod agility_setup_first_turn_tests;
+#[cfg(test)]
+mod always_hit_viability_tests;
+#[cfg(test)]
+mod attack_defense_drop_viability_tests;
+#[cfg(test)]
+mod attack_up_viability_tests;
+#[cfg(test)]
 mod attract_tests;
+#[cfg(test)]
+mod charge_tests;
+#[cfg(test)]
+mod confuse_viability_tests;
+#[cfg(test)]
+mod defense_up_viability_tests;
+#[cfg(test)]
+mod drain_viability_tests;
+#[cfg(test)]
+mod evasion_down_viability_tests;
+#[cfg(test)]
+mod evasion_up_viability_tests;
+#[cfg(test)]
+mod focus_energy_setup_tests;
+#[cfg(test)]
+mod high_critical_viability_tests;
 #[cfg(test)]
 mod leech_seed_tests;
 #[cfg(test)]
+mod leech_seed_viability_tests;
+#[cfg(test)]
+mod mud_sport_tests;
+#[cfg(test)]
+mod paralyze_viability_tests;
+#[cfg(test)]
 mod prologue_tests;
 #[cfg(test)]
+mod quick_attack_tests;
+#[cfg(test)]
+mod recoil_tests;
+#[cfg(test)]
+mod refresh_tests;
+#[cfg(test)]
+mod smellingsalt_viability_tests;
+#[cfg(test)]
+mod sp_def_down_viability_tests;
+#[cfg(test)]
+mod special_attack_up_viability_tests;
+#[cfg(test)]
+mod speed_down_status_viability_tests;
+#[cfg(test)]
+mod speed_drop_viability_tests;
+#[cfg(test)]
+mod speed_raise_viability_tests;
+#[cfg(test)]
 mod stat_stage_tests;
+#[cfg(test)]
+mod super_fang_viability_tests;
+#[cfg(test)]
+mod tickle_tests;
+#[cfg(test)]
+mod vital_throw_viability_tests;
