@@ -1,12 +1,12 @@
 //! The Lilycove Trainer Fan Club word (`src/field_specials.c:3940-3966`), its
-//! read side and the gain of new fans from the activity counter.
+//! read side, the gain of new fans from the activity counter and the loss of
+//! fans as play time passes.
 //!
 //! Upstream keeps the club in one 16-bit script variable, `VAR_FANCLUB_FAN_COUNTER`.
 //! These are pure functions over that value; the caller supplies it, along with
 //! the value of `VAR_LILYCOVE_FAN_CLUB_STATE` and a [`RandomSource`] where a
-//! draw is possible. Losing fans, the play-time timers, Champion
-//! initialisation, link-battle updates, name buffering, the activity callers
-//! and the special's dispatch are not modelled.
+//! draw is possible. Champion initialisation, link-battle updates, name
+//! buffering, the activity callers and the special's dispatch are not modelled.
 
 use crate::rng::RandomSource;
 
@@ -180,6 +180,101 @@ pub fn try_gain_new_fan_from_counter(
     }
 }
 
+/// The order in which losing a fan scans the members: members 1, 6, 7, 4, 3, 5,
+/// 8 and 2, as word bits (`sFanClubMemberIds` in `PlayerLoseRandomTrainerFan`,
+/// `src/field_specials.c:4079-4088`).
+const LOSE_SCAN_ORDER: [u8; 8] = [8, 13, 14, 11, 10, 12, 15, 9];
+
+/// Fewer fans than this and the play-time loss stops and resets its timer
+/// (`src/field_specials.c:4137`).
+const LOSE_FAN_FLOOR: u32 = 5;
+
+/// Play-time hours at or above which no fan is ever lost
+/// (`src/field_specials.c:4134`).
+const PLAY_TIME_HOURS_CAP: u16 = 999;
+
+/// Hours of play time that cost one fan, and the amount the timer advances by
+/// per loss (`src/field_specials.c:4145`, `:4150`).
+const HOURS_PER_LOSS: u16 = 12;
+
+/// Most fans one call can lose, upstream's pass counter limit
+/// (`NUM_TRAINER_FAN_CLUB_MEMBERS`, `src/field_specials.c:4141`).
+const MAX_LOSSES_PER_CALL: u8 = 8;
+
+/// Makes one fan stop being a fan, scanning members in the order 1, 6, 7, 4, 3,
+/// 5, 8, 2 (`PlayerLoseRandomTrainerFan`, `src/field_specials.c:4075-4114`).
+///
+/// Each member who is a fan costs one draw: an odd draw clears that member and
+/// the scan stops. If every draw is even the last fan scanned is cleared. With
+/// exactly one fan nothing is drawn and nothing changes. Returns the new word
+/// and the member cleared, or `None` when the word is unchanged (one fan, or
+/// none, which upstream never reaches).
+#[must_use]
+pub fn player_lose_random_trainer_fan(
+    word: u16,
+    rng: &mut impl RandomSource,
+) -> (u16, Option<FanClubMember>) {
+    if num_fans_of_player(word) == 1 {
+        return (word, None);
+    }
+    let mut selected = None;
+    for id in LOSE_SCAN_ORDER {
+        if word & (1 << id) != 0 {
+            selected = Some(id);
+            if rng.next_u16() & 1 != 0 {
+                break;
+            }
+        }
+    }
+    match selected {
+        Some(id) => (word & !(1 << id), Some(FanClubMember(id))),
+        None => (word, None),
+    }
+}
+
+/// Loses one fan for every 12 hours of play time since the lose-fan timer was
+/// last set (`TryLoseFansFromPlayTime`, `src/field_specials.c:4130-4156`).
+///
+/// `word` is `VAR_FANCLUB_FAN_COUNTER`, `timer` is `VAR_FANCLUB_LOSE_FAN_TIMER`
+/// and `hours` is the save's `playTimeHours`. At 999 hours or more nothing
+/// changes and nothing is drawn. Otherwise each pass first checks the fan
+/// count: with fewer than five fans the timer is set to `hours` and the call
+/// ends. Else, after eight losses the call ends; else, if `hours` minus the
+/// timer is below 12 (a timer ahead of `hours` counts), it ends with the timer
+/// as it stands; else one fan is lost (see [`player_lose_random_trainer_fan`])
+/// and the timer advances by 12 (wrapping, as the 16-bit variable does).
+/// Returns the new word and timer.
+///
+/// The upstream comment says "more than 5" fans; the code compares with fewer
+/// than five, and this follows the code.
+#[must_use]
+pub fn try_lose_fans_from_play_time(
+    word: u16,
+    timer: u16,
+    hours: u16,
+    rng: &mut impl RandomSource,
+) -> (u16, u16) {
+    let (mut word, mut timer) = (word, timer);
+    if hours >= PLAY_TIME_HOURS_CAP {
+        return (word, timer);
+    }
+    let mut losses = 0;
+    loop {
+        if num_fans_of_player(word) < LOSE_FAN_FLOOR {
+            return (word, hours);
+        }
+        if losses == MAX_LOSSES_PER_CALL {
+            return (word, timer);
+        }
+        if i32::from(hours) - i32::from(timer) < i32::from(HOURS_PER_LOSS) {
+            return (word, timer);
+        }
+        (word, _) = player_lose_random_trainer_fan(word, rng);
+        timer = timer.wrapping_add(HOURS_PER_LOSS);
+        losses += 1;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,6 +322,20 @@ mod tests {
         let (out, member) = player_gain_random_trainer_fan(word, &mut rng);
         rng.finish();
         (out, member.id())
+    }
+
+    fn lose_one(word: u16, draws: &[u16]) -> (u16, Option<u8>) {
+        let mut rng = Scripted::new(draws);
+        let (out, member) = player_lose_random_trainer_fan(word, &mut rng);
+        rng.finish();
+        (out, member.map(FanClubMember::id))
+    }
+
+    fn lose_over_time(word: u16, timer: u16, hours: u16, draws: &[u16]) -> (u16, u16) {
+        let mut rng = Scripted::new(draws);
+        let out = try_lose_fans_from_play_time(word, timer, hours, &mut rng);
+        rng.finish();
+        out
     }
 
     fn member(id: u8) -> FanClubMember {
@@ -460,5 +569,143 @@ mod tests {
             let word = 0xFF00 | low;
             assert_eq!(pick(word, &[]), (word, 8));
         }
+    }
+
+    #[test]
+    fn lose_scans_members_in_the_order_1_6_7_4_3_5_8_2() {
+        // Every member is a fan, so each odd draw clears the member at its
+        // position in the scan, which is bits 8, 13, 14, 11, 10, 12, 15, 9.
+        let expected = [
+            (0xFE00, 8),
+            (0xDF00, 13),
+            (0xBF00, 14),
+            (0xF700, 11),
+            (0xFB00, 10),
+            (0xEF00, 12),
+            (0x7F00, 15),
+            (0xFD00, 9),
+        ];
+        for (position, (word, id)) in expected.into_iter().enumerate() {
+            let mut draws = vec![0; position];
+            draws.push(1);
+            assert_eq!(
+                lose_one(0xFF00, &draws),
+                (word, Some(id)),
+                "position {position}"
+            );
+        }
+    }
+
+    #[test]
+    fn lose_with_every_draw_even_clears_the_last_fan_scanned() {
+        assert_eq!(
+            lose_one(0xFF00, &[0, 2, 4, 6, 8, 10, 12, 14]),
+            (0xFD00, Some(9))
+        );
+        // Fans 8, 10 and 13: scanned as 8, 13, 10, so 10 is the last.
+        assert_eq!(lose_one(0x2500, &[0, 0, 0]), (0x2100, Some(10)));
+        // The last fan scanned is cleared even when its draw is odd.
+        assert_eq!(lose_one(0x2500, &[0, 0, 1]), (0x2100, Some(10)));
+        // Two fans, 8 and 9: 9 is scanned last.
+        assert_eq!(lose_one(0x0300, &[2, 4]), (0x0100, Some(9)));
+    }
+
+    #[test]
+    fn lose_draws_only_for_fans_and_stops_at_the_first_odd_draw() {
+        assert_eq!(lose_one(0x2500, &[1]), (0x2400, Some(8)));
+        assert_eq!(lose_one(0x2500, &[0, 1]), (0x0500, Some(13)));
+        // Only bits 9 and 15 are fans: 15 is scanned before 9.
+        assert_eq!(lose_one(0x8200, &[3]), (0x0200, Some(15)));
+    }
+
+    #[test]
+    fn lose_with_one_fan_changes_nothing_and_draws_nothing() {
+        for id in 8..=15 {
+            for low in [0x00, 0x93, 0xFF] {
+                let word = 1u16 << id | low;
+                assert_eq!(lose_one(word, &[]), (word, None), "word {word:#06x}");
+            }
+        }
+    }
+
+    #[test]
+    fn lose_with_no_fans_changes_nothing_and_draws_nothing() {
+        assert_eq!(lose_one(0x0093, &[]), (0x0093, None));
+    }
+
+    #[test]
+    fn lose_keeps_the_low_byte() {
+        assert_eq!(lose_one(0x0393, &[1]), (0x0293, Some(8)));
+    }
+
+    #[test]
+    fn play_time_at_999_hours_or_more_changes_nothing_and_draws_nothing() {
+        for hours in [999, 1000, u16::MAX] {
+            assert_eq!(lose_over_time(0xFF00, 0, hours, &[]), (0xFF00, 0));
+            assert_eq!(lose_over_time(0x0100, 7, hours, &[]), (0x0100, 7));
+        }
+    }
+
+    #[test]
+    fn fewer_than_five_fans_set_the_timer_to_the_current_hours() {
+        assert_eq!(lose_over_time(0x0F00, 3, 50, &[]), (0x0F00, 50));
+        assert_eq!(lose_over_time(0x0000, 0, 998, &[]), (0x0000, 998));
+        assert_eq!(lose_over_time(0x0100, 900, 20, &[]), (0x0100, 20));
+    }
+
+    #[test]
+    fn five_fans_with_less_than_12_hours_elapsed_change_nothing() {
+        assert_eq!(lose_over_time(0x1F00, 0, 11, &[]), (0x1F00, 0));
+        assert_eq!(lose_over_time(0x1F93, 5, 16, &[]), (0x1F93, 5));
+        assert_eq!(lose_over_time(0xFF00, 40, 40, &[]), (0xFF00, 40));
+    }
+
+    #[test]
+    fn a_timer_ahead_of_the_hours_loses_nothing() {
+        assert_eq!(lose_over_time(0xFF00, 100, 50, &[]), (0xFF00, 100));
+    }
+
+    #[test]
+    fn exactly_12_hours_elapsed_loses_one_fan() {
+        // Five fans; the loss leaves four, so the timer is then reset to 13.
+        assert_eq!(lose_over_time(0x1F00, 0, 13, &[1]), (0x1E00, 13));
+        // The 11 and 12 hour boundary at a nonzero timer.
+        assert_eq!(lose_over_time(0x1F00, 5, 16, &[]), (0x1F00, 5));
+        assert_eq!(lose_over_time(0x1F00, 5, 17, &[1]), (0x1E00, 17));
+    }
+
+    #[test]
+    fn losses_stop_when_less_than_12_hours_remain() {
+        // Eight fans, 36 hours: three losses of members 1, 6 and 7, then
+        // five fans and no time left leave the timer at 36.
+        assert_eq!(lose_over_time(0xFF00, 0, 36, &[1, 1, 1]), (0x9E00, 36));
+        // 47 hours: the same three losses, then 11 hours remain.
+        assert_eq!(lose_over_time(0xFF00, 0, 47, &[1, 1, 1]), (0x9E00, 36));
+    }
+
+    #[test]
+    fn losses_stop_and_reset_the_timer_once_fewer_than_five_fans_remain() {
+        // 48 hours: a fourth loss (member 4) leaves four fans, so the timer
+        // becomes the hours rather than 48 from the additions.
+        assert_eq!(lose_over_time(0xFF00, 0, 48, &[1, 1, 1, 1]), (0x9600, 48));
+        // 998 hours would allow far more losses; fewer than five fans stops it.
+        assert_eq!(lose_over_time(0xFF00, 0, 998, &[1, 1, 1, 1]), (0x9600, 998));
+    }
+
+    #[test]
+    fn a_loss_with_every_draw_even_clears_the_last_fan_and_keeps_going() {
+        // Five fans (8, 9, 10, 11, 12), scan 8, 11, 10, 12, 9: all even
+        // clears member 2 (bit 9); four fans remain, so the timer resets.
+        assert_eq!(
+            lose_over_time(0x1F00, 0, 12, &[0, 0, 0, 0, 0]),
+            (0x1D00, 12)
+        );
+    }
+
+    #[test]
+    fn a_loss_draws_once_per_fan_scanned_across_passes() {
+        // Six fans (8 to 13), scan 8, 13, 11, 10, 12, 9. Pass 1: draws 0, 1
+        // clear 13. Pass 2 (five fans, 12 hours left): draw 1 clears 8.
+        assert_eq!(lose_over_time(0x3F00, 0, 24, &[0, 1, 1]), (0x1E00, 24));
     }
 }
