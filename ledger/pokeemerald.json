@@ -22930,6 +22930,14 @@
       "status": "pending"
     },
     "include/global.berry.h": {
+      "artifacts": {
+        "BerryTreeStruct": {
+          "reason": "struct BerryTree (global.berry.h:63-75) as engine::save::BerryTree, a byte-preserving codec for the 8-byte record: berry 0x00, stage (bits 0-6) and stopGrowth (bit 7) at 0x01, little-endian minutesUntilNextStage at 0x02, berryYield 0x04, regrowthCount (bits 0-3) and watered1-watered4 (bits 4-7) at 0x05, and the two alignment padding bytes at 0x06-0x07 kept as stored (berryTrees runs 128 records from 0x169C to secretBases at 0x1A9C, global.h:1023-1024). Record layout only, and no caller: SaveBlock1::berryTrees is not modelled and the codec is not wired into the save block. The rest of the file (Berry, Berry2, EnigmaBerry, BattleEnigmaBerry) is not covered, nor is any berry.c growth, watering, planting or yield function.",
+          "rust_target": "crates/engine/src/save/berry_tree.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        }
+      },
       "category": "code.header",
       "kind": "file",
       "status": "pending"
