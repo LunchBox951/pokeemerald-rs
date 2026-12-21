@@ -199,6 +199,16 @@ const DEFENSE_UP_PHYSICAL_TYPES: [Type; 9] = [
     Type::Steel,
 ];
 
+/// `AI_CV_SpDefUp` compares the user's raw Special Defense stage with 9
+/// (`data/battle_ai_scripts.s:986`-`:1025`); as a signed offset that is 3. Its
+/// HP gates and last-move roll match `AI_CV_DefenseUp`, so the `DEFENSE_UP_*`
+/// thresholds are shared.
+const SP_DEF_UP_BOOSTED_STAGE: i8 = 3;
+
+/// `AI_CV_SpDefUp_PhysicalTypes` (`data/battle_ai_scripts.s:1015`-`:1025`) is
+/// the same nine types as `AI_CV_DefenseUp_PhysicalTypes`.
+const SP_DEF_UP_PHYSICAL_TYPES: [Type; 9] = DEFENSE_UP_PHYSICAL_TYPES;
+
 const AI_EFFECTIVENESS_QUARTER: u32 = 10;
 const AI_EFFECTIVENESS_QUARTER_WITH_STAB: u32 = 15;
 const AI_EFFECTIVENESS_HALF: u32 = 20;
@@ -439,6 +449,7 @@ impl ScoreableEffect {
                             | MoveEffect::ATTACK_UP_2
                             | MoveEffect::DEFENSE_UP
                             | MoveEffect::DEFENSE_UP_2
+                            | MoveEffect::SPECIAL_DEFENSE_UP_2
                             | MoveEffect::EVASION_DOWN
                             | MoveEffect::EVASION_DOWN_2
                             | MoveEffect::ACCURACY_DOWN
@@ -1370,6 +1381,9 @@ fn score_viability(
         ScoreableEffect::StatLabel(MoveEffect::DEFENSE_UP | MoveEffect::DEFENSE_UP_2, _) => {
             score_defense_up_viability(dex, scores, slot, user, target_last_move, rng)?;
         }
+        ScoreableEffect::StatLabel(MoveEffect::SPECIAL_DEFENSE_UP_2, _) => {
+            score_sp_def_up_viability(dex, scores, slot, user, target_last_move, rng)?;
+        }
         ScoreableEffect::StatLabel(MoveEffect::EVASION_DOWN | MoveEffect::EVASION_DOWN_2, _) => {
             score_evasion_drop_viability(scores, slot, user, target, rng);
         }
@@ -1539,6 +1553,71 @@ fn score_defense_up_viability(
             .battle_type()
             .is_some_and(|move_type| DEFENSE_UP_PHYSICAL_TYPES.contains(&move_type));
         if !physical {
+            scores.adjust(slot, DISCOURAGE);
+            return Ok(());
+        }
+        if !random_roll_is_at_least(rng, DEFENSE_UP_LAST_MOVE_END_THRESHOLD) {
+            return Ok(());
+        }
+    }
+    if random_roll_is_at_least(rng, DEFENSE_UP_LAST_MOVE_END_THRESHOLD) {
+        scores.adjust(slot, DISCOURAGE);
+    }
+    Ok(())
+}
+
+/// `AI_CV_SpDefUp` (`data/battle_ai_scripts.s:986`-`:1025`), reached by Amnesia
+/// (`EFFECT_SPECIAL_DEFENSE_UP_2`, `:692`).
+///
+/// It mirrors [`score_defense_up_viability`] over the user's Special Defense
+/// stage, but reverses the last-move test: a physical damaging move (the nine
+/// listed types) subtracts two at once, while a special one takes both
+/// `if_random_less_than 60` rolls (`:1007`, `:1009`).
+///
+/// `target_last_move` is the target's `gLastMoves` value
+/// (`src/battle_ai_script_commands.c:1242`-`:1249`), read for its power and
+/// move type (`:2151`-`:2162`) only once the script reaches it.
+///
+/// # Errors
+///
+/// Returns [`BattleError::UnknownMove`] when the script reads a last move the
+/// move table does not hold, such as `MOVE_UNAVAILABLE`.
+fn score_sp_def_up_viability(
+    dex: &Dex,
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target_last_move: MoveId,
+    rng: &mut impl BattleRng,
+) -> Result<(), BattleError> {
+    let hp_percent = current_hp_percent(user);
+    if user.stages().sp_defense.offset() < SP_DEF_UP_BOOSTED_STAGE {
+        if hp_percent == DEFENSE_UP_FULL_HP_PERCENT
+            && random_roll_is_at_least(rng, DEFENSE_UP_FULL_HP_BONUS_THRESHOLD)
+        {
+            scores.adjust(slot, ENCOURAGE);
+        }
+    } else if random_roll_is_at_least(rng, DEFENSE_UP_BOOSTED_PENALTY_THRESHOLD) {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+
+    if hp_percent >= DEFENSE_UP_HEALTHY_HP_PERCENT
+        && !random_roll_is_at_least(rng, DEFENSE_UP_HEALTHY_END_THRESHOLD)
+    {
+        return Ok(());
+    }
+    if hp_percent < DEFENSE_UP_LOW_HP_PERCENT {
+        scores.adjust(slot, DISCOURAGE);
+        return Ok(());
+    }
+
+    let last_move = dex.move_data(target_last_move)?;
+    if last_move.power != 0 {
+        let physical = last_move
+            .move_type
+            .battle_type()
+            .is_some_and(|move_type| SP_DEF_UP_PHYSICAL_TYPES.contains(&move_type));
+        if physical {
             scores.adjust(slot, DISCOURAGE);
             return Ok(());
         }
@@ -3380,6 +3459,8 @@ mod refresh_tests;
 mod smellingsalt_viability_tests;
 #[cfg(test)]
 mod sp_def_down_viability_tests;
+#[cfg(test)]
+mod sp_def_up_viability_tests;
 #[cfg(test)]
 mod special_attack_up_viability_tests;
 #[cfg(test)]
