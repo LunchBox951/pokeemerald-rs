@@ -116,7 +116,17 @@ fn viability(
     let mut rng = SequenceRng::new(script);
     let mut scores = MoveScores::initialize(user, &mut rng);
     assert_eq!(rng.draws(), INIT_DRAWS);
-    score_viability(&Dex::new(), &mut scores, 0, move_id, user, target, &mut rng).unwrap();
+    score_viability(
+        &Dex::new(),
+        &mut scores,
+        0,
+        move_id,
+        user,
+        target,
+        crate::pokemon::MOVE_NONE,
+        &mut rng,
+    )
+    .unwrap();
     rng.assert_exhausted();
     (scores.values[0], rng.draws() - INIT_DRAWS)
 }
@@ -510,7 +520,15 @@ fn the_chooser_spends_the_viability_draws_between_initialisation_and_the_tie_bre
             .chain(rolls.iter().copied())
             .chain([tie_break]);
         let mut rng = SequenceRng::new(script);
-        let action = choose_trainer_action(&Dex::new(), enemy, &player, flags, 1, &mut rng);
+        let action = choose_trainer_action(
+            &Dex::new(),
+            enemy,
+            &player,
+            flags,
+            1,
+            crate::pokemon::MOVE_NONE,
+            &mut rng,
+        );
         rng.assert_exhausted();
         (action, rng.draws())
     };
