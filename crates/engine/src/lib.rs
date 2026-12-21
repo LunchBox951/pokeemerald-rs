@@ -6,8 +6,8 @@
 //! ([`field_specials`]), Day Care parent compatibility
 //! ([`daycare_compatibility`]), save data and file persistence ([`save`]),
 //! overworld rules ([`overworld`]), the Battle Frontier's daily rotations
-//! ([`frontier_daily`]), and Pokéblock nature preference
-//! ([`pokeblock_gain`]).
+//! ([`frontier_daily`]), Pokéblock nature preference
+//! ([`pokeblock_gain`]), and the roaming Pokémon's map movement ([`roamer`]).
 //!
 //! Typed game assets come from `assets`; shared data-directory resolution
 //! comes from `pack-format`. Callers supply script hosts, input, and frame
@@ -22,6 +22,7 @@ pub mod frontier_daily;
 pub mod overworld;
 pub mod pokeblock_gain;
 pub mod rng;
+pub mod roamer;
 pub mod save;
 pub mod script;
 pub mod settings;

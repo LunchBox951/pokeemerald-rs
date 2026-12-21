@@ -76,6 +76,7 @@ fn viability(move_id: MoveId, user_hp: u32, target_hp: u32, target_stage: i8, ro
         move_id,
         &user,
         &target,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     )
     .unwrap();
@@ -257,6 +258,7 @@ fn only_the_special_defense_stage_gates_the_draw() {
             move_id,
             &user,
             &target,
+            crate::pokemon::MOVE_NONE,
             &mut rng,
         )
         .unwrap();
@@ -282,11 +284,10 @@ fn check_viability_admits_these_moves_and_refuses_unported_effects() {
         );
     }
     // Stat labels with no ported `AI_CheckViability` branch stay refused.
-    for move_id in [MoveId::HARDEN, MoveId::MINIMIZE] {
-        assert_eq!(
-            ensure_scoreable(&dex, move_id, viability_flags),
-            Err(BattleError::UnscoreableMoveEffect(move_id)),
-            "{move_id:?}"
-        );
-    }
+    let move_id = MoveId::MINIMIZE;
+    assert_eq!(
+        ensure_scoreable(&dex, move_id, viability_flags),
+        Err(BattleError::UnscoreableMoveEffect(move_id)),
+        "{move_id:?}"
+    );
 }

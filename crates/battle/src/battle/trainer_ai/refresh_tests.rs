@@ -91,6 +91,7 @@ fn viability(user: &BattlePokemon, target: &BattlePokemon) -> i8 {
         MoveId::REFRESH,
         user,
         target,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     )
     .unwrap();
@@ -238,7 +239,15 @@ fn a_combined_script_trainer_scores_refresh_for_one_final_draw_only() {
     for (final_draw, slot) in [(0, 0), (1, 1)] {
         let mut rng = SequenceRng::new([0, 0, 0, 0, final_draw]);
         assert_eq!(
-            choose_trainer_action(&dex, &enemy, &player, flags, 0, &mut rng),
+            choose_trainer_action(
+                &dex,
+                &enemy,
+                &player,
+                flags,
+                0,
+                crate::pokemon::MOVE_NONE,
+                &mut rng
+            ),
             Ok(EnemyAction::Move(slot))
         );
         assert_eq!(rng.draws(), INIT_DRAWS + 1);
@@ -250,7 +259,15 @@ fn a_combined_script_trainer_scores_refresh_for_one_final_draw_only() {
     let enemy = mon(TREECKO, &[MoveId::REFRESH, MoveId::SCRATCH]);
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1]);
     assert_eq!(
-        choose_trainer_action(&dex, &enemy, &player, flags, 0, &mut rng),
+        choose_trainer_action(
+            &dex,
+            &enemy,
+            &player,
+            flags,
+            0,
+            crate::pokemon::MOVE_NONE,
+            &mut rng
+        ),
         Ok(EnemyAction::Move(1))
     );
     assert_eq!(rng.draws(), INIT_DRAWS + 1);

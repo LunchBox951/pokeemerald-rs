@@ -83,6 +83,7 @@ fn viability_score(
         move_id,
         &user,
         target,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     )
     .unwrap();
@@ -292,6 +293,7 @@ fn the_chooser_spends_the_viability_draw_before_the_tie_break() {
             &player,
             AiFlags::CHECK_VIABILITY,
             FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
             &mut rng,
         )
         .unwrap();
@@ -317,6 +319,7 @@ fn a_healthy_target_leaves_the_chooser_tied_without_a_viability_draw() {
         &player,
         AiFlags::CHECK_VIABILITY,
         FIRST_TURN,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     );
     assert_eq!(action, Ok(EnemyAction::Move(0)));
