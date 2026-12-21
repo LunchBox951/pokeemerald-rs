@@ -368,3 +368,25 @@ fn the_hoenn_count_alias_is_let_through() {
     );
     assert!(f.parse().is_ok());
 }
+
+#[test]
+fn include_guard_naming_the_text_macro_is_refused() {
+    let mut f = fixture();
+    replace_once(
+        &mut f.constants,
+        "#ifndef GUARD\n#define GUARD\n",
+        "#ifndef _\n#define _\n",
+    );
+    replace_once(&mut f.constants, "#endif // GUARD\n", "#endif // _\n");
+    assert!(
+        matches!(
+            f.parse(),
+            Err(PokedexSourceError::Malformed {
+                source: PokedexSource::Constants,
+                line: 1,
+                expected: "an include guard that is not the text macro `_`",
+            })
+        ),
+        "a guard defining `_` empty erases every text macro under cpp"
+    );
+}

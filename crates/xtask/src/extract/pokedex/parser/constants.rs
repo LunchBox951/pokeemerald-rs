@@ -23,6 +23,9 @@ const COUNT_ALIASES: [(&str, &str, u16); 3] = [
 /// (`include/constants/pokedex.h:846`); nothing in the closure reads it.
 const HOENN_DEX_COUNT_ALIAS: &str = "HOENN_DEX_COUNT";
 
+/// The macro that wraps every table text; defining it away rewrites them all.
+const TEXT_MACRO: &str = "_";
+
 pub(super) struct Constants {
     pub(super) values: HashMap<String, u16>,
 }
@@ -212,6 +215,15 @@ fn include_guard(cur: &mut Cursor) -> Result<(String, usize)> {
     let guard = guard_line("ifndef")?;
     if guard_line("define")? != guard || !is_c_identifier(&guard) {
         return Err(cur.fail(expected));
+    }
+    // `#define _` makes the text macro empty, so cpp would strip the `_` from
+    // every `_("...")` text while the lexer still reads the source literals.
+    if guard == TEXT_MACRO {
+        return Err(PokedexSourceError::Malformed {
+            source: PokedexSource::Constants,
+            line,
+            expected: "an include guard that is not the text macro `_`",
+        });
     }
     Ok((guard, line))
 }
