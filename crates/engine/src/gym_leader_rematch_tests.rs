@@ -123,11 +123,9 @@ fn a_remainder_of_31_stops_after_one_draw() {
 #[test]
 fn the_gate_takes_the_draw_modulo_100() {
     let inputs = open_inputs();
-    // 130 % 100 = 30 passes; 131 % 100 = 31 stops; 65535 % 100 = 35 stops.
     assert!(choose(&inputs, &[130, 0]).is_some());
     assert_eq!(choose(&inputs, &[131]), None);
     assert_eq!(choose(&inputs, &[65_535]), None);
-    // 100 % 100 = 0 passes.
     assert!(choose(&inputs, &[100, 0]).is_some());
 }
 
@@ -150,7 +148,6 @@ fn only_leaders_with_a_zero_saved_byte_are_eligible() {
     set_tier(&mut inputs, Roxanne, 0);
     set_tier(&mut inputs, Brawly, 1);
     mark(&mut inputs, Roxanne, 2);
-    // Roxanne's tier 0 is skipped, so Brawly's tier 1 is the lowest.
     assert_eq!(
         choose(&inputs, &[0, 0]),
         Some(RematchMark {
@@ -192,7 +189,6 @@ fn without_wattson_he_is_left_out_and_the_limit_is_1() {
     }
     set_tier(&mut inputs, Wattson, 0);
     set_tier(&mut inputs, Flannery, 1);
-    // Wattson's tier 0 does not count; Flannery's 1 is within the limit.
     assert_eq!(
         choose(&inputs, &[0, 0]),
         Some(RematchMark {
@@ -209,7 +205,6 @@ fn without_wattson_the_tie_pool_has_seven_leaders() {
     for leader in RematchLeader::ALL {
         set_tier(&mut inputs, leader, 1);
     }
-    // Seven eligible: remainder 2 picks the third of Roxanne, Brawly, Flannery.
     assert_eq!(
         choose(&inputs, &[0, 2]),
         Some(RematchMark {
@@ -217,8 +212,6 @@ fn without_wattson_the_tie_pool_has_seven_leaders() {
             tier: 1
         })
     );
-    // A draw of 7 wraps to the first of seven; a draw of 6 reaches Juan, the
-    // seventh.
     assert_eq!(
         choose(&inputs, &[0, 7]),
         Some(RematchMark {
@@ -349,7 +342,6 @@ fn a_tie_ignores_leaders_at_a_higher_tier_and_marked_leaders() {
     set_tier(&mut inputs, Winona, 1);
     set_tier(&mut inputs, TateAndLiza, 1);
     mark(&mut inputs, Flannery, 1);
-    // Eligible at tier 1: Brawly, Winona, Tate and Liza.
     assert_eq!(
         choose(&inputs, &[0, 1]),
         Some(RematchMark {
