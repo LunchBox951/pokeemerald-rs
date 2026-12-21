@@ -400,7 +400,7 @@ impl MultiSequencer {
         if let Some((owner, step)) = fade {
             let step = step.into();
             let ran = self.ran_this_frame.contains(&owner);
-            if let Some(player) = self.players.get_mut(&owner).filter(|p| !p.paused) {
+            if let Some(player) = self.players.get_mut(&owner).filter(|p| p.takes_fade_step()) {
                 if step == FadeStep::Idle {
                     // Nothing to apply, and no earlier step to replace.
                 } else if ran || player.holds_mix() {
