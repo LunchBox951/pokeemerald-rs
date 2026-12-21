@@ -613,8 +613,9 @@ impl CgbVoice {
         }
     }
 
-    /// Whether the idle slot is a wave channel whose held sample is nonzero
-    /// and still routed to an output side, so every idle frame keeps mixing it
+    /// Whether the idle slot is a wave channel whose held unipolar output
+    /// (the centred sample plus its midpoint) is nonzero and still routed to an
+    /// output side, so every idle frame keeps mixing it
     /// (`render_idle_hardware`'s doc). Unlike a noise latch, nothing the idle
     /// slot does ever settles it: only a retrigger or a route write ends it
     /// (`mgba/src/gb/audio.c:246-253,399-403,768-774`).
@@ -623,7 +624,7 @@ impl CgbVoice {
             && self
                 .oscillator
                 .held_wave_contribution()
-                .is_some_and(|contribution| contribution.signal != 0)
+                .is_some_and(|contribution| contribution.signal + contribution.offset != 0)
     }
 
     /// Account one idle frame of a vacated slot: a noise channel keeps clocking
