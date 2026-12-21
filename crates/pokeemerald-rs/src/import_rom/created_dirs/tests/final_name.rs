@@ -1,25 +1,37 @@
 //! A level made at its final name, where no no-replace rename can claim it:
-//! on Unix targets without one, and through the `EINVAL` seam in `acquire`
+//! on Unix targets without one, and through the `EINVAL` claim seam
 //! where the filesystem refuses it. Nothing is claimed, but the entry is
 //! synced and the owner's access the umask took is restored.
 
+#[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
+use super::acquisition::create_as;
+use super::acquisition::walk_through_a_read_only_parent;
 #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
-use super::acquisition::private_entries;
-use super::acquisition::{create_as, walk_through_a_read_only_parent};
+use super::acquisition::{create_as_with, private_entries};
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+use super::claim_seams::ClaimSeam;
 use super::*;
 
-/// Makes the walk on this thread take the final-name path: through the
-/// `EINVAL` seam where the platform has a no-replace rename, and as it does
-/// anyway everywhere else.
+/// What makes a walk take the final-name path: the `EINVAL` seam, lent to
+/// the walk through `restorers()`, where the platform has a no-replace
+/// rename, and nothing at all everywhere else, where it does anyway.
 #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[must_use]
-fn at_final_name() -> super::acquire::tests_seam::Refusing {
-    super::acquire::tests_seam::refuse_noreplace(rustix::io::Errno::INVAL)
+fn at_final_name() -> ClaimSeam {
+    ClaimSeam::refusing(rustix::io::Errno::INVAL)
 }
 
 /// What [`at_final_name`] holds where there is no seam to install.
 #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
 struct AlreadyAtFinalName;
+
+#[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
+impl AlreadyAtFinalName {
+    /// The real routes: every level is made at its final name already.
+    fn restorers(&self) -> Restorers<'static> {
+        REAL_RESTORERS
+    }
+}
 
 /// [`at_final_name`] where every level is made at its final name already.
 #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
@@ -53,8 +65,12 @@ fn a_level_of_another_user_made_at_its_final_name_is_walked_through() {
 
 #[test]
 fn an_existing_level_under_a_read_only_parent_is_walked_through_at_final_name() {
-    let _fallback = at_final_name();
-    walk_through_a_read_only_parent("final-name-existing-under-read-only", &[]);
+    let fallback = at_final_name();
+    walk_through_a_read_only_parent(
+        "final-name-existing-under-read-only",
+        &[],
+        &fallback.restorers(),
+    );
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
@@ -94,10 +110,10 @@ fn a_missing_level_is_created_where_noreplace_rename_is_unsupported() {
     // Every no-replace rename on this thread answers `EINVAL`, through the
     // seam in `acquire`, so this runs wherever the platform renames at all.
     let dir = TempDir::new("noreplace-einval");
-    let _refusing = super::acquire::tests_seam::refuse_noreplace(rustix::io::Errno::INVAL);
+    let refusing = ClaimSeam::refusing(rustix::io::Errno::INVAL);
     let target = dir.join("a").join("b");
     let owner = rustix::process::geteuid().as_raw();
-    let result = create_as(&target, owner, &mut || {});
+    let result = create_as_with(&target, owner, &mut || {}, &refusing.restorers());
 
     let creation = result
         .map_err(|(_, source)| source)
@@ -112,9 +128,9 @@ fn a_missing_level_is_created_where_noreplace_rename_is_unsupported() {
     // One refused claim per level, and the cleanup after each: a pass
     // without them would not have exercised the fallback.
     assert!(
-        super::acquire::tests_seam::refusals() >= 2,
+        refusing.refusals() >= 2,
         "the fallback ran for {} renames, expected at least one per level",
-        super::acquire::tests_seam::refusals()
+        refusing.refusals()
     );
 }
 
@@ -126,19 +142,24 @@ fn a_replacement_put_at_a_levels_name_after_the_fallback_mkdir_is_not_claimed() 
     // `mkdirat` and puts its own directory there: that replacement must not
     // be recorded as this run's, so rollback leaves it standing.
     let dir = TempDir::new("fallback-swap");
-    let _refusing = super::acquire::tests_seam::refuse_noreplace(rustix::io::Errno::INVAL);
+    let refusing = ClaimSeam::refusing(rustix::io::Errno::INVAL);
     let first = dir.join("a");
     let target = first.join("b");
     let moved = dir.join("a-original");
     let owner = rustix::process::geteuid().as_raw();
     let mut swapped = false;
-    let result = create_as(&target, owner, &mut || {
-        if !swapped && first.exists() {
-            swapped = true;
-            fs::rename(&first, &moved).unwrap();
-            fs::create_dir(&first).unwrap();
-        }
-    });
+    let result = create_as_with(
+        &target,
+        owner,
+        &mut || {
+            if !swapped && first.exists() {
+                swapped = true;
+                fs::rename(&first, &moved).unwrap();
+                fs::create_dir(&first).unwrap();
+            }
+        },
+        &refusing.restorers(),
+    );
     assert!(
         swapped,
         "the fallback never made the level at its final name"
@@ -167,7 +188,7 @@ fn a_level_made_at_its_final_name_has_its_entry_synced() {
     // its entry: its parent must be synced when it is made, or a crash after
     // a successful import can lose the new directory chain.
     let dir = TempDir::new("fallback-sync");
-    let _refusing = super::acquire::tests_seam::refuse_noreplace(rustix::io::Errno::INVAL);
+    let refusing = ClaimSeam::refusing(rustix::io::Errno::INVAL);
     let first = dir.join("a");
     let target = first.join("b");
     let owner = rustix::process::geteuid().as_raw();
@@ -185,7 +206,7 @@ fn a_level_made_at_its_final_name_has_its_entry_synced() {
         },
         owner,
         &mut || {},
-        &super::REAL_RESTORERS,
+        &refusing.restorers(),
     )
     .map_err(|(_, source)| source)
     .expect("both levels are created");
@@ -232,21 +253,18 @@ fn a_level_made_at_its_final_name_keeps_owner_access() {
         return;
     }
     let dir = TempDir::new("fallback-umask");
-    let _refusing = super::acquire::tests_seam::refuse_noreplace(rustix::io::Errno::INVAL);
+    let refusing = ClaimSeam::refusing(rustix::io::Errno::INVAL);
     let first = dir.join("a");
     let target = first.join("b");
     let owner = rustix::process::geteuid().as_raw();
     let previous = rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o277));
-    let result = create_as(&target, owner, &mut || {});
+    let result = create_as_with(&target, owner, &mut || {}, &refusing.restorers());
     rustix::process::umask(previous);
     let creation = result
         .map_err(|(_, source)| source)
         .expect("the nested levels are created under umask 0277");
     assert!(creation.created.is_empty(), "nothing is claimed");
-    assert!(
-        super::acquire::tests_seam::refusals() >= 2,
-        "the fallback did not run"
-    );
+    assert!(refusing.refusals() >= 2, "the fallback did not run");
     // Only the permission bits: a level under a setgid parent inherits that
     // bit, which the restore keeps.
     for level in [&first, &target] {
@@ -262,7 +280,7 @@ fn a_symlink_put_at_a_level_made_at_its_final_name_is_not_followed() {
     // made there was swapped in since. Following it would create the next
     // level, and in the end the pack, inside a directory someone else chose.
     let dir = TempDir::new("fallback-symlink");
-    let _refusing = super::acquire::tests_seam::refuse_noreplace(rustix::io::Errno::INVAL);
+    let refusing = ClaimSeam::refusing(rustix::io::Errno::INVAL);
     let first = dir.join("a");
     let target = first.join("b");
     let moved = dir.join("a-original");
@@ -270,13 +288,18 @@ fn a_symlink_put_at_a_level_made_at_its_final_name_is_not_followed() {
     fs::create_dir(&elsewhere).unwrap();
     let owner = rustix::process::geteuid().as_raw();
     let mut swapped = false;
-    let result = create_as(&target, owner, &mut || {
-        if !swapped && first.is_dir() && !first.is_symlink() {
-            swapped = true;
-            fs::rename(&first, &moved).unwrap();
-            std::os::unix::fs::symlink(&elsewhere, &first).unwrap();
-        }
-    });
+    let result = create_as_with(
+        &target,
+        owner,
+        &mut || {
+            if !swapped && first.is_dir() && !first.is_symlink() {
+                swapped = true;
+                fs::rename(&first, &moved).unwrap();
+                std::os::unix::fs::symlink(&elsewhere, &first).unwrap();
+            }
+        },
+        &refusing.restorers(),
+    );
     assert!(
         swapped,
         "the fallback never made the level at its final name"
@@ -317,7 +340,7 @@ fn the_private_directory_is_released_before_a_level_is_made_at_its_final_name() 
     // no further use, and holding it costs the parent sync after the final
     // `mkdirat` a slot it may need when no pin is left to shed.
     let dir = TempDir::new("fallback-held-released");
-    let _refusing = super::acquire::tests_seam::refuse_noreplace(rustix::io::Errno::INVAL);
+    let refusing = ClaimSeam::refusing(rustix::io::Errno::INVAL);
     let target = dir.join("a");
     let resolved = fs::canonicalize(&dir.path).expect("the fixture directory resolves");
     let owner = rustix::process::geteuid().as_raw();
@@ -334,7 +357,7 @@ fn the_private_directory_is_released_before_a_level_is_made_at_its_final_name() 
         },
         owner,
         &mut || {},
-        &super::REAL_RESTORERS,
+        &refusing.restorers(),
     )
     .map_err(|(_, source)| source)
     .expect("the level is created");
@@ -356,15 +379,20 @@ fn a_level_under_an_append_only_parent_is_made_at_its_final_name() {
     // every parent reads as append-only: no private directory is ever made,
     // both levels are made at their final names, and neither is claimed.
     let dir = TempDir::new("final-name-append-only");
-    let _append_only = super::acquire::tests_seam::append_only_parents();
+    let append_only = ClaimSeam::append_only();
     let first = dir.join("a");
     let target = first.join("b");
     let owner = rustix::process::geteuid().as_raw();
     let mut seen = Vec::new();
 
-    let creation = create_as(&target, owner, &mut || {
-        seen.push((private_entries(&dir.path), private_entries(&first)));
-    })
+    let creation = create_as_with(
+        &target,
+        owner,
+        &mut || {
+            seen.push((private_entries(&dir.path), private_entries(&first)));
+        },
+        &append_only.restorers(),
+    )
     .map_err(|(_, source)| source)
     .expect("both levels are made at their final names");
 

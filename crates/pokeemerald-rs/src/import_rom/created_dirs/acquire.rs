@@ -180,7 +180,9 @@ pub(super) struct Claimed {
 /// there is no such rename, so the directory is made at `name` and is
 /// [`ClaimError::Unowned`], as nothing can show that what stands there is it.
 /// Where the umask took the owner's access to the directory, it is restored
-/// through `restorers`, as for the walk's own levels.
+/// through `restorers`, as for the walk's own levels. `restorers` also says
+/// how a no-replace rename is made and whether `parent` appends only, so a
+/// test can change either for one walk.
 #[cfg(all(
     unix,
     any(target_os = "linux", target_os = "android", target_vendor = "apple")
@@ -199,7 +201,7 @@ pub(super) fn claim_level(
     sync_reopen: &mut dyn FnMut(&std::os::fd::OwnedFd) -> io::Result<std::os::fd::OwnedFd>,
     restorers: &Restorers<'_>,
 ) -> Result<Claimed, ClaimError> {
-    if appends_only(parent) {
+    if (restorers.appends_only)(parent) {
         // Entries can be made in an append-only parent but never renamed or
         // removed, so a private directory could neither be claimed nor
         // cleaned up. The level is made at its final name and not claimed,
@@ -243,11 +245,11 @@ pub(super) fn claim_level(
             ),
         ))
     })?;
-    match rename_no_replace(parent, &private, parent, name) {
+    match (restorers.rename_no_replace)(parent, &private, parent, name) {
         Ok(()) => Ok(Claimed { identity, held }),
         Err(errno) => {
             report_left_standing(
-                &discard_private(parent, &private, &aside, &held, &mut || {}),
+                &discard_private(parent, &private, &aside, &held, &mut || {}, restorers),
                 name,
             );
             if no_replace_unsupported(errno) {
@@ -273,93 +275,34 @@ pub(super) fn claim_level(
     }
 }
 
-/// [`take_back::rename_without_replacing`] for the moves this module makes,
-/// where a test can make the filesystem answer as one with no such rename
-/// (an NFS mount) without any process-wide state.
+/// [`take_back::rename_without_replacing`] for the moves this module makes:
+/// what [`Restorers::rename_no_replace`] is in production. A test passes
+/// another through its `Restorers`, so the filesystem can answer as one with
+/// no such rename (an NFS mount) for that walk alone.
 #[cfg(all(
     unix,
     any(target_os = "linux", target_os = "android", target_vendor = "apple")
 ))]
-fn rename_no_replace(
+pub(super) fn rename_no_replace(
     from_dir: &std::os::fd::OwnedFd,
     from: &OsStr,
     to_dir: &std::os::fd::OwnedFd,
     to: &OsStr,
 ) -> rustix::io::Result<()> {
-    #[cfg(test)]
-    if let Some(errno) = tests_seam::REFUSED.with(std::cell::Cell::get) {
-        tests_seam::REFUSALS.with(|count| count.set(count.get() + 1));
-        return Err(errno);
-    }
     take_back::rename_without_replacing(from_dir, from, to_dir, to)
-}
-
-/// The test seam behind [`rename_no_replace`]: the errno every no-replace
-/// rename made on this thread answers with.
-#[cfg(all(
-    test,
-    unix,
-    any(target_os = "linux", target_os = "android", target_vendor = "apple")
-))]
-pub(super) mod tests_seam {
-    thread_local! {
-        pub(super) static REFUSED: std::cell::Cell<Option<rustix::io::Errno>> =
-            const { std::cell::Cell::new(None) };
-        pub(super) static REFUSALS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-        pub(super) static APPEND_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    }
-
-    /// Makes every parent on this thread read as append-only until the guard
-    /// drops.
-    pub(in super::super) struct AppendOnly;
-
-    pub(in super::super) fn append_only_parents() -> AppendOnly {
-        APPEND_ONLY.with(|cell| cell.set(true));
-        AppendOnly
-    }
-
-    impl Drop for AppendOnly {
-        fn drop(&mut self) {
-            APPEND_ONLY.with(|cell| cell.set(false));
-        }
-    }
-
-    /// Makes no-replace renames on this thread fail with `errno` until the
-    /// guard drops.
-    pub(in super::super) struct Refusing;
-
-    pub(in super::super) fn refuse_noreplace(errno: rustix::io::Errno) -> Refusing {
-        REFUSED.with(|cell| cell.set(Some(errno)));
-        REFUSALS.with(|count| count.set(0));
-        Refusing
-    }
-
-    /// How many renames the seam has failed since it was installed.
-    pub(in super::super) fn refusals() -> usize {
-        REFUSALS.with(std::cell::Cell::get)
-    }
-
-    impl Drop for Refusing {
-        fn drop(&mut self) {
-            REFUSED.with(|cell| cell.set(None));
-        }
-    }
 }
 
 /// Whether `parent` is marked append-only (`chattr +a`), so that the kernel
 /// lets an entry be made in it but refuses to rename or remove one (`EPERM`).
 /// A filesystem or kernel that does not report the attribute through
-/// `statx` is taken not to set it. Only Linux and Android are asked; the
-/// test seam can mark the parent append-only.
+/// `statx` is taken not to set it. Only Linux and Android are asked. This is
+/// what [`Restorers::appends_only`] is in production; a test passes another
+/// to mark the parent append-only for one walk.
 #[cfg(all(
     unix,
     any(target_os = "linux", target_os = "android", target_vendor = "apple")
 ))]
-fn appends_only(parent: &std::os::fd::OwnedFd) -> bool {
-    #[cfg(test)]
-    if tests_seam::APPEND_ONLY.with(std::cell::Cell::get) {
-        return true;
-    }
+pub(super) fn appends_only(parent: &std::os::fd::OwnedFd) -> bool {
     #[cfg(any(target_os = "linux", target_os = "android"))]
     {
         use rustix::fs::{statx, AtFlags, StatxAttributes, StatxFlags};

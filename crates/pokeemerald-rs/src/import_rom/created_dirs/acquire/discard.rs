@@ -5,8 +5,8 @@
 use std::ffi::OsStr;
 use std::io;
 
-use super::super::same_directory_identity;
-use super::{no_replace_unsupported, rename_no_replace};
+use super::super::{same_directory_identity, Restorers};
+use super::no_replace_unsupported;
 
 /// What [`discard_private`] left behind.
 pub(in super::super) enum Discard {
@@ -44,15 +44,25 @@ pub(in super::super) enum Discard {
 /// it under) and, where this run's own directory could not be removed, the
 /// error: unlinking it can fail because an entry appeared in it after it was
 /// moved aside. `before_move` is the test seam that runs just before the
-/// entry is moved aside.
+/// entry is moved aside; the renames are made through
+/// `restorers.rename_no_replace`.
 pub(in super::super) fn discard_private(
     parent: &std::rc::Rc<std::os::fd::OwnedFd>,
     private: &OsStr,
     aside: &OsStr,
     held: &std::os::fd::OwnedFd,
     before_move: &mut dyn FnMut(),
+    restorers: &Restorers<'_>,
 ) -> Discard {
-    discard_private_with(parent, private, aside, held, before_move, &mut || {})
+    discard_private_with(
+        parent,
+        private,
+        aside,
+        held,
+        before_move,
+        &mut || {},
+        restorers,
+    )
 }
 
 /// [`discard_private`] with `before_unlink`, the test seam that runs once the
@@ -66,6 +76,7 @@ pub(in super::super) fn discard_private_with(
     held: &std::os::fd::OwnedFd,
     before_move: &mut dyn FnMut(),
     before_unlink: &mut dyn FnMut(),
+    restorers: &Restorers<'_>,
 ) -> Discard {
     discard_private_seamed(
         parent,
@@ -75,11 +86,16 @@ pub(in super::super) fn discard_private_with(
         before_move,
         &mut || {},
         before_unlink,
+        restorers,
     )
 }
 
 /// [`discard_private_with`] with `after_move`, the test seam that runs once
 /// the entry was moved to `aside` and before anything there is looked at.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the parent, the two names, the held directory, the three seams and the rename route are all needed to discard one directory"
+)]
 pub(in super::super) fn discard_private_seamed(
     parent: &std::rc::Rc<std::os::fd::OwnedFd>,
     private: &OsStr,
@@ -88,9 +104,10 @@ pub(in super::super) fn discard_private_seamed(
     before_move: &mut dyn FnMut(),
     after_move: &mut dyn FnMut(),
     before_unlink: &mut dyn FnMut(),
+    restorers: &Restorers<'_>,
 ) -> Discard {
     before_move();
-    let moved = match rename_no_replace(parent, private, parent, aside) {
+    let moved = match (restorers.rename_no_replace)(parent, private, parent, aside) {
         // No rename that refuses to replace here. `aside` was never made
         // and nobody else knows it, so a plain rename has nothing there to
         // replace; the entry is still moved before it is checked, so the
@@ -144,7 +161,7 @@ pub(in super::super) fn discard_private_seamed(
             },
         }
     } else {
-        let at = match rename_no_replace(parent, aside, parent, private) {
+        let at = match (restorers.rename_no_replace)(parent, aside, parent, private) {
             Ok(()) => private,
             Err(_) => aside,
         };

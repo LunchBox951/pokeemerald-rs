@@ -3,6 +3,8 @@
 //! replacing, a level is made under a private name first; elsewhere it is
 //! made at its final name, and the tests say which contract they check.
 
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+use super::claim_seams::ClaimSeam;
 use super::*;
 
 /// Creates `target` as `owner`, running `after_mkdir` right after each
@@ -11,6 +13,17 @@ pub(super) fn create_as(
     target: &std::path::Path,
     owner: u32,
     after_mkdir: &mut dyn FnMut(),
+) -> Result<super::DirectoryCreation, (Vec<CreatedDirectory>, std::io::Error)> {
+    create_as_with(target, owner, after_mkdir, &super::REAL_RESTORERS)
+}
+
+/// [`create_as`] with the walk's restore and claim routes replaced by
+/// `restorers`.
+pub(super) fn create_as_with(
+    target: &std::path::Path,
+    owner: u32,
+    after_mkdir: &mut dyn FnMut(),
+    restorers: &Restorers<'_>,
 ) -> Result<super::DirectoryCreation, (Vec<CreatedDirectory>, std::io::Error)> {
     super::create_directories_pinned_after_mkdir(
         target,
@@ -21,7 +34,7 @@ pub(super) fn create_as(
         &mut dest::reopen_for_sync,
         owner,
         after_mkdir,
-        &super::REAL_RESTORERS,
+        restorers,
     )
 }
 
@@ -171,7 +184,11 @@ fn a_level_is_made_under_a_private_name_until_it_is_claimed() {
 fn an_existing_level_under_a_read_only_parent_is_walked_through() {
     // Only the levels that were missing are recorded, each claimed under a
     // private name; `final_name` checks the same walk where none is claimed.
-    walk_through_a_read_only_parent("existing-under-read-only", &["new", "c"]);
+    walk_through_a_read_only_parent(
+        "existing-under-read-only",
+        &["new", "c"],
+        &super::REAL_RESTORERS,
+    );
 }
 
 /// Walking through a level that is already there asks nothing of its
@@ -181,7 +198,11 @@ fn an_existing_level_under_a_read_only_parent_is_walked_through() {
 /// `read-only/existing` as missing because `new/..` does not exist yet when
 /// the list is made, so it reaches both by name. `recorded` is what the run
 /// must record.
-pub(super) fn walk_through_a_read_only_parent(label: &str, recorded: &[&str]) {
+pub(super) fn walk_through_a_read_only_parent(
+    label: &str,
+    recorded: &[&str],
+    restorers: &Restorers<'_>,
+) {
     use std::os::unix::fs::PermissionsExt as _;
 
     let dir = TempDir::new(label);
@@ -200,7 +221,7 @@ pub(super) fn walk_through_a_read_only_parent(label: &str, recorded: &[&str]) {
     // does not block them and there is nothing to assert.
     let writable = fs::create_dir(parent.join("probe")).is_ok();
     let owner = rustix::process::geteuid().as_raw();
-    let created = create_as(&target, owner, &mut || {});
+    let created = create_as_with(&target, owner, &mut || {}, restorers);
     fs::set_permissions(&parent, fs::Permissions::from_mode(0o755)).expect("the parent reopens");
 
     if writable {
@@ -246,7 +267,14 @@ fn a_private_directory_that_is_still_the_verified_one_is_removed() {
     let (parent, name, held) = private_directory_in(&dir.path);
 
     let aside = std::ffi::OsString::from(".import-fedcba9876543210");
-    let outcome = super::acquire::discard_private(&parent, &name, &aside, &held, &mut || {});
+    let outcome = super::acquire::discard_private(
+        &parent,
+        &name,
+        &aside,
+        &held,
+        &mut || {},
+        &super::REAL_RESTORERS,
+    );
 
     assert!(
         matches!(outcome, super::acquire::Discard::Removed),
@@ -269,11 +297,18 @@ fn a_replacement_put_at_the_private_name_after_it_was_verified_is_not_removed() 
     let mut swapped = 0;
 
     let aside = std::ffi::OsString::from(".import-fedcba9876543210");
-    let outcome = super::acquire::discard_private(&parent, &name, &aside, &held, &mut || {
-        swapped += 1;
-        fs::rename(&replacement, &moved).unwrap();
-        fs::create_dir(&replacement).unwrap();
-    });
+    let outcome = super::acquire::discard_private(
+        &parent,
+        &name,
+        &aside,
+        &held,
+        &mut || {
+            swapped += 1;
+            fs::rename(&replacement, &moved).unwrap();
+            fs::create_dir(&replacement).unwrap();
+        },
+        &super::REAL_RESTORERS,
+    );
 
     assert_eq!(swapped, 1, "the replacement was put in place once");
     assert!(moved.is_dir(), "the verified directory was removed");
@@ -321,6 +356,7 @@ fn a_replacement_put_at_the_private_name_once_it_was_checked_is_not_removed() {
             }
             fs::create_dir(&replacement).unwrap();
         },
+        &super::REAL_RESTORERS,
     );
 
     assert_eq!(swapped, 1, "the replacement was put in place once");
@@ -344,7 +380,7 @@ fn a_replacement_put_at_the_private_name_once_it_was_checked_is_not_removed_with
     // would delete the replacement, and never reaches `before_unlink`.
     let dir = TempDir::new("discard-replaced-after-check-no-noreplace");
     let (parent, name, held) = private_directory_in(&dir.path);
-    let _refusing = super::acquire::tests_seam::refuse_noreplace(rustix::io::Errno::INVAL);
+    let refusing = ClaimSeam::refusing(rustix::io::Errno::INVAL);
     let moved = dir.join("moved");
     let replacement = dir.path.join(&name);
     let mut swapped = 0;
@@ -363,10 +399,11 @@ fn a_replacement_put_at_the_private_name_once_it_was_checked_is_not_removed_with
             }
             fs::create_dir(&replacement).unwrap();
         },
+        &refusing.restorers(),
     );
 
     assert!(
-        super::acquire::tests_seam::refusals() >= 1,
+        refusing.refusals() >= 1,
         "the no-replace rename was not refused"
     );
     assert_eq!(swapped, 1, "the replacement was put in place once");
@@ -392,9 +429,16 @@ fn a_private_directory_that_became_nonempty_is_left_where_the_caller_reports_it(
     let aside = std::ffi::OsString::from(".import-fedcba9876543210");
     let entry = dir.path.join(&name).join("entry");
 
-    let outcome = super::acquire::discard_private(&parent, &name, &aside, &held, &mut || {
-        fs::write(&entry, b"x").unwrap();
-    });
+    let outcome = super::acquire::discard_private(
+        &parent,
+        &name,
+        &aside,
+        &held,
+        &mut || {
+            fs::write(&entry, b"x").unwrap();
+        },
+        &super::REAL_RESTORERS,
+    );
 
     match outcome {
         super::acquire::Discard::Kept { at, error } => {
@@ -580,9 +624,16 @@ fn a_private_directory_moved_away_before_cleanup_is_not_reported_as_standing() {
     let private = dir.path.join(&name);
     let aside = std::ffi::OsString::from(".import-fedcba9876543210");
 
-    let outcome = super::acquire::discard_private(&parent, &name, &aside, &held, &mut || {
-        fs::rename(&private, &moved).unwrap();
-    });
+    let outcome = super::acquire::discard_private(
+        &parent,
+        &name,
+        &aside,
+        &held,
+        &mut || {
+            fs::rename(&private, &moved).unwrap();
+        },
+        &super::REAL_RESTORERS,
+    );
 
     assert!(moved.is_dir(), "cleanup removed the directory moved away");
     let warning = super::acquire::left_standing_warning(&outcome, std::ffi::OsStr::new("a"))
@@ -606,12 +657,18 @@ fn a_replacement_at_the_private_name_that_could_not_be_moved_is_not_called_this_
     let replacement = dir.path.join(&name);
     let aside = std::ffi::OsString::from(".import-fedcba9876543210");
 
-    let refusing = super::acquire::tests_seam::refuse_noreplace(rustix::io::Errno::ACCESS);
-    let outcome = super::acquire::discard_private(&parent, &name, &aside, &held, &mut || {
-        fs::rename(&replacement, &moved).unwrap();
-        fs::create_dir(&replacement).unwrap();
-    });
-    drop(refusing);
+    let refusing = ClaimSeam::refusing(rustix::io::Errno::ACCESS);
+    let outcome = super::acquire::discard_private(
+        &parent,
+        &name,
+        &aside,
+        &held,
+        &mut || {
+            fs::rename(&replacement, &moved).unwrap();
+            fs::create_dir(&replacement).unwrap();
+        },
+        &refusing.restorers(),
+    );
 
     assert!(
         matches!(&outcome, super::acquire::Discard::Foreign { at } if *at == name),
@@ -633,9 +690,15 @@ fn a_private_directory_that_could_not_be_moved_is_kept_with_the_error() {
     let (parent, name, held) = private_directory_in(&dir.path);
     let aside = std::ffi::OsString::from(".import-fedcba9876543210");
 
-    let refusing = super::acquire::tests_seam::refuse_noreplace(rustix::io::Errno::ACCESS);
-    let outcome = super::acquire::discard_private(&parent, &name, &aside, &held, &mut || {});
-    drop(refusing);
+    let refusing = ClaimSeam::refusing(rustix::io::Errno::ACCESS);
+    let outcome = super::acquire::discard_private(
+        &parent,
+        &name,
+        &aside,
+        &held,
+        &mut || {},
+        &refusing.restorers(),
+    );
 
     match outcome {
         super::acquire::Discard::Kept { at, error } => {
@@ -669,6 +732,7 @@ fn a_private_directory_moved_away_from_aside_before_its_unlink_is_reported_gone(
         &held,
         &mut || {},
         &mut || fs::rename(&aside_path, &moved).unwrap(),
+        &super::REAL_RESTORERS,
     );
 
     assert!(
@@ -706,6 +770,7 @@ fn a_private_directory_moved_away_from_aside_before_it_is_checked_is_reported_go
         &mut || {},
         &mut || fs::rename(&aside_path, &moved).unwrap(),
         &mut || {},
+        &super::REAL_RESTORERS,
     );
 
     assert!(
@@ -732,11 +797,18 @@ fn a_replacement_left_at_the_aside_name_is_not_called_untouched() {
     let replacement = dir.path.join(&name);
     let aside = std::ffi::OsString::from(".import-fedcba9876543210");
 
-    let _refusing = super::acquire::tests_seam::refuse_noreplace(rustix::io::Errno::INVAL);
-    let outcome = super::acquire::discard_private(&parent, &name, &aside, &held, &mut || {
-        fs::rename(&replacement, &moved).unwrap();
-        fs::create_dir(&replacement).unwrap();
-    });
+    let refusing = ClaimSeam::refusing(rustix::io::Errno::INVAL);
+    let outcome = super::acquire::discard_private(
+        &parent,
+        &name,
+        &aside,
+        &held,
+        &mut || {
+            fs::rename(&replacement, &moved).unwrap();
+            fs::create_dir(&replacement).unwrap();
+        },
+        &refusing.restorers(),
+    );
 
     assert!(
         matches!(&outcome, super::acquire::Discard::Foreign { at } if *at == aside),

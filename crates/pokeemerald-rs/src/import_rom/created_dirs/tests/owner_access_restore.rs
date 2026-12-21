@@ -11,6 +11,7 @@ use super::*;
 const WITHOUT_PROCFS: Restorers<'static> = Restorers {
     set_mode: &dest::set_held_directory_mode_without_procfs,
     open_readable: &dest::open_readable_created_at,
+    ..REAL_RESTORERS
 };
 
 #[test]

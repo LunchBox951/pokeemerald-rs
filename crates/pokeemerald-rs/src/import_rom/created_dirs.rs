@@ -174,17 +174,32 @@ fn is_access_denied(error: &io::Error) -> bool {
     rustix::io::Errno::from_io_error(error) == Some(rustix::io::Errno::ACCESS)
 }
 
-/// How the walk restores the owner's access to a level the umask closed:
-/// the setter for the held descriptor and the readable open for the by-name
-/// route. Production walks with [`REAL_RESTORERS`]; a test passes its own to
-/// make one route fail as it does where the mode bits or a missing procfs
-/// refuse it, with no state outside the call that carries it.
+/// The routes a walk takes that a test can replace for that walk alone:
+/// how the owner's access to a level the umask closed is restored (the
+/// setter for the held descriptor and the readable open for the by-name
+/// route), and, where the platform can rename without replacing, how a
+/// private directory is renamed into place and whether a parent is read as
+/// append-only. Production walks with [`REAL_RESTORERS`]; a test passes its
+/// own to make one route fail as it does where the mode bits, a missing
+/// procfs or a filesystem with no no-replace rename refuse it, with no state
+/// outside the call that carries it.
 #[cfg(unix)]
 struct Restorers<'a> {
     /// Sets a held level's mode; see [`dest::restore_directory_owner_access`].
     set_mode: &'a dyn Fn(&std::os::fd::OwnedFd, rustix::fs::Mode) -> io::Result<()>,
     /// Opens a level of `parent` for reading; see [`owner_access::restore_by_name_with`].
     open_readable: &'a dyn Fn(&std::os::fd::OwnedFd, &OsStr) -> io::Result<std::os::fd::OwnedFd>,
+    /// Renames without replacing; see [`acquire::rename_no_replace`].
+    #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+    rename_no_replace: &'a dyn Fn(
+        &std::os::fd::OwnedFd,
+        &OsStr,
+        &std::os::fd::OwnedFd,
+        &OsStr,
+    ) -> rustix::io::Result<()>,
+    /// Whether a parent is append-only; see [`acquire::appends_only`].
+    #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+    appends_only: &'a dyn Fn(&std::os::fd::OwnedFd) -> bool,
 }
 
 /// The restorers every real walk uses.
@@ -192,6 +207,10 @@ struct Restorers<'a> {
 const REAL_RESTORERS: Restorers<'static> = Restorers {
     set_mode: &dest::set_held_directory_mode,
     open_readable: &dest::open_readable_created_at,
+    #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+    rename_no_replace: &acquire::rename_no_replace,
+    #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+    appends_only: &acquire::appends_only,
 };
 
 /// [`dest::restore_directory_owner_access`] on the pinned, just-recorded

@@ -10,6 +10,8 @@ use super::*;
 
 #[cfg(unix)]
 mod acquisition;
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+mod claim_seams;
 mod creation;
 #[cfg(unix)]
 mod durability;
