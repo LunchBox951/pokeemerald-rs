@@ -26,14 +26,11 @@ const SHUCKLE: u16 = 213;
 const TREECKO: u16 = 277;
 const IS_EGG_BIT: u32 = 1 << 30;
 
-/// The five-tile walk every scenario below makes into the grass at `(7, 5)`: the roll is the
-/// walk's last call, the landing, so the field frames before it are every other call of
-/// [`walk_east_and_land`], all of whose callbacks draw nothing. This is 80 frames, and the
-/// roll and its handoff to the battle are call 81.
+/// The field frames before the roll of the five-tile walk into `(7, 5)`: the roll is the
+/// landing, call 81.
 const FRAMES_BEFORE_THE_ROLL: usize = walk_east_and_land_calls(5) - 1;
 
-/// The shared stream's state that puts the landing call's roll on [`ENCOUNTER_SEED`]'s draws,
-/// whatever [`FRAME_DRAWS`] is.
+/// The stream whose landing-call roll draws from [`ENCOUNTER_SEED`], whatever [`FRAME_DRAWS`] is.
 fn stream_reaching_the_seeded_roll() -> Rng {
     Rng::new(seed_reaching_the_encounter_seed_after(
         FRAMES_BEFORE_THE_ROLL,
@@ -194,8 +191,7 @@ fn an_exhausted_party_still_whites_out() {
         phase.save1.money, 2001,
         "the second member is out, nothing whited out"
     );
-    // Set mid-battle, whose frames take no frame draw (#4429 owns them), so the attempt's
-    // stream is the seed itself at either constant.
+    // Battle frames take no frame draw yet (#4429), so this seed reaches the attempt intact.
     phase.rng = Rng::new(RESERVE_RUN_SEED);
     finish_the_battle(&mut phase);
 
@@ -289,14 +285,11 @@ fn an_unplayable_healthy_reserve_refuses_the_encounter() {
     assert_encounter_refused_with_party_untouched(&phase, &records);
 }
 
-/// The shared-stream draws a refused roll makes from its seed ([`ENCOUNTER_SEED`], or a trapped
-/// map's own): the four roll draws, after which the roster refuses the roll. Pinned so a
-/// fixture whose stream miscounts its frames, and so never rolls, cannot pass as a refusal.
+/// The draws a roll makes before the roster refuses it. Pinned so a fixture that miscounts its
+/// frames, and so never rolls, cannot pass as a refusal.
 const REFUSED_ROLL_DRAWS: usize = 4;
 
-/// The walk's last call was the roll that drew `seed`'s draws and then refused: the stream is
-/// where those draws leave it, then the landing call's own frame draw, whatever [`FRAME_DRAWS`]
-/// is.
+/// The walk ended on a roll from `seed` that the roster refused.
 fn assert_the_walk_ended_on_the_refusing_roll(phase: &OverworldPhase, seed: u32) {
     assert_eq!(
         phase.rng.state(),
@@ -559,8 +552,7 @@ fn later_grass_steps_refuse_every_encounter_while_an_undecodable_healthy_reserve
     walk_east_and_land(&mut phase, 14);
 
     assert_eq!(phase.player.position(), (16, 5), "the walk is not blocked");
-    // Every call of the walk is a field frame, so the frame draws alone would move the stream;
-    // the rolls' own draws are what the walk's end must differ from the frames-only state by.
+    // Field frames draw too, so only a state beyond the frames-only one proves a roll.
     let frames_only = state_after_frames(
         rng_at_start,
         FRAME_DRAWS,
