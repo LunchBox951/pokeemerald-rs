@@ -874,6 +874,22 @@ fn the_whole_audio_prefix_is_claimed() {
     }
 }
 
+/// Payloads named by id, so one both backends drop together still fails.
+fn pinned_ids() -> Vec<String> {
+    battler_ids()
+        .into_iter()
+        .chain(checkpoint_payload_ids())
+        .chain(EVOLUTION_SCENE_IDS.into_iter().map(str::to_owned))
+        .chain(FIELD_EFFECT_IDS.into_iter().map(str::to_owned))
+        .chain(TRAINER_PORTRAIT_IDS.into_iter().map(str::to_owned))
+        .chain(TRAINER_BATTLER_IDS.into_iter().map(str::to_owned))
+        .chain(DOWN_ARROW_IDS.into_iter().map(str::to_owned))
+        .chain(PARTY_MENU_IDS.into_iter().map(str::to_owned))
+        .chain(SUMMARY_MOVE_IDS.into_iter().map(str::to_owned))
+        .chain(SUMMARY_IDENTITY_IDS.into_iter().map(str::to_owned))
+        .collect()
+}
+
 #[test]
 #[ignore = "needs $POKEEMERALD_ROM and a `cargo xtask extract` pack"]
 fn the_rom_backend_matches_the_checkout_pack() {
@@ -959,20 +975,7 @@ fn the_rom_backend_matches_the_checkout_pack() {
         }
     }
 
-    // Named by id so a payload both backends drop together still fails.
-    let pinned: Vec<String> = battler_ids()
-        .into_iter()
-        .chain(checkpoint_payload_ids())
-        .chain(EVOLUTION_SCENE_IDS.into_iter().map(str::to_owned))
-        .chain(FIELD_EFFECT_IDS.into_iter().map(str::to_owned))
-        .chain(TRAINER_PORTRAIT_IDS.into_iter().map(str::to_owned))
-        .chain(TRAINER_BATTLER_IDS.into_iter().map(str::to_owned))
-        .chain(DOWN_ARROW_IDS.into_iter().map(str::to_owned))
-        .chain(PARTY_MENU_IDS.into_iter().map(str::to_owned))
-        .chain(SUMMARY_MOVE_IDS.into_iter().map(str::to_owned))
-        .chain(SUMMARY_IDENTITY_IDS.into_iter().map(str::to_owned))
-        .collect();
-    differences.extend(missing_from_either(&pinned, &imported, &checkout));
+    differences.extend(missing_from_either(&pinned_ids(), &imported, &checkout));
 
     differences.extend(field_message_differences(
         (&rom_bytes, &imported),

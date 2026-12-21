@@ -906,10 +906,6 @@ mod tests {
         reason = "one flat list of a case per ImportError variant; splitting it scatters the single-line claim"
     )]
     #[test]
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one literal list of every variant, so a new variant cannot skip the single-line check"
-    )]
     fn messages_are_single_line() {
         let cases = [
             ImportError::WrongSize { actual: 12 },
