@@ -19,6 +19,12 @@ pub fn load_ready_pack(path: &Path) -> Result<AssetPack, PackReadinessError> {
     AssetPack::load_ready(path, &Requirements::for_game().0)
 }
 
+/// The entry ids [`load_ready_pack`] requires. A pack holding only these must
+/// be ready and play from boot through NEW GAME, the first battle, and CONTINUE.
+pub fn required_pack_ids() -> impl Iterator<Item = String> {
+    Requirements::for_game().0.into_iter().map(|asset| asset.id)
+}
+
 /// The song the title screen starts as its music.
 const TITLE_SONG_ID: &str = "audio/song/mus_title";
 

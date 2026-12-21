@@ -19,7 +19,12 @@ fn real_pack_restart_continues_the_game_the_first_boot_saved() {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let session = Session::new(&PackSelection::checkout()).expect("owned session");
+    save_a_new_game_and_restart_to_continue(&session);
+}
 
+/// Plays NEW GAME to the overworld, saves, restarts on the same media, and
+/// returns the restarted app with the main menu on CONTINUE.
+pub(super) fn save_a_new_game_and_restart_to_continue(session: &Session) -> App {
     let mut first = session.start().expect("first boot");
     // Drive the production new-game path to the first overworld frame.
     for frame in super::super::boot_to_first_fight::frames() {
@@ -68,4 +73,5 @@ fn real_pack_restart_continues_the_game_the_first_boot_saved() {
         AppState::MainMenu(MainMenuItem::Continue),
         "the restarted session must offer CONTINUE from the first session's save"
     );
+    restarted
 }
