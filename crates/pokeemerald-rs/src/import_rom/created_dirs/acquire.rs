@@ -31,26 +31,35 @@
 //!
 //! # Accepted residuals
 //!
-//! A writer of the parent running as this user who lists it fast enough to
-//! find the private name before it is opened can still exchange it. Such a
-//! writer can already delete or rewrite everything the import owns (see
-//! `take_back`), and a level is refused unless it is a directory of this
-//! user's. A swap after the reopen is `take_back`'s to withstand.
+//! The claim defends against writers of the parent running as another
+//! account. Three actors are out of its reach and are accepted, not
+//! defended against. Rollback removes only empty directories, so the most
+//! any of them gains is the removal of an empty directory it put in place.
 //!
-//! The private name defends against an account that cannot predict it, not
-//! against a parent that lets other accounts rename its entries. Where the
-//! parent is writable by others and not sticky (no `S_ISVTX`), any account
-//! that can write it may rename an entry it does not own, and one that lists
-//! the parent finds the private name before it is opened. It can move the
-//! private directory away and put at that name a directory this user owns
-//! that it can move there: the owner check accepts it, the claim renames it
-//! into place, and rollback treats it as the level this run made. This is not
-//! defended against. A sticky parent (`/tmp`, say) confines renames to an
-//! entry's owner; a parent writable by others without the sticky bit is not
-//! covered, and nothing here checks the parent's mode, so a level there is
-//! claimed as in any other parent. Whether to refuse such a parent is
-//! undecided. A new level is not required to be empty: a second import creating beneath it
-//! may legitimately have put an entry there already.
+//! A writer running as this user who lists the parent fast enough to find
+//! the private name before it is opened can exchange it. No call makes a
+//! directory and opens it in one step, and nothing the kernel records tells
+//! the directory `mkdirat` made from one this user made a moment later.
+//! Such a writer can already delete or rewrite everything the import owns
+//! (see `take_back`).
+//!
+//! The owner of the parent, when that is another account, may rename any
+//! entry in it even where the parent is sticky (`S_ISVTX`), so it too can
+//! find the private name and put there a directory this user owns that it
+//! can move. That owner already controls everything the import makes
+//! beneath its directory.
+//!
+//! Where the parent is writable by others and not sticky, any account that
+//! can write it may rename an entry it does not own and make the same
+//! exchange. A sticky parent (`/tmp`, say) confines renames to an entry's
+//! owner and the parent's. Nothing here checks the parent's mode: a level in
+//! such a parent is claimed as in any other, and such a parent is not
+//! refused, since it is unsafe for anything written into it.
+//!
+//! A level is refused unless it is a directory of this user's, and a swap
+//! after the reopen is `take_back`'s to withstand. A new level is not
+//! required to be empty: a second import creating beneath it may
+//! legitimately have put an entry there already.
 
 use std::ffi::OsStr;
 use std::io;
