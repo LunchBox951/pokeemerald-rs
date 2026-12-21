@@ -89,6 +89,12 @@ fn raw_payload(id: &str, byte_len: Option<u64>) -> Vec<u8> {
         )
         .unwrap()
         .encode()
+    } else if id == rom_import::DOOR_ANIMATION_PACK_ID {
+        assets::DoorAnimationTable::new(vec![]).unwrap().encode()
+    } else if id == rom_import::MOM_FRESH_SAVE_MESSAGE_PACK_ID {
+        crate::pack_test_support::mom_message_payload(
+            &crate::pack_test_support::invented_mom_message(),
+        )
     } else {
         vec![0; usize::try_from(byte_len.unwrap()).unwrap()]
     }
@@ -122,6 +128,13 @@ fn missing_gameplay_assets_block_boot_before_a_save_is_opened() {
         // The tall-grass sheet is required, so the overworld scene also
         // loads the field-effect palette it draws with.
         "field-effect/palette/general_1",
+        // Text prompts, the naming screen, the starter chooser, doors, and
+        // Mom's first line in the house each read one of these.
+        "interface/image/down_arrow",
+        "naming-screen/image/menu",
+        "starter-chooser/raw/birch_bag",
+        "door-animation/table",
+        "mom-fresh-save-message/table",
     ] {
         let bytes = synthetic_pack(Some(id));
         let media = Media::new(&bytes);

@@ -39,6 +39,8 @@ impl AssetPack {
                         | "battle-anim/catalog"
                         | "battle-message/table"
                         | "field-message/table"
+                        | "door-animation/table"
+                        | "mom-fresh-save-message/table"
                 )
             {
                 self.validate_payload(id, &mut groups)?;
@@ -152,6 +154,15 @@ impl AssetPack {
             self.battle_messages().map_err(|err| invalid(id, err))?;
         } else if id == "field-message/table" {
             self.field_messages().map_err(|err| invalid(id, err))?;
+        } else if id == "door-animation/table" {
+            let table = crate::DoorAnimationTable::decode(bytes).map_err(|err| invalid(id, err))?;
+            for record in table.records() {
+                self.door_animation(record.metatile)
+                    .map_err(|err| invalid(id, err))?;
+            }
+        } else if id == "mom-fresh-save-message/table" {
+            self.mom_fresh_save_message()
+                .map_err(|err| invalid(id, err))?;
         }
         Ok(())
     }

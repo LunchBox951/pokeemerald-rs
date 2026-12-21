@@ -31,9 +31,8 @@ impl Requirements {
         required
     }
 
-    /// Domains no game screen reads yet stay optional. The keypad-icon sheet
-    /// and the battle textbox are required because NEW GAME's speech, the
-    /// field dialogs, and the first battle's text load them.
+    /// Domains no game screen reads stay optional, so adding one to the
+    /// importer never forces players to extract again.
     fn add_roots(&mut self, roots: &Roots) {
         for image in roots
             .title_screen
@@ -42,8 +41,12 @@ impl Requirements {
             .chain(roots.sprites.sheets)
             .chain(roots.font_images)
             .chain(roots.text_window.images)
+            .chain(roots.interface.images)
             .chain(roots.bag.images)
             .chain(roots.battle_interface.images)
+            .chain(roots.naming_screen.images)
+            .chain(roots.starter_chooser.images)
+            .chain(roots.door_animation.images)
         {
             self.image(image);
         }
@@ -57,6 +60,8 @@ impl Requirements {
             .chain(roots.interface.palettes)
             .chain(roots.bag.palettes)
             .chain(roots.battle_interface.palettes)
+            .chain(roots.naming_screen.palettes)
+            .chain(roots.starter_chooser.palettes)
         {
             self.palette(palette);
         }
@@ -66,6 +71,8 @@ impl Requirements {
             .iter()
             .chain(roots.bag.raws)
             .chain(roots.battle_interface.tilemaps)
+            .chain(roots.naming_screen.tilemaps)
+            .chain(roots.starter_chooser.tilemaps)
         {
             self.blob(blob);
         }
@@ -126,6 +133,10 @@ impl Requirements {
             self.raw(sample.id);
         }
         self.raw(rom_import::BATTLE_MESSAGE_PACK_ID);
+        self.raw(rom_import::DOOR_ANIMATION_PACK_ID);
+        if roots.mom_fresh_save_message.is_some() {
+            self.raw(rom_import::MOM_FRESH_SAVE_MESSAGE_PACK_ID);
+        }
     }
 
     fn image(&mut self, root: &ImageRoot) {

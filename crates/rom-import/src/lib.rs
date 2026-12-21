@@ -126,6 +126,7 @@ pub use domains::battle_interface::{
 pub use domains::battle_messages::{
     decode_battle_message_payload, PACK_ID as BATTLE_MESSAGE_PACK_ID,
 };
+pub use domains::door_animation::PACK_ID as DOOR_ANIMATION_PACK_ID;
 pub use domains::field_messages::{decode_field_message_payload, PACK_ID as FIELD_MESSAGE_PACK_ID};
 pub use domains::intro_speeches::{decode_intro_speech_payload, PACK_ID as INTRO_SPEECH_PACK_ID};
 pub use domains::mom_fresh_save_message::{
