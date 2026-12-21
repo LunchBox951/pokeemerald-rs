@@ -573,3 +573,63 @@ fn replacing_the_suspended_player_waits_for_the_held_frame() {
     assert!(!group.player_status(FIRST).unwrap().first_tick_pending);
     assert!(sounding_keys(&group).contains(&72));
 }
+
+/// Stopping the suspended player and then starting a replacement must wait
+/// for the held frame exactly as a direct replacement does.
+#[test]
+fn a_replacement_after_stopping_the_suspended_player_waits_for_the_held_frame() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, yielding(60));
+    frame(&mut group, None);
+    assert!(group.players[&FIRST].suspended_tick.is_some());
+
+    group.stop(FIRST);
+    group.start(FIRST, held(72));
+    frame(&mut group, None);
+    assert!(
+        group.player_status(FIRST).unwrap().first_tick_pending,
+        "the replacement ran inside the held frame"
+    );
+
+    frame(&mut group, None);
+    assert!(!group.player_status(FIRST).unwrap().first_tick_pending);
+    assert!(sounding_keys(&group).contains(&72));
+}
+
+/// A stopped holder no longer holds the mix, but its frame is still open: a
+/// different owner started now takes its first turn in the next frame, and the
+/// frame's remaining players still run and commit.
+#[test]
+fn a_new_owner_after_stopping_the_suspended_player_waits_for_the_held_frame() {
+    let mut group = MultiSequencer::new();
+    group.start(SECOND, yielding(64));
+    group.start(TrackOwner::new(2), held(67));
+    frame(&mut group, None);
+    assert!(group.players[&SECOND].suspended_tick.is_some());
+    assert!(
+        group
+            .player_status(TrackOwner::new(2))
+            .unwrap()
+            .first_tick_pending
+    );
+
+    group.stop(SECOND);
+    group.start(FIRST, held(60));
+    frame(&mut group, None);
+    assert!(
+        group.player_status(FIRST).unwrap().first_tick_pending,
+        "the new owner ran inside the held frame"
+    );
+    assert!(
+        !group
+            .player_status(TrackOwner::new(2))
+            .unwrap()
+            .first_tick_pending,
+        "the held frame's later player completed its turn"
+    );
+    assert_eq!(sounding_keys(&group), [67]);
+
+    frame(&mut group, None);
+    assert!(!group.player_status(FIRST).unwrap().first_tick_pending);
+    assert!(sounding_keys(&group).contains(&60));
+}

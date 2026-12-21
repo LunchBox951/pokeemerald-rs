@@ -131,6 +131,10 @@ pub struct MultiSequencer {
     /// and the players ahead of it do not run again. A player started while
     /// the frame is held is marked too, so it waits for the next frame.
     ran_this_frame: Vec<TrackOwner>,
+    /// A frame began, a tick yielded, and the mix has not committed. Kept
+    /// apart from the players, since stopping the yielded player ends its hold
+    /// on the mix without ending the frame.
+    frame_held: bool,
 }
 
 impl Default for MultiSequencer {
@@ -160,6 +164,7 @@ impl MultiSequencer {
                 .with_reverb_level(reverb_level.min(MAX_REVERB_LEVEL)),
             players: BTreeMap::new(),
             ran_this_frame: Vec::new(),
+            frame_held: false,
         }
     }
 
@@ -173,7 +178,7 @@ impl MultiSequencer {
     /// holds a group frame, the new player takes its first turn in the next
     /// frame, after the held one commits its mix.
     pub fn start(&mut self, owner: TrackOwner, song: Song) {
-        let frame_held = self.frame_is_held();
+        let frame_held = self.frame_held;
         if let Some(previous) = self.players.get_mut(&owner) {
             previous.pause(&mut self.mixer);
         }
@@ -188,12 +193,6 @@ impl MultiSequencer {
             self.mixer.set_reverb_level(level.min(MAX_REVERB_LEVEL));
         }
         self.players.insert(owner, Player::new(song, owner));
-    }
-
-    /// Whether a frame began and has not yet committed its mix: some player
-    /// already ran it, or a player's yielded tick is waiting to resume.
-    fn frame_is_held(&self) -> bool {
-        !self.ran_this_frame.is_empty() || self.players.values().any(Player::holds_mix)
     }
 
     /// Stops `owner`'s song: its sounding tracks vacate their voices and the
@@ -460,12 +459,14 @@ impl MultiSequencer {
             player.apply_turn_fade(&mut self.mixer);
             player.advance_frame(&mut self.mixer);
             if player.holds_mix() {
+                self.frame_held = true;
                 out.fill(0.0);
                 return;
             }
             self.ran_this_frame.push(owner);
         }
         self.ran_this_frame.clear();
+        self.frame_held = false;
         self.mixer.mix_frame(out);
         for player in self.players.values_mut() {
             player.apply_pending_fade(&mut self.mixer);
