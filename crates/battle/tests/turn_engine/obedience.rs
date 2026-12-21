@@ -1673,3 +1673,113 @@ fn a_disobedient_eruptions_alternate_move_inherits_eruptions_power() {
     assert_eq!(traded_pps, vec![5, 34], "only the alternate spends PP");
     assert_eq!(traded_draws, 3 + 6 + 4);
 }
+
+/// [`flail_turn`] against a Snorlax holding `enemy_status`, with the script
+/// padded rather than exhausted.
+fn flail_turn_vs(
+    moves: Vec<MoveId>,
+    slot: usize,
+    owner: u32,
+    gate: &[u16],
+    post_gate: &[u16],
+    enemy_status: Status1,
+) -> Vec<BattleEvent> {
+    let dex = Dex::new();
+    let mut player = max_iv_mon(&dex, GASTLY, 40, moves).with_original_trainer_id(owner);
+    let max = player.stats().max_hp;
+    player.apply_damage(max - 1);
+    let mut enemy = max_iv_mon(&dex, assets::SpeciesId::SNORLAX.0, 30, vec![MoveId::SPLASH]);
+    enemy.set_status1(enemy_status);
+    let mut values = vec![0, 0, 0];
+    values.extend_from_slice(gate);
+    values.extend_from_slice(post_gate);
+    values.extend([0; 16]);
+    let mut rng = SequenceRng::new(values);
+    let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+        .unwrap()
+        .with_player_obedience(no_badges());
+    battle
+        .take_turn(PlayerAction::UseMove(slot), &mut rng)
+        .unwrap()
+}
+
+/// A drain move's `damagecalc` reads the carried `gDynamicBasePower`
+/// (`battle_script_commands.c:1293`-`:1295`), so a disobedient Flail's
+/// substituted Absorb hits at Flail's power, not its own 20.
+#[test]
+fn a_disobedient_flails_drain_alternate_carries_flails_power() {
+    let post_gate = [0, 1, 7, 2];
+    let moves = vec![MoveId::FLAIL, MoveId::ABSORB];
+    let direct = flail_turn_vs(
+        moves.clone(),
+        1,
+        PLAYER_ID,
+        &[],
+        &post_gate,
+        Status1::Healthy,
+    );
+    let traded = flail_turn_vs(
+        moves,
+        0,
+        OTHER_ID,
+        &FLAIL_ALTERNATE_GATE,
+        &post_gate,
+        Status1::Healthy,
+    );
+    assert_eq!(traded[0], BattleEvent::IgnoredOrders);
+    let direct_damage = flail_hit_damage(&direct, MoveId::ABSORB);
+    let traded_damage = flail_hit_damage(&traded, MoveId::ABSORB);
+    assert!(direct_damage > 0);
+    assert!(
+        traded_damage > 5 * direct_damage,
+        "the alternate Absorb hits at Flail's 200 power, not 20"
+    );
+}
+
+/// A disobedient Flail's substituted `SmellingSalt` keeps Flail's power and
+/// still takes the paralysed target's doubling and certain cure.
+#[test]
+fn a_disobedient_flails_smellingsalt_alternate_carries_power_and_multiplier() {
+    let post_gate = [0, 1, 7, 2];
+    let moves = vec![MoveId::FLAIL, MoveId::SMELLING_SALT];
+    let direct = flail_turn_vs(
+        moves.clone(),
+        1,
+        PLAYER_ID,
+        &[],
+        &post_gate,
+        Status1::Paralysed,
+    );
+    let traded_healthy = flail_turn_vs(
+        moves.clone(),
+        0,
+        OTHER_ID,
+        &FLAIL_ALTERNATE_GATE,
+        &post_gate,
+        Status1::Healthy,
+    );
+    let traded = flail_turn_vs(
+        moves,
+        0,
+        OTHER_ID,
+        &FLAIL_ALTERNATE_GATE,
+        &post_gate,
+        Status1::Paralysed,
+    );
+    assert_eq!(traded[0], BattleEvent::IgnoredOrders);
+    let direct_damage = flail_hit_damage(&direct, MoveId::SMELLING_SALT);
+    let healthy_damage = flail_hit_damage(&traded_healthy, MoveId::SMELLING_SALT);
+    let traded_damage = flail_hit_damage(&traded, MoveId::SMELLING_SALT);
+    assert!(direct_damage > 0);
+    assert!(
+        traded_damage > 3 * direct_damage,
+        "the alternate SmellingSalt hits at Flail's 200 power, not 60"
+    );
+    assert!(
+        traded_damage * 10 >= healthy_damage * 18,
+        "the paralysis multiplier still doubles the carried power's damage"
+    );
+    assert!(traded
+        .iter()
+        .any(|e| matches!(e, BattleEvent::TargetParalysisCured { .. })));
+}
