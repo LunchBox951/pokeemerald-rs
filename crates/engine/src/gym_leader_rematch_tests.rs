@@ -79,7 +79,16 @@ fn choose(inputs: &RematchInputs, script: &[u16]) -> Option<RematchMark> {
 fn the_candidate_order_lists_the_eight_leaders_with_wattson_third() {
     assert_eq!(
         RematchLeader::ALL,
-        [Roxanne, Brawly, Wattson, Flannery, Norman, Winona, TateAndLiza, Juan]
+        [
+            Roxanne,
+            Brawly,
+            Wattson,
+            Flannery,
+            Norman,
+            Winona,
+            TateAndLiza,
+            Juan
+        ]
     );
     for (position, leader) in RematchLeader::ALL.into_iter().enumerate() {
         assert_eq!(leader.index(), position);
@@ -316,7 +325,13 @@ fn a_three_way_tie_is_resolved_by_each_remainder_in_list_order() {
     set_tier(&mut inputs, Brawly, 2);
     set_tier(&mut inputs, Norman, 2);
     set_tier(&mut inputs, Juan, 2);
-    let expected = [(0, Brawly), (1, Norman), (2, Juan), (3, Brawly), (7, Norman)];
+    let expected = [
+        (0, Brawly),
+        (1, Norman),
+        (2, Juan),
+        (3, Brawly),
+        (7, Norman),
+    ];
     for (draw, leader) in expected {
         assert_eq!(
             choose(&inputs, &[0, draw]),
