@@ -435,7 +435,7 @@ impl OverworldPhase {
         ) {
             Ok(battle) => {
                 let battle = battle.with_player_obedience(self.player_obedience());
-                match self.open_wild_battle_text(&battle, TurnPolicy::Run, &reserves, false) {
+                match self.open_wild_battle_text(&battle, TurnPolicy::Run, &reserves) {
                     Ok(sequence) => self.battle_sequence = sequence,
                     Err(error) => {
                         // The saved records were never touched, so dropping the
