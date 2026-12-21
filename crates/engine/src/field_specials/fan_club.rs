@@ -197,10 +197,6 @@ const PLAY_TIME_HOURS_CAP: u16 = 999;
 /// per loss (`src/field_specials.c:4145`, `:4150`).
 const HOURS_PER_LOSS: u16 = 12;
 
-/// Most fans one call can lose, upstream's pass counter limit
-/// (`NUM_TRAINER_FAN_CLUB_MEMBERS`, `src/field_specials.c:4141`).
-const MAX_LOSSES_PER_CALL: u8 = 8;
-
 /// Makes one fan stop being a fan, scanning members in the order 1, 6, 7, 4, 3,
 /// 5, 8, 2 (`PlayerLoseRandomTrainerFan`, `src/field_specials.c:4075-4114`).
 ///
@@ -217,16 +213,17 @@ pub fn player_lose_random_trainer_fan(
     if num_fans_of_player(word) == 1 {
         return (word, None);
     }
-    let mut selected = None;
-    for id in LOSE_SCAN_ORDER {
-        if word & (1 << id) != 0 {
-            selected = Some(id);
-            if rng.next_u16() & 1 != 0 {
-                break;
-            }
-        }
-    }
-    match selected {
+    // The scan ends on the first odd draw, and the member it ended on is the
+    // one cleared, whether it ended on that draw or ran out of fans.
+    let mut cleared = None;
+    let mut fans = LOSE_SCAN_ORDER
+        .into_iter()
+        .filter(|&id| word & (1 << id) != 0);
+    let _ = fans.find(|&id| {
+        cleared = Some(id);
+        rng.next_u16() & 1 != 0
+    });
+    match cleared {
         Some(id) => (word & !(1 << id), Some(FanClubMember(id))),
         None => (word, None),
     }
@@ -237,16 +234,20 @@ pub fn player_lose_random_trainer_fan(
 ///
 /// `word` is `VAR_FANCLUB_FAN_COUNTER`, `timer` is `VAR_FANCLUB_LOSE_FAN_TIMER`
 /// and `hours` is the save's `playTimeHours`. At 999 hours or more nothing
-/// changes and nothing is drawn. Otherwise each pass first checks the fan
-/// count: with fewer than five fans the timer is set to `hours` and the call
-/// ends. Else, after eight losses the call ends; else, if `hours` minus the
-/// timer is below 12 (a timer ahead of `hours` counts), it ends with the timer
-/// as it stands; else one fan is lost (see [`player_lose_random_trainer_fan`])
-/// and the timer advances by 12 (wrapping, as the 16-bit variable does).
-/// Returns the new word and timer.
+/// changes and nothing is drawn.
+///
+/// Otherwise the number of losses is settled first. Every full 12 hours that
+/// `hours` is ahead of `timer` allows one (a timer at or ahead of `hours`
+/// allows none), and the club cannot lose a fan that would leave it with fewer
+/// than five, so a club of `n` fans loses at most `n - 4`. Each loss goes
+/// through [`player_lose_random_trainer_fan`] and moves the timer on by 12.
+/// A club left with fewer than five fans, including one that began there, has
+/// the timer set to `hours` instead.
 ///
 /// The upstream comment says "more than 5" fans; the code compares with fewer
-/// than five, and this follows the code.
+/// than five, and this follows the code. Upstream also stops after eight
+/// losses, which no club can reach, since at most eight fans and a floor of
+/// five allow four.
 #[must_use]
 pub fn try_lose_fans_from_play_time(
     word: u16,
@@ -254,24 +255,23 @@ pub fn try_lose_fans_from_play_time(
     hours: u16,
     rng: &mut impl RandomSource,
 ) -> (u16, u16) {
-    let (mut word, mut timer) = (word, timer);
     if hours >= PLAY_TIME_HOURS_CAP {
         return (word, timer);
     }
-    let mut losses = 0;
-    loop {
-        if num_fans_of_player(word) < LOSE_FAN_FLOOR {
-            return (word, hours);
-        }
-        if losses == MAX_LOSSES_PER_CALL {
-            return (word, timer);
-        }
-        if i32::from(hours) - i32::from(timer) < i32::from(HOURS_PER_LOSS) {
-            return (word, timer);
-        }
+    let by_time = hours.saturating_sub(timer) / HOURS_PER_LOSS;
+    let by_fans = num_fans_of_player(word).saturating_sub(LOSE_FAN_FLOOR - 1);
+    // At most eight fans, so the count always fits.
+    let losses = by_time.min(u16::try_from(by_fans).unwrap_or(u16::MAX));
+    let mut word = word;
+    for _ in 0..losses {
         (word, _) = player_lose_random_trainer_fan(word, rng);
-        timer = timer.wrapping_add(HOURS_PER_LOSS);
-        losses += 1;
+    }
+    if num_fans_of_player(word) < LOSE_FAN_FLOOR {
+        (word, hours)
+    } else {
+        // The losses are 12 hours each within `hours - timer`, so this stays
+        // at or below `hours`.
+        (word, timer + HOURS_PER_LOSS * losses)
     }
 }
 
