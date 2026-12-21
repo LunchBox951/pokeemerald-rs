@@ -8,7 +8,8 @@ use crate::common::{max_iv_mon, SequenceRng};
 use assets::MoveId;
 use battle::battle::BattlerSide;
 use battle::{
-    Battle, BattleError, BattleEvent, Dex, LoafMessage, PlayerAction, PlayerObedience, Status1,
+    Battle, BattleError, BattleEvent, ChangedStat, Dex, LoafMessage, PlayerAction, PlayerObedience,
+    Status1,
 };
 
 const TACKLE: MoveId = MoveId::TACKLE;
@@ -1213,6 +1214,387 @@ fn a_disobedient_flails_multi_hit_alternate_carries_flails_power_on_each_strike(
             > 3 * flail_hit_damage(&direct, MoveId::DOUBLE_KICK),
         "each strike hits at Flail's 200 power, not Double Kick's 30"
     );
+}
+
+/// One turn of a level-20 Gastly, owned by `owner` and holding `moves`, that
+/// chooses `slot` against a Splash-only level-20 Zigzagoon carrying `target`.
+/// `tail` follows the three opening draws, and the script must be exhausted
+/// exactly. Returns the events, the target's status, the player's PP and the
+/// draws consumed.
+fn salt_turn(
+    moves: Vec<MoveId>,
+    slot: usize,
+    owner: u32,
+    target: Status1,
+    tail: &[u16],
+) -> (Vec<BattleEvent>, Status1, Vec<u8>, usize) {
+    hurt_salt_turn(moves, slot, owner, 0, target, tail)
+}
+
+/// [`salt_turn`] for a Gastly that has already lost `damage` HP.
+fn hurt_salt_turn(
+    moves: Vec<MoveId>,
+    slot: usize,
+    owner: u32,
+    damage: u32,
+    target: Status1,
+    tail: &[u16],
+) -> (Vec<BattleEvent>, Status1, Vec<u8>, usize) {
+    let dex = Dex::new();
+    let mut player = max_iv_mon(&dex, GASTLY, 20, moves).with_original_trainer_id(owner);
+    player.apply_damage(damage);
+    let mut enemy = max_iv_mon(&dex, ZIGZAGOON, 20, vec![MoveId::SPLASH]);
+    enemy.set_status1(target);
+    let mut values = vec![0, 0, 0];
+    values.extend_from_slice(tail);
+    let mut rng = SequenceRng::new(values);
+    let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+        .unwrap()
+        .with_player_obedience(no_badges());
+    let events = battle
+        .take_turn(PlayerAction::UseMove(slot), &mut rng)
+        .unwrap();
+    rng.assert_exhausted();
+    let pps = battle.player().moves().iter().map(|s| s.pp).collect();
+    (events, battle.enemy().status1(), pps, rng.draws())
+}
+
+/// The gate draws that make a traded level-20 Gastly with no badges ignore
+/// its orders and draw slot 1: two obedience draws, the chosen slot rejected
+/// then slot 1, and the attacker target rejected then the opponent.
+const SALT_ALTERNATE_GATE: [u16; 6] = [255, 0, 0, 1, 0, 1];
+
+/// The tail of a traded Gastly's turn: the gate draws, then `rest`.
+fn after_gate(rest: &[u16]) -> Vec<u16> {
+    let mut tail = SALT_ALTERNATE_GATE.to_vec();
+    tail.extend_from_slice(rest);
+    tail
+}
+
+fn salt_cure(move_id: MoveId) -> BattleEvent {
+    BattleEvent::TargetParalysisCured {
+        by_player: true,
+        move_id,
+    }
+}
+
+/// `BattleScript_EffectSmellingsalt` (`battle_scripts_1.s:2268`-`:2275`)
+/// sets the certain paralysis cure and `sDMG_MULTIPLIER` before
+/// `attackcanceler`; `jumptocalledmove` (`battle_script_commands.c:5743`)
+/// clears neither, so the alternate Tackle inherits both: its `damagecalc`
+/// doubles (`:1296`) and its `seteffectwithchance` cures without a draw
+/// (`:2917`-`:2921`).
+#[test]
+fn an_alternate_move_after_smellingsalt_inherits_its_multiplier_and_cure() {
+    let moves = vec![MoveId::SMELLING_SALT, TACKLE];
+    let (base, base_status, base_pps, base_draws) = salt_turn(
+        moves.clone(),
+        1,
+        PLAYER_ID,
+        Status1::Paralysed,
+        &[0, 0, 0, 0, 0],
+    );
+    let (traded, status, pps, draws) = salt_turn(
+        moves,
+        0,
+        OTHER_ID,
+        Status1::Paralysed,
+        &after_gate(&[0, 0, 0]),
+    );
+    assert_eq!(traded[0], BattleEvent::IgnoredOrders);
+    let tackle = flail_hit_damage(&base, TACKLE);
+    assert_eq!(tackle, 16);
+    assert_eq!(
+        base_status,
+        Status1::Paralysed,
+        "a plain Tackle cures nothing"
+    );
+    assert_eq!(flail_hit_damage(&traded, TACKLE), 2 * tackle);
+    assert_eq!(status, Status1::Healthy);
+    assert!(traded.contains(&salt_cure(TACKLE)), "{traded:?}");
+    assert_eq!(base_pps, vec![10, 34]);
+    assert_eq!(pps, vec![10, 34], "only the alternate spends PP");
+    // The cure spends no chance draw and the cured target loses its
+    // full-paralysis draw; the gate adds six.
+    assert_eq!(base_draws, 3 + 5);
+    assert_eq!(draws, 3 + 6 + 3);
+}
+
+/// Against a target that is not paralysed the script sets the cure byte but
+/// no multiplier: the replacement hits at x1, nothing is cured, and the
+/// certain byte still skips the chance draw.
+#[test]
+fn an_alternate_move_after_smellingsalt_gets_no_multiplier_on_a_healthy_target() {
+    let moves = vec![MoveId::SMELLING_SALT, TACKLE];
+    let (base, _, _, _) = salt_turn(moves.clone(), 1, PLAYER_ID, Status1::Healthy, &[0, 0, 0, 0]);
+    let (traded, status, pps, draws) = salt_turn(
+        moves,
+        0,
+        OTHER_ID,
+        Status1::Healthy,
+        &after_gate(&[0, 0, 0]),
+    );
+    assert_eq!(traded[0], BattleEvent::IgnoredOrders);
+    assert_eq!(
+        flail_hit_damage(&traded, TACKLE),
+        flail_hit_damage(&base, TACKLE)
+    );
+    assert_eq!(status, Status1::Healthy);
+    assert!(!traded.contains(&salt_cure(TACKLE)), "{traded:?}");
+    assert_eq!(pps, vec![10, 34]);
+    assert_eq!(draws, 3 + 6 + 3);
+}
+
+/// A missed replacement never reaches `seteffectwithchance`, so the target
+/// stays paralysed and the enemy's full-paralysis draw still follows.
+#[test]
+fn a_missed_alternate_move_after_smellingsalt_cures_nothing() {
+    let (events, status, pps, draws) = salt_turn(
+        vec![MoveId::SMELLING_SALT, TACKLE],
+        0,
+        OTHER_ID,
+        Status1::Paralysed,
+        &after_gate(&[99, 0]),
+    );
+    assert_eq!(events[0], BattleEvent::IgnoredOrders);
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, BattleEvent::Missed { .. })),
+        "{events:?}"
+    );
+    assert_eq!(status, Status1::Paralysed);
+    assert_eq!(pps, vec![10, 34]);
+    assert_eq!(draws, 3 + 6 + 2);
+}
+
+/// Mud-Slap's script prepares its own accuracy-drop effect, overwriting the
+/// carried cure, so it keeps the doubled hit but leaves the paralysis and
+/// still spends its own chance draw.
+#[test]
+fn an_alternate_move_with_its_own_secondary_overwrites_the_carried_cure() {
+    let moves = vec![MoveId::SMELLING_SALT, MoveId::MUD_SLAP];
+    let (direct, _, _, _) = salt_turn(
+        moves.clone(),
+        1,
+        PLAYER_ID,
+        Status1::Paralysed,
+        &[0, 0, 0, 0, 0],
+    );
+    let (traded, status, pps, draws) = salt_turn(
+        moves,
+        0,
+        OTHER_ID,
+        Status1::Paralysed,
+        &after_gate(&[0, 0, 0, 0, 0]),
+    );
+    assert_eq!(traded[0], BattleEvent::IgnoredOrders);
+    assert_eq!(
+        flail_hit_damage(&traded, MoveId::MUD_SLAP),
+        2 * flail_hit_damage(&direct, MoveId::MUD_SLAP)
+    );
+    assert_eq!(status, Status1::Paralysed);
+    assert!(!traded.contains(&salt_cure(MoveId::MUD_SLAP)), "{traded:?}");
+    assert!(
+        traded.iter().any(|event| matches!(
+            event,
+            BattleEvent::StatFell {
+                by_player: true,
+                move_id: MoveId::MUD_SLAP,
+                stat: ChangedStat::Accuracy,
+                magnitude: 1,
+                ..
+            }
+        )),
+        "Mud-Slap's own accuracy drop still applies: {traded:?}"
+    );
+    assert_eq!(pps, vec![10, 9]);
+    assert_eq!(draws, 3 + 6 + 5);
+}
+
+/// Sonic Boom runs no `damagecalc`, so the carried multiplier cannot touch
+/// its fixed 20; its hit still reaches `seteffectwithchance` and cures.
+#[test]
+fn a_fixed_damage_alternate_after_smellingsalt_cures_without_doubling() {
+    let (events, status, pps, draws) = salt_turn(
+        vec![MoveId::SMELLING_SALT, MoveId::SONIC_BOOM],
+        0,
+        OTHER_ID,
+        Status1::Paralysed,
+        &after_gate(&[0]),
+    );
+    assert_eq!(events[0], BattleEvent::IgnoredOrders);
+    assert_eq!(flail_hit_damage(&events, MoveId::SONIC_BOOM), 20);
+    assert_eq!(status, Status1::Healthy);
+    assert!(
+        events.contains(&salt_cure(MoveId::SONIC_BOOM)),
+        "{events:?}"
+    );
+    assert_eq!(pps[0], 10);
+    assert_eq!(draws, 3 + 6 + 1);
+}
+
+/// Endeavor runs its own HP check and resolver: a disobedient replacement
+/// Endeavor still deals the unscaled HP difference, cures from the carried
+/// certain byte without a chance draw, and a failed HP check cures nothing.
+#[test]
+fn an_endeavor_alternate_after_smellingsalt_cures_without_doubling() {
+    let moves = vec![MoveId::SMELLING_SALT, MoveId::ENDEAVOR];
+    let dex = Dex::new();
+    let max_hp = max_iv_mon(&dex, GASTLY, 20, moves.clone()).stats().max_hp;
+    let target_hp = max_iv_mon(&dex, ZIGZAGOON, 20, vec![MoveId::SPLASH])
+        .stats()
+        .max_hp;
+    let lost = max_hp - 5;
+    let (direct, direct_status, _, direct_draws) = hurt_salt_turn(
+        moves.clone(),
+        1,
+        PLAYER_ID,
+        lost,
+        Status1::Paralysed,
+        &[0, 0, 0],
+    );
+    let (traded, status, pps, draws) = hurt_salt_turn(
+        moves.clone(),
+        0,
+        OTHER_ID,
+        lost,
+        Status1::Paralysed,
+        &after_gate(&[0]),
+    );
+    assert_eq!(traded[0], BattleEvent::IgnoredOrders);
+    assert_eq!(direct_status, Status1::Paralysed);
+    assert_eq!(flail_hit_damage(&direct, MoveId::ENDEAVOR), target_hp - 5);
+    assert_eq!(flail_hit_damage(&traded, MoveId::ENDEAVOR), target_hp - 5);
+    assert_eq!(status, Status1::Healthy);
+    assert!(traded.contains(&salt_cure(MoveId::ENDEAVOR)), "{traded:?}");
+    assert_eq!(pps[0], 10);
+    assert_eq!(direct_draws, 3 + 3);
+    assert_eq!(draws, 3 + 6 + 1);
+
+    // A target hurt down to the Gastly's HP fails Endeavor's HP check before
+    // `seteffectwithchance`, so the paralysis and its draw remain.
+    let player = max_iv_mon(&dex, GASTLY, 20, moves).with_original_trainer_id(OTHER_ID);
+    let mut enemy = max_iv_mon(&dex, ZIGZAGOON, 20, vec![MoveId::SPLASH]);
+    enemy.apply_damage(target_hp - max_hp);
+    enemy.set_status1(Status1::Paralysed);
+    let mut values = vec![0, 0, 0];
+    values.extend_from_slice(&after_gate(&[0]));
+    let mut rng = SequenceRng::new(values);
+    let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+        .unwrap()
+        .with_player_obedience(no_badges());
+    let failed = battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+    rng.assert_exhausted();
+    assert_eq!(failed[0], BattleEvent::IgnoredOrders);
+    assert!(
+        failed
+            .iter()
+            .any(|event| matches!(event, BattleEvent::ButItFailed { .. })),
+        "{failed:?}"
+    );
+    assert_eq!(battle.enemy().status1(), Status1::Paralysed);
+    assert!(!failed.contains(&salt_cure(MoveId::ENDEAVOR)));
+    assert_eq!(rng.draws(), 3 + 6 + 1);
+}
+
+/// A drain move reads the carried multiplier in `damagecalc` but its script
+/// exits before `seteffectwithchance`, so the paralysis stays.
+#[test]
+fn a_drain_alternate_after_smellingsalt_doubles_but_does_not_cure() {
+    let moves = vec![MoveId::SMELLING_SALT, MoveId::ABSORB];
+    let (direct, _, _, _) = salt_turn(
+        moves.clone(),
+        1,
+        PLAYER_ID,
+        Status1::Paralysed,
+        &[0, 0, 0, 0],
+    );
+    let (traded, status, _, draws) = salt_turn(
+        moves,
+        0,
+        OTHER_ID,
+        Status1::Paralysed,
+        &after_gate(&[0, 0, 0, 0]),
+    );
+    assert_eq!(traded[0], BattleEvent::IgnoredOrders);
+    assert_eq!(
+        flail_hit_damage(&traded, MoveId::ABSORB),
+        2 * flail_hit_damage(&direct, MoveId::ABSORB)
+    );
+    assert_eq!(status, Status1::Paralysed);
+    assert!(!traded.contains(&salt_cure(MoveId::ABSORB)), "{traded:?}");
+    assert_eq!(draws, 3 + 6 + 4);
+}
+
+/// Rollout runs its own damage path; the carried `SmellingSalt` multiplier and
+/// certain cure must still reach it.
+#[test]
+fn a_rollout_alternate_after_smellingsalt_inherits_its_multiplier_and_cure() {
+    let moves = vec![MoveId::SMELLING_SALT, MoveId::ROLLOUT];
+    let (direct, direct_status, _, _) = salt_turn(
+        moves.clone(),
+        1,
+        PLAYER_ID,
+        Status1::Paralysed,
+        &[0, 0, 0, 0, 0],
+    );
+    let (traded, status, pps, _) = salt_turn(
+        moves,
+        0,
+        OTHER_ID,
+        Status1::Paralysed,
+        &after_gate(&[0, 0, 0]),
+    );
+    assert_eq!(traded[0], BattleEvent::IgnoredOrders);
+    assert_eq!(direct_status, Status1::Paralysed);
+    let rollout = flail_hit_damage(&direct, MoveId::ROLLOUT);
+    assert!(rollout > 0);
+    assert_eq!(flail_hit_damage(&traded, MoveId::ROLLOUT), 2 * rollout);
+    assert_eq!(status, Status1::Healthy);
+    assert!(traded.contains(&salt_cure(MoveId::ROLLOUT)), "{traded:?}");
+    assert_eq!(pps, vec![10, 19]);
+}
+
+/// Eruption stores its own base power but reads the same `damagecalc` and
+/// `seteffectwithchance`, so the carried `SmellingSalt` multiplier and certain
+/// cure must reach it too. The Gastly is hurt so that Eruption's HP-scaled
+/// power leaves the target standing.
+#[test]
+fn an_eruption_alternate_after_smellingsalt_inherits_its_multiplier_and_cure() {
+    let moves = vec![MoveId::SMELLING_SALT, MoveId::ERUPTION];
+    let dex = Dex::new();
+    let max_hp = max_iv_mon(&dex, GASTLY, 20, moves.clone()).stats().max_hp;
+    let lost = max_hp - 5;
+    let (direct, direct_status, _, _) = hurt_salt_turn(
+        moves.clone(),
+        1,
+        PLAYER_ID,
+        lost,
+        Status1::Paralysed,
+        &[0, 0, 0, 0, 0],
+    );
+    let (traded, status, pps, draws) = hurt_salt_turn(
+        moves,
+        0,
+        OTHER_ID,
+        lost,
+        Status1::Paralysed,
+        // Eruption targets both foes, so the gate draws no target: two
+        // obedience draws, the chosen slot rejected, then slot 1.
+        &[255, 0, 0, 1, 0, 0, 0],
+    );
+    assert_eq!(traded[0], BattleEvent::IgnoredOrders);
+    assert_eq!(direct_status, Status1::Paralysed);
+    let eruption = flail_hit_damage(&direct, MoveId::ERUPTION);
+    assert!(eruption > 0);
+    assert_eq!(flail_hit_damage(&traded, MoveId::ERUPTION), 2 * eruption);
+    assert_eq!(status, Status1::Healthy);
+    assert!(traded.contains(&salt_cure(MoveId::ERUPTION)), "{traded:?}");
+    assert_eq!(pps, vec![10, 4]);
+    assert_eq!(draws, 3 + 4 + 3);
 }
 
 /// One turn of a level-40 Gastly that has lost `damage` HP, choosing `slot` of

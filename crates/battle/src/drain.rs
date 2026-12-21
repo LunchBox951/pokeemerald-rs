@@ -14,7 +14,10 @@ use crate::ability::inverts_drain;
 use crate::damage::BattleRng;
 use crate::dex::Dex;
 use crate::error::BattleError;
-use crate::hit::{accuracy_roll, classify_accuracy_failure, damage_core_with_power, HitOutcome};
+use crate::hit::{
+    accuracy_roll, classify_accuracy_failure, damage_core_with_multiplier, HitOutcome,
+    ScriptedDamage,
+};
 use crate::move_gate::ensure_resolvable_effect;
 use crate::pokemon::BattlePokemon;
 
@@ -108,7 +111,7 @@ pub fn ensure_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> 
 /// # Errors
 ///
 /// Returns the errors from [`ensure_resolvable`], [`accuracy_roll`],
-/// [`classify_accuracy_failure`], or [`damage_core_with_power`]. Admission completes
+/// [`classify_accuracy_failure`], or [`damage_core_with_multiplier`]. Admission completes
 /// before any draw.
 pub fn resolve_drain_move(
     dex: &Dex,
@@ -122,7 +125,10 @@ pub fn resolve_drain_move(
     resolve_drain_move_at_power(
         dex,
         move_id,
-        power,
+        ScriptedDamage {
+            power,
+            multiplier: 1,
+        },
         attacker,
         defender,
         critical_hits_suppressed,
@@ -131,8 +137,9 @@ pub fn resolve_drain_move(
 }
 
 /// [`resolve_drain_move`] at the base power a script carried in
-/// `gDynamicBasePower` (`battle_script_commands.c:1290`-`:1296`) instead of
-/// the move's table power.
+/// `gDynamicBasePower` and with the calculated-damage multiplier it left in
+/// `sDMG_MULTIPLIER` (`battle_script_commands.c:1290`-`:1296`) instead of the
+/// move's table power and a multiplier of one.
 ///
 /// # Errors
 ///
@@ -140,7 +147,7 @@ pub fn resolve_drain_move(
 pub(crate) fn resolve_drain_move_at_power(
     dex: &Dex,
     move_id: MoveId,
-    power: u32,
+    scripted: ScriptedDamage,
     attacker: &BattlePokemon,
     defender: &BattlePokemon,
     critical_hits_suppressed: bool,
@@ -150,10 +157,10 @@ pub(crate) fn resolve_drain_move_at_power(
     if !accuracy_roll(dex, move_id, attacker, defender, rng)? {
         return classify_accuracy_failure(dex, move_id, defender);
     }
-    damage_core_with_power(
+    damage_core_with_multiplier(
         dex,
         move_id,
-        power,
+        scripted,
         attacker,
         defender,
         critical_hits_suppressed,
