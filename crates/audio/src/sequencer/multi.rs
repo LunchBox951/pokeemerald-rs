@@ -128,7 +128,8 @@ pub struct MultiSequencer {
     /// Players that already ran the frame being rendered. A tick that yields
     /// holds the whole frame, exactly as it holds the later tracks of one
     /// player: the players behind it neither run nor mix until it completes,
-    /// and the players ahead of it do not run again.
+    /// and the players ahead of it do not run again. A player started while
+    /// the frame is held is marked too, so it waits for the next frame.
     ran_this_frame: Vec<TrackOwner>,
 }
 
@@ -168,16 +169,31 @@ impl MultiSequencer {
     /// (`MPlayStart`'s `TrackStop` loop, `m4a.c:640`..`:657`); voices of every
     /// other player are untouched. A header that sets reverb replaces the one
     /// shared level without clearing the ring (`m4a.c:661`..`:662`); a header
-    /// that does not leaves the level alone.
+    /// that does not leaves the level alone. Started while a yielded tick
+    /// holds a group frame, the new player takes its first turn in the next
+    /// frame, after the held one commits its mix.
     pub fn start(&mut self, owner: TrackOwner, song: Song) {
+        let frame_held = self.frame_is_held();
         if let Some(previous) = self.players.get_mut(&owner) {
             previous.pause(&mut self.mixer);
         }
-        self.ran_this_frame.retain(|&ran| ran != owner);
+        // Upstream's tick never yields, so a start made after a frame began
+        // belongs to the next frame.
+        if !frame_held {
+            self.ran_this_frame.retain(|&ran| ran != owner);
+        } else if !self.ran_this_frame.contains(&owner) {
+            self.ran_this_frame.push(owner);
+        }
         if let Some(level) = song.reverb_override() {
             self.mixer.set_reverb_level(level.min(MAX_REVERB_LEVEL));
         }
         self.players.insert(owner, Player::new(song, owner));
+    }
+
+    /// Whether a frame began and has not yet committed its mix: some player
+    /// already ran it, or a player's yielded tick is waiting to resume.
+    fn frame_is_held(&self) -> bool {
+        !self.ran_this_frame.is_empty() || self.players.values().any(Player::holds_mix)
     }
 
     /// Stops `owner`'s song: its sounding tracks vacate their voices and the

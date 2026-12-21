@@ -493,3 +493,83 @@ fn a_waiting_terminal_step_survives_a_stop_and_applies_after_resume() {
     assert!(status.paused && !status.reads_track_bit());
     assert!(!group.is_playing(FIRST));
 }
+
+/// Replacing a player that already ran the held frame must not run the
+/// replacement inside that frame: the frame resumes at the suspended player
+/// and the replacement takes its first turn in the next frame.
+#[test]
+fn replacing_a_player_that_already_ran_waits_for_the_held_frame() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, held(60));
+    group.start(SECOND, yielding(64));
+    frame(&mut group, None);
+    assert!(group.players[&SECOND].suspended_tick.is_some());
+
+    group.start(FIRST, held(72));
+    frame(&mut group, None);
+    assert!(group.players[&SECOND].suspended_tick.is_none());
+    assert!(
+        group.player_status(FIRST).unwrap().first_tick_pending,
+        "the replacement ran inside the held frame"
+    );
+
+    frame(&mut group, None);
+    assert!(!group.player_status(FIRST).unwrap().first_tick_pending);
+    assert!(sounding_keys(&group).contains(&72));
+}
+
+/// A player started on a previously absent, earlier-ranked owner while a
+/// later player's tick is suspended does not take voices ahead of that tick:
+/// the suspended player's note meets the lone voice free, and the newcomer's
+/// higher-priority note only takes it in the next frame.
+#[test]
+fn a_new_earlier_owner_started_in_a_held_frame_waits_for_the_frame() {
+    let mut late_track = vec![
+        Event::Voice(0),
+        Event::Volume(127),
+        Event::Priority(1),
+        Event::Wait(1),
+    ];
+    late_track.extend(std::iter::repeat_n(
+        Event::Pan(0),
+        TRACK_COMMANDS_PER_TICK as usize + 10,
+    ));
+    late_track.extend([tied_note(64), Event::Wait(96), Event::Fine]);
+    let mut group = MultiSequencer::with_config(crate::DEFAULT_MASTER_VOLUME, 1, 0);
+    group.start(SECOND, test_song(vec![late_track], 150));
+    frame(&mut group, None);
+    frame(&mut group, None);
+    assert!(group.players[&SECOND].suspended_tick.is_some());
+    assert!(group.player_status(FIRST).is_none());
+
+    group.start(FIRST, prioritised(20, 0, 60));
+    frame(&mut group, None);
+    assert!(group.players[&SECOND].suspended_tick.is_none());
+    assert!(group.player_status(FIRST).unwrap().first_tick_pending);
+    assert_eq!(sounding_keys(&group), [64], "the newcomer ran early");
+
+    frame(&mut group, None);
+    assert!(!group.player_status(FIRST).unwrap().first_tick_pending);
+    assert_eq!(sounding_keys(&group), [60]);
+}
+
+/// Replacing the player whose tick holds the frame does not let the
+/// replacement tick inside that frame either: the frame commits without it.
+#[test]
+fn replacing_the_suspended_player_waits_for_the_held_frame() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, yielding(60));
+    frame(&mut group, None);
+    assert!(group.players[&FIRST].suspended_tick.is_some());
+
+    group.start(FIRST, held(72));
+    frame(&mut group, None);
+    assert!(
+        group.player_status(FIRST).unwrap().first_tick_pending,
+        "the replacement ran inside the held frame"
+    );
+
+    frame(&mut group, None);
+    assert!(!group.player_status(FIRST).unwrap().first_tick_pending);
+    assert!(sounding_keys(&group).contains(&72));
+}
