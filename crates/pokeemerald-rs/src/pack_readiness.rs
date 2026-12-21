@@ -40,6 +40,12 @@ impl Requirements {
     /// Domains no game screen reads stay optional, so adding one to the
     /// importer never forces players to extract again.
     fn add_roots(&mut self, roots: &Roots) {
+        self.add_screen_graphics(roots);
+        self.add_world_graphics(roots);
+        self.add_audio_and_tables(roots);
+    }
+
+    fn add_screen_graphics(&mut self, roots: &Roots) {
         for image in roots
             .title_screen
             .images
@@ -82,6 +88,9 @@ impl Requirements {
         {
             self.blob(blob);
         }
+    }
+
+    fn add_world_graphics(&mut self, roots: &Roots) {
         for tileset in roots.tilesets {
             self.image(&tileset.tiles);
             for palette in tileset.palettes {
@@ -117,6 +126,9 @@ impl Requirements {
             self.palette(&battler.normal);
             self.palette(&battler.shiny);
         }
+    }
+
+    fn add_audio_and_tables(&mut self, roots: &Roots) {
         for song in roots.audio.songs {
             self.raw(song.id);
             if song.id == TITLE_SONG_ID {
