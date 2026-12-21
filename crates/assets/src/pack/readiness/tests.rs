@@ -201,17 +201,21 @@ fn missing_referenced_voicegroup_is_incomplete() {
 }
 
 #[test]
-fn an_unplayed_song_may_name_a_voicegroup_the_pack_does_not_carry_yet() {
+fn a_song_outside_the_required_inventory_must_name_a_present_voicegroup() {
     let bytes = pack_with(vec![pack_format::raw_entry(
         "audio/song/test".into(),
-        song_naming("audio/voicegroup/not_extracted"),
+        song_naming("audio/voicegroup/missing"),
     )]);
     let pack = ScratchPack::new(&bytes);
-    assert_eq!(AssetPack::load_ready(&pack.0, &[]).unwrap().bytes(), bytes);
+    assert_eq!(
+        AssetPack::load_ready(&pack.0, &[]).unwrap_err().problem(),
+        &PackProblem::MissingAsset("audio/voicegroup/missing".into())
+    );
+    assert_eq!(std::fs::read(&pack.0).unwrap(), bytes);
 }
 
 #[test]
-fn an_unplayed_song_still_decodes_and_its_present_voicegroup_is_checked() {
+fn songs_and_voicegroups_outside_the_required_inventory_are_decoded() {
     let malformed_song = ScratchPack::new(&pack_with(vec![pack_format::raw_entry(
         "audio/song/test".into(),
         vec![0xff],

@@ -154,9 +154,7 @@ fn the_compatible_pack_supplies_new_game_and_first_battle_assets() {
 }
 
 #[test]
-fn an_unplayed_song_naming_an_unextracted_voicegroup_still_boots() {
-    // The checkout extractor writes every checkpoint song but only the title's
-    // voicegroups, so `mus_birch_lab` names a group the pack lacks.
+fn a_song_naming_a_missing_voicegroup_blocks_boot_before_a_save_is_opened() {
     let compatible = synthetic_pack(None);
     let mut writer = PackWriter::new();
     for entry in pack_format::parse_directory(&compatible).unwrap() {
@@ -168,10 +166,10 @@ fn an_unplayed_song_naming_an_unextracted_voicegroup_still_boots() {
         });
     }
     writer.push(PackEntry {
-        id: "audio/song/mus_birch_lab".into(),
+        id: "audio/song/not_required".into(),
         kind: EntryKind::Raw,
         payload: Song::new(
-            VoiceGroupId("audio/voicegroup/birch_lab".into()),
+            VoiceGroupId("audio/voicegroup/missing".into()),
             assets::MusicPlayerId(0),
             0,
             None,
@@ -183,7 +181,18 @@ fn an_unplayed_song_naming_an_unextracted_voicegroup_still_boots() {
     let bytes = writer.finish().unwrap();
     let media = Media::new(&bytes);
     let save = media.directory.join("save.sav");
-    assert!(crate::App::new_headless_real_at(&media.pack(), &save).is_ok());
+    let error = crate::App::new_headless_real_at(&media.pack(), &save)
+        .err()
+        .expect("a pack missing a song's voicegroup must not boot");
+    let crate::app::AppError::Title(crate::title::TitleSceneError::Readiness(error)) = error else {
+        panic!("expected a readiness failure, got {error}");
+    };
+    assert_eq!(
+        error.problem(),
+        &PackProblem::MissingAsset("audio/voicegroup/missing".into())
+    );
+    assert!(!save.exists());
+    assert_eq!(std::fs::read(media.pack()).unwrap(), bytes);
 }
 
 #[test]
