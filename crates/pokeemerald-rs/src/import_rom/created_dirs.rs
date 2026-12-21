@@ -769,5 +769,17 @@ use sync::sync_and_shed_outermost_pinned_level;
 pub(super) use sync::sync_shed_parents;
 pub(super) use sync::{open_shedding_pins, sync_created_directories};
 
+/// Whether a run records the levels it makes: where a no-replace rename can
+/// claim a level, and everywhere off Unix. On any other Unix target a level is
+/// made at its final name and never recorded (`acquire`), so the run owns
+/// nothing, however many levels it made.
+#[cfg(test)]
+pub(super) const RECORDS_LEVELS: bool = cfg!(any(
+    not(unix),
+    target_os = "linux",
+    target_os = "android",
+    target_vendor = "apple"
+));
+
 #[cfg(test)]
 mod tests;

@@ -3,17 +3,6 @@
 
 use super::*;
 
-/// Whether a run records the levels it makes: where a no-replace rename can
-/// claim a level, and everywhere off Unix. On any other Unix target a level is
-/// made at its final name and never recorded (`acquire`), so the run owns
-/// nothing, however many levels it made.
-const RECORDS_LEVELS: bool = cfg!(any(
-    not(unix),
-    target_os = "linux",
-    target_os = "android",
-    target_vendor = "apple"
-));
-
 /// The paths [`create_directories`] recorded, in order -- the one field
 /// both platform arms of [`CreatedDirectory`] carry, and what these tests
 /// care about: which levels it claims, not how it pins them.
