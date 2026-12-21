@@ -4,6 +4,10 @@ Concise patch notes for development versions, carried from `dev` through the rel
 
 [`RELEASE.md` §Changelog](RELEASE.md#changelog) owns the update policy and entry format. Versions follow the repository's `FINAL.MAJOR.MINOR.PATCH` scheme.
 
+## [0.0.156.0] - 2026-12-21
+
+- The game now checks your installed asset pack before it starts. If the pack is missing, incomplete, damaged or out of date, it tells you to import your ROM again instead of failing partway through a game.
+
 ## [0.0.155.0] - 2026-12-20
 
 - Townspeople and Pokémon who wander or patrol now walk smoothly from tile to tile with their walking animation, instead of jumping between tiles while standing still.
@@ -690,7 +694,8 @@ Concise patch notes for development versions, carried from `dev` through the rel
 
 - Initial prerelease establishing the repository release path, with an early title screen, new-game introduction, and exploration of the opening area.
 
-[0.0.155.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/fec6c8aa4c187ba3bccd784ab311eb65c5dbf008...dev
+[0.0.156.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/9729208cd7603fae58546ab34d3e86c8e300fd4a...dev
+[0.0.155.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/fec6c8aa4c187ba3bccd784ab311eb65c5dbf008...9729208cd7603fae58546ab34d3e86c8e300fd4a
 [0.0.154.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/b649960cb7514a0b20d0a57beaeaf7b18ec8f904...fec6c8aa4c187ba3bccd784ab311eb65c5dbf008
 [0.0.153.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/afb471e434ac866bd9dfc0a5c91678755cefd34a...b649960cb7514a0b20d0a57beaeaf7b18ec8f904
 [0.0.152.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/97cac160a512e1fea38eb9d6d025cd017cb27ea1...afb471e434ac866bd9dfc0a5c91678755cefd34a
