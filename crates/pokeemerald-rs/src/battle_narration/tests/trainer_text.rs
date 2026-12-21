@@ -42,13 +42,14 @@ fn printed(trainer: &Trainer) -> String {
 fn player_and_kun_expand_for_a_non_default_name_whatever_the_gender() {
     let tables = Tables::new().with_speech(MAY, "Bravo {PLAYER}{KUN}!\nZing!");
 
-    for gender in [
-        PlayerGender::Male,
-        PlayerGender::Female,
-        PlayerGender::Other(7),
+    // The failure message names the case by a label, not by the value.
+    for (case, gender) in [
+        ("male", PlayerGender::Male),
+        ("female", PlayerGender::Female),
+        ("other", PlayerGender::Other(7)),
     ] {
         let trainer = build(&tables, TrainerClass::RIVAL, MAY, gender).unwrap();
-        assert_eq!(printed(&trainer), "Bravo NOVA!\nZing!", "{gender:?}");
+        assert_eq!(printed(&trainer), "Bravo NOVA!\nZing!", "{case}");
         assert!(!trainer.lose_text.contains(&Token::End));
         assert!(!trainer
             .lose_text
