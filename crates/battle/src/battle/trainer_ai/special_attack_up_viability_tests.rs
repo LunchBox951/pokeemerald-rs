@@ -354,13 +354,10 @@ fn check_viability_admits_special_attack_up_but_not_first_turn_setup_or_other_st
             );
         }
     }
-    for move_id in [MoveId::AMNESIA, MoveId::MINIMIZE] {
-        assert_eq!(
-            ensure_scoreable(&dex, move_id, viability),
-            Err(BattleError::UnscoreableMoveEffect(move_id)),
-            "{move_id:?}"
-        );
-    }
+    assert_eq!(
+        ensure_scoreable(&dex, MoveId::MINIMIZE, viability),
+        Err(BattleError::UnscoreableMoveEffect(MoveId::MINIMIZE))
+    );
 }
 
 #[test]

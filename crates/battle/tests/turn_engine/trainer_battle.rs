@@ -26,7 +26,7 @@
 
 use crate::common::{max_iv_mon, script, SequenceRng};
 use assets::trainers::TrainerId;
-use assets::{MoveId, SpeciesId};
+use assets::{MoveEffect, MoveId, SpeciesId};
 use battle::status1::poison_residual_damage;
 
 // Exact draw groups, each scripted 0 and labelled with the upstream call site
@@ -105,7 +105,7 @@ const SLASH: MoveId = MoveId::SLASH;
 const SUPER_FANG: MoveId = MoveId::SUPER_FANG;
 const SUPERSONIC: MoveId = MoveId::SUPERSONIC;
 const LEECH_SEED: MoveId = MoveId::LEECH_SEED;
-const AMNESIA: MoveId = MoveId::AMNESIA;
+const HYPNOSIS: MoveId = MoveId::HYPNOSIS;
 /// `MOVE_MEGA_KICK` (`include/constants/moves.h:25`): a plain-hit Normal
 /// move with far more power than Tackle's.
 const MEGA_KICK: MoveId = MoveId::MEGA_KICK;
@@ -1462,25 +1462,25 @@ fn a_healthy_player_reserve_survives_a_trainer_battle_lead_faint_and_is_itself_e
     rng.assert_exhausted();
 }
 
-/// `AI_CheckViability` routes `EFFECT_SPECIAL_DEFENSE_UP_2`, a move the turn
-/// engine executes ([`battle::is_stat_change_effect`]), to `AI_CV_SpDefUp`
-/// (`data/battle_ai_scripts.s:663`, `:692`), an unmodelled branch that draws RNG;
-/// admitting it would desynchronise the shared stream rather than merely
-/// mis-score it.
+/// `AI_CheckViability` routes `EFFECT_SLEEP`, a move the turn engine executes,
+/// to `AI_CV_Sleep` (`data/battle_ai_scripts.s:654`), an unmodelled branch that
+/// draws RNG; admitting it would desynchronise the shared stream rather than
+/// merely mis-score it.
 #[test]
 fn an_unscoreable_party_moveset_is_rejected_before_any_draw() {
     let dex = Dex::new();
     let player = max_iv_mon(&dex, MUDKIP, 5, vec![TACKLE]);
-    assert!(
-        battle::is_stat_change_effect(dex.move_data(AMNESIA).unwrap().effect),
-        "Amnesia must be executable, or this test proves nothing"
+    assert_eq!(
+        dex.move_data(HYPNOSIS).unwrap().effect,
+        MoveEffect::SLEEP,
+        "Hypnosis must route to the unported AI_CV_Sleep"
     );
-    let party = vec![max_iv_mon(&dex, TORCHIC, 34, vec![SCRATCH, AMNESIA])];
+    let party = vec![max_iv_mon(&dex, TORCHIC, 34, vec![SCRATCH, HYPNOSIS])];
 
     let mut rng = SequenceRng::new([]);
     let error =
         Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap_err();
-    assert_eq!(error, BattleError::UnscoreableMoveEffect(AMNESIA));
+    assert_eq!(error, BattleError::UnscoreableMoveEffect(HYPNOSIS));
 }
 
 /// `TRAINER_GRUNT_AQUA_HIDEOUT_1` scores with `AI_SCRIPT_CHECK_BAD_MOVE` alone
