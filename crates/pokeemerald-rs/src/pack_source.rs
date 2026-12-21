@@ -18,10 +18,10 @@
 //!
 //! [`crate::App`] resolves this choice once, at construction, and carries it
 //! as plain owned data (`crates/README.md`'s `no-global-mutable-state`
-//! convention) rather than a process-wide override. What is pinned is the
-//! source *choice*; [`PackSource::Runtime`] re-resolves the precedence rungs
-//! on each load and is no longer what [`crate::App::new`] stores. The pinned choice
-//! reaches every lazily-loaded scene, dialog, warp, and map-connection load the
+//! convention) rather than a process-wide override. [`PackSource::Runtime`]
+//! re-resolves the precedence rungs on each load, so no `App` that loads
+//! scenes stores it: [`crate::App::new`] stores the path it validated as
+//! [`PackSource::Explicit`]. The pinned choice reaches every lazily-loaded scene, dialog, warp, and map-connection load the
 //! title screen's own [`title::load_repo`](crate::title::load_repo)/
 //! [`title::load_default`](crate::title::load_default) split already models
 //! for the one scene [`crate::App::boot`] loads eagerly.
