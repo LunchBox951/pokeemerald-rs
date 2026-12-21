@@ -315,7 +315,7 @@ fn an_unterminated_stream_is_refused() {
 
 #[test]
 fn a_malformed_description_names_its_table_and_slot() {
-    let rom = rom_of(fixture().write(DESCRIPTION_STRINGS + 5 * CELL, &[0xFC, 0x04, 0xFF]));
+    let rom = rom_of(fixture().write(DESCRIPTION_STRINGS + 5 * CELL, &[0xFC, 0x99, 0xFF]));
     let err = written(&rom, family()).unwrap_err();
     assert!(
         matches!(
@@ -332,7 +332,7 @@ fn a_malformed_description_names_its_table_and_slot() {
         "{err}"
     );
 
-    let rom = rom_of(fixture().write(EFFECT_STRINGS + 3 * CELL, &[0xFD, 0xFF]));
+    let rom = rom_of(fixture().write(EFFECT_STRINGS + 3 * CELL, &[0xFC, 0x99, 0xFF]));
     let err = written(&rom, family()).unwrap_err();
     assert!(
         matches!(

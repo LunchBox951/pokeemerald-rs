@@ -307,17 +307,17 @@ fn an_unterminated_stream_is_refused() {
 fn a_malformed_name_names_its_table_and_slot() {
     for (rom, section, id) in [
         (
-            fixture().write(NATURE_STRINGS + 5 * CELL, &[0xFC, 0x04, 0xFF]),
+            fixture().write(NATURE_STRINGS + 5 * CELL, &[0xFC, 0x99, 0xFF]),
             SummaryIdentitySection::Nature,
             5,
         ),
         (
-            fixture().write(REGION_STRINGS + 66 * CELL, &[0xFD, 0xFF]),
+            fixture().write(REGION_STRINGS + 66 * CELL, &[0xFC, 0x99, 0xFF]),
             SummaryIdentitySection::RegionSection,
             66,
         ),
         (
-            fixture().write(SPECIALS + CELL, &[0xFD, 0xFF]),
+            fixture().write(SPECIALS + CELL, &[0xFC, 0x99, 0xFF]),
             SummaryIdentitySection::Special,
             1,
         ),
