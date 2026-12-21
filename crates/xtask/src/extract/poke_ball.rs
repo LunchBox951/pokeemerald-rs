@@ -100,11 +100,11 @@ fn mismatch(path: &Path, detail: String) -> ExtractError {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
 
     use assets::AssetPack;
     use pack_format::PackWriter;
 
+    use super::super::owned_fixture::OwnedDir;
     use super::super::png::tests::indexed_png_from_raw_with_plte;
     use super::super::{extract_to, upstream_present};
     use super::{
@@ -113,14 +113,14 @@ mod tests {
     };
     use crate::extract::ExtractError;
 
-    fn scratch_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "pokeemerald-rs-poke-ball-{name}-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    /// A fresh directory this test created and removes on drop; occupied
+    /// names are skipped, never deleted.
+    fn scratch_dir_in(base: &std::path::Path, name: &str) -> OwnedDir {
+        OwnedDir::create_in(base, &format!("pokeemerald-rs-poke-ball-{name}")).unwrap()
+    }
+
+    fn scratch_dir(name: &str) -> OwnedDir {
+        scratch_dir_in(&std::env::temp_dir(), name)
     }
 
     /// A 4-bit PNG whose every pixel is `pixel` and whose palette holds
@@ -150,6 +150,44 @@ mod tests {
         );
     }
 
+    /// Each regression runs the fixture under its own private base, so none
+    /// of them can race another test or touch the shared temp directory.
+    /// Two names are occupied and both must survive: the bare process-id name
+    /// (`-<pid>`) and the fixture's first candidate (`-<pid>-0`).
+    #[test]
+    fn the_fixture_leaves_a_preexisting_directory_intact() {
+        let base = OwnedDir::create("pokeemerald-rs-poke-ball-base-populated").unwrap();
+        let pid = std::process::id();
+        let occupied = [
+            base.path()
+                .join(format!("pokeemerald-rs-poke-ball-valid-{pid}")),
+            base.path()
+                .join(format!("pokeemerald-rs-poke-ball-valid-{pid}-0")),
+        ];
+        for dir in &occupied {
+            std::fs::create_dir(dir).unwrap();
+            std::fs::write(dir.join("unrelated-user-data.txt"), "keep me").unwrap();
+        }
+
+        let claimed = scratch_dir_in(base.path(), "valid");
+
+        assert!(
+            !occupied.iter().any(|dir| dir == claimed.path()),
+            "an occupied name was reused"
+        );
+        let claimed_path = claimed.path().to_path_buf();
+        drop(claimed);
+        assert!(!claimed_path.exists(), "the claimed tree was not removed");
+        for dir in &occupied {
+            assert_eq!(
+                std::fs::read(dir.join("unrelated-user-data.txt")).unwrap(),
+                b"keep me",
+                "{} lost its contents",
+                dir.display()
+            );
+        }
+    }
+
     #[test]
     fn the_manifest_names_the_sheet_palette_and_open_sheet() {
         assert_eq!(
@@ -164,10 +202,11 @@ mod tests {
 
     #[test]
     fn a_valid_checkout_yields_a_typed_ball_with_the_sheets_pixels_and_colours() {
-        let dir = scratch_dir("valid");
-        write_valid_checkout(&dir);
+        let scratch = scratch_dir("valid");
+        let dir = scratch.path();
+        write_valid_checkout(dir);
         let mut writer = PackWriter::new();
-        extract_poke_ball(&dir, &mut writer).unwrap();
+        extract_poke_ball(dir, &mut writer).unwrap();
         let path = dir.join("pack.bin");
         std::fs::write(&path, writer.finish().unwrap()).unwrap();
 
@@ -179,26 +218,23 @@ mod tests {
         // Channel 8 becomes 8 >> 3 = 1 in each BGR555 field.
         assert_eq!(ball.sheet.palette.color(0), Some(0b00001_00001_00001));
         assert!(ball.open_sheet.pixels.iter().all(|&pixel| pixel == 9));
-
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn a_missing_source_fails_without_queueing_anything() {
         for missing in [SHEET_PNG, OPEN_SHEET_PNG] {
-            let dir = scratch_dir("missing");
-            write_valid_checkout(&dir);
+            let scratch = scratch_dir("missing");
+            let dir = scratch.path();
+            write_valid_checkout(dir);
             std::fs::remove_file(dir.join(missing)).unwrap();
             let mut writer = PackWriter::new();
 
-            let err = extract_poke_ball(&dir, &mut writer).unwrap_err();
+            let err = extract_poke_ball(dir, &mut writer).unwrap_err();
             assert!(
                 matches!(err, ExtractError::ReadFailed(path, _) if path.ends_with(missing)),
                 "{missing}"
             );
             assert_eq!(writer.len(), 0);
-
-            std::fs::remove_dir_all(dir).unwrap();
         }
     }
 
@@ -211,19 +247,18 @@ mod tests {
             (SHEET_PNG, png_bytes(SHEET_SIZE, 3, 8, 8)),
         ];
         for (index, (target, bytes)) in cases.into_iter().enumerate() {
-            let dir = scratch_dir("shape");
-            write_valid_checkout(&dir);
-            write(&dir, target, &bytes);
+            let scratch = scratch_dir("shape");
+            let dir = scratch.path();
+            write_valid_checkout(dir);
+            write(dir, target, &bytes);
             let mut writer = PackWriter::new();
 
-            let err = extract_poke_ball(&dir, &mut writer).unwrap_err();
+            let err = extract_poke_ball(dir, &mut writer).unwrap_err();
             assert!(
                 matches!(&err, ExtractError::PokeBallAssetMismatch { path, .. } if path.ends_with(target)),
                 "case {index}: {err}"
             );
             assert_eq!(writer.len(), 0, "case {index}");
-
-            std::fs::remove_dir_all(dir).unwrap();
         }
     }
 
@@ -231,10 +266,8 @@ mod tests {
     #[ignore = "needs a local `./init.sh`-fetched pokeemerald/ checkout"]
     fn the_real_checkout_extracts_to_the_documented_shapes() {
         assert!(upstream_present(), "run ./init.sh first");
-        let path = std::env::temp_dir().join(format!(
-            "pokeemerald-rs-poke-ball-real-{}.bin",
-            std::process::id()
-        ));
+        let scratch = scratch_dir("real");
+        let path = scratch.path().join("pack.bin");
         extract_to(&path).unwrap();
         let pack = AssetPack::load(&path).unwrap();
         let ball = pack.poke_ball().unwrap();
@@ -242,6 +275,5 @@ mod tests {
         assert_eq!(ball.sheet.image.pixels.len(), 768);
         assert_eq!(ball.sheet.palette.color_count, 16);
         assert_eq!((ball.open_sheet.width, ball.open_sheet.height), (16, 16));
-        std::fs::remove_file(path).unwrap();
     }
 }
