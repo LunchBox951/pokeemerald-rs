@@ -174,6 +174,31 @@ const ATTACK_UP_HEALTHY_HP_PERCENT: u32 = 70;
 const ATTACK_UP_LOW_HP_PERCENT: u32 = 40;
 const ATTACK_UP_LOW_HP_PENALTY_THRESHOLD: u16 = 40;
 
+/// `AI_CV_DefenseUp` compares the user's raw Defense stage with 9
+/// (`data/battle_ai_scripts.s:915`-`:954`); as a signed offset that is 3.
+const DEFENSE_UP_BOOSTED_STAGE: i8 = 3;
+const DEFENSE_UP_FULL_HP_PERCENT: u32 = 100;
+const DEFENSE_UP_FULL_HP_BONUS_THRESHOLD: u16 = 128;
+const DEFENSE_UP_BOOSTED_PENALTY_THRESHOLD: u16 = 100;
+const DEFENSE_UP_HEALTHY_HP_PERCENT: u32 = 70;
+const DEFENSE_UP_HEALTHY_END_THRESHOLD: u16 = 200;
+const DEFENSE_UP_LOW_HP_PERCENT: u32 = 40;
+const DEFENSE_UP_LAST_MOVE_END_THRESHOLD: u16 = 60;
+
+/// `AI_CV_DefenseUp_PhysicalTypes` (`data/battle_ai_scripts.s:941`-`:951`):
+/// unlike the six-entry Attack-down list, it keeps Flying, Poison and Ghost.
+const DEFENSE_UP_PHYSICAL_TYPES: [Type; 9] = [
+    Type::Normal,
+    Type::Fighting,
+    Type::Poison,
+    Type::Ground,
+    Type::Flying,
+    Type::Rock,
+    Type::Bug,
+    Type::Ghost,
+    Type::Steel,
+];
+
 const AI_EFFECTIVENESS_QUARTER: u32 = 10;
 const AI_EFFECTIVENESS_QUARTER_WITH_STAB: u32 = 15;
 const AI_EFFECTIVENESS_HALF: u32 = 20;
@@ -412,6 +437,8 @@ impl ScoreableEffect {
                         MoveEffect::DEFENSE_CURL
                             | MoveEffect::ATTACK_UP
                             | MoveEffect::ATTACK_UP_2
+                            | MoveEffect::DEFENSE_UP
+                            | MoveEffect::DEFENSE_UP_2
                             | MoveEffect::EVASION_DOWN
                             | MoveEffect::EVASION_DOWN_2
                             | MoveEffect::ACCURACY_DOWN
@@ -562,6 +589,7 @@ pub(crate) fn choose_trainer_action(
     player: &BattlePokemon,
     ai_flags: AiFlags,
     turn_counter: u8,
+    target_last_move: MoveId,
     rng: &mut impl BattleRng,
 ) -> Result<EnemyAction, BattleError> {
     ensure_supported_flags(ai_flags)?;
@@ -599,7 +627,16 @@ pub(crate) fn choose_trainer_action(
                     score_try_to_faint(dex, &mut scores, slot, move_id, enemy, player, rng)?;
                 }
                 ScoringScript::CheckViability => {
-                    score_viability(dex, &mut scores, slot, move_id, enemy, player, rng)?;
+                    score_viability(
+                        dex,
+                        &mut scores,
+                        slot,
+                        move_id,
+                        enemy,
+                        player,
+                        target_last_move,
+                        rng,
+                    )?;
                 }
                 ScoringScript::SetupFirstTurn => {
                     score_first_turn_setup(dex, &mut scores, slot, move_id, turn_counter, rng)?;
@@ -1282,6 +1319,10 @@ fn score_try_to_faint(
     Ok(())
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "mirrors the script's inputs: the user, the target and the target's last move"
+)]
 fn score_viability(
     dex: &Dex,
     scores: &mut MoveScores,
@@ -1289,6 +1330,7 @@ fn score_viability(
     move_id: MoveId,
     user: &BattlePokemon,
     target: &BattlePokemon,
+    target_last_move: MoveId,
     rng: &mut impl BattleRng,
 ) -> Result<(), BattleError> {
     match scoreable_effect(dex, move_id)? {
@@ -1324,6 +1366,9 @@ fn score_viability(
         }
         ScoreableEffect::StatLabel(MoveEffect::ATTACK_UP | MoveEffect::ATTACK_UP_2, _) => {
             score_attack_up_viability(scores, slot, user, rng);
+        }
+        ScoreableEffect::StatLabel(MoveEffect::DEFENSE_UP | MoveEffect::DEFENSE_UP_2, _) => {
+            score_defense_up_viability(dex, scores, slot, user, target_last_move, rng)?;
         }
         ScoreableEffect::StatLabel(MoveEffect::EVASION_DOWN | MoveEffect::EVASION_DOWN_2, _) => {
             score_evasion_drop_viability(scores, slot, user, target, rng);
@@ -1446,6 +1491,65 @@ fn score_attack_up_viability(
     {
         scores.adjust(slot, DISCOURAGE);
     }
+}
+
+/// `AI_CV_DefenseUp` (`data/battle_ai_scripts.s:915`-`:954`).
+///
+/// `target_last_move` is the target's `gLastMoves` value
+/// (`src/battle_ai_script_commands.c:1242`-`:1249`), read for its power and
+/// move type (`:2151`-`:2162`) only once the script reaches it.
+///
+/// # Errors
+///
+/// Returns [`BattleError::UnknownMove`] when the script reads a last move the
+/// move table does not hold, such as `MOVE_UNAVAILABLE`.
+fn score_defense_up_viability(
+    dex: &Dex,
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target_last_move: MoveId,
+    rng: &mut impl BattleRng,
+) -> Result<(), BattleError> {
+    let hp_percent = current_hp_percent(user);
+    if user.stages().defense.offset() < DEFENSE_UP_BOOSTED_STAGE {
+        if hp_percent == DEFENSE_UP_FULL_HP_PERCENT
+            && random_roll_is_at_least(rng, DEFENSE_UP_FULL_HP_BONUS_THRESHOLD)
+        {
+            scores.adjust(slot, ENCOURAGE);
+        }
+    } else if random_roll_is_at_least(rng, DEFENSE_UP_BOOSTED_PENALTY_THRESHOLD) {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+
+    if hp_percent >= DEFENSE_UP_HEALTHY_HP_PERCENT
+        && !random_roll_is_at_least(rng, DEFENSE_UP_HEALTHY_END_THRESHOLD)
+    {
+        return Ok(());
+    }
+    if hp_percent < DEFENSE_UP_LOW_HP_PERCENT {
+        scores.adjust(slot, DISCOURAGE);
+        return Ok(());
+    }
+
+    let last_move = dex.move_data(target_last_move)?;
+    if last_move.power != 0 {
+        let physical = last_move
+            .move_type
+            .battle_type()
+            .is_some_and(|move_type| DEFENSE_UP_PHYSICAL_TYPES.contains(&move_type));
+        if !physical {
+            scores.adjust(slot, DISCOURAGE);
+            return Ok(());
+        }
+        if !random_roll_is_at_least(rng, DEFENSE_UP_LAST_MOVE_END_THRESHOLD) {
+            return Ok(());
+        }
+    }
+    if random_roll_is_at_least(rng, DEFENSE_UP_LAST_MOVE_END_THRESHOLD) {
+        scores.adjust(slot, DISCOURAGE);
+    }
+    Ok(())
 }
 
 /// `if_target_faster` (`asm/macros/battle_ai_script.inc:595`-`:597`), i.e.
@@ -2032,7 +2136,15 @@ mod tests {
         for (tie, slot) in [(0, 0), (1, 1), (2, 0)] {
             let mut rng = SequenceRng::new([0, 1, 2, 3, tie]);
             assert_eq!(
-                choose_trainer_action(&dex, &enemy, &player, AiFlags::NONE, FIRST_TURN, &mut rng),
+                choose_trainer_action(
+                    &dex,
+                    &enemy,
+                    &player,
+                    AiFlags::NONE,
+                    FIRST_TURN,
+                    crate::pokemon::MOVE_NONE,
+                    &mut rng
+                ),
                 Ok(EnemyAction::Move(slot))
             );
             assert_eq!(rng.draws(), FLAGLESS_DRAWS);
@@ -2272,6 +2384,7 @@ mod tests {
                 &player,
                 AiFlags::TRY_TO_FAINT,
                 FIRST_TURN,
+                crate::pokemon::MOVE_NONE,
                 &mut rng,
             )
             .unwrap(),
@@ -2312,8 +2425,16 @@ mod tests {
             (SELECT_SECOND_TIED_MOVE, EnemyAction::Move(1)),
         ] {
             let mut rng = rng_with_maximum_simulated_damage([selection]);
-            let action =
-                choose_trainer_action(&dex, &enemy, &target, flags, FIRST_TURN, &mut rng).unwrap();
+            let action = choose_trainer_action(
+                &dex,
+                &enemy,
+                &target,
+                flags,
+                FIRST_TURN,
+                crate::pokemon::MOVE_NONE,
+                &mut rng,
+            )
+            .unwrap();
             assert_eq!(action, expected);
             assert_eq!(rng.draws(), MAX_MON_MOVES + 1);
             rng.assert_exhausted();
@@ -2345,6 +2466,7 @@ mod tests {
                 &target,
                 AiFlags::TRY_TO_FAINT,
                 FIRST_TURN,
+                crate::pokemon::MOVE_NONE,
                 &mut rng,
             )
             .unwrap();
@@ -2397,6 +2519,7 @@ mod tests {
                 &player,
                 route_103_flags(),
                 FIRST_TURN,
+                crate::pokemon::MOVE_NONE,
                 &mut rng,
             )
             .unwrap(),
@@ -2421,6 +2544,7 @@ mod tests {
             &player,
             route_103_flags(),
             FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
             &mut rng,
         )
         .unwrap();
@@ -2443,6 +2567,7 @@ mod tests {
                 &player,
                 route_103_flags(),
                 FIRST_TURN,
+                crate::pokemon::MOVE_NONE,
                 &mut choose_pound,
             )
             .unwrap(),
@@ -2456,6 +2581,7 @@ mod tests {
                 &player,
                 route_103_flags(),
                 FIRST_TURN,
+                crate::pokemon::MOVE_NONE,
                 &mut choose_leer,
             )
             .unwrap(),
@@ -2485,6 +2611,7 @@ mod tests {
                 &player,
                 route_103_flags(),
                 FIRST_TURN,
+                crate::pokemon::MOVE_NONE,
                 &mut rng,
             )
             .unwrap(),
@@ -2508,6 +2635,7 @@ mod tests {
                 &player,
                 first_turn_setup_flags(),
                 FIRST_TURN,
+                crate::pokemon::MOVE_NONE,
                 &mut first_turn_rng,
             )
             .unwrap(),
@@ -2523,6 +2651,7 @@ mod tests {
                 &player,
                 first_turn_setup_flags(),
                 SECOND_TURN,
+                crate::pokemon::MOVE_NONE,
                 &mut second_turn_rng,
             )
             .unwrap(),
@@ -2548,6 +2677,7 @@ mod tests {
                 &player,
                 route_103_flags(),
                 FIRST_TURN,
+                crate::pokemon::MOVE_NONE,
                 &mut rng,
             )
             .unwrap(),
@@ -2848,6 +2978,7 @@ mod tests {
             &player,
             AiFlags::CHECK_BAD_MOVE,
             FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
             &mut rng,
         )
         .unwrap();
@@ -2879,6 +3010,7 @@ mod tests {
             &player,
             AiFlags::CHECK_BAD_MOVE,
             FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
             &mut rng,
         )
         .unwrap();
@@ -2905,6 +3037,7 @@ mod tests {
             &player,
             AiFlags::CHECK_BAD_MOVE,
             FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
             &mut rng,
         )
         .unwrap();
@@ -2933,6 +3066,7 @@ mod tests {
             &player,
             AiFlags::CHECK_BAD_MOVE,
             FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
             &mut rng,
         )
         .unwrap();
@@ -2962,6 +3096,7 @@ mod tests {
                 &target,
                 AiFlags::CHECK_BAD_MOVE,
                 FIRST_TURN,
+                crate::pokemon::MOVE_NONE,
                 &mut rng,
             );
 
@@ -3002,6 +3137,7 @@ mod tests {
             &arena_trap,
             AiFlags::CHECK_BAD_MOVE,
             FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
             &mut admitted,
         );
         let single_ability_choice = choose_trainer_action(
@@ -3010,6 +3146,7 @@ mod tests {
             &pokemon(TREECKO, vec![POUND]),
             AiFlags::CHECK_BAD_MOVE,
             FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
             &mut single,
         );
         assert!(trapping_choice.is_ok());
@@ -3211,6 +3348,8 @@ mod attract_tests;
 mod charge_tests;
 #[cfg(test)]
 mod confuse_viability_tests;
+#[cfg(test)]
+mod defense_up_viability_tests;
 #[cfg(test)]
 mod drain_viability_tests;
 #[cfg(test)]

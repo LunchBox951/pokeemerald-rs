@@ -97,6 +97,7 @@ fn viability_score(move_id: MoveId, attack_offset: i8, hp: u32, rolls: &[u16]) -
         move_id,
         &user,
         &target(),
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     )
     .unwrap();
@@ -268,6 +269,7 @@ fn hp_percent_is_floored_before_the_comparison() {
         MoveId::MEDITATE,
         &user,
         &target(),
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     )
     .unwrap();
@@ -340,6 +342,7 @@ fn only_the_users_attack_stage_is_read() {
         MoveId::MEDITATE,
         &user,
         &foe,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     )
     .unwrap();
@@ -368,13 +371,12 @@ fn check_viability_admits_attack_up_but_not_first_turn_setup_or_other_stat_effec
             );
         }
     }
-    for move_id in [MoveId::HARDEN, MoveId::MINIMIZE] {
-        assert_eq!(
-            ensure_scoreable(&dex, move_id, viability),
-            Err(BattleError::UnscoreableMoveEffect(move_id)),
-            "{move_id:?}"
-        );
-    }
+    let move_id = MoveId::MINIMIZE;
+    assert_eq!(
+        ensure_scoreable(&dex, move_id, viability),
+        Err(BattleError::UnscoreableMoveEffect(move_id)),
+        "{move_id:?}"
+    );
 }
 
 #[test]
@@ -396,6 +398,7 @@ fn the_chooser_spends_the_bonus_draw_before_the_tie_break() {
             &target(),
             AiFlags::CHECK_VIABILITY,
             FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
             &mut rng,
         )
         .unwrap();
