@@ -1132,6 +1132,21 @@ impl OverworldPhase {
         };
         true
     }
+
+    /// Test-only: how many times the live battle's text sequence has run its
+    /// engine producer (a turn, or a move-learning decline), or `None` while no
+    /// sequence is installed. The sequence is dropped when its battle ends, so
+    /// `None` is never a count of zero.
+    ///
+    /// Unlike the shared RNG, which any frame may draw from, this advances only
+    /// when the sequence's gate releases the engine
+    /// ([`crate::flow::battle_sequence::BattleSequence::tick`]).
+    #[cfg(test)]
+    fn battle_engine_advances_for_test(&self) -> Option<usize> {
+        self.battle_sequence
+            .as_ref()
+            .map(crate::flow::battle_sequence::BattleSequence::engine_advances_for_test)
+    }
 }
 
 /// `UseContinueGameWarp` + `ClearContinueGameWarpStatus`
