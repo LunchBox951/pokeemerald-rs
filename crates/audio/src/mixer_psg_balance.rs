@@ -5,8 +5,10 @@
 //! `8 * (1 + 7) >> (4 - 2) = 16` mGBA hardware units (`mgba/src/gb/audio.c:778-793`,
 //! `mgba/src/gba/audio.c:362-366`) against `4` per FIFO s8 unit
 //! (`mgba/src/gba/audio.c:368-384`): four accumulator units, which the mixer
-//! renders as `n / 128`. Every expectation here is a literal, never derived from
-//! the production scale constants.
+//! renders as `n / 128`. mGBA builds every PSG channel unipolar and keeps that
+//! offset in its output (`mgba/src/gba/audio.c:343-351`), so a channel's low
+//! state is `0` and its high state is the full swing. Every expectation here is
+//! a literal, never derived from the production scale constants.
 
 use std::sync::Arc;
 
@@ -98,11 +100,15 @@ fn wave_asset_voice(asset: &str, nibbles: u8, track_volume: u8) -> CgbVoice {
 }
 
 fn square_voice(track_volume: u8) -> CgbVoice {
+    square_voice_with_adsr(track_volume, CgbAdsr::flat())
+}
+
+fn square_voice_with_adsr(track_volume: u8, adsr: CgbAdsr) -> CgbVoice {
     CgbVoice::square(
         CgbChannelNumber::Square1,
         2,
         None,
-        CgbAdsr::flat(),
+        adsr,
         KEY,
         0,
         track_volume,
@@ -156,21 +162,21 @@ fn the_pcm_reference_voice_renders_exactly_one_fifo_unit() {
 
 #[test]
 fn one_full_volume_wave_nibble_step_is_four_fifo_units() {
-    // Cold latch, then the settled nibble: 9 -> 9 - 8 = +1 step, 4 units.
+    // Cold latch, then the settled nibble: 9 * 4 = 36 units, 8 * 4 = 32.
     let nine = render_cgb(wave_voice(0x99, HARDWARE_VOLUME_15_TRACK));
-    assert_eq!(nine[nine.len() - 2].to_bits(), unit(4).to_bits());
-    assert_eq!(nine[nine.len() - 1].to_bits(), unit(4).to_bits());
+    assert_eq!(nine[nine.len() - 2].to_bits(), unit(36).to_bits());
+    assert_eq!(nine[nine.len() - 1].to_bits(), unit(36).to_bits());
     let eight = render_cgb(wave_voice(0x88, HARDWARE_VOLUME_15_TRACK));
-    assert_eq!(eight[eight.len() - 1].to_bits(), unit(0).to_bits());
+    assert_eq!(eight[eight.len() - 1].to_bits(), unit(32).to_bits());
 }
 
 #[test]
 fn the_full_wave_range_spans_sixty_fifo_units() {
-    // Nibbles 0..15 at full volume span 15 steps * 4 = 60 units (-32..+28).
+    // Nibbles 0..15 at full volume span 15 steps * 4 = 60 units (0..60).
     let low = render_cgb(wave_voice(0x00, HARDWARE_VOLUME_15_TRACK));
-    assert_extrema(&low, -32, -32);
+    assert_extrema(&low, 0, 0);
     let high = render_cgb(wave_voice(0xFF, HARDWARE_VOLUME_15_TRACK));
-    assert_eq!(high[high.len() - 1].to_bits(), unit(28).to_bits());
+    assert_eq!(high[high.len() - 1].to_bits(), unit(60).to_bits());
 }
 
 #[test]
@@ -179,39 +185,39 @@ fn a_wave_nibble_step_adds_to_a_fifo_unit_by_the_same_ratio() {
         wave_voice(0x99, HARDWARE_VOLUME_15_TRACK),
         ONE_FIFO_UNIT_SOURCE,
     );
-    assert_eq!(mixed[mixed.len() - 1].to_bits(), unit(5).to_bits());
+    assert_eq!(mixed[mixed.len() - 1].to_bits(), unit(37).to_bits());
 }
 
 #[test]
 fn a_volume_one_square_swings_four_fifo_units() {
     let out = render_cgb(square_voice(HARDWARE_VOLUME_1_TRACK));
-    assert_extrema(&out, -2, 2);
+    assert_extrema(&out, 0, 4);
 }
 
 #[test]
 fn a_volume_fifteen_square_swings_sixty_fifo_units() {
     let out = render_cgb(square_voice(HARDWARE_VOLUME_15_TRACK));
-    assert_extrema(&out, -30, 30);
+    assert_extrema(&out, 0, 60);
 }
 
 #[test]
 fn a_square_mixes_with_a_fifo_unit_at_the_hardware_ratio() {
     let out = render_cgb_with_pcm(square_voice(HARDWARE_VOLUME_1_TRACK), ONE_FIFO_UNIT_SOURCE);
-    assert_extrema(&out, -1, 3);
+    assert_extrema(&out, 1, 5);
 }
 
 #[test]
 fn a_volume_one_noise_swings_four_fifo_units_at_either_width() {
     for width_selector in [0, 1] {
         let out = render_cgb(noise_voice(width_selector, HARDWARE_VOLUME_1_TRACK));
-        assert_extrema(&out, -2, 2);
+        assert_extrema(&out, 0, 4);
     }
 }
 
 #[test]
 fn a_volume_fifteen_noise_swings_sixty_fifo_units() {
     let out = render_cgb(noise_voice(0, HARDWARE_VOLUME_15_TRACK));
-    assert_extrema(&out, -30, 30);
+    assert_extrema(&out, 0, 60);
 }
 
 #[test]
@@ -220,7 +226,7 @@ fn a_noise_mixes_with_a_fifo_unit_at_the_hardware_ratio() {
         noise_voice(0, HARDWARE_VOLUME_1_TRACK),
         ONE_FIFO_UNIT_SOURCE,
     );
-    assert_extrema(&out, -1, 3);
+    assert_extrema(&out, 1, 5);
 }
 
 /// Mixes `voice` over the constant PCM level `source` and returns
@@ -242,16 +248,15 @@ fn pcm_level_and_swing(voice: CgbVoice, source: i8) -> (i32, i32, i32) {
 // channel UNIPOLAR (`mgba/src/gb/audio.c:641,543-574,916-918`), sums it into
 // the signed FIFO total (`mgba/src/gba/audio.c:360-389`) and saturates THAT sum
 // in `_applyBias` (`mgba/src/gba/audio.c:343-351`). The port renders each
-// channel about its midpoint, so a saturating sum has to see the midpoint
-// restored first and lose it again afterwards: it saturates `centred + offset`
-// and subtracts the offset (`Mixer::mix_frame`). A volume-15 square (0 or 60
-// units, midpoint 30) therefore has `127 - P` units of headroom over PCM `P`
-// and not the `30 + (127 - P)` that clipping the centred value would leave.
+// channel about its midpoint, so the mixer restores the midpoint before it
+// saturates and keeps it in the output (`Mixer::mix_frame`). A volume-15 square
+// (0 or 60 units) therefore swings `min(60, 127 - P)` units over PCM `P`, and
+// not the `30 + min(30, 127 - P)` that clipping the centred value would leave.
 
 #[test]
 fn a_loud_square_keeps_upstream_clip_headroom_over_loud_pcm() {
     // Source 100 renders P = 99. Upstream: lo = 99, hi = min(99 + 60, 127) = 127,
-    // swing 28; DC removal then subtracts the 30-unit midpoint: 69 and 97.
+    // swing 28.
     let (pcm, lo, hi) = pcm_level_and_swing(square_voice(HARDWARE_VOLUME_15_TRACK), 100);
     assert_eq!(pcm, 99);
     assert_eq!(
@@ -259,7 +264,7 @@ fn a_loud_square_keeps_upstream_clip_headroom_over_loud_pcm() {
         60.min(127 - pcm),
         "upstream square swing over PCM {pcm}"
     );
-    assert_eq!((lo, hi), (69, 97));
+    assert_eq!((lo, hi), (99, 127));
 }
 
 #[test]
@@ -269,31 +274,28 @@ fn a_loud_noise_keeps_upstream_clip_headroom_over_loud_pcm() {
     // of the frame, where both states have been latched at volume 15.
     let out = render_cgb_with_pcm(noise_voice(0, HARDWARE_VOLUME_15_TRACK), 100);
     let (lo, hi) = extrema(&out[out.len() / 2..]);
-    assert_eq!((units(lo), units(hi)), (69, 97));
+    assert_eq!((units(lo), units(hi)), (99, 127));
 }
 
 #[test]
 fn a_loud_wave_keeps_upstream_clip_headroom_over_loud_pcm() {
     // Settled full-gain nibble 15 is unipolar 60 with a 32-unit midpoint
-    // (`mgba/src/gb/audio.c:543-574`): 99 + 60 saturates to 127, minus 32.
+    // (`mgba/src/gb/audio.c:543-574`): 99 + 60 saturates to 127.
     let (pcm, _, _) = pcm_level_and_swing(wave_voice(0xFF, HARDWARE_VOLUME_15_TRACK), 100);
     assert_eq!(pcm, 99);
     let out = render_cgb_with_pcm(wave_voice(0xFF, HARDWARE_VOLUME_15_TRACK), 100);
-    assert_eq!(out[out.len() - 1].to_bits(), unit(127 - 32).to_bits());
+    assert_eq!(out[out.len() - 1].to_bits(), unit(127).to_bits());
 }
 
 #[test]
-fn a_psg_over_negative_pcm_stays_within_the_transport_range() {
-    // Source -128 renders P = -127. Hardware holds the square at -127 / -67
-    // (unipolar, no clipping; `mgba/src/gba/audio.c:343-351` keeps the offset).
-    // Removing the 30-unit midpoint would give -157 / -97, below the s8 floor
-    // the output transport (`f32_to_i16` clamps at -1.0) can carry, which
-    // would squash the low state anyway while f32 sinks heard a wider swing.
-    // The mixer therefore removes the midpoint only down to -128: -128 / -97,
-    // identical on every sink and no lower than the centred clip it replaced.
+fn a_square_keeps_its_full_swing_over_the_lowest_pcm() {
+    // Source -128 renders P = -127. The unipolar square adds 0 or 60, so
+    // nothing reaches either bound and mGBA holds it at -127 / -67, a 60-unit
+    // swing (`mgba/src/gba/audio.c:343-351` keeps the offset). Removing the
+    // midpoint after the clip would push the low state below the s8 floor.
     let (pcm, lo, hi) = pcm_level_and_swing(square_voice(HARDWARE_VOLUME_15_TRACK), -128);
     assert_eq!(pcm, -127);
-    assert_eq!((lo, hi), (-128, -97));
+    assert_eq!((lo, hi), (-127, -67));
 }
 
 #[test]
@@ -315,23 +317,23 @@ fn mixed_output_never_leaves_the_transport_range() {
 }
 
 #[test]
-fn the_summed_output_saturates_before_the_wave_midpoint_is_removed() {
+fn the_summed_output_saturates_with_the_wave_midpoint_restored() {
     // Settled full-NR32 nibble 15 is unipolar 60 with a 32-unit midpoint
     // (+28 centred). Sources 99/100/101 render P = 98/99/100, so P + 60
-    // reaches 158/159/160 and saturates at 127; the midpoint leaves 95.
-    // (Clipping the centred +28 instead, as before, gave 126/127/127.)
+    // reaches 158/159/160 and saturates at 127. Clipping the centred +28
+    // instead would give 126/127/127.
     let at = |source: i8| {
         let out = render_cgb_with_pcm(wave_voice(0xFF, HARDWARE_VOLUME_15_TRACK), source);
         out[out.len() - 1]
     };
-    assert_eq!(at(99).to_bits(), unit(95).to_bits());
-    assert_eq!(at(100).to_bits(), unit(95).to_bits());
-    assert_eq!(at(101).to_bits(), unit(95).to_bits());
+    assert_eq!(at(99).to_bits(), unit(127).to_bits());
+    assert_eq!(at(100).to_bits(), unit(127).to_bits());
+    assert_eq!(at(101).to_bits(), unit(127).to_bits());
     // The saturation edge: sources 67/68/69 render P = 66/67/68 and meet
     // the 127 ceiling at P = 67.
-    assert_eq!(at(67).to_bits(), unit(94).to_bits());
-    assert_eq!(at(68).to_bits(), unit(95).to_bits());
-    assert_eq!(at(69).to_bits(), unit(95).to_bits());
+    assert_eq!(at(67).to_bits(), unit(126).to_bits());
+    assert_eq!(at(68).to_bits(), unit(127).to_bits());
+    assert_eq!(at(69).to_bits(), unit(127).to_bits());
 }
 
 #[test]
@@ -370,29 +372,104 @@ fn a_wave_midpoint_follows_the_nr32_gain_it_latched_under() {
 }
 
 #[test]
-fn an_inherited_wave_latch_saturates_on_the_midpoint_it_latched_under() {
-    // A settled full-gain nibble 15 over PCM P = 100 is 160 unipolar, so it
-    // saturates at 127 and the 32-unit midpoint leaves 95. A replacement
-    // inherits the latch together with that midpoint on both paths: the same
-    // asset keeps rotating (`continue_rotation_from`), a new asset is uploaded
-    // with the held output (`continue_latch_from`). Without the midpoint the
-    // replacement's first sample would saturate the centred +28 and report 127.
+fn an_inherited_wave_latch_keeps_the_midpoint_it_latched_under() {
+    // A settled full-gain nibble 15 is unipolar 60: +28 centred plus its
+    // 32-unit midpoint. A replacement inherits the latch together with that
+    // midpoint on both paths: the same asset keeps rotating
+    // (`continue_rotation_from`), a new asset is uploaded with the held output
+    // (`continue_latch_from`). Without the midpoint the replacement's first
+    // sample would report the centred 28.
     for asset in ["balance", "other"] {
         let mut mixer = mixer();
-        assert!(mixer.add_voice(pcm_voice(101)));
         assert!(mixer.add_cgb_voice(wave_voice(0xFF, HARDWARE_VOLUME_15_TRACK)));
         let settled = frame(&mut mixer);
         assert_eq!(
             settled[settled.len() - 1].to_bits(),
-            unit(95).to_bits(),
+            unit(60).to_bits(),
             "{asset}: settled"
         );
         assert!(mixer.add_cgb_voice(wave_asset_voice(asset, 0xFF, HARDWARE_VOLUME_15_TRACK)));
         let replaced = frame(&mut mixer);
         assert_eq!(
             replaced[0].to_bits(),
-            unit(95).to_bits(),
+            unit(60).to_bits(),
             "{asset}: the replacement's first sample"
         );
     }
+}
+
+/// Renders one frame of `voice` with a single hardware envelope event at
+/// `event`, returning each sample's centred signal and midpoint.
+fn render_with_envelope_event(mut voice: CgbVoice, event: usize) -> Vec<(i32, i32)> {
+    voice.begin_frame(false);
+    let mut acc = vec![(0, 0); SAMPLES_PER_FRAME];
+    let mut offsets = vec![(0, 0); SAMPLES_PER_FRAME];
+    voice.render_with_offsets(&mut acc, Some(&mut offsets), &[], &[], &[event]);
+    acc.iter()
+        .zip(&offsets)
+        .map(|(&(signal, _), &(offset, _))| (signal, offset))
+        .collect()
+}
+
+const ENVELOPE_EVENT: usize = 100;
+
+#[test]
+fn an_envelope_step_mid_frame_moves_the_midpoint_at_its_sample() {
+    // A falling hardware envelope drops one volume level at the event, and the
+    // unipolar square drops with it (`mgba/src/gb/audio.c:710-732,916-918`):
+    // from the event sample on, the output is 0 or twice the new midpoint.
+    let falling = CgbAdsr {
+        attack: 0,
+        decay: 1,
+        sustain: 0,
+        release: 0,
+    };
+    let samples = render_with_envelope_event(
+        square_voice_with_adsr(HARDWARE_VOLUME_15_TRACK, falling),
+        ENVELOPE_EVENT,
+    );
+    let (before, after) = (samples[0].1, samples[ENVELOPE_EVENT].1);
+    assert!(after > 0 && after < before, "midpoint {before} -> {after}");
+    for (index, &(signal, offset)) in samples.iter().enumerate() {
+        let midpoint = if index < ENVELOPE_EVENT {
+            before
+        } else {
+            after
+        };
+        assert_eq!(offset, midpoint, "sample {index}");
+        assert!(
+            [0, 2 * midpoint].contains(&(signal + offset)),
+            "sample {index}: {signal} + {offset}"
+        );
+    }
+}
+
+#[test]
+fn an_envelope_event_that_silences_a_square_leaves_no_midpoint_behind() {
+    // An event that takes the hardware volume to zero leaves the channel's
+    // output at the unipolar floor for the rest of the frame, so neither the
+    // signal nor its midpoint may carry on past the event.
+    let dies_at_first_event = CgbAdsr {
+        attack: 0,
+        decay: 17,
+        sustain: 0,
+        release: 0,
+    };
+    let samples = render_with_envelope_event(
+        square_voice_with_adsr(HARDWARE_VOLUME_1_TRACK, dies_at_first_event),
+        ENVELOPE_EVENT,
+    );
+    assert!(
+        samples[..ENVELOPE_EVENT]
+            .iter()
+            .any(|&(_, offset)| offset > 0),
+        "the square sounds before the event"
+    );
+    assert!(
+        samples[ENVELOPE_EVENT..]
+            .iter()
+            .all(|&sample| sample == (0, 0)),
+        "{:?}",
+        &samples[ENVELOPE_EVENT..ENVELOPE_EVENT + 4]
+    );
 }
