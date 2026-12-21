@@ -4,9 +4,118 @@ Concise patch notes for development versions, carried from `dev` through the rel
 
 [`RELEASE.md` §Changelog](RELEASE.md#changelog) owns the update policy and entry format. Versions follow the repository's `FINAL.MAJOR.MINOR.PATCH` scheme.
 
-## [0.0.129.0] - 2026-11-14
+## [0.0.155.0] - 2026-12-20
 
-- Game Boy sound channels now clip the way the original hardware does when a loud sound effect plays over loud music: the square, noise and wave channels keep their hardware offset through the mixer's saturation, so loud passages distort and balance as they do on the console instead of leaving the chiptune channels with extra headroom. Quiet playback sounds the same as before.
+- Townspeople and Pokémon who wander or patrol now walk smoothly from tile to tile with their walking animation, instead of jumping between tiles while standing still.
+
+## [0.0.154.0] - 2026-12-07
+
+- General improvements in preparation for sound effects: music and effects now share one audio session. No effect is audible yet.
+
+## [0.0.153.0] - 2026-12-06
+
+- General improvements in preparation for Double Kick and Bonemerang: each now strikes twice in one turn, or once if the first strike knocks the target out, as in the original game.
+- The asset pack format changed, so the game asks you to import your ROM again once.
+
+## [0.0.152.0] - 2026-12-05
+
+- General improvements in preparation for music, sound effects and cries playing together. Nothing new is audible yet.
+
+## [0.0.151.0] - 2026-11-29
+
+- General improvements in preparation for the early-game background music: the asset pack now carries every instrument and sample the opening area's songs need.
+
+## [0.0.150.0] - 2026-11-29
+
+- The CONTINUE window on the main menu now shows your player name, play time and badge count, as in the original game.
+- General improvements in preparation for smarter opposing trainers: they can now weigh moves that lower your Pokémon's accuracy, as in the original game.
+- Bag pockets you did not change keep their place after you toss or swap an item.
+
+## [0.0.149.0] - 2026-11-28
+
+- General improvements in preparation for the party and summary screens: they now respond to the controller, moving between Pokémon, viewing summary pages, switching party order and handling held items. They are not yet drawn on screen or opened from the start menu.
+
+## [0.0.148.0] - 2026-11-28
+
+- Battle messages that stop at a page prompt now show the bobbing down arrow while they wait for a button press, as in the original game.
+- General improvements in preparation for more battle moves: Mist Ball can lower the target's Special Attack, Psywave deals damage that varies with the user's level, and Recover and Slack Off restore the user's HP, as in the original game.
+
+## [0.0.147.0] - 2026-11-27
+
+- BAG is now the first choice on the field start menu. Choosing it fades the field to black, opens the Bag with your saved items, and closing it fades back to the field with the start menu reopened on BAG, as in the original game. The Bag tidies its pockets when you open it, and it remembers where you were when you reopen it. Items you rearranged or tossed stay that way while you play, and are kept in your save file once you SAVE. Using and registering items from the field Bag are still being prepared.
+- Aurora Beam can now lower the target's Attack. Hyper Cutter, Clear Body, White Smoke and Shield Dust block the drop, as in the original game.
+
+## [0.0.146.0] - 2026-11-26
+
+- Choosing TAKE on a lead Pokémon holding MAIL now asks whether to send the removed MAIL to your PC. YES stores it in your PC's mailbox, or says the mailbox is full; NO offers to return the MAIL to your BAG with its message erased, as in the original game.
+
+## [0.0.145.0] - 2026-11-24
+
+- General improvements in preparation for the Game Corner: your save now keeps a coin balance as the original game stores it. Nothing in the game gives, spends or shows coins yet.
+
+## [0.0.144.0] - 2026-11-23
+
+- Trainer battles on Route 103 now use your whole party: when your lead faints, a healthy reserve is sent out, and every Pokémon that fought keeps its changes after the battle, as in the original game. A trainer battle does not start while one of your healthy Pokémon cannot take part yet.
+
+## [0.0.143.0] - 2026-11-23
+
+- General improvements in preparation for the Route 103 trainers' defeat lines. The asset pack format changed, so the game asks you to import your ROM again once.
+
+## [0.0.142.0] - 2026-11-23
+
+- Townspeople who wander or patrol in the original game now move around their areas instead of standing still.
+
+## [0.0.141.0] - 2026-11-22
+
+- General improvements in preparation for False Swipe: the move now leaves its target with at least 1 HP instead of knocking it out, as in the original game.
+
+## [0.0.140.0] - 2026-11-22
+
+- Your play time is now counted while a game is running, in the field, in battles and in menus alike, and is kept in your save, as in the original game.
+
+## [0.0.139.0] - 2026-11-21
+
+- Pokémon in your party now grow friendlier as you walk, as in the original game.
+
+## [0.0.138.0] - 2026-11-21
+
+- Pokémon with the Flame Body ability, such as Magmar and Slugma, can now take part in battles: an attacker that makes contact with one may be burned, as in the original game.
+
+## [0.0.137.0] - 2026-11-21
+
+- General improvements in preparation for music that changes speed during play, as the Berry Blender's does in the original game.
+
+## [0.0.136.0] - 2026-11-20
+
+- General improvements in preparation for faithful Game Boy sound: a note that slides past the highest pitch the moment it starts is now cut off the way the original hardware cuts it off.
+
+## [0.0.135.0] - 2026-11-16
+
+- Wild battles now show their text and wait on it: random and party encounters play the introduction, send-out and run-attempt messages, and the battle ends only once the last message is answered and its pause has elapsed, so your party, lead and any white-out wait for the text. A reserve sent out mid-battle is shown by its nickname, and the wild Pokémon's health sets the switch-in wording.
+
+## [0.0.134.0] - 2026-11-16
+
+- Pokémon with the Color Change ability, such as Kecleon, are now supported in battle: after surviving a damaging move they change to that move's type, with a message, as in the original game.
+
+## [0.0.133.0] - 2026-11-15
+
+- Page prompts in dialogue now show the bobbing down arrow while they wait for A or B, in field messages and in Professor Birch's opening speech, as in the original game.
+
+## [0.0.132.0] - 2026-11-15
+
+- Bite, Headbutt and Astonish can now make the target flinch and lose its turn, as in the original game, which also lets Lotad, Zigzagoon and Poochyena that know them take part in battles, including Route 104's Haley.
+
+## [0.0.131.0] - 2026-11-15
+
+- Game Boy sound-channel volume envelopes now fade at the hardware's own 64 Hz ticks, so the opening-area music's square and noise instruments decay as on the original hardware.
+
+## [0.0.130.0] - 2026-11-15
+
+- Pokémon with the Trace ability, such as Ralts, can now take part in battles: they copy the opposing Pokémon's ability as they enter, as in the original game.
+
+## [0.0.129.0] - 2026-11-15
+
+- Yawn can now be used in battle: the target grows drowsy and falls asleep at the end of the following turn unless something prevents it, so Petalburg Woods' Slakoth fights with its real moves as in the original game.
 
 ## [0.0.128.0] - 2026-11-14
 
@@ -581,8 +690,32 @@ Concise patch notes for development versions, carried from `dev` through the rel
 
 - Initial prerelease establishing the repository release path, with an early title screen, new-game introduction, and exploration of the opening area.
 
-[0.0.129.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/31d7f5f8a96f772f03f18c111a2f2b31193322cc...dev
-[0.0.128.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/9e1f2ea174fb045d934c3c32fd60501b838ee75f...31d7f5f8a96f772f03f18c111a2f2b31193322cc
+[0.0.155.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/fec6c8aa4c187ba3bccd784ab311eb65c5dbf008...dev
+[0.0.154.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/b649960cb7514a0b20d0a57beaeaf7b18ec8f904...fec6c8aa4c187ba3bccd784ab311eb65c5dbf008
+[0.0.153.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/afb471e434ac866bd9dfc0a5c91678755cefd34a...b649960cb7514a0b20d0a57beaeaf7b18ec8f904
+[0.0.152.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/97cac160a512e1fea38eb9d6d025cd017cb27ea1...afb471e434ac866bd9dfc0a5c91678755cefd34a
+[0.0.151.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/50b6eb26653a4e637e92a6367dc8ddf8693c1e75...97cac160a512e1fea38eb9d6d025cd017cb27ea1
+[0.0.150.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/a1aa090a9aaab18660d4f236a07d731148798f89...50b6eb26653a4e637e92a6367dc8ddf8693c1e75
+[0.0.149.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/3fa24cf745f83768e4d14f7773ad30ebf307ab94...a1aa090a9aaab18660d4f236a07d731148798f89
+[0.0.148.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/abf5266d43a79838f137342b947c71ca830f87b7...3fa24cf745f83768e4d14f7773ad30ebf307ab94
+[0.0.147.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/70716a1449d6563071896a7cb44180f542daeae2...abf5266d43a79838f137342b947c71ca830f87b7
+[0.0.146.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/d5cf383bd4fc090f5bcf411248fcced1508e8d8d...dev
+[0.0.145.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/d065fce456fcf84399616885376c66d6ca8ea64c...dev
+[0.0.144.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/e4071950fffc09a11102ef9f9a020d18bceb1806...dev
+[0.0.143.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/554b8126a0a9db6ac4cd4c7c1b2f97e34a1d126c...dev
+[0.0.142.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/b3c32a4a9d54b8fb9a5f5987ce0836e113029d55...dev
+[0.0.141.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/ca9e7b40b003094ffe20f40b304439c4eb92634a...dev
+[0.0.140.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/05a2c78f28fabc7418016221f93f70db6a1c01d8...dev
+[0.0.137.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/57283ac35b0dc473f4019d9c8b860647c772b6c5...dev
+[0.0.136.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/d4e145cf37a5628e52a59eccb3092d8cd73d5c46...57283ac35b0dc473f4019d9c8b860647c772b6c5
+[0.0.135.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/1f45ccd281cb57bec4574de8de41951f795ba93a...d4e145cf37a5628e52a59eccb3092d8cd73d5c46
+[0.0.134.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/473a985a6cb0005f1dc7c040ecebacbe9e2ddbe9...1f45ccd281cb57bec4574de8de41951f795ba93a
+[0.0.133.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/cf1c98ca6dcac712c6f6bf5ec58ee171a506dfee...473a985a6cb0005f1dc7c040ecebacbe9e2ddbe9
+[0.0.132.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/24594ecbe4716bc05f0c10ea5bf7715160d5b34d...cf1c98ca6dcac712c6f6bf5ec58ee171a506dfee
+[0.0.131.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/a642ed4922f3fa4dfa33a3d66cab3a1da0ba9504...24594ecbe4716bc05f0c10ea5bf7715160d5b34d
+[0.0.130.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/6c733d974ef75a1c3d382566984ff3280d90ed4b...a642ed4922f3fa4dfa33a3d66cab3a1da0ba9504
+[0.0.129.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/cc9707c09537b764fd10c3a41aaf0edfb534d65c...6c733d974ef75a1c3d382566984ff3280d90ed4b
+[0.0.128.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/9e1f2ea174fb045d934c3c32fd60501b838ee75f...cc9707c09537b764fd10c3a41aaf0edfb534d65c
 [0.0.127.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/fa501fbcd7d90de6e1d970d041ff3b5278adac57...9e1f2ea174fb045d934c3c32fd60501b838ee75f
 [0.0.126.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/c0cb698365891c5b54d49843e672e5f9b9a088eb...fa501fbcd7d90de6e1d970d041ff3b5278adac57
 [0.0.125.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/685d7358aa2372042630ee889f0e731c324296d4...c0cb698365891c5b54d49843e672e5f9b9a088eb

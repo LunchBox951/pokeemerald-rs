@@ -36,20 +36,23 @@
 //! # What is not modelled
 //!
 //! - **Two approaching trainers.** `gNoOfApproachingTrainers` /
-//!   `TryPrepareSecondApproachingTrainer` (`trainer_see.c:666-687`) exist to
-//!   run this whole sequence a second time for a double battle's partner.
-//!   Route 103's only paired trainers are Amy & Liv, whose shared
-//!   `TRAINER_AMY_AND_LIV_1` is refused before any approach starts
-//!   ([`super::sight_trainer_trigger`]'s own `trainer_data_wants_double_battle`),
-//!   so a second approacher is unreachable here.
+//!   `TryPrepareSecondApproachingTrainer` (`trainer_see.c:666-687`) run this whole sequence a
+//!   second time for the second trainer of a two-trainer battle. That pair is reachable on
+//!   Route 103: with two usable party members, Rhett and Marcos both see `(67, 7)`, and
+//!   `CheckForTrainersWantingBattle` keeps scanning past the first trainer
+//!   (`trainer_see.c:197-217`). The battle crate has no doubles, so
+//!   [`super::sight_trainer_trigger`] refuses that encounter before any approach starts; the
+//!   sequence here therefore only ever runs for a lone trainer. With one usable member the
+//!   scan stops at the first trainer, who approaches and fights alone as upstream does.
 //! - **The disguise/buried reveal stages** (`TRSEE_REVEAL_DISGUISE`,
 //!   `TRSEE_REVEAL_BURIED`), for the same reason the trigger module gives:
 //!   only `TRAINER_TYPE_NORMAL` object events exist in this port's bundled
 //!   data.
 //! - **`FreezeObjectEvents`/`LockPlayerFieldControls`.** The approach owns
 //!   every frame it runs on ([`super::sight_trainer_trigger::SightTrainerOutcome::owns_frame`]), which is
-//!   the observable half of both; there are no other moving object events to
-//!   freeze, and the one control this port's own lock does not reach -- the
+//!   the observable half of both; every other object event is frozen with it, and the
+//!   approaching trainer finishes a step already in flight before the icon, as a patrolling
+//!   trainer can be mid-step when it sees the player. The one control this port's own lock does not reach -- the
 //!   start menu -- is [`super::start_menu`]'s to gate, not this module's.
 //!   the loaded lead is therefore left in place until the
 //!   battle actually starts, so a save taken mid-approach persists an honest
@@ -141,10 +144,14 @@ enum ApproachStage {
         /// this stage opens it, every later one ticks it.
         opened: bool,
     },
+    /// `dotrainerbattle` (`trainer_battle.inc:110`): `waitbuttonpress`
+    /// returned on the previous frame's script pass, so the bytecode after it
+    /// runs now (`script.c:80-87`), the intro box still up.
+    BattleHandoff,
 }
 
 /// One sight trainer's in-progress approach: which live object event is being
-/// walked, the speech it will give, and the battle waiting at the end of it.
+/// walked, the speech it will give, and which trainer's fight waits at the end of it.
 ///
 /// Owned by [`crate::flow::overworld_phase::OverworldPhase`] (one field, `Option`-shaped, exactly like the
 /// battles it hands off to), constructed by
@@ -152,26 +159,34 @@ enum ApproachStage {
 /// frame at a time by
 /// [`crate::flow::overworld_phase::OverworldPhase::advance_sight_trainer_approach_frame`].
 ///
-/// The [`battle::Battle`] is built at trigger time and carried here rather
-/// than built at the end -- see that trigger method's own docs for why
-/// (refusals must not cost a hundred frames of cutscene, and the RNG stream
-/// is unaffected either way).
-#[derive(Debug, Clone)]
+/// No battle is built yet. The trigger admits the trainer with the per-member pre-flight
+/// screens, and the party is built at the handoff from the shared stream as it stands then --
+/// upstream's `CreateNPCTrainerParty` runs after the intro speech (see that trigger method's
+/// own docs). The handoff can still be refused, by the battle crate's whole-player-side Trace
+/// screen, which the pre-flight cannot run; the approach is then abandoned
+/// ([`crate::flow::overworld_phase::OverworldPhase::cancel_sight_handoff`]).
+#[derive(Debug)]
 pub(super) struct SightApproach {
-    /// The local ID of the active map's live collection entry that was
-    /// selected: every walk, turn and write-back of this approach lands on
-    /// that entry ([`crate::flow::overworld_phase::OverworldPhase::object_events`]), so the stopped trainer
-    /// outlives the approach.
+    /// The local ID of the live collection entry that was selected: every
+    /// walk, turn and write-back of this approach lands on that entry
+    /// ([`crate::flow::overworld_phase::OverworldPhase::object_events`]), so the stopped trainer
+    /// outlives the approach. A local id names an object only within its own
+    /// map, so it resolves together with [`Self::carried_from`].
     local_id: u8,
+    /// The map a connection crossing carried the selected entry out of, if it
+    /// did ([`engine::overworld::object_event::LiveObjectEvent::carried_from`]).
+    /// With `local_id` it is the entry's identity
+    /// (`GetObjectEventIdByLocalIdAndMap`, `event_object_movement.c:1263-1285`),
+    /// so a namesake of the entered map is never the one that walks.
+    carried_from: Option<assets::MapId>,
     /// `InitTrainerApproachTask`'s `range` argument, `approachDistance - 1`
     /// -- how many tiles the trainer walks in total.
     walk_tiles: u8,
     /// This trainer's own intro speech, in
     /// [`crate::authored_message::parse_message`]'s authored form.
     intro: &'static str,
-    /// The already-constructed fight (struct docs).
-    battle: battle::Battle,
-    /// Which trainer that fight is against, for the defeated flag
+    /// Which trainer the fight at the end of the approach is against: the party built at the
+    /// handoff, and the defeated flag
     /// [`crate::flow::overworld_phase::OverworldPhase::advance_sight_trainer_battle_frame`] sets on a win.
     trainer_id: TrainerId,
     /// Where in the sequence this approach currently is.
@@ -185,16 +200,16 @@ impl SightApproach {
     /// while a step is in flight) and the walk-up begins when it comes down.
     pub(super) const fn new(
         local_id: u8,
+        carried_from: Option<assets::MapId>,
         walk_tiles: u8,
         intro: &'static str,
-        battle: battle::Battle,
         trainer_id: TrainerId,
     ) -> Self {
         Self {
             local_id,
+            carried_from,
             walk_tiles,
             intro,
-            battle,
             trainer_id,
             stage: ApproachStage::LockHandoff {
                 frames_left: LOCK_HANDOFF_FRAMES_AT_REST,
@@ -208,10 +223,11 @@ impl SightApproach {
         self.local_id
     }
 
-    /// The already-constructed fight, for tests that pin its party.
+    /// The map the live collection entry this approach is for was carried
+    /// out of, if a connection crossing carried it.
     #[cfg(test)]
-    pub(super) const fn battle(&self) -> &battle::Battle {
-        &self.battle
+    pub(super) const fn carried_from(&self) -> Option<assets::MapId> {
+        self.carried_from
     }
 
     /// Test-only: jump straight to the intro message's
@@ -229,9 +245,20 @@ impl SightApproach {
         self.stage = ApproachStage::IntroMessage { opened: true };
     }
 
+    /// The `(carried_from, local_id)` of the approaching trainer while the lock handoff waits
+    /// on it: `FreezeForApproachingTrainers` leaves it unfrozen until its in-flight step ends
+    /// (`event_object_lock.c:130-147`), so the scheduler lets that step finish. The walk-up and
+    /// the icon drive the trainer themselves.
+    pub(in crate::flow::overworld_phase) fn trainer_finishing_step(
+        &self,
+    ) -> Option<(Option<assets::MapId>, u8)> {
+        matches!(self.stage, ApproachStage::LockHandoff { .. })
+            .then_some((self.carried_from, self.local_id))
+    }
+
     /// Spend one frame of [`ApproachStage::LockHandoff`]. `player_was_moving`
-    /// is whether the player's step was still in flight *before* this frame's
-    /// animation ran: the freeze task polls the state the previous frame left,
+    /// is whether the player's step, or the approaching trainer's, was still in flight *before*
+    /// this frame's animation ran: the freeze task polls the state the previous frame left,
     /// so the frame a step drains on is still a moving frame -- the trigger
     /// frame included, which [`crate::flow::overworld_phase::OverworldPhase::step`] reports itself.
     pub(super) fn advance_lock_handoff(&mut self, player_was_moving: bool) {
@@ -250,6 +277,12 @@ impl SightApproach {
         } else {
             ApproachStage::LockHandoff { frames_left }
         };
+    }
+
+    /// `TrainerExclamationMark` re-faces the trainer, settling its previous tile
+    /// (`trainer_see.c:465-466`; `event_object_movement.c:5048-5068,2162-2165`).
+    pub(super) fn exclamation_mark(trainer: &mut ObjectEventState) {
+        trainer.face_in_place();
     }
 
     /// Spend one frame of the icon or the walk-up
@@ -319,7 +352,8 @@ impl SightApproach {
             | ApproachStage::PlayerFacesTrainer
             | ApproachStage::PlayerFaceWait
             | ApproachStage::EndTrainerApproach
-            | ApproachStage::IntroMessage { .. } => {}
+            | ApproachStage::IntroMessage { .. }
+            | ApproachStage::BattleHandoff => {}
         }
     }
 
@@ -357,8 +391,12 @@ impl SightApproach {
     /// that a zero-tile approach (the trainer was already adjacent, possibly
     /// having been *walked into* rather than having walked) turns the same
     /// way upstream would.
+    ///
+    /// `FaceDirection` also settles the previous tile
+    /// (`event_object_movement.c:5048-5056,2162-2165`).
     fn face_player(&mut self, trainer: &mut ObjectEventState, player_position: TilePos) {
         trainer.face(direction_to_face(trainer.position(), player_position));
+        trainer.settle_previous_position();
         self.stage = ApproachStage::PlayerFacesTrainer;
     }
 

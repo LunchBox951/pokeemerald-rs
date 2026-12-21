@@ -127,6 +127,52 @@ fn an_adjacent_trainer_walks_nothing() {
     );
 }
 
+/// The icon's face-direction movement settles a stale previous tile
+/// (`trainer_see.c:465-466`; `event_object_movement.c:5048-5068,2162-2165`).
+#[test]
+fn the_exclamation_mark_settles_a_stale_previous_tile() {
+    let (_, mut objects) = approaching_from((10, 4), Direction::South, 0);
+    let _ = objects.admit_on_map_load((10, 6), &engine::event_data::EventData::new());
+    trainer_mut(&mut objects).walk(Direction::South);
+    assert_eq!(trainer(&objects).previous_position(), (10, 4));
+    SightApproach::exclamation_mark(trainer_mut(&mut objects));
+    assert_eq!(trainer(&objects).position(), (10, 5));
+    assert_eq!(trainer(&objects).previous_position(), (10, 5));
+    assert_eq!(trainer(&objects).facing(), Direction::South);
+    assert!(
+        objects.collision_objects_at(10, 4, 3).next().is_none(),
+        "the vacated tile is no longer held for collision"
+    );
+}
+
+/// A zero-tile approach's face-player action settles a stale previous tile
+/// (`event_object_movement.c:5048-5056,2162-2165,6181-6189`).
+#[test]
+fn an_adjacent_trainer_settles_a_stale_previous_tile_when_it_faces_the_player() {
+    let (mut approach, mut objects) = approaching_from((10, 4), Direction::South, 0);
+    let _ = objects.admit_on_map_load((10, 6), &engine::event_data::EventData::new());
+    trainer_mut(&mut objects).walk(Direction::South);
+    assert!(
+        objects.collision_objects_at(10, 4, 3).next().is_some(),
+        "setup: the departed tile is held for collision"
+    );
+    assert_eq!(trainer(&objects).previous_position(), (10, 4));
+    for _ in 0..ICON_STAGE_FRAMES {
+        approach.advance_movement(trainer_mut(&mut objects), (10, 6), |_| {});
+    }
+    assert_eq!(approach.stage, ApproachStage::PlayerFacesTrainer);
+    assert_eq!(trainer(&objects).position(), (10, 5));
+    assert_eq!(
+        trainer(&objects).previous_position(),
+        (10, 5),
+        "the face action must settle previousCoords on currentCoords"
+    );
+    assert!(
+        objects.collision_objects_at(10, 4, 3).next().is_none(),
+        "the vacated tile is no longer held for collision"
+    );
+}
+
 /// `PlayerFaceApproachingTrainer`'s write-backs, and the direction it
 /// hands back for the player.
 #[test]
@@ -181,7 +227,7 @@ fn trainer_mut(objects: &mut ObjectEventCollection) -> &mut ObjectEventState {
 /// A trainer standing at `position`, facing `facing`, with `walk_tiles`
 /// tiles to walk, seeded into a live collection -- the shape
 /// [`OverworldPhase::begin_sight_trainer_approach_if_seen`] builds, with
-/// a stand-in battle (the sequence itself never looks at it).
+/// the trainer it would fight (the sequence itself never looks at it).
 fn approaching_from(
     position: (i16, i16),
     facing: Direction,
@@ -204,9 +250,9 @@ fn approaching_from(
     }]));
     let mut approach = SightApproach::new(
         templates[0].local_id,
+        None,
         walk_tiles,
         "Whoa!",
-        stand_in_battle(),
         TrainerId(703),
     );
     // These tests drive the icon and the walk-up; the lock handoff in
@@ -215,28 +261,6 @@ fn approaching_from(
         frames_left: ICON_STAGE_FRAMES,
     };
     (approach, ObjectEventCollection::from_templates(templates))
-}
-
-/// Any constructible fight: this module's own tests never start it, they
-/// only carry it to the handoff.
-fn stand_in_battle() -> battle::Battle {
-    let dex = battle::Dex::new();
-    let lead = battle::BattlePokemon::new(
-        &dex,
-        assets::SpeciesId(277), // SPECIES_TREECKO
-        50,
-        battle::fixed_ivs(31),
-        0,
-        vec![assets::MoveId::SLASH],
-    )
-    .expect("Treecko/Slash is a valid pairing");
-    let mut rng = engine::rng::Rng::new(1);
-    crate::flow::npc_trainer_battle::start_npc_trainer_battle(
-        lead,
-        TrainerId(532), // TRAINER_BRENDAN_ROUTE_103_TREECKO
-        &mut rng,
-    )
-    .expect("the stand-in trainer's party is constructible today")
 }
 
 /// `UpdateMovementNormal` ends every walked tile with

@@ -343,7 +343,7 @@ fn render_with_offsets_reports_the_midpoint_that_restores_the_unipolar_output() 
         voice.begin_frame(false);
         let mut acc = vec![(0, 0); SAMPLES_PER_FRAME];
         let mut offsets = vec![(0, 0); SAMPLES_PER_FRAME];
-        voice.render_with_offsets(&mut acc, Some(&mut offsets), &[], &[]);
+        voice.render_with_offsets(&mut acc, Some(&mut offsets), &[], &[], &[]);
         let midpoint = offsets[0].0;
         assert!(midpoint > 0, "track volume {track_volume}");
         for (&(signal, _), &(offset, _)) in acc.iter().zip(&offsets) {
@@ -364,7 +364,7 @@ fn a_wave_midpoint_follows_the_nr32_gain_it_latched_under() {
     voice.begin_frame(false);
     let mut acc = vec![(0, 0); SAMPLES_PER_FRAME];
     let mut offsets = vec![(0, 0); SAMPLES_PER_FRAME];
-    voice.render_with_offsets(&mut acc, Some(&mut offsets), &[], &[]);
+    voice.render_with_offsets(&mut acc, Some(&mut offsets), &[], &[], &[]);
     let last = SAMPLES_PER_FRAME - 1;
     assert_eq!((acc[last].0, offsets[last].0), (28, 32));
 }

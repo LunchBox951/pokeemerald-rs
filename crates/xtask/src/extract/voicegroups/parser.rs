@@ -648,35 +648,8 @@ fn parse_keysplit_blocks(
     Ok((out, block_order))
 }
 
-fn parse_include_path(line: &str) -> Option<&str> {
-    let operands = line.trim().strip_prefix(".include")?.trim_start();
-    let quoted_path = operands.strip_prefix('"')?;
-    let closing_quote = quoted_path.find('"')?;
-    Some(&quoted_path[..closing_quote])
-}
-
-/// Parses `sound/voice_groups.inc`'s own `.include` lines, in file order.
-/// A non-voicegroup include becomes [`LinkOrderItem::Foreign`] rather than
-/// being dropped, since it still breaks byte adjacency between the
-/// voicegroups on either side of it.
-pub(super) fn parse_link_order(text: &str) -> Vec<LinkOrderItem> {
-    const VOICEGROUP_INCLUDE_PREFIX: &str = "sound/voicegroups/";
-    text.lines()
-        .filter_map(parse_include_path)
-        .map(|path| match path.strip_prefix(VOICEGROUP_INCLUDE_PREFIX) {
-            Some(relative) => LinkOrderItem::VoiceGroup(relative.to_owned()),
-            None => LinkOrderItem::Foreign,
-        })
-        .collect()
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum LinkOrderItem {
-    /// A `sound/voicegroups/<relative>` include -- carries `<relative>`.
-    VoiceGroup(String),
-    /// A non-voicegroup include whose bytes break voicegroup adjacency.
-    Foreign,
-}
+mod link_order;
+pub(super) use link_order::{parse_link_order, LinkOrderItem};
 
 #[cfg(test)]
 mod tests;

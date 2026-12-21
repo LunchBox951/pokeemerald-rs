@@ -1,12 +1,41 @@
 //! The directory levels an import creates on the way to its destination,
 //! from creation through durability or rollback.
 //!
-//! Only a level whose `mkdir` succeeded is recorded, and only a recorded
-//! level is ever synced or taken back. On Unix a level is taken back only
+//! Only a level whose `mkdir` succeeded is recorded. On Unix every level
+//! `mkdir` made has its parent synced once, best effort, right after it is
+//! made, whether it is then recorded or, made at its final name, walked
+//! through unrecorded; only a recorded level is eligible for the later sync
+//! passes and for being taken back. On Unix a level is taken back only
 //! through its pinned parent, and only while the name there still resolves
 //! to the identity captured at creation; any level the check cannot vouch
 //! for, including one past [`pin_budget`] or whose pin was shed to free a
-//! descriptor, is left standing. Off Unix each level is addressed by path.
+//! descriptor, is left standing. A level is recorded only after `acquire`
+//! has claimed it under a private name, since `mkdir` returns no descriptor
+//! and a name made in a directory others can write may be taken by a
+//! replacement. Off Unix each level is addressed by path.
+//!
+//! A umask can take the owner's own access to a level, and the pin of the
+//! level needs some of it: Apple's `O_EXEC` open the search bit, the
+//! read-mode open of other Unix systems the read bit. Linux, Android and
+//! FreeBSD pin with `O_PATH`, which no mode bit gates; FreeBSD restores
+//! through the held descriptor, Linux and Android through it or, without
+//! owner search, through `/proc/self/fd`. Where the held descriptor cannot
+//! do it, `owner_access` restores the level through a real read descriptor
+//! opened from the held parent and `fstat`-checked against the level's
+//! identity, which needs the owner's read bit. Nothing is ever `chmod`ed by
+//! name: a name can be swapped for a symlink after the check, and no later
+//! check undoes the change.
+//!
+//! So a mode with no owner read left and no other inode-bound route is
+//! unsupported, and the create fails with a diagnostic naming the umask. By
+//! the owner bits `mkdirat(0777)` leaves: on Apple, and on Linux and Android
+//! without procfs, a mode with neither owner read nor owner search (owner
+//! bits `0` or `2`, as under umasks `0777` and `0577`); on Unix systems that
+//! pin with a read-mode open, any mode without owner read (owner bits `0` to
+//! `3`, as under umasks `0444`, `0477`, `0577`, `0677` and `0777`). Every
+//! other umask imports;
+//! Linux and Android are covered for every umask when procfs is mounted, and
+//! FreeBSD for every umask.
 //!
 //! Durability lives in `sync`; the Unix take-back protocol, and the
 //! residuals it accepts, in `take_back`.
@@ -138,6 +167,97 @@ fn is_out_of_descriptors_io(error: &io::Error) -> bool {
     rustix::io::Errno::from_io_error(error).is_some_and(is_out_of_descriptors)
 }
 
+/// Whether `error` is `EACCES`, the refusal a mode that took the owner's
+/// access gives a pin or a restore.
+#[cfg(unix)]
+fn is_access_denied(error: &io::Error) -> bool {
+    rustix::io::Errno::from_io_error(error) == Some(rustix::io::Errno::ACCESS)
+}
+
+/// The routes a walk takes that a test can replace for that walk alone:
+/// how the owner's access to a level the umask closed is restored (the
+/// setter for the held descriptor and the readable open for the by-name
+/// route), and, where the platform can rename without replacing, how a
+/// private directory is renamed into place and whether a parent is read as
+/// append-only. Production walks with [`REAL_RESTORERS`]; a test passes its
+/// own to make one route fail as it does where the mode bits, a missing
+/// procfs or a filesystem with no no-replace rename refuse it, with no state
+/// outside the call that carries it.
+#[cfg(unix)]
+struct Restorers<'a> {
+    /// Sets a held level's mode; see [`dest::restore_directory_owner_access`].
+    set_mode: &'a dyn Fn(&std::os::fd::OwnedFd, rustix::fs::Mode) -> io::Result<()>,
+    /// Opens a level of `parent` for reading; see [`owner_access::restore_by_name_with`].
+    open_readable: &'a dyn Fn(&std::os::fd::OwnedFd, &OsStr) -> io::Result<std::os::fd::OwnedFd>,
+    /// Renames without replacing; see [`acquire::rename_no_replace`].
+    #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+    rename_no_replace: &'a dyn Fn(
+        &std::os::fd::OwnedFd,
+        &OsStr,
+        &std::os::fd::OwnedFd,
+        &OsStr,
+    ) -> rustix::io::Result<()>,
+    /// Whether a parent is append-only; see [`acquire::appends_only`].
+    #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+    appends_only: &'a dyn Fn(&std::os::fd::OwnedFd) -> bool,
+}
+
+/// The restorers every real walk uses.
+#[cfg(unix)]
+const REAL_RESTORERS: Restorers<'static> = Restorers {
+    set_mode: &dest::set_held_directory_mode,
+    open_readable: &dest::open_readable_created_at,
+    #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+    rename_no_replace: &acquire::rename_no_replace,
+    #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+    appends_only: &acquire::appends_only,
+};
+
+/// [`dest::restore_directory_owner_access`] on the pinned, just-recorded
+/// last level of `created`, falling back to [`owner_access::restore_by_name_with`]
+/// through the level's held parent when the descriptor alone is refused. A
+/// full descriptor table sheds a pin and tries again. A level neither route
+/// can reach is an [`owner_access::unrestorable`] error; the level stays
+/// recorded.
+#[cfg(unix)]
+fn restore_recorded_level(
+    created: &mut [CreatedDirectory],
+    pin_from: &mut usize,
+    pin: &std::os::fd::OwnedFd,
+    sync_reopen: &mut dyn FnMut(&std::os::fd::OwnedFd) -> io::Result<std::os::fd::OwnedFd>,
+    restorers: &Restorers<'_>,
+) -> io::Result<()> {
+    let Some(level) = created.last() else {
+        return Ok(());
+    };
+    let Err(source) = dest::restore_directory_owner_access(pin, restorers.set_mode) else {
+        return Ok(());
+    };
+    // Cloned so shedding a pin below cannot close what the retry needs.
+    let Some(parent) = level.parent.clone().filter(|_| is_access_denied(&source)) else {
+        return Err(source);
+    };
+    let (name, identity) = (level.name.clone(), level.identity);
+    loop {
+        match owner_access::restore_by_name_with(
+            &parent,
+            &name,
+            &identity,
+            Some(pin),
+            &mut |parent, name| (restorers.open_readable)(parent, name),
+        ) {
+            Ok(()) => return Ok(()),
+            Err(owner_access::Refused::OutOfDescriptors(source)) => {
+                if !sync_and_shed_outermost_pinned_level(created, pin_from, sync_reopen) {
+                    return Err(source);
+                }
+            }
+            Err(owner_access::Refused::Replaced(replaced)) => return Err(replaced),
+            Err(owner_access::Refused::Failed) => return Err(owner_access::unrestorable()),
+        }
+    }
+}
+
 /// Releases the outermost level at or after the `pin_from` cursor that
 /// still holds a pin, advancing the cursor past it; `false` when none is
 /// left. Adjacent levels share a descriptor, so a release may take a
@@ -195,13 +315,14 @@ pub(super) type Pin = std::convert::Infallible;
 pub(super) fn create_directories_pinned(
     dir: &Path,
 ) -> Result<DirectoryCreation, (Vec<CreatedDirectory>, io::Error)> {
-    create_directories_pinned_with_hooks(
+    create_directories_pinned_with_restorers(
         dir,
         pin_budget(),
         &mut || {},
         &mut || None,
         &mut || None,
         &mut dest::reopen_for_sync,
+        &REAL_RESTORERS,
     )
 }
 
@@ -213,77 +334,49 @@ fn create_directories_with_hooks(
     before_reopen: &mut dyn FnMut() -> Option<io::Error>,
     before_open: &mut dyn FnMut() -> Option<io::Error>,
 ) -> Result<Vec<CreatedDirectory>, (Vec<CreatedDirectory>, io::Error)> {
-    create_directories_pinned_with_hooks(
+    create_directories_with_restorers(
+        dir,
+        pin_limit,
+        before_dotdot,
+        before_reopen,
+        before_open,
+        &REAL_RESTORERS,
+    )
+}
+
+/// [`create_directories_with_hooks`] with the owner-access restore routes
+/// replaced by `restorers`.
+#[cfg(all(unix, test))]
+fn create_directories_with_restorers(
+    dir: &Path,
+    pin_limit: usize,
+    before_dotdot: &mut dyn FnMut(),
+    before_reopen: &mut dyn FnMut() -> Option<io::Error>,
+    before_open: &mut dyn FnMut() -> Option<io::Error>,
+    restorers: &Restorers<'_>,
+) -> Result<Vec<CreatedDirectory>, (Vec<CreatedDirectory>, io::Error)> {
+    create_directories_pinned_with_restorers(
         dir,
         pin_limit,
         before_dotdot,
         before_reopen,
         before_open,
         &mut dest::reopen_for_sync,
+        restorers,
     )
     .map(|creation| creation.created)
 }
 
-/// What reopening a level [`create_directories_with_hooks`] just made turned
-/// up, checked against its `statat` identity; see the module docs for why.
-#[cfg(unix)]
-enum ReopenedLevel {
-    /// Matches `identity`; safe to descend into.
-    Pinned(std::rc::Rc<std::os::fd::OwnedFd>),
-    /// The reopen itself failed; recorded with no pin.
-    Unpinned(io::Error),
-    /// The reopen's own identity did not match, or could not be read.
-    /// Either way, not provably the level `mkdirat` made -- left unrecorded.
-    Unverified(io::Error),
-}
-
-/// Reopens the level just created at `name` in `parent` and checks it
-/// against `identity`, shedding a pin and retrying while descriptors run
-/// out; `before_reopen` is its test seam.
-#[cfg(unix)]
-fn reopen_created_level(
-    created: &mut [CreatedDirectory],
-    pin_from: &mut usize,
-    parent: &std::rc::Rc<std::os::fd::OwnedFd>,
-    name: &OsStr,
-    identity: &rustix::fs::Stat,
-    before_reopen: &mut dyn FnMut() -> Option<io::Error>,
-    sync_reopen: &mut dyn FnMut(&std::os::fd::OwnedFd) -> io::Result<std::os::fd::OwnedFd>,
-) -> ReopenedLevel {
-    let descend = loop {
-        let attempt = match before_reopen() {
-            Some(err) => Err(err),
-            None => dest::open_created_directory_at(parent, name).map(std::rc::Rc::new),
-        };
-        match attempt {
-            Err(source)
-                if is_out_of_descriptors_io(&source)
-                    && sync_and_shed_outermost_pinned_level(created, pin_from, sync_reopen) => {}
-            result => break result,
-        }
-    };
-    let descend = match descend {
-        Ok(fd) => fd,
-        Err(source) => return ReopenedLevel::Unpinned(source),
-    };
-    match rustix::fs::fstat(&*descend) {
-        Ok(reopened) if same_directory_identity(&reopened, identity) => {
-            ReopenedLevel::Pinned(descend)
-        }
-        Ok(_) => ReopenedLevel::Unverified(io::Error::other(
-            "directory level was replaced before it could be reopened",
-        )),
-        Err(source) => ReopenedLevel::Unverified(source.into()),
-    }
-}
-
-/// Records a level just `mkdirat`ed at `name` in `parent_fd`: captures its
-/// identity, reopens it, and answers with the descriptor the next level
-/// descends through.
+/// Records a level just claimed at `name` in `parent_fd` as `claim`:
+/// reopens it, restores the owner's access the umask took through
+/// `restorers`, and answers with the descriptor the next level descends
+/// through. The claim's descriptor on the level is held until the reopen has
+/// been checked, so the level's inode cannot be freed and handed to a
+/// replacement in between.
 #[cfg(unix)]
 #[expect(
     clippy::too_many_arguments,
-    reason = "the walk state, the pin window and the two test seams are all needed to reopen one level"
+    reason = "the walk state, the pin window, the claim and the three seams are all needed to reopen one level"
 )]
 fn create_missing_level(
     created: &mut Vec<CreatedDirectory>,
@@ -292,36 +385,16 @@ fn create_missing_level(
     parent_fd: std::rc::Rc<std::os::fd::OwnedFd>,
     path: PathBuf,
     name: std::ffi::OsString,
+    claim: Claimed,
     before_reopen: &mut dyn FnMut() -> Option<io::Error>,
     sync_reopen: &mut dyn FnMut(&std::os::fd::OwnedFd) -> io::Result<std::os::fd::OwnedFd>,
+    restorers: &Restorers<'_>,
 ) -> Result<std::rc::Rc<std::os::fd::OwnedFd>, io::Error> {
     // `fstat` takes no descriptor, so it cannot fail for want of one.
+    let identity = claim.identity;
     let parent_identity = rustix::fs::fstat(&*parent_fd)?;
-    // The identity is captured before the reopen so a failed reopen cannot
-    // un-record a level that was made; anything but a directory at the name
-    // is a swap and is refused.
-    let found = loop {
-        match rustix::fs::statat(&*parent_fd, &name, rustix::fs::AtFlags::SYMLINK_NOFOLLOW) {
-            Err(err)
-                if is_out_of_descriptors(err)
-                    && sync_and_shed_outermost_pinned_level(created, pin_from, sync_reopen) => {}
-            result => break result,
-        }
-    };
-    let identity = match found {
-        Ok(found)
-            if rustix::fs::FileType::from_raw_mode(found.st_mode)
-                == rustix::fs::FileType::Directory =>
-        {
-            found
-        }
-        Ok(_) => {
-            return Err(io::Error::other(
-                "directory level was replaced during creation",
-            ));
-        }
-        Err(source) => return Err(source.into()),
-    };
+    // `identity` was taken before the reopen so a failed reopen cannot
+    // un-record a level that was made.
     // The new entry is synced while its parent is still held: shedding may
     // later find no slot to reopen the parent for a sync, and a parent off
     // the destination's ancestry is out of [`sync_shed_parents`]'s reach.
@@ -331,9 +404,10 @@ fn create_missing_level(
         pin_from,
         &parent_fd,
         &name,
-        &identity,
+        claim,
         before_reopen,
         sync_reopen,
+        restorers,
     ) {
         ReopenedLevel::Pinned(descend) => {
             created.push(CreatedDirectory {
@@ -348,7 +422,7 @@ fn create_missing_level(
             // The umask may have taken the owner's access to the level just
             // made; the next level is created in it, so it is restored first.
             // The level stays recorded if this fails.
-            dest::restore_directory_owner_access(&descend)?;
+            restore_recorded_level(created, pin_from, &descend, sync_reopen, restorers)?;
             // This level just made the pinned window one longer than
             // `pin_limit`; shed the outermost to bring it back -- one call
             // always suffices, since nothing but this push could have grown
@@ -425,13 +499,13 @@ fn open_existing_level(
     }
 }
 
-/// [`create_directories`]'s body on Unix. `before_dotdot` runs before a
-/// `..` level is resolved, `before_reopen` and `before_open` may replace
-/// the reopen of a created level or the open of an existing one with a
-/// failure, `pin_budget` caps the pinned levels, and `sync_reopen` reopens
-/// a parent to sync it before its pin is shed; production passes no-ops,
-/// [`pin_budget`] and [`dest::reopen_for_sync`].
-#[cfg(unix)]
+/// [`create_directories_pinned_with_restorers`] with the real restore
+/// routes, for a test that drives the walk's other hooks.
+#[cfg(all(
+    unix,
+    test,
+    any(target_os = "linux", target_os = "android", target_vendor = "apple")
+))]
 fn create_directories_pinned_with_hooks(
     dir: &Path,
     pin_limit: usize,
@@ -439,6 +513,70 @@ fn create_directories_pinned_with_hooks(
     before_reopen: &mut dyn FnMut() -> Option<io::Error>,
     before_open: &mut dyn FnMut() -> Option<io::Error>,
     sync_reopen: &mut dyn FnMut(&std::os::fd::OwnedFd) -> io::Result<std::os::fd::OwnedFd>,
+) -> Result<DirectoryCreation, (Vec<CreatedDirectory>, io::Error)> {
+    create_directories_pinned_with_restorers(
+        dir,
+        pin_limit,
+        before_dotdot,
+        before_reopen,
+        before_open,
+        sync_reopen,
+        &REAL_RESTORERS,
+    )
+}
+
+/// [`create_directories`]'s body on Unix for this process's own user, with
+/// no post-mkdir seam. `before_dotdot` runs before a `..` level is resolved,
+/// `before_reopen` and `before_open` may replace the reopen of a created
+/// level or the open of an existing one with a failure, `pin_limit` caps the
+/// pinned levels, `sync_reopen` reopens a parent to sync it before its pin
+/// is shed, and `restorers` restore a level the umask closed; production
+/// passes no-ops, [`pin_budget`], [`dest::reopen_for_sync`] and
+/// [`REAL_RESTORERS`].
+#[cfg(unix)]
+fn create_directories_pinned_with_restorers(
+    dir: &Path,
+    pin_limit: usize,
+    before_dotdot: &mut dyn FnMut(),
+    before_reopen: &mut dyn FnMut() -> Option<io::Error>,
+    before_open: &mut dyn FnMut() -> Option<io::Error>,
+    sync_reopen: &mut dyn FnMut(&std::os::fd::OwnedFd) -> io::Result<std::os::fd::OwnedFd>,
+    restorers: &Restorers<'_>,
+) -> Result<DirectoryCreation, (Vec<CreatedDirectory>, io::Error)> {
+    create_directories_pinned_after_mkdir(
+        dir,
+        pin_limit,
+        before_dotdot,
+        before_reopen,
+        before_open,
+        sync_reopen,
+        rustix::process::geteuid().as_raw(),
+        &mut || {},
+        restorers,
+    )
+}
+
+/// [`create_directories_pinned_with_restorers`] with `after_mkdir`, the seam
+/// where a test replaces a level right after its `mkdirat` succeeded and
+/// before anything looks at it, and `owner`, the user a level must
+/// belong to; production passes a no-op and its own effective user.
+/// `restorers` reach every route that restores a level's owner access, the
+/// claim's own included.
+#[cfg(unix)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the four hooks, the pin budget, the owner, the post-mkdir seam and the restorers all steer one walk"
+)]
+fn create_directories_pinned_after_mkdir(
+    dir: &Path,
+    pin_limit: usize,
+    before_dotdot: &mut dyn FnMut(),
+    before_reopen: &mut dyn FnMut() -> Option<io::Error>,
+    before_open: &mut dyn FnMut() -> Option<io::Error>,
+    sync_reopen: &mut dyn FnMut(&std::os::fd::OwnedFd) -> io::Result<std::os::fd::OwnedFd>,
+    owner: u32,
+    after_mkdir: &mut dyn FnMut(),
+    restorers: &Restorers<'_>,
 ) -> Result<DirectoryCreation, (Vec<CreatedDirectory>, io::Error)> {
     let levels = directories_to_create(dir);
     let Some(first) = levels.first() else {
@@ -481,41 +619,48 @@ fn create_directories_pinned_with_hooks(
             };
             continue;
         };
-        let mkdir_result = loop {
-            match rustix::fs::mkdirat(
-                &*parent_fd,
-                &name,
-                rustix::fs::Mode::RWXU | rustix::fs::Mode::RWXG | rustix::fs::Mode::RWXO,
-            ) {
-                Err(err)
-                    if is_out_of_descriptors(err)
-                        && sync_and_shed_outermost_pinned_level(
-                            &mut created,
-                            &mut pin_from,
-                            sync_reopen,
-                        ) => {}
-                result => break result,
-            }
-        };
-        match mkdir_result {
-            Ok(()) => {
-                match create_missing_level(
+        // A name that already resolves is walked through, never claimed:
+        // creating means making an entry in `parent`, which an existing
+        // level under a parent this user cannot write must not need. A name
+        // that appears after this look is still caught by the claim itself.
+        let claimed =
+            if rustix::fs::statat(&*parent_fd, &name, rustix::fs::AtFlags::empty()).is_ok() {
+                Err(ClaimError::Taken(rustix::io::Errno::EXIST.into()))
+            } else {
+                claim_level(
                     &mut created,
                     &mut pin_from,
-                    pin_limit,
-                    parent_fd,
-                    level,
-                    name,
-                    before_reopen,
+                    &parent_fd,
+                    &name,
+                    owner,
+                    after_mkdir,
                     sync_reopen,
-                ) {
-                    Ok(descend) => parent_fd = descend,
-                    Err(source) => return Err((created, source)),
-                }
-            }
+                    restorers,
+                )
+            };
+        match claimed {
+            Ok(claim) => match create_missing_level(
+                &mut created,
+                &mut pin_from,
+                pin_limit,
+                parent_fd,
+                level,
+                name,
+                claim,
+                before_reopen,
+                sync_reopen,
+                restorers,
+            ) {
+                Ok(descend) => parent_fd = descend,
+                Err(source) => return Err((created, source)),
+            },
+            // One made at its final name is not this run's to record either:
+            // nothing ties it to this run's `mkdirat`. It is descended
+            // through as `acquire` opened it, never through a symlink.
+            Err(ClaimError::Unowned(level)) => parent_fd = std::rc::Rc::new(level),
             // An existing directory is no failure and not this run's to
             // record; a final symlink to one counts, as for `Path::is_dir`.
-            Err(mkdir_err) => {
+            Err(ClaimError::Taken(mkdir_err)) => {
                 let already_a_directory =
                     rustix::fs::statat(&*parent_fd, &name, rustix::fs::AtFlags::empty()).is_ok_and(
                         |stat| {
@@ -539,9 +684,10 @@ fn create_directories_pinned_with_hooks(
                         Err(source) => return Err((created, source)),
                     }
                 } else {
-                    return Err((created, mkdir_err.into()));
+                    return Err((created, mkdir_err));
                 }
             }
+            Err(ClaimError::Failed(source)) => return Err((created, source)),
         }
     }
     // The last level made already is this descriptor's owner; a second
@@ -606,15 +752,34 @@ pub(super) fn undo_created_directories(created: &[CreatedDirectory]) {
     }
 }
 
+#[cfg(unix)]
+mod acquire;
+#[cfg(unix)]
+mod owner_access;
 mod sync;
 #[cfg(unix)]
 mod take_back;
+
+#[cfg(unix)]
+use acquire::{claim_level, reopen_created_level, ClaimError, Claimed, ReopenedLevel};
 
 #[cfg(unix)]
 use sync::sync_and_shed_outermost_pinned_level;
 #[cfg(unix)]
 pub(super) use sync::sync_shed_parents;
 pub(super) use sync::{open_shedding_pins, sync_created_directories};
+
+/// Whether a run records the levels it makes: where a no-replace rename can
+/// claim a level, and everywhere off Unix. On any other Unix target a level is
+/// made at its final name and never recorded (`acquire`), so the run owns
+/// nothing, however many levels it made.
+#[cfg(test)]
+pub(super) const RECORDS_LEVELS: bool = cfg!(any(
+    not(unix),
+    target_os = "linux",
+    target_os = "android",
+    target_vendor = "apple"
+));
 
 #[cfg(test)]
 mod tests;

@@ -5,11 +5,10 @@
 use assets::{AbilityId, Effectiveness, MoveId, Type, TypeChart};
 
 use crate::ability::{
-    burn_halves_damage, huge_power_attack, pinch_boosts_power, plus_minus_special_attack,
-    thick_fat_special_attack,
+    burn_halves_damage, pinch_boosts_power, plus_minus_special_attack, thick_fat_special_attack,
 };
 use crate::damage::{
-    apply_dual_type_effectiveness, apply_stab, apply_type_effectiveness, base_damage, has_stab,
+    apply_dual_type_effectiveness_for, apply_stab, apply_type_effectiveness, base_damage, has_stab,
     DamageInput, MoveCategory, Weather,
 };
 use crate::dex::Dex;
@@ -100,9 +99,9 @@ impl TrainerContext {
 /// Scores `candidate`'s typing against `player`'s. Both of `player`'s type
 /// slots apply even when equal, squaring the effect for a single-typed
 /// `player` (`pokeemerald/src/battle_ai_switch_items.c:709`-`:710`). Unlike
-/// [`apply_dual_type_effectiveness`], no minimum-one floor applies (`:605`-`:623`).
+/// [`apply_dual_type_effectiveness_for`], no minimum-one floor applies (`:605`-`:623`).
 fn typing_suitability_score(player: &BattlePokemon, candidate: &BattlePokemon) -> u32 {
-    let candidate_types = candidate.types();
+    let candidate_types = candidate.species_types();
     let player_types = player.types();
     let score = apply_raw_type_multiplier(NEUTRAL_TYPE_SCORE, player_types[0], candidate_types);
     apply_raw_type_multiplier(score, player_types[1], candidate_types)
@@ -160,8 +159,12 @@ fn has_super_effective_move(
         if levitate_refuses(player, move_type) {
             continue;
         }
-        let effectiveness =
-            apply_dual_type_effectiveness(NEUTRAL_TYPE_SCORE, move_type, player.types());
+        let effectiveness = apply_dual_type_effectiveness_for(
+            NEUTRAL_TYPE_SCORE,
+            move_type,
+            player.types(),
+            player.volatiles().foresight,
+        );
         if effectiveness > NEUTRAL_TYPE_SCORE {
             return Ok(true);
         }
@@ -184,8 +187,7 @@ fn stale_base_damage(
         return Ok(None);
     };
     let category = MoveCategory::for_type(move_type);
-    let (attack_stat, attack_stage) = fainted.attacking_stat(category);
-    let attack_stat = huge_power_attack(fainted.ability(), category, attack_stat);
+    let (attack_stat, attack_stage) = fainted.damage_attacking_stat(category);
     // Thick Fat halves raw Special Attack before stage scaling
     // (`pokemon.c:3202-3204`), after Huge/Pure Power as in the trainer AI.
     let attack_stat = thick_fat_special_attack(player.ability(), move_type, attack_stat);
@@ -193,7 +195,7 @@ fn stale_base_damage(
     // (`pokemon.c:3207-3210`, `battle_util.c:3128-3137`).
     let attack_stat =
         plus_minus_special_attack(fainted.ability(), player.ability(), category, attack_stat);
-    let (defense_stat, defense_stage) = player.defending_stat(category);
+    let (defense_stat, defense_stage) = player.damage_defending_stat(category);
     let input = DamageInput {
         attacker_level: fainted.level(),
         power: u32::from(move_data.power),
@@ -212,6 +214,13 @@ fn stale_base_damage(
             move_type,
             fainted.current_hp(),
             fainted.stats().max_hp,
+        ),
+        // The field-sport scan covers both active slots, whatever their HP
+        // (`battle_util.c:3111`-`:3120`).
+        type_power_halved: crate::volatile::field_sport_halves_power(
+            move_type,
+            fainted.volatiles(),
+            player.volatiles(),
         ),
     };
     Ok(Some(base_damage(&input)))
@@ -247,21 +256,30 @@ fn candidate_move_damage(
         damage,
         move_type,
         defender.types(),
+        defender.volatiles().foresight,
     )))
 }
 
 /// Applies each matching chart row to the running `damage`. Unlike
-/// [`apply_dual_type_effectiveness`], an immune row is not terminal: a later
+/// [`apply_dual_type_effectiveness_for`], an immune row is not terminal: a later
 /// effective row floors the zeroed damage back to one
-/// (`battle_script_commands.c:1504`-`:1506`, `:1570`-`:1580`).
+/// (`battle_script_commands.c:1504`-`:1506`, `:1570`-`:1580`). A defender
+/// carrying Foresight (`foresight`) is folded over the chart prefix that
+/// omits the Normal and Fighting Ghost immunities (`:1562`-`:1567`).
 fn most_suitable_type_effectiveness(
     damage: u32,
     attacking_type: Type,
     defender_types: [Type; 2],
+    foresight: bool,
 ) -> u32 {
     let mut damage = damage;
     let distinct = defender_types[1] != defender_types[0];
-    for &(atk, def, effectiveness) in TypeChart::rows() {
+    let rows = if foresight {
+        TypeChart::rows_with_foresight()
+    } else {
+        TypeChart::rows()
+    };
+    for &(atk, def, effectiveness) in rows {
         if atk != attacking_type {
             continue;
         }
@@ -396,7 +414,7 @@ mod tests {
     }
 
     /// The most-damage pass's shared base figure must inherit Hustle from
-    /// `fainted.attacking_stat`, the same accessor the real hit and
+    /// `fainted.damage_attacking_stat`, the same accessor the real hit and
     /// trainer-AI estimate read, so all three agree.
     #[test]
     fn stale_base_damage_carries_a_hustle_fainted_attackers_boost() {
@@ -430,6 +448,92 @@ mod tests {
             hustle_base > control_base,
             "a Hustle fainted attacker's stale base damage must carry the boost: \
              {hustle_base} vs {control_base}"
+        );
+    }
+
+    /// The stale most-damage figure takes the field-sport halving from either
+    /// of the two active slots, as live damage does (`battle_util.c:3111`-
+    /// `:3120`), and only for an Electric move.
+    #[test]
+    fn stale_base_damage_halves_electric_power_under_either_slots_mud_sport() {
+        const RATTATA: SpeciesId = SpeciesId(19);
+        const ZIGZAGOON: SpeciesId = SpeciesId::ZIGZAGOON;
+
+        let dex = Dex::new();
+        let moves = vec![MoveId::SHOCK_WAVE, MoveId::TACKLE];
+        let make = |species, flagged: bool| {
+            let mut mon = BattlePokemon::new(&dex, species, 50, fixed_ivs(255), 0, moves.clone())
+                .expect("dex-resident");
+            mon.volatiles_mut().mud_sport = flagged;
+            mon
+        };
+        let base = |move_id, fainted_flag, player_flag| {
+            super::stale_base_damage(
+                &dex,
+                move_id,
+                &make(RATTATA, fainted_flag),
+                &make(ZIGZAGOON, player_flag),
+            )
+            .unwrap()
+            .unwrap()
+        };
+
+        let plain = base(MoveId::SHOCK_WAVE, false, false);
+        for flags in [(true, false), (false, true), (true, true)] {
+            let halved = base(MoveId::SHOCK_WAVE, flags.0, flags.1);
+            assert!(halved < plain, "{flags:?}");
+            assert_eq!(halved, base(MoveId::SHOCK_WAVE, true, true), "{flags:?}");
+        }
+        assert_eq!(
+            base(MoveId::TACKLE, true, true),
+            base(MoveId::TACKLE, false, false)
+        );
+    }
+
+    #[test]
+    fn stale_base_damage_reads_the_players_defense_badges() {
+        use crate::badge_boosts::BadgeBoosts;
+
+        const SQUIRTLE: SpeciesId = SpeciesId(7);
+        const WATER_GUN: MoveId = MoveId::WATER_GUN;
+        const TACKLE: MoveId = MoveId::TACKLE;
+
+        let dex = Dex::new();
+        let planted = || {
+            BattlePokemon::new(&dex, SQUIRTLE, 50, fixed_ivs(255), 0, vec![TACKLE])
+                .expect("dex-resident")
+                .with_cached_stats(
+                    crate::pokemon::Stats {
+                        max_hp: 1000,
+                        attack: 101,
+                        defense: 101,
+                        speed: 101,
+                        sp_attack: 101,
+                        sp_defense: 101,
+                    },
+                    1000,
+                )
+        };
+        let fainted = planted();
+        let player = planted();
+        let base = |move_id, badges: [bool; 4]| {
+            let player = player
+                .clone()
+                .with_stat_badges(BadgeBoosts::from_badges(badges));
+            super::stale_base_damage(&dex, move_id, &fainted, &player)
+                .unwrap()
+                .unwrap()
+        };
+        let no_badges = [false; 4];
+        assert!(base(TACKLE, [false, false, true, false]) < base(TACKLE, no_badges));
+        assert_eq!(
+            base(TACKLE, [true, true, false, true]),
+            base(TACKLE, no_badges)
+        );
+        assert!(base(WATER_GUN, [false, false, false, true]) < base(WATER_GUN, no_badges));
+        assert_eq!(
+            base(WATER_GUN, [true, true, true, false]),
+            base(WATER_GUN, no_badges)
         );
     }
 
@@ -758,5 +862,61 @@ mod tests {
             .unwrap();
 
         assert!(boosted > control, "{boosted} vs {control}");
+    }
+
+    /// The super-effective qualification reads the player's Foresight flag
+    /// (`TypeCalc`, `battle_script_commands.c:1562`-`:1567`): against Sableye
+    /// (Dark/Ghost) Low Kick qualifies only once Sableye is identified.
+    #[test]
+    fn the_typing_pass_reads_the_players_foresight_flag() {
+        let dex = Dex::new();
+        let mon = |species, level, moves: Vec<MoveId>| {
+            BattlePokemon::new(&dex, species, level, fixed_ivs(255), 0, moves)
+                .expect("dex-resident")
+        };
+        let mut player = mon(SpeciesId(322), 50, vec![MoveId::TACKLE]);
+        let bench = vec![mon(SpeciesId(335), 5, vec![MoveId::LOW_KICK])];
+        let context = TrainerContext::new(
+            MAY_ROUTE_103_MUDKIP,
+            trainer_data(MAY_ROUTE_103_MUDKIP).expect("a real trainer"),
+            bench,
+        );
+
+        assert_eq!(context.most_suitable_by_type(&dex, &player), Ok(None));
+        player.volatiles_mut().set_foresight();
+        assert_eq!(context.most_suitable_by_type(&dex, &player), Ok(Some(1)));
+    }
+
+    /// The most-damage fold reads the player's Foresight flag (`TypeCalc`,
+    /// `battle_script_commands.c:1562`-`:1567`): against Gastly (Ghost/Poison)
+    /// Tackle scores zero until the player is identified.
+    #[test]
+    fn the_most_damage_pass_reads_the_players_foresight_flag() {
+        let dex = Dex::new();
+        let mon = |species, level, moves: Vec<MoveId>| {
+            BattlePokemon::new(&dex, species, level, fixed_ivs(255), 0, moves)
+                .expect("dex-resident")
+        };
+        let fainted = mon(SpeciesId(400), 20, vec![MoveId::MEGA_KICK]);
+        let mut player = mon(SpeciesId(92), 50, vec![MoveId::TACKLE]);
+        let bench = vec![
+            mon(SpeciesId(172), 5, vec![MoveId::TACKLE]),
+            mon(TREECKO, 5, vec![MoveId::ABSORB]),
+        ];
+        let context = TrainerContext::new(
+            MAY_ROUTE_103_MUDKIP,
+            trainer_data(MAY_ROUTE_103_MUDKIP).expect("a real trainer"),
+            bench,
+        );
+
+        assert_eq!(
+            context.most_suitable_by_damage(&dex, &fainted, MoveId::MEGA_KICK, &player),
+            Ok(Some(2))
+        );
+        player.volatiles_mut().set_foresight();
+        assert_eq!(
+            context.most_suitable_by_damage(&dex, &fainted, MoveId::MEGA_KICK, &player),
+            Ok(Some(1))
+        );
     }
 }

@@ -1,7 +1,7 @@
 //! Every battle event the turn engine can report has a narration mapping.
 
 use assets::items::ItemId;
-use assets::{AbilityId, Effectiveness, MoveId};
+use assets::{AbilityId, Effectiveness, MoveId, Type};
 use battle::{BattleEvent, BattleOutcome, ChangedStat, LoafMessage, StatStage, Status1};
 
 use super::fixtures::{narrator, RATTATA};
@@ -13,8 +13,12 @@ const MOVE: MoveId = MoveId::TACKLE;
 
 fn every_event() -> Vec<BattleEvent> {
     let mut events = move_events();
+    events.extend(stat_change_events());
     events.extend(ability_and_status_events());
+    events.extend(burn_move_events());
     events.extend(party_events());
+    events.extend(sleep_events());
+    events.extend(identified_events());
     events.extend(disobedience_events());
     events
 }
@@ -25,6 +29,7 @@ fn disobedience_events() -> Vec<BattleEvent> {
             message: LoafMessage::TurnedAway,
         },
         BattleEvent::IgnoredOrders,
+        BattleEvent::IgnoredOrdersWhileAsleep,
         BattleEvent::DisobedientNap,
         BattleEvent::DisobedientSelfHit {
             by_player: BY_PLAYER,
@@ -35,8 +40,6 @@ fn disobedience_events() -> Vec<BattleEvent> {
 
 fn move_events() -> Vec<BattleEvent> {
     let (by_player, move_id) = (BY_PLAYER, MOVE);
-    let stage = StatStage::new(-1).unwrap();
-    let stat = ChangedStat::Attack;
     vec![
         BattleEvent::Missed { by_player, move_id },
         BattleEvent::FailedNoPp { by_player, move_id },
@@ -50,6 +53,7 @@ fn move_events() -> Vec<BattleEvent> {
         BattleEvent::FastAsleep { by_player, move_id },
         BattleEvent::WokeUp { by_player },
         BattleEvent::LoafingAround { by_player, move_id },
+        BattleEvent::Flinched { by_player, move_id },
         BattleEvent::FrozenSolid { by_player, move_id },
         BattleEvent::Thawed { by_player },
         BattleEvent::ThawedByMove { by_player, move_id },
@@ -100,13 +104,29 @@ fn move_events() -> Vec<BattleEvent> {
         BattleEvent::GettingPumped { by_player, move_id },
         BattleEvent::ButItFailed { by_player, move_id },
         BattleEvent::ChargingPower { by_player, move_id },
+        BattleEvent::ElectricityWeakened { by_player, move_id },
         BattleEvent::WildFled,
+    ]
+}
+
+fn stat_change_events() -> Vec<BattleEvent> {
+    let (by_player, move_id) = (BY_PLAYER, MOVE);
+    let stage = StatStage::new(-1).unwrap();
+    let stat = ChangedStat::Attack;
+    vec![
         BattleEvent::StatFell {
             by_player,
             move_id,
             stat,
             new_stage: stage,
             magnitude: 1,
+        },
+        BattleEvent::UserStatFell {
+            by_player,
+            move_id,
+            stat,
+            new_stage: stage,
+            magnitude: 2,
         },
         BattleEvent::StatWontGoLower {
             by_player,
@@ -131,21 +151,65 @@ fn move_events() -> Vec<BattleEvent> {
             move_id,
             stat,
         },
+        BattleEvent::StatChangesEliminated { by_player, move_id },
+    ]
+}
+
+fn burn_move_events() -> Vec<BattleEvent> {
+    let (by_player, move_id) = (BY_PLAYER, MOVE);
+    vec![
+        BattleEvent::AlreadyBurned { by_player, move_id },
+        BattleEvent::WaterVeilProtected { by_player, move_id },
+        BattleEvent::BurnedBySynchronize { by_player, move_id },
+        BattleEvent::SynchronizeWaterVeilProtected { by_player, move_id },
+        BattleEvent::SynchronizeFireTypeProtected { by_player, move_id },
     ]
 }
 
 fn ability_and_status_events() -> Vec<BattleEvent> {
     let (by_player, move_id) = (BY_PLAYER, MOVE);
     vec![
+        BattleEvent::RegainedHealth {
+            by_player,
+            move_id,
+            healed: 4,
+        },
+        BattleEvent::HpAlreadyFull { by_player, move_id },
+        BattleEvent::MadeDrowsy { by_player, move_id },
+        BattleEvent::StatusNormal { by_player, move_id },
+        BattleEvent::CopiedStatChanges { by_player, move_id },
+        BattleEvent::PpReduced {
+            by_player,
+            move_id,
+            reduced_move: MoveId::SPLASH,
+            amount: 3,
+        },
+        BattleEvent::PainSplitHpChanged {
+            by_player,
+            move_id,
+            battler_is_player: !by_player,
+            hp_before: 4,
+            hp_after: 3,
+        },
+        BattleEvent::YawnAbilityProtected {
+            by_player,
+            move_id,
+            ability: AbilityId::INSOMNIA,
+        },
+        BattleEvent::FellAsleepFromYawn { by_player },
         BattleEvent::SoundproofProtected { by_player, move_id },
         BattleEvent::Paralyzed { by_player, move_id },
         BattleEvent::AlreadyParalyzed { by_player, move_id },
+        BattleEvent::AlreadyPoisoned { by_player, move_id },
+        BattleEvent::ImmunityProtected { by_player, move_id },
+        BattleEvent::InnerFocusProtected { by_player, move_id },
         BattleEvent::LimberProtected { by_player, move_id },
         BattleEvent::SynchronizeLimberProtected { by_player, move_id },
         BattleEvent::ParalyzedBySynchronize { by_player, move_id },
         BattleEvent::Poisoned { by_player, move_id },
         BattleEvent::PoisonedBySynchronize { by_player, move_id },
         BattleEvent::ParalyzedByStatic { by_player, move_id },
+        BattleEvent::TargetParalysisCured { by_player, move_id },
         BattleEvent::RoughSkinDamage {
             by_player,
             move_id,
@@ -156,6 +220,9 @@ fn ability_and_status_events() -> Vec<BattleEvent> {
         BattleEvent::PoisonedByEffectSpore { by_player, move_id },
         BattleEvent::ParalyzedByEffectSpore { by_player, move_id },
         BattleEvent::PoisonedByPoisonPoint { by_player, move_id },
+        BattleEvent::BurnedByFlameBody { by_player, move_id },
+        BattleEvent::BurnedByAttackerSynchronize { by_player, move_id },
+        BattleEvent::AttackerSynchronizeFireTypeProtected { by_player, move_id },
         BattleEvent::PoisonedByAttackerSynchronize { by_player, move_id },
         BattleEvent::AttackerSynchronizePoisonOrSteelTypeProtected { by_player, move_id },
         BattleEvent::SynchronizeImmunityProtected { by_player, move_id },
@@ -194,7 +261,32 @@ fn ability_and_status_events() -> Vec<BattleEvent> {
             by_player,
             new_stage: StatStage::new(1).unwrap(),
         },
+        BattleEvent::TypeChanged {
+            by_player,
+            move_id,
+            new_type: Type::Water,
+        },
     ]
+}
+
+fn sleep_events() -> Vec<BattleEvent> {
+    let (by_player, move_id) = (BY_PLAYER, MOVE);
+    vec![
+        BattleEvent::SleepInflicted { by_player, move_id },
+        BattleEvent::AlreadyAsleep { by_player, move_id },
+        BattleEvent::SleepAbilityProtected {
+            by_player,
+            move_id,
+            ability: AbilityId::INSOMNIA,
+        },
+    ]
+}
+
+fn identified_events() -> Vec<BattleEvent> {
+    vec![BattleEvent::Identified {
+        by_player: BY_PLAYER,
+        move_id: MOVE,
+    }]
 }
 
 fn party_events() -> Vec<BattleEvent> {
@@ -211,6 +303,10 @@ fn party_events() -> Vec<BattleEvent> {
         BattleEvent::PlayerSentOut {
             species: RATTATA,
             reserves_remaining: 1,
+        },
+        BattleEvent::TracedAbility {
+            by_player,
+            ability: AbilityId::LIMBER,
         },
         BattleEvent::ExpGained {
             amount: 10,
@@ -245,11 +341,12 @@ fn party_events() -> Vec<BattleEvent> {
 }
 
 /// How many variants `BattleEvent` has.
-const VARIANTS: usize = 88;
+const VARIANTS: usize = 120;
 
 /// A variant's position in `BattleEvent`. The match has no wildcard, so a new
 /// variant stops this file compiling until it is listed here and in the
 /// fixture above.
+#[expect(clippy::too_many_lines, reason = "one arm per BattleEvent variant")]
 const fn variant(event: &BattleEvent) -> usize {
     match event {
         BattleEvent::RunAttempt { .. } => 0,
@@ -340,6 +437,38 @@ const fn variant(event: &BattleEvent) -> usize {
         BattleEvent::IgnoredOrders => 85,
         BattleEvent::DisobedientNap => 86,
         BattleEvent::SpeedBoostActivated { .. } => 87,
+        BattleEvent::MadeDrowsy { .. } => 88,
+        BattleEvent::YawnAbilityProtected { .. } => 89,
+        BattleEvent::FellAsleepFromYawn { .. } => 90,
+        BattleEvent::TracedAbility { .. } => 91,
+        BattleEvent::Flinched { .. } => 92,
+        BattleEvent::TypeChanged { .. } => 93,
+        BattleEvent::BurnedByFlameBody { .. } => 94,
+        BattleEvent::BurnedByAttackerSynchronize { .. } => 95,
+        BattleEvent::AttackerSynchronizeFireTypeProtected { .. } => 96,
+        BattleEvent::RegainedHealth { .. } => 97,
+        BattleEvent::HpAlreadyFull { .. } => 98,
+        BattleEvent::StatusNormal { .. } => 99,
+        BattleEvent::TargetParalysisCured { .. } => 100,
+        BattleEvent::UserStatFell { .. } => 101,
+        BattleEvent::CopiedStatChanges { .. } => 102,
+        BattleEvent::AlreadyPoisoned { .. } => 103,
+        BattleEvent::ImmunityProtected { .. } => 104,
+        BattleEvent::InnerFocusProtected { .. } => 105,
+        BattleEvent::IgnoredOrdersWhileAsleep => 106,
+        BattleEvent::PpReduced { .. } => 107,
+        BattleEvent::PainSplitHpChanged { .. } => 108,
+        BattleEvent::SleepInflicted { .. } => 109,
+        BattleEvent::AlreadyAsleep { .. } => 110,
+        BattleEvent::SleepAbilityProtected { .. } => 111,
+        BattleEvent::AlreadyBurned { .. } => 112,
+        BattleEvent::WaterVeilProtected { .. } => 113,
+        BattleEvent::BurnedBySynchronize { .. } => 114,
+        BattleEvent::SynchronizeWaterVeilProtected { .. } => 115,
+        BattleEvent::SynchronizeFireTypeProtected { .. } => 116,
+        BattleEvent::ElectricityWeakened { .. } => 117,
+        BattleEvent::Identified { .. } => 118,
+        BattleEvent::StatChangesEliminated { .. } => 119,
     }
 }
 
@@ -403,4 +532,89 @@ fn a_free_slot_learn_prints_the_learned_line_a_replacement_ends_with() {
     assert_eq!(learned.len(), 1);
     assert_eq!(learned[0].template, TemplateId::Table(PKMNLEARNEDMOVE));
     assert_eq!(Some(&learned[0]), replaced.last());
+}
+
+/// Both restore-HP outcomes print one table string naming the user, whose
+/// ids are `STRINGID_PKMNREGAINEDHEALTH` and `STRINGID_PKMNHPFULL`.
+#[test]
+fn restore_hp_outcomes_print_the_regained_and_full_hp_strings() {
+    let mut narrator = narrator(BattleKind::Wild);
+    let move_id = MoveId::RECOVER;
+
+    let regained = narrator
+        .requests(
+            &AssetNames,
+            &BattleEvent::RegainedHealth {
+                by_player: true,
+                move_id,
+                healed: 52,
+            },
+        )
+        .unwrap();
+    let full = narrator
+        .requests(
+            &AssetNames,
+            &BattleEvent::HpAlreadyFull {
+                by_player: true,
+                move_id,
+            },
+        )
+        .unwrap();
+
+    assert_eq!(regained.len(), 1);
+    assert_eq!(regained[0].template, TemplateId::Table(75));
+    assert_eq!(full.len(), 1);
+    assert_eq!(full[0].template, TemplateId::Table(76));
+}
+
+/// Haze prints `STRINGID_STATCHANGESGONE` once, with no battler or buffer
+/// substitution (`BattleScript_EffectHaze`, `data/battle_scripts_1.s:562`-`:571`).
+#[test]
+fn haze_prints_the_stat_changes_gone_string_once() {
+    for by_player in [true, false] {
+        let requests = narrator(BattleKind::Wild)
+            .requests(
+                &AssetNames,
+                &BattleEvent::StatChangesEliminated {
+                    by_player,
+                    move_id: MoveId::HAZE,
+                },
+            )
+            .unwrap();
+
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].template, TemplateId::Table(249));
+    }
+}
+
+/// Refresh's cure prints `STRINGID_PKMNSTATUSNORMAL` naming the user, and its
+/// failure prints the generic `STRINGID_BUTITFAILED`.
+#[test]
+fn refresh_outcomes_print_the_status_normal_and_failure_strings() {
+    let mut narrator = narrator(BattleKind::Wild);
+    let move_id = MoveId::REFRESH;
+
+    let cured = narrator
+        .requests(
+            &AssetNames,
+            &BattleEvent::StatusNormal {
+                by_player: false,
+                move_id,
+            },
+        )
+        .unwrap();
+    let failed = narrator
+        .requests(
+            &AssetNames,
+            &BattleEvent::ButItFailed {
+                by_player: false,
+                move_id,
+            },
+        )
+        .unwrap();
+
+    assert_eq!(cured.len(), 1);
+    assert_eq!(cured[0].template, TemplateId::Table(167));
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].template, TemplateId::Table(229));
 }

@@ -4,7 +4,7 @@ use std::error::Error;
 use std::fmt;
 
 use assets::items::ItemId;
-use assets::{AbilityId, Effectiveness, MoveId, SpeciesId};
+use assets::{AbilityId, Effectiveness, MoveId, SpeciesId, Type};
 
 use crate::error::BattleError;
 use crate::stat_change::ChangedStat;
@@ -48,7 +48,10 @@ pub enum BattleEvent {
     /// (`CANCELER_ASLEEP`, `src/battle_util.c:2015`-`:2057`).
     ///
     /// This precedes the Truant, confusion and paralysis cancellers, which do
-    /// not run for the action.
+    /// not run for the action. A Snore whose user is still asleep is exempt
+    /// (`:2038`): it reports the same message from its script
+    /// (`BattleScript_SnoreIsAsleep`) after those cancellers and the obedience
+    /// gate, immediately before its [`BattleEvent::UsedMove`], and then runs.
     FastAsleep {
         /// Whether the player's battler is asleep.
         by_player: bool,
@@ -63,6 +66,21 @@ pub enum BattleEvent {
     /// every later draw do not run for the action.
     LoafingAround {
         /// Whether the player's battler loafed.
+        by_player: bool,
+        /// The move that was never attempted.
+        move_id: MoveId,
+    },
+    /// A flinched battler lost its action: `CANCELER_FLINCH` consumed the
+    /// flag and cancelled the chosen move before any PP was spent
+    /// (`BattleScript_MoveUsedFlinched`, `src/battle_util.c:2110`-`:2121`;
+    /// `STRINGID_PKMNFLINCHED`).
+    ///
+    /// Sleep, freeze and Truant are checked first; the confusion and
+    /// paralysis cancellers and every later draw do not run for the action.
+    /// `by_player` names the cancelled battler and `move_id` its cancelled
+    /// move, not the move that caused the flinch.
+    Flinched {
+        /// Whether the player's battler flinched.
         by_player: bool,
         /// The move that was never attempted.
         move_id: MoveId,
@@ -148,6 +166,11 @@ pub enum BattleEvent {
     /// [`BattleEvent::UsedMove`] that follows names that move, whose PP is
     /// spent in place of the chosen move's.
     IgnoredOrders,
+    /// A traded Pokémon above its obedience limit, asleep, ignored an order to
+    /// use Snore or Sleep Talk (`src/battle_util.c:3967`-`:3971`;
+    /// `BattleScript_IgnoresWhileAsleep`). The action ends there: no PP is
+    /// spent and no other move runs.
+    IgnoredOrdersWhileAsleep,
     /// A traded Pokémon above its obedience limit ignored the order and fell
     /// asleep for the ordinary two-to-five turn duration
     /// (`src/battle_util.c:4004`-`:4016`; `BattleScript_IgnoresAndFallsAsleep`).
@@ -256,25 +279,28 @@ pub enum BattleEvent {
         /// move without boosting (`B_MSG_FLASH_FIRE_NO_BOOST`).
         boosted: bool,
     },
-    /// A move dealt damage.
+    /// A move connected. A False Swipe that connects with a target at one HP
+    /// removes none (`damage` is zero).
     Hit {
         /// Whether the player used the move.
         by_player: bool,
         /// The move that dealt damage.
         move_id: MoveId,
-        /// HP removed from the target, capped at its HP before the hit.
+        /// HP removed from the target, capped at its HP before the hit (and at
+        /// one HP fewer for False Swipe).
         damage: u32,
         /// Whether the hit was critical.
         is_critical: bool,
     },
-    /// Struggle's certain quarter-HP recoil, after its [`BattleEvent::Hit`]
-    /// and before either battler's [`BattleEvent::Fainted`]
-    /// (`MOVE_EFFECT_RECOIL_25`, `data/battle_scripts_1.s:897-901`,
-    /// `:3938-3949`).
+    /// The certain quarter-HP recoil of Struggle, Take Down or Submission,
+    /// after its [`BattleEvent::Hit`] and before either battler's
+    /// [`BattleEvent::Fainted`] (`MOVE_EFFECT_RECOIL_25`,
+    /// `data/battle_scripts_1.s:897-901`, `:3938-3949`). A Rock Head user
+    /// emits none for Take Down or Submission.
     Recoil {
-        /// Whether the player used Struggle.
+        /// Whether the player used the recoil move.
         by_player: bool,
-        /// The move that caused the recoil. Currently always [`STRUGGLE`](crate::damage::STRUGGLE).
+        /// The move that caused the recoil: Struggle, Take Down or Submission.
         move_id: MoveId,
         /// HP removed from the user, capped at its HP before the recoil.
         damage: u32,
@@ -338,11 +364,179 @@ pub enum BattleEvent {
         /// The move that failed.
         move_id: MoveId,
     },
+    /// Yawn left its target drowsy (`STRINGID_PKMNWASMADEDROWSY`,
+    /// `BattleScript_EffectYawn`, `data/battle_scripts_1.s:2451`-`:2473`).
+    /// Sleep follows at the end of the target's second turn tick unless a
+    /// status or sleep-preventing ability intervenes, with no further event.
+    MadeDrowsy {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that applied the effect.
+        move_id: MoveId,
+    },
+    /// A restore-HP or Soft-Boiled move healed its user (`STRINGID_PKMNREGAINEDHEALTH`,
+    /// `BattleScript_EffectRestoreHp`, `data/battle_scripts_1.s:672`-`:684`;
+    /// `BattleScript_EffectSoftboiled`, `:2027`-`:2040`).
+    RegainedHealth {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that healed.
+        move_id: MoveId,
+        /// HP the user actually regained, after the cap at maximum HP.
+        healed: u32,
+    },
+    /// A restore-HP or Soft-Boiled move found its user at maximum HP and healed nothing
+    /// (`STRINGID_PKMNHPFULL`, `BattleScript_AlreadyAtFullHp`,
+    /// `data/battle_scripts_1.s:2042`-`:2046`). The move still spent its PP.
+    HpAlreadyFull {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that failed to heal.
+        move_id: MoveId,
+    },
+    /// Haze reset both battlers' stages (`STRINGID_STATCHANGESGONE`,
+    /// `data/battle_scripts_1.s:562`-`:571`), even when none had changed.
+    StatChangesEliminated {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that reset the stages.
+        move_id: MoveId,
+    },
+    /// Refresh cleared its user's burn, paralysis, poison or bad poison
+    /// (`STRINGID_PKMNSTATUSNORMAL`, `BattleScript_EffectRefresh`,
+    /// `data/battle_scripts_1.s:2520`-`:2530`). Any other primary status fails
+    /// with [`BattleEvent::ButItFailed`] instead.
+    StatusNormal {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that cured the status.
+        move_id: MoveId,
+    },
+    /// Psych Up copied the target's stat stages onto its user
+    /// (`STRINGID_PKMNCOPIEDSTATCHANGES`, `BattleScript_EffectPsychUp`,
+    /// `data/battle_scripts_1.s:1790`-`:1799`; `Cmd_copyfoestats`,
+    /// `src/battle_script_commands.c:8809`-`:8819`). One event covers all
+    /// seven stats; the move never fails and prints no per-stat message.
+    CopiedStatChanges {
+        /// Whether the player used the move; the user is the one that copied.
+        by_player: bool,
+        /// The move that copied the stages.
+        move_id: MoveId,
+    },
+    /// Spite took PP from the slot of the target's last chosen move
+    /// (`STRINGID_PKMNREDUCEDPP`, `BattleScript_EffectSpite`,
+    /// `data/battle_scripts_1.s:1349`-`:1359`; `Cmd_tryspiteppreduce`,
+    /// `src/battle_script_commands.c:8318`-`:8368`). A miss reports
+    /// [`BattleEvent::Missed`], and a target with no usable history or PP
+    /// [`BattleEvent::ButItFailed`], instead.
+    PpReduced {
+        /// Whether the player used the move; the target is the other side.
+        by_player: bool,
+        /// The move that reduced the PP.
+        move_id: MoveId,
+        /// The target's move that lost PP.
+        reduced_move: MoveId,
+        /// The PP actually removed, after the cap by what the slot held.
+        amount: u8,
+    },
+    /// One battler's HP after Pain Split (`BattleScript_EffectPainSplit`,
+    /// `data/battle_scripts_1.s:1239`-`:1255`; `Cmd_painsplitdmgcalc`,
+    /// `src/battle_script_commands.c:8049`-`:8071`). The move reports two of
+    /// these in script order, the user's first, even when an HP is unchanged;
+    /// `STRINGID_SHAREDPAIN` follows the second. The change is not move
+    /// damage, so no hit, contact-ability or Color Change event accompanies it.
+    PainSplitHpChanged {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that split the HP.
+        move_id: MoveId,
+        /// Whether the player's battler is the one whose HP this reports.
+        battler_is_player: bool,
+        /// That battler's HP before the exchange.
+        hp_before: u32,
+        /// That battler's HP after its own maximum capped the shared value.
+        hp_after: u32,
+    },
+    /// The target's Insomnia or Vital Spirit made Yawn ineffective
+    /// (`STRINGID_PKMNSXMADEITINEFFECTIVE`,
+    /// `BattleScript_PrintBankAbilityMadeIneffective`,
+    /// `data/battle_scripts_1.s:2455`-`:2456`, `:2467`-`:2473`). The script
+    /// checks the ability before any status, so it wins over an existing
+    /// status or drowsiness, which fail with [`BattleEvent::ButItFailed`].
+    YawnAbilityProtected {
+        /// Whether the player used the move; the ability belongs to the other
+        /// side.
+        by_player: bool,
+        /// The move that was made ineffective.
+        move_id: MoveId,
+        /// The target's ability that prevented the drowsiness.
+        ability: AbilityId,
+    },
+    /// Yawn's drowsiness expired and the battler fell asleep
+    /// (`STRINGID_PKMNFELLASLEEP`, `BattleScript_YawnMakesAsleep`,
+    /// `data/battle_scripts_1.s:3878`-`:3885`; `ENDTURN_YAWN`,
+    /// `src/battle_util.c:1753`-`:1771`). Refused expiry emits nothing.
+    FellAsleepFromYawn {
+        /// Whether the player's battler fell asleep.
+        by_player: bool,
+    },
+    /// A direct sleep move put its target to sleep (`BattleScript_EffectSleep`,
+    /// `data/battle_scripts_1.s:284`-`:298`; `STRINGID_PKMNFELLASLEEP`).
+    SleepInflicted {
+        /// Whether the player used the move; the target is the other side.
+        by_player: bool,
+        /// The sleep move.
+        move_id: MoveId,
+    },
+    /// A direct sleep move's target was already asleep, so no accuracy or
+    /// duration draw occurred (`BattleScript_AlreadyAsleep`,
+    /// `data/battle_scripts_1.s:300`-`:306`; `STRINGID_PKMNALREADYASLEEP`).
+    AlreadyAsleep {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that targeted the sleeping battler.
+        move_id: MoveId,
+    },
+    /// The target's Insomnia or Vital Spirit stayed it awake against a direct
+    /// sleep move (`Cmd_jumpifcantmakeasleep`,
+    /// `src/battle_script_commands.c:6837`-`:6841`;
+    /// `BattleScript_CantMakeAsleep`, `STRINGID_PKMNSTAYEDAWAKEUSING`). It is
+    /// checked after an existing sleep and before any other primary status,
+    /// and draws nothing.
+    SleepAbilityProtected {
+        /// Whether the player used the move; the ability belongs to the other
+        /// side.
+        by_player: bool,
+        /// The move that was made ineffective.
+        move_id: MoveId,
+        /// The target's ability that kept it awake.
+        ability: AbilityId,
+    },
+    /// Foresight or Odor Sleuth identified its target
+    /// (`BattleScript_EffectForesight`, `data/battle_scripts_1.s:1555`-`:1565`;
+    /// `STRINGID_PKMNIDENTIFIED`). Printed on every landed use, including a
+    /// repeat on an already identified target.
+    Identified {
+        /// Whether the player used the move; the target is the other side.
+        by_player: bool,
+        /// The identifying move.
+        move_id: MoveId,
+    },
     /// A move started or refreshed its user's Charge effect.
     ChargingPower {
         /// Whether the player used the move.
         by_player: bool,
         /// The move that applied the effect.
+        move_id: MoveId,
+    },
+    /// Mud Sport set its user's flag: Electric moves are now weakened while
+    /// either active battler carries it (`gSportsUsedStringIds`,
+    /// `src/battle_message.c:1126`-`:1129`). A repeat by the same user is
+    /// [`BattleEvent::ButItFailed`] instead.
+    ElectricityWeakened {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that set the flag.
         move_id: MoveId,
     },
     /// The wild opponent fled, immediately before the battle ends.
@@ -356,6 +550,24 @@ pub enum BattleEvent {
         /// The target stat.
         stat: ChangedStat,
         /// The target's resulting stage.
+        new_stage: StatStage,
+        /// The requested drop, which may exceed the actual clamped change.
+        magnitude: u8,
+    },
+    /// A move lowered its own user's stat stage, as Overheat and Psycho Boost
+    /// do with `BattleScript_SAtkDown2` (`data/battle_scripts_1.s:3698`-`:3707`).
+    ///
+    /// Distinct from [`BattleEvent::StatFell`], which names the move's
+    /// target. A user already at its minimum stage reports nothing, because
+    /// the script skips its message there.
+    UserStatFell {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that lowered the stat.
+        move_id: MoveId,
+        /// The user's affected stat.
+        stat: ChangedStat,
+        /// The user's resulting stage.
         new_stage: StatStage,
         /// The requested drop, which may exceed the actual clamped change.
         magnitude: u8,
@@ -404,6 +616,9 @@ pub enum BattleEvent {
         magnitude: u8,
     },
     /// A move could not raise a user stat already at its maximum stage.
+    ///
+    /// Ancient Power's and Silver Wind's secondary reports it for each maxed
+    /// stat, in stat order among that proc's other rises.
     StatWontGoHigher {
         /// Whether the player used the move.
         by_player: bool,
@@ -427,10 +642,13 @@ pub enum BattleEvent {
         /// The move that targeted the already-paralysed battler.
         move_id: MoveId,
     },
-    /// A paralysis move exited through `BattleScript_LimberProtected`
-    /// (`data/battle_scripts_1.s:1034`-`:1038`): the target's
-    /// [`AbilityId::LIMBER`] blocked the move before `typecalc` or the
-    /// accuracy draw.
+    /// The target's [`AbilityId::LIMBER`] blocked a paralysis. A primary
+    /// paralysis move exits through `BattleScript_LimberProtected`
+    /// (`data/battle_scripts_1.s:1034`-`:1038`) before `typecalc` or the
+    /// accuracy draw. A certain paralysis secondary (Zap Cannon, or a doubled
+    /// chance of 100 or more) reports the same prevention after its hit
+    /// landed and dealt damage, and only for a target that survived it
+    /// (`src/battle_script_commands.c:2395`-`:2412`).
     LimberProtected {
         /// Whether the player used the move.
         by_player: bool,
@@ -447,6 +665,38 @@ pub enum BattleEvent {
         /// Whether the player used the paralysing move.
         by_player: bool,
         /// The move whose paralysis was reflected.
+        move_id: MoveId,
+    },
+    /// A direct poison move's target already carried either poison, so no
+    /// accuracy draw occurred (`BattleScript_AlreadyPoisoned`,
+    /// `data/battle_scripts_1.s:707-712`; `STRINGID_PKMNALREADYPOISONED`).
+    AlreadyPoisoned {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that targeted the already-poisoned battler.
+        move_id: MoveId,
+    },
+    /// A direct poison move exited through its Immunity guard
+    /// (`BattleScript_ImmunityProtected`, `data/battle_scripts_1.s:713-718`;
+    /// `STRINGID_PKMNPREVENTSPOISONINGWITH`): the target's
+    /// [`AbilityId::IMMUNITY`] blocked the move before the accuracy draw.
+    ImmunityProtected {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move the ability blocked.
+        move_id: MoveId,
+    },
+    /// A certain flinch (Fake Out) was refused by the surviving target's
+    /// [`AbilityId::INNER_FOCUS`] (`BattleScript_FlinchPrevention`,
+    /// `data/battle_scripts_1.s:4146`-`:4150`; `STRINGID_PKMNSXPREVENTSFLINCHING`).
+    ///
+    /// A chance-based flinch never reports it: without `primary` or `certain`
+    /// `SetMoveEffect` skips the effect silently
+    /// (`src/battle_script_commands.c:2547`-`:2559`).
+    InnerFocusProtected {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move whose flinch the ability refused.
         move_id: MoveId,
     },
     /// A [`BattleEvent::Paralyzed`] target's Synchronize reflected the status
@@ -469,9 +719,58 @@ pub enum BattleEvent {
         /// The move that inflicted poison.
         move_id: MoveId,
     },
-    /// A burn secondary inflicted [`crate::status1::Status1::Burned`]
-    /// (`BattleScript_MoveEffectBurn`, `data/battle_scripts_1.s:3893`-`:3897`;
-    /// `STRINGID_PKMNWASBURNED` through `gGotBurnedStringIds`).
+    /// A direct burn move's target was already burned, so no accuracy draw
+    /// occurred (`BattleScript_AlreadyBurned`, `data/battle_scripts_1.s:2197`-
+    /// `:2202`; `STRINGID_PKMNALREADYHASBURN`).
+    AlreadyBurned {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move that targeted the already-burned battler.
+        move_id: MoveId,
+    },
+    /// A direct burn move exited through its Water Veil guard
+    /// (`BattleScript_WaterVeilPrevents`, `data/battle_scripts_1.s:2191`-
+    /// `:2195`; `STRINGID_PKMNSXPREVENTSBURNS`): the target's
+    /// [`AbilityId::WATER_VEIL`] blocked the move before the accuracy draw.
+    WaterVeilProtected {
+        /// Whether the player used the move.
+        by_player: bool,
+        /// The move the ability blocked.
+        move_id: MoveId,
+    },
+    /// A burn a direct burn move put on a Synchronize holder was reflected
+    /// onto the original attacker (`MOVEEND_SYNCHRONIZE_TARGET`,
+    /// `battle_util.c:2971`-`:2986`). It follows the [`BattleEvent::Burned`]
+    /// event it reflects and consumes no RNG.
+    BurnedBySynchronize {
+        /// Whether the player used the burn move and so was burned.
+        by_player: bool,
+        /// The burn move.
+        move_id: MoveId,
+    },
+    /// A reflected burn (see [`BattleEvent::BurnedBySynchronize`]) was blocked
+    /// by the original attacker's Water Veil
+    /// (`BattleScript_BRNPrevention`, `battle_script_commands.c:2341`-`:2360`).
+    SynchronizeWaterVeilProtected {
+        /// Whether the player used the burn move and so was protected.
+        by_player: bool,
+        /// The burn move.
+        move_id: MoveId,
+    },
+    /// A reflected burn (see [`BattleEvent::BurnedBySynchronize`]) was blocked
+    /// by the original attacker's Fire typing
+    /// (`battle_script_commands.c:2361`-`:2370`).
+    SynchronizeFireTypeProtected {
+        /// Whether the player used the burn move and so was protected.
+        by_player: bool,
+        /// The burn move.
+        move_id: MoveId,
+    },
+    /// A burn inflicted [`crate::status1::Status1::Burned`]: a burn secondary
+    /// (`BattleScript_MoveEffectBurn`, `data/battle_scripts_1.s:3893`-`:3897`)
+    /// or a direct burn move (`BattleScript_EffectWillOWisp`,
+    /// `data/battle_scripts_1.s:2174`-`:2189`); `STRINGID_PKMNWASBURNED`
+    /// through `gGotBurnedStringIds`.
     Burned {
         /// Whether the player used the move.
         by_player: bool,
@@ -488,6 +787,19 @@ pub enum BattleEvent {
         /// target.
         by_player: bool,
         /// The Fire move that thawed the target.
+        move_id: MoveId,
+    },
+    /// `SmellingSalt` cured a paralysed target that survived the hit
+    /// (`MOVE_EFFECT_REMOVE_PARALYSIS`, `battle_script_commands.c:2822`-`:2838`;
+    /// `BattleScript_TargetPRLZHeal`, `data/battle_scripts_1.s:3863`-`:3867`,
+    /// `STRINGID_PKMNHEALEDPARALYSIS`). It follows the move's
+    /// [`BattleEvent::Hit`] and any [`BattleEvent::TypeEffectiveness`], precedes
+    /// the target's faint check, and consumes no RNG.
+    TargetParalysisCured {
+        /// Whether the player used `SmellingSalt`; the cured battler is its
+        /// target.
+        by_player: bool,
+        /// The move that cured the target.
         move_id: MoveId,
     },
     /// A [`BattleEvent::Poisoned`] target's Synchronize reflected the status
@@ -611,6 +923,66 @@ pub enum BattleEvent {
         by_player: bool,
         /// The contact move that triggered Cute Charm.
         move_id: MoveId,
+    },
+    /// The target's [`AbilityId::FLAME_BODY`] burned the attacker after a
+    /// damaging contact hit (`MOVEEND_ON_DAMAGE_ABILITIES`,
+    /// `battle_script_commands.c:4280`; `ABILITY_FLAME_BODY`,
+    /// `battle_util.c:2836`-`:2850`; `STATUS1_BURN`,
+    /// `battle_script_commands.c:2341`-`:2379`).
+    ///
+    /// The roll is one `Random() % 3` draw taken after the target's faint
+    /// settlement, whether or not the holder survived the hit; only a zero
+    /// roll on an attacker that the burn guards allow emits this event. A
+    /// Fire type, Water Veil and an existing primary status keep the attacker
+    /// unchanged and emit nothing.
+    BurnedByFlameBody {
+        /// Whether the player used the contact move and so was burned.
+        by_player: bool,
+        /// The contact move that triggered Flame Body.
+        move_id: MoveId,
+    },
+    /// A [`BattleEvent::BurnedByFlameBody`] burn on the attacker was reflected
+    /// by the attacker's own Synchronize onto the surviving holder
+    /// (`MOVEEND_SYNCHRONIZE_ATTACKER`, `battle_script_commands.c:4291`-
+    /// `:4294`; `ABILITYEFFECT_ATK_SYNCHRONIZE`, `battle_util.c:2987`-`:3001`).
+    ///
+    /// This follows the burn event it reflects and consumes no RNG.
+    BurnedByAttackerSynchronize {
+        /// Whether the player used the contact move; the opposing holder is
+        /// the battler burned.
+        by_player: bool,
+        /// The contact move that triggered Flame Body.
+        move_id: MoveId,
+    },
+    /// An attacker's Synchronize reflected a Flame Body burn (see
+    /// [`BattleEvent::BurnedByAttackerSynchronize`]), and the holder's own
+    /// Fire typing protected it (`BattleScript_BRNPrevention`,
+    /// `battle_script_commands.c:2361`-`:2370`).
+    ///
+    /// This follows the burn event it reflects.
+    AttackerSynchronizeFireTypeProtected {
+        /// Whether the player used the contact move; the opposing holder was
+        /// the protected battler.
+        by_player: bool,
+        /// The contact move that triggered Flame Body.
+        move_id: MoveId,
+    },
+    /// The holder's [`AbilityId::COLOR_CHANGE`] changed both of its types to
+    /// the type of the damaging move that just hit it and left it standing
+    /// (`BattleScript_ColorChangeActivates`, `data/battle_scripts_1.s:4179`-
+    /// `:4182`; `battle_util.c:2749`-`:2766`).
+    ///
+    /// It follows the [`BattleEvent::Hit`] that caused it, so a multi-hit move
+    /// emits it between the strikes it affects, and it is absent when the
+    /// holder already had that type. No `Random()` call is made.
+    TypeChanged {
+        /// Whether the player used the damaging move; the holder is the
+        /// other side.
+        by_player: bool,
+        /// The damaging move whose type the holder took.
+        move_id: MoveId,
+        /// The holder's new type in both slots.
+        new_type: Type,
     },
     /// The target's [`AbilityId::POISON_POINT`] poisoned the attacker after a
     /// damaging contact hit (`MOVEEND_ON_DAMAGE_ABILITIES`,
@@ -840,6 +1212,21 @@ pub enum BattleEvent {
         /// Usable (non-fainted) reserves remaining after the replacement.
         reserves_remaining: usize,
     },
+    /// A queued Trace holder copied the opposing battler's ability:
+    /// `BattleScript_TraceActivates` (`data/battle_scripts_1.s:3971`-`:3975`),
+    /// whose `STRINGID_PKMNTRACED` names the copied-from battler and ability
+    /// (`src/battle_util.c:3017`-`:3069`).
+    ///
+    /// This follows the entry that queued the activation: the battle's first
+    /// turn events for the initial entrants, or the replacement's send-out
+    /// event after a faint. The copy draws no RNG.
+    TracedAbility {
+        /// Whether the player's battler is the Trace holder. The copied-from
+        /// battler is the other side.
+        by_player: bool,
+        /// The ability the holder now has.
+        ability: AbilityId,
+    },
     /// The full experience award after the opposing battler fainted.
     ///
     /// Application begins before this event. If the award pauses at a
@@ -934,6 +1321,10 @@ pub enum BattleEvent {
 }
 
 /// A turn failure together with the observable events committed before it.
+///
+/// [`Battle::take_turn`](super::Battle::take_turn) returns it, and so does
+/// [`Battle::resolve_move_learn`](super::Battle::resolve_move_learn), which
+/// finishes the turn a move-learn prompt held back.
 ///
 /// Battle state and randomness are not rolled back. [`TurnError::events`]
 /// retains events in occurrence order. An empty slice usually identifies a
