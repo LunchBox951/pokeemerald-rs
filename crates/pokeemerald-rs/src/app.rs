@@ -331,7 +331,7 @@ pub struct App {
     music_context: MusicContext,
     /// Where every scene load [`crate::flow::advance_scene`] performs -- and
     /// [`Self::start_title_music`]'s own second pack load -- reads
-    /// from (issue #412): the path [`Self::new`] resolved once and validated
+    /// from: the path [`Self::new`] resolved once and validated
     /// ([`crate::pack_source::PackSource::Explicit`]),
     /// [`crate::pack_source::PackSource::Repo`] for
     /// [`Self::new_headless_real`] -- resolved once here, at construction,
