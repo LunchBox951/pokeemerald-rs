@@ -1,5 +1,7 @@
-//! Which reserves a wild battle's roster keeps when a trap could hold them: judged against
-//! the opponent the roll actually produced, not every opponent the map's table can roll.
+//! Whether a wild encounter starts when a trap could hold a reserve with no move the engine
+//! can execute: judged against the opponent the roll actually produced, not every opponent
+//! the map's table can roll. A held reserve of that kind refuses the encounter, since the
+//! party's HP total counts it and a roster without it could be lost while the party is not.
 //! Mirage Tower 1F rolls Arena Trap Trapinch and trapless Sandshrew.
 
 use super::ActiveBattle;
@@ -55,56 +57,87 @@ fn party_with_a_bide_reserve() -> OverworldPhase {
     )
 }
 
-fn roster_after(species: SpeciesId) -> usize {
-    let mut phase = party_with_a_bide_reserve();
-    phase.begin_wild_battle(Some(WildEncounter {
+/// The player's roster size once `phase` has begun its battle, or `None` when the encounter
+/// was refused and no battle started.
+fn roster_after_begin(phase: &mut OverworldPhase, encounter: WildEncounter) -> Option<usize> {
+    phase.begin_wild_battle(Some(encounter));
+    let refused = !phase.is_wild_battle_active();
+    assert_eq!(
+        refused,
+        phase.lead_for_test().is_some(),
+        "a refused encounter hands the lead back, a started one lends it"
+    );
+    match phase.active_battle.as_ref() {
+        Some(ActiveBattle::Wild(wild)) => Some(wild.battle.player_members().count()),
+        _ => None,
+    }
+}
+
+fn roster_after(species: SpeciesId) -> Option<usize> {
+    roster_after_begin(
+        &mut party_with_a_bide_reserve(),
+        WildEncounter {
+            species,
+            level: 20,
+            slot: 0,
+        },
+    )
+}
+
+/// The ability the wild `species` is built with from `seed`'s stream, which is the draw the
+/// start itself makes first.
+fn native_ability_rolled_from(seed: u32, species: SpeciesId, level: u8) -> assets::AbilityId {
+    let mut rng = Rng::new(seed);
+    battle::build_wild_pokemon(
+        &Dex::new(),
         species,
-        level: 20,
-        slot: 0,
-    }));
-    let Some(ActiveBattle::Wild(wild)) = phase.active_battle.as_ref() else {
-        panic!("the encounter starts");
-    };
-    wild.battle.player_members().count()
+        level,
+        battle::initial_moveset(species, level),
+        None,
+        None,
+        &mut crate::flow::wild_encounter::SharedRng::new(&mut rng),
+    )
+    .expect("the species builds")
+    .native_ability()
 }
 
 /// A Sandshrew cannot trap, so the reserve's Run goes through and its Bide is never needed:
-/// it stays in the roster. Against Trapinch's Arena Trap it has no lasting fallback and is
-/// left out.
+/// the battle starts with it. Against Trapinch's Arena Trap it has no lasting fallback, and
+/// the encounter is refused.
 #[test]
 fn a_reserve_is_judged_against_the_opponent_that_rolled_not_the_maps_whole_table() {
-    assert_eq!(roster_after(SANDSHREW), 2, "no trap holds it");
+    assert_eq!(roster_after(SANDSHREW), Some(2), "no trap holds it");
     assert_eq!(
         roster_after(TRAPINCH),
-        1,
+        None,
         "Arena Trap holds it, Bide is next"
     );
 }
 
-/// A Trapinch that rolled Hyper Cutter cannot trap, so the grounded Bide reserve is kept;
-/// one that rolled Arena Trap drops it. The roster follows the ability the battle's own
-/// opponent ends up with, whichever the species could have.
+/// A Trapinch that rolled Hyper Cutter cannot trap, so the grounded Bide reserve fights; one
+/// that rolled Arena Trap refuses the encounter. The outcome follows the ability the
+/// opponent is built with, whichever the species could have.
 #[test]
 fn a_reserve_is_judged_against_the_rolled_ability_of_the_opponent() {
     let mut seen = (false, false);
     for seed in 0..64u32 {
         let mut phase = party_with_a_bide_reserve();
         phase.rng = Rng::new(seed);
-        phase.begin_wild_battle(Some(WildEncounter {
-            species: TRAPINCH,
-            level: 20,
-            slot: 0,
-        }));
-        let Some(ActiveBattle::Wild(wild)) = phase.active_battle.as_ref() else {
-            panic!("the encounter starts");
-        };
-        match wild.battle.enemy().ability() {
+        let roster = roster_after_begin(
+            &mut phase,
+            WildEncounter {
+                species: TRAPINCH,
+                level: 20,
+                slot: 0,
+            },
+        );
+        match native_ability_rolled_from(seed, TRAPINCH, 20) {
             assets::AbilityId::HYPER_CUTTER => {
-                assert_eq!(wild.battle.player_members().count(), 2, "seed {seed}");
+                assert_eq!(roster, Some(2), "seed {seed}");
                 seen.0 = true;
             }
             assets::AbilityId::ARENA_TRAP => {
-                assert_eq!(wild.battle.player_members().count(), 1, "seed {seed}");
+                assert_eq!(roster, None, "seed {seed}");
                 seen.1 = true;
             }
             other => panic!("seed {seed}: unexpected Trapinch ability {other:?}"),
@@ -133,33 +166,29 @@ fn trapping_lead(species: u16, trap: assets::AbilityId) -> BattlePokemon {
         .expect("one ability slot carries the trap")
 }
 
-/// Each trap holds the Bide-only Aron reserve: it is left out against a Ralts that rolled
-/// Trace and copied the lead's trap, and kept against one that rolled Synchronize.
-fn assert_a_tracing_ralts_judges_the_reserve_by_the_copied_trap(
-    lead: &dyn Fn() -> BattlePokemon,
-    trap: assets::AbilityId,
-) {
+/// Each trap holds the Bide-only Aron reserve: the encounter is refused against a Ralts
+/// that rolled Trace and copied the lead's trap, and starts against one that rolled
+/// Synchronize.
+fn assert_a_tracing_ralts_judges_the_reserve_by_the_copied_trap(lead: &dyn Fn() -> BattlePokemon) {
     let mut seen = (false, false);
     for seed in 0..64u32 {
         let mut phase = party_of(lead(), &bide_aron());
         phase.rng = Rng::new(seed);
-        phase.begin_wild_battle(Some(WildEncounter {
-            species: RALTS,
-            level: 5,
-            slot: 0,
-        }));
-        let Some(ActiveBattle::Wild(wild)) = phase.active_battle.as_ref() else {
-            panic!("seed {seed}: the encounter starts");
-        };
-        let enemy = wild.battle.enemy();
-        match enemy.native_ability() {
+        let roster = roster_after_begin(
+            &mut phase,
+            WildEncounter {
+                species: RALTS,
+                level: 5,
+                slot: 0,
+            },
+        );
+        match native_ability_rolled_from(seed, RALTS, 5) {
             assets::AbilityId::TRACE => {
-                assert_eq!(enemy.ability(), trap, "seed {seed}: it copied the lead's");
-                assert_eq!(wild.battle.player_members().count(), 1, "seed {seed}");
+                assert_eq!(roster, None, "seed {seed}: the copied trap holds it");
                 seen.0 = true;
             }
             assets::AbilityId::SYNCHRONIZE => {
-                assert_eq!(wild.battle.player_members().count(), 2, "seed {seed}");
+                assert_eq!(roster, Some(2), "seed {seed}");
                 seen.1 = true;
             }
             other => panic!("seed {seed}: unexpected Ralts ability {other:?}"),
@@ -170,26 +199,23 @@ fn assert_a_tracing_ralts_judges_the_reserve_by_the_copied_trap(
 
 /// A Route 102 Ralts that rolled Trace copies a Trapinch lead's Arena Trap, so the reserve
 /// that the trap holds is judged against it: Bide, its only move with PP, cannot be the
-/// fallback.
+/// fallback, so the encounter is refused.
 #[test]
 fn a_reserve_is_judged_against_an_arena_trap_the_opponent_traces() {
-    assert_a_tracing_ralts_judges_the_reserve_by_the_copied_trap(
-        &|| trapping_lead(TRAPINCH.0, assets::AbilityId::ARENA_TRAP),
-        assets::AbilityId::ARENA_TRAP,
-    );
+    assert_a_tracing_ralts_judges_the_reserve_by_the_copied_trap(&|| {
+        trapping_lead(TRAPINCH.0, assets::AbilityId::ARENA_TRAP)
+    });
 }
 
 /// The same for the other two traps a lead can hand a Trace holder.
 #[test]
 fn a_reserve_is_judged_against_every_trap_the_opponent_traces() {
-    assert_a_tracing_ralts_judges_the_reserve_by_the_copied_trap(
-        &|| trapping_lead(WOBBUFFET, assets::AbilityId::SHADOW_TAG),
-        assets::AbilityId::SHADOW_TAG,
-    );
-    assert_a_tracing_ralts_judges_the_reserve_by_the_copied_trap(
-        &|| trapping_lead(MAGNEMITE, assets::AbilityId::MAGNET_PULL),
-        assets::AbilityId::MAGNET_PULL,
-    );
+    assert_a_tracing_ralts_judges_the_reserve_by_the_copied_trap(&|| {
+        trapping_lead(WOBBUFFET, assets::AbilityId::SHADOW_TAG)
+    });
+    assert_a_tracing_ralts_judges_the_reserve_by_the_copied_trap(&|| {
+        trapping_lead(MAGNEMITE, assets::AbilityId::MAGNET_PULL)
+    });
 }
 
 /// A lead whose ability is no trap hands a Trace holder nothing to hold with: the reserve

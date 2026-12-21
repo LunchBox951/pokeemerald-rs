@@ -22,7 +22,7 @@ use rom_import::Encoding;
 use super::error::GenRomProfileError;
 use super::images::{locate_images, ImageQuery};
 use super::lz77_blobs::{locate_lz77_blobs, unnamed};
-use super::palettes::locate_unique_as;
+use super::palettes::{locate_unique_as, require_color_count};
 use super::plan::{BagPlan, BlobPlan, PalettePlan, ReportLine, SymbolExpectation};
 use super::Context;
 
@@ -30,6 +30,9 @@ const PREFIX: &str = "bag/";
 const IMAGE_PREFIXES: [&str; 2] = ["bag/image/", "bag/item-icon/image/"];
 const PALETTE_PREFIXES: [&str; 2] = ["bag/palette/", "bag/item-icon/palette/"];
 const RAW_PREFIX: &str = "bag/raw/";
+/// Colours in each uncompressed bag palette; the bag runtime refuses any
+/// other size (`crates/assets/src/pack/bag.rs`, `BANK_PALETTE_COLORS`).
+const RAW_PALETTE_COLORS: u16 = 16;
 
 /// Roots linked uncompressed; every other bag root is an LZ77 stream.
 /// `item_menu_icons.c:36-37`, `item_menu.c:374`, `graphics.c:1269`,
@@ -143,6 +146,9 @@ fn locate_palettes(
             .filter(|id| encoding_of(id) == encoding)
             .cloned()
             .collect();
+        if encoding == Encoding::Raw {
+            require_color_count(ctx, &group, RAW_PALETTE_COLORS)?;
+        }
         plans.extend(locate_unique_as(
             ctx,
             &group,
