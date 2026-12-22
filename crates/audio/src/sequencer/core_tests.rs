@@ -854,6 +854,22 @@ fn a_fade_step_does_not_split_a_suspended_tick() {
 }
 
 #[test]
+fn a_resumed_tick_shares_one_fade_step_before_any_later_step() {
+    let mut seq = Sequencer::new(test_song(vec![burst_then_second_note(true, 1)], 150));
+    let mut out = vec![0.0; Sequencer::FRAME_SAMPLES];
+    seq.render_frame_with_fade(&mut out, Some(64));
+    assert!(seq.suspended_tick.is_some(), "tick yielded");
+    seq.render_frame_with_fade(&mut out, Some(32));
+    assert!(seq.suspended_tick.is_none(), "tick completed");
+    let volumes: Vec<_> = seq.mixer.voices().iter().map(|v| v.base_volume()).collect();
+    assert_eq!(volumes.len(), 2);
+    assert_eq!(
+        volumes[0], volumes[1],
+        "both notes of the resumed tick share one fade step, checked before any later step"
+    );
+}
+
+#[test]
 fn a_terminal_fade_during_a_suspended_tick_still_completes_it() {
     let mut seq = Sequencer::new(test_song(vec![burst_then_second_note(false, 1)], 150));
     let mut out = vec![0.0; Sequencer::FRAME_SAMPLES];
