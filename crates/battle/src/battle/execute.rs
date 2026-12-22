@@ -51,6 +51,8 @@ mod fake_out;
 mod flail;
 mod foresight;
 mod haze;
+#[cfg(test)]
+mod move_result_tests;
 mod pain_split;
 mod pipelines;
 mod poison_move;
@@ -78,6 +80,31 @@ enum SynchronizeReflection {
 /// Confusion's fixed self-hit power (`MOVE_POUND`'s override at
 /// `src/battle_util.c:2159`).
 const CONFUSION_SELF_HIT_POWER: u8 = 40;
+
+/// What an executed move's `gMoveResultFlags` mean to its move end: the
+/// target's landed-move record (`battle_script_commands.c:4419`-`:4433`) and
+/// the gate on its contact and on-damage abilities.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MoveResult {
+    /// The target records the move, even one that changed nothing.
+    Landed,
+    /// No effect: the target records `MOVE_UNAVAILABLE`, but contact abilities
+    /// still answer any HP it lost.
+    NoEffect,
+    /// No effect set by a secondary effect after the damage landed
+    /// (`battle_script_commands.c:7091`-`:7092`), which also skips contact
+    /// abilities.
+    MissedAfterHit,
+}
+
+impl MoveResult {
+    const fn last_landed_move(self, move_id: MoveId) -> LastLandedMove {
+        match self {
+            Self::Landed => LastLandedMove::Move(move_id),
+            Self::NoEffect | Self::MissedAfterHit => LastLandedMove::Unavailable,
+        }
+    }
+}
 
 /// Whether the events one move produced mark `MOVE_RESULT_NO_EFFECT`, the
 /// flag that turns the target's landed-move record into `MOVE_UNAVAILABLE`
@@ -254,28 +281,8 @@ impl Battle {
     ) -> Result<(), BattleError> {
         let pipeline = MovePipeline::for_move(&self.dex, move_id)?;
         let target_hp_before = self.battlers(attacker_is_player).1.current_hp();
-        let events_before = events.len();
-        // Tickle's silent stat floors never reach the event stream, so the
-        // no-effect result they set must be read before the stages move.
-        let silent_floor = pipeline == MovePipeline::Tickle
-            && self.tickle_has_unprotected_floor(attacker_is_player);
-        let user_drop_floored = self.user_drop_is_floored(attacker_is_player, move_id)?;
-        self.execute_move_pipeline(pipeline, attacker_is_player, move_id, rng, events)?;
-        // The drop script runs only after a landed hit; a miss, an immunity or
-        // an absorbing ability exits earlier and sets its own result.
-        let drop_marked_move_missed = user_drop_floored
-            && events[events_before..].iter().any(|event| {
-                matches!(
-                    event,
-                    BattleEvent::Hit { by_player, move_id: hit, .. }
-                        if *by_player == attacker_is_player && *hit == move_id
-                )
-            });
-        // A capped stat reported by the five-stat secondary marks the move
-        // missed after its damage landed; an all-capped proc reports nothing.
-        let all_stats_up_marked_move_missed =
-            self.all_stats_up_reported_cap(attacker_is_player, move_id, &events[events_before..])?;
-        let move_marked_missed = drop_marked_move_missed || all_stats_up_marked_move_missed;
+        let result =
+            self.execute_move_pipeline(pipeline, attacker_is_player, move_id, rng, events)?;
         // Multi-hit moves run their contact abilities after each hit instead
         // (`data/battle_scripts_1.s:637`), inside their own loop.
         let target_was_damaged =
@@ -284,14 +291,10 @@ impl Battle {
         // `TARGET_TURN_DAMAGED` reads (`battle_script_commands.c:1938`).
         let hp_loss_is_move_damage =
             !matches!(pipeline, MovePipeline::MultiHit | MovePipeline::PainSplit);
-        if hp_loss_is_move_damage && target_was_damaged && !move_marked_missed {
+        if hp_loss_is_move_damage && target_was_damaged && result != MoveResult::MissedAfterHit {
             self.apply_contact_abilities(attacker_is_player, move_id, rng, events)?;
         }
-        let landed = if silent_floor || move_marked_missed {
-            LastLandedMove::Unavailable
-        } else {
-            last_landed_from(&events[events_before..], move_id)
-        };
+        let landed = result.last_landed_move(move_id);
         self.record_move_end(attacker_is_player, move_id, true, landed)
     }
 
@@ -599,7 +602,107 @@ impl Battle {
         }
     }
 
+    /// Has no default arm, so a new [`MovePipeline`] cannot count as migrated
+    /// until a route names it.
     fn execute_move_pipeline(
+        &mut self,
+        pipeline: MovePipeline,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        rng: &mut impl BattleRng,
+        events: &mut Vec<BattleEvent>,
+    ) -> Result<MoveResult, BattleError> {
+        match pipeline {
+            MovePipeline::MudSport => {
+                Ok(self.execute_mud_sport_move(attacker_is_player, move_id, events))
+            }
+            MovePipeline::StatChange
+            | MovePipeline::Tickle
+            | MovePipeline::Drain
+            | MovePipeline::FixedDamage
+            | MovePipeline::Endeavor
+            | MovePipeline::MultiHit
+            | MovePipeline::Flag
+            | MovePipeline::DefenseCurl
+            | MovePipeline::Paralyze
+            | MovePipeline::Poison
+            | MovePipeline::Burn
+            | MovePipeline::Confuse
+            | MovePipeline::LeechSeed
+            | MovePipeline::Rollout
+            | MovePipeline::Flail
+            | MovePipeline::Eruption
+            | MovePipeline::FakeOut
+            | MovePipeline::Attract
+            | MovePipeline::Yawn
+            | MovePipeline::Haze
+            | MovePipeline::RestoreHp
+            | MovePipeline::Refresh
+            | MovePipeline::PsychUp
+            | MovePipeline::PainSplit
+            | MovePipeline::Smellingsalt
+            | MovePipeline::Snore
+            | MovePipeline::Spite
+            | MovePipeline::Sleep
+            | MovePipeline::Foresight
+            | MovePipeline::OrdinaryHit => self.execute_legacy_move_pipeline(
+                pipeline,
+                attacker_is_player,
+                move_id,
+                rng,
+                events,
+            ),
+        }
+    }
+
+    /// Temporary: rebuilds the [`MoveResult`] of an executor that does not
+    /// return one, from state read before it runs and the events it emits.
+    /// Remove it, with [`last_landed_from`], once no pipeline routes here
+    /// (#4632).
+    fn execute_legacy_move_pipeline(
+        &mut self,
+        pipeline: MovePipeline,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        rng: &mut impl BattleRng,
+        events: &mut Vec<BattleEvent>,
+    ) -> Result<MoveResult, BattleError> {
+        let events_before = events.len();
+        // Tickle's silent stat floors never reach the event stream, so the
+        // no-effect result they set must be read before the stages move.
+        let silent_floor = pipeline == MovePipeline::Tickle
+            && self.tickle_has_unprotected_floor(attacker_is_player);
+        let user_drop_floored = self.user_drop_is_floored(attacker_is_player, move_id)?;
+        self.run_legacy_executor(pipeline, attacker_is_player, move_id, rng, events)?;
+        // The drop script runs only after a landed hit; a miss, an immunity or
+        // an absorbing ability exits earlier and sets its own result.
+        let drop_marked_move_missed = user_drop_floored
+            && events[events_before..].iter().any(|event| {
+                matches!(
+                    event,
+                    BattleEvent::Hit { by_player, move_id: hit, .. }
+                        if *by_player == attacker_is_player && *hit == move_id
+                )
+            });
+        // A capped stat reported by the five-stat secondary marks the move
+        // missed after its damage landed; an all-capped proc reports nothing.
+        let all_stats_up_marked_move_missed =
+            self.all_stats_up_reported_cap(attacker_is_player, move_id, &events[events_before..])?;
+        Ok(
+            if drop_marked_move_missed || all_stats_up_marked_move_missed {
+                MoveResult::MissedAfterHit
+            } else if silent_floor
+                || last_landed_from(&events[events_before..], move_id)
+                    == LastLandedMove::Unavailable
+            {
+                MoveResult::NoEffect
+            } else {
+                MoveResult::Landed
+            },
+        )
+    }
+
+    fn run_legacy_executor(
         &mut self,
         pipeline: MovePipeline,
         attacker_is_player: bool,
@@ -698,6 +801,8 @@ impl Battle {
                 self.execute_foresight_move(attacker_is_player, move_id, rng, events)
             }
             MovePipeline::MudSport => {
+                // Reached only by the test that compares the two routes on one
+                // executor, so its own result is dropped.
                 self.execute_mud_sport_move(attacker_is_player, move_id, events);
                 Ok(())
             }
