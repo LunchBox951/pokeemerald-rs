@@ -4,6 +4,8 @@
 use super::*;
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn undo_preserves_a_replacement_swapped_after_validation() {
     // The hook runs after the name validated and before the level is taken
@@ -59,6 +61,8 @@ fn a_level_replaced_after_validation_is_reported_where_it_was_moved() {
 }
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_level_that_gained_contents_is_reported_left_in_place() {
     // The level is never moved, so there is no restoration to warn about;
@@ -86,6 +90,8 @@ fn a_level_that_gained_contents_is_reported_left_in_place() {
 }
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_capture_that_cannot_be_examined_is_reported_left_in_place() {
     // The capture is hidden only while its identity is checked, so that
@@ -197,6 +203,8 @@ fn a_level_moved_out_of_its_quarantine_before_restoration_is_reported_where_it_w
 }
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_level_swapped_in_its_quarantine_before_a_put_back_aside_is_not_placed_there() {
     // The level gains contents, so it cannot be removed; before it is put
@@ -263,6 +271,8 @@ fn a_level_swapped_in_its_quarantine_before_a_put_back_aside_is_not_placed_there
 }
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_level_swapped_in_its_quarantine_before_a_failed_put_back_is_not_placed_there() {
     // As above, but every name a put-back could use is taken, so what is in
@@ -328,6 +338,8 @@ fn a_level_swapped_in_its_quarantine_before_a_failed_put_back_is_not_placed_ther
 }
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_level_that_gained_contents_is_never_moved_into_a_quarantine() {
     // A process killed while a level sits at `.undo-<hex>/level` leaves it
@@ -453,6 +465,8 @@ fn a_populated_level_without_owner_read_is_left_in_place_unmoved() {
 }
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn undo_puts_back_a_level_that_gained_contents_after_the_move() {
     let dir = TempDir::new("undo-gained-contents");
@@ -473,6 +487,8 @@ fn undo_puts_back_a_level_that_gained_contents_after_the_move() {
 }
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn undo_does_not_strand_contents_when_the_name_is_retaken_before_restoration() {
     // `new` gains `keep`, so removal from the quarantine refuses and the
@@ -533,6 +549,8 @@ fn undo_does_not_strand_contents_when_the_name_is_retaken_before_restoration() {
 }
 
 #[cfg(unix)]
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_populated_level_is_not_moved_when_its_listing_lacks_a_descriptor() {
     use std::cell::RefCell;

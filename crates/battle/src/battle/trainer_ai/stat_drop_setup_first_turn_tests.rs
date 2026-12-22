@@ -330,6 +330,7 @@ fn the_chooser_spends_exactly_the_draws_each_enabled_script_takes() {
                     &mon(TREECKO, &[MoveId::POUND]),
                     flags,
                     turn,
+                    crate::pokemon::MOVE_NONE,
                     &mut rng,
                 )
                 .unwrap();
@@ -363,7 +364,17 @@ fn the_viability_draw_stays_separate_from_the_setup_draw() {
                     .chain([viability_roll, setup_roll]),
             );
             let mut scores = MoveScores::initialize(&user, &mut rng);
-            score_viability(&dex, &mut scores, 0, move_id, &user, &target, &mut rng).unwrap();
+            score_viability(
+                &dex,
+                &mut scores,
+                0,
+                move_id,
+                &user,
+                &target,
+                crate::pokemon::MOVE_NONE,
+                &mut rng,
+            )
+            .unwrap();
             assert_eq!(rng.draws(), MAX_MON_MOVES + 1, "{move_id:?} viability");
             score_first_turn_setup(&dex, &mut scores, 0, move_id, FIRST_TURN, &mut rng).unwrap();
             rng.assert_exhausted();
@@ -386,6 +397,7 @@ fn choose_with_pound(move_id: MoveId, turn: u8, script: &[u16]) -> EnemyAction {
         &mon(TREECKO, &[MoveId::POUND]),
         AiFlags::SETUP_FIRST_TURN,
         turn,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     )
     .unwrap();

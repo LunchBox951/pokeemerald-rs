@@ -78,6 +78,8 @@ pub struct Player {
     /// completed frame's mix, like [`Self::pending_fade`]; a later write
     /// replaces it.
     pending_pan: Option<i8>,
+    /// [`Self::pending_pan`]'s counterpart for `m4aMPlayPitchControl`.
+    pending_pitch: Option<i16>,
     /// [`Self::pending_pan`]'s counterpart for `m4aMPlayVolumeControl`: a
     /// control written after [`Self::pending_fade`] was queued, which runs
     /// after it.
@@ -114,6 +116,7 @@ impl Player {
             pending_fade: None,
             turn_fade: None,
             pending_pan: None,
+            pending_pitch: None,
             pending_volume: None,
             volume_before_fade: None,
             first_tick_pending: true,
@@ -288,7 +291,7 @@ impl Player {
     /// continues. The controls queued around it wait with it and keep their
     /// order.
     pub(super) fn apply_pending_fade(&mut self, mixer: &mut Mixer) {
-        if self.paused {
+        if !self.takes_fade_step() {
             return;
         }
         if let Some(volume) = self.volume_before_fade.take() {
@@ -299,6 +302,9 @@ impl Player {
         if let Some(pan) = self.pending_pan.take() {
             self.set_pan_x(pan);
         }
+        if let Some(pitch) = self.pending_pitch.take() {
+            self.set_pitch_x(pitch);
+        }
         if let Some(volume) = self.pending_volume.take() {
             self.write_volume_x(volume);
         }
@@ -308,17 +314,28 @@ impl Player {
     /// or pauses on its terminal step. Runs at the player's turn, before it
     /// advances. Like [`Self::apply_pending_fade`], it waits out a stop.
     pub(super) fn apply_turn_fade(&mut self, mixer: &mut Mixer) {
-        if self.paused {
+        if !self.takes_fade_step() {
             return;
         }
         let step = self.turn_fade.take();
         self.apply_fade_step(mixer, step);
     }
 
+    /// Whether `FadeOutBody` can run for this player: neither the explicit
+    /// stop latch nor the pause bit a tick without live tracks stores is set.
+    /// `MPlayMain` returns on either before `FadeOutBody`
+    /// (`m4a_1.s:1154`..`:1163`, `:1345`..`:1349`). The two stay distinct
+    /// fields: a natural end is not a stop, so the paused status and a
+    /// finite-song restart never see it as one.
+    pub(super) fn takes_fade_step(&self) -> bool {
+        !self.paused && !self.no_tracks_left
+    }
+
     /// `FadeOutBody` runs inside `MPlayMain` after its pause-bit return
-    /// (`m4a_1.s:1154`..`:1163`), so a paused player takes no step at all.
+    /// (`m4a_1.s:1154`..`:1163`), so a paused player, or one whose song ended
+    /// on its own, takes no step at all.
     pub(super) fn apply_fade_step(&mut self, mixer: &mut Mixer, step: Option<FadeStep>) {
-        if self.paused {
+        if !self.takes_fade_step() {
             return;
         }
         match step {
@@ -383,6 +400,26 @@ impl Player {
         }
     }
 
+    /// `m4aMPlayPitchControl` over every track (`m4a.c:1279`..`:1312`): each
+    /// live track's `keyShiftX` becomes the signed high byte of `pitch` and
+    /// its `pitX` the low byte, and its pitch is recomputed by the next whole
+    /// frame's propagation pass.
+    pub(super) fn set_pitch_x(&mut self, pitch: i16) {
+        if self.holds_mix() {
+            self.pending_pitch = Some(pitch);
+            return;
+        }
+        // The newest write wins over one still waiting on a tick.
+        self.pending_pitch = None;
+        let [coarse, fine] = pitch.to_be_bytes();
+        let coarse = i8::from_be_bytes([coarse]);
+        for track in self.tracks.iter_mut().filter(|track| !track.ended) {
+            track.key_shift_x = coarse;
+            track.pit_x = fine;
+            track.pitch_dirty = true;
+        }
+    }
+
     /// `m4aMPlayVolumeControl` over every track (`m4a.c:1245`..`:1277`): each
     /// live track's `volX` becomes `volume / 4` (a byte field).
     pub(super) fn set_volume_x(&mut self, volume: u16) {
@@ -419,8 +456,11 @@ impl Player {
         self.status.start_pending = false;
         for track in &mut self.tracks {
             track.pan_x = 0;
+            track.key_shift_x = 0;
+            track.pit_x = 0;
             track.vol_x = TRACK_VOLUME_SCALE;
             track.vol_dirty = false;
+            track.pitch_dirty = false;
         }
     }
 
@@ -432,6 +472,8 @@ impl Player {
     fn reset_start_tracks(&mut self) {
         for track in &mut self.tracks {
             track.pan_x = 0;
+            track.key_shift_x = 0;
+            track.pit_x = 0;
             track.vol_x = TRACK_VOLUME_SCALE;
         }
     }

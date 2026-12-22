@@ -76,7 +76,17 @@ fn score_user(move_id: MoveId, user: &BattlePokemon, foe: &BattlePokemon, rolls:
     );
     let mut rng = SequenceRng::new([0; MAX_MON_MOVES].into_iter().chain(rolls.iter().copied()));
     let mut scores = MoveScores::initialize(user, &mut rng);
-    score_viability(&Dex::new(), &mut scores, 0, move_id, user, foe, &mut rng).unwrap();
+    score_viability(
+        &Dex::new(),
+        &mut scores,
+        0,
+        move_id,
+        user,
+        foe,
+        crate::pokemon::MOVE_NONE,
+        &mut rng,
+    )
+    .unwrap();
     assert_eq!(
         rng.draws(),
         MAX_MON_MOVES + rolls.len(),
@@ -344,12 +354,7 @@ fn check_viability_admits_special_attack_up_but_not_first_turn_setup_or_other_st
             );
         }
     }
-    for move_id in [
-        MoveId::HARDEN,
-        MoveId::BARRIER,
-        MoveId::AMNESIA,
-        MoveId::DOUBLE_TEAM,
-    ] {
+    for move_id in [MoveId::AMNESIA, MoveId::MINIMIZE] {
         assert_eq!(
             ensure_scoreable(&dex, move_id, viability),
             Err(BattleError::UnscoreableMoveEffect(move_id)),
@@ -377,6 +382,7 @@ fn the_chooser_spends_the_bonus_draw_before_the_tie_break() {
             &target(),
             AiFlags::CHECK_VIABILITY,
             FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
             &mut rng,
         )
         .unwrap();

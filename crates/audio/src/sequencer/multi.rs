@@ -278,6 +278,22 @@ impl MultiSequencer {
         }
     }
 
+    /// `m4aMPlayPitchControl` with every track selected
+    /// (`m4a.c:1279`..`:1312`): every live track of `owner`'s song takes the
+    /// signed high byte of `pitch` as its coarse `keyShiftX` and the low byte
+    /// as its fine `pitX`, so the track pitch gains `pitch` in 1/256-key
+    /// units on top of its tune, bend, key shift and pitch modulation
+    /// (`m4a.c:791`..`:805`). The next frame's post-tick pass retunes the
+    /// sounding voices without retriggering them. A song still waiting for
+    /// its first tick loses the value to that tick unless
+    /// [`Self::init_immediately`] ran first (`m4a_1.s:1214`..`:1227`). No
+    /// other player changes. An unknown `owner` is ignored.
+    pub fn pitch_control(&mut self, owner: TrackOwner, pitch: i16) {
+        if let Some(player) = self.players.get_mut(&owner) {
+            player.set_pitch_x(pitch);
+        }
+    }
+
     /// `m4aMPlayVolumeControl` with every track selected
     /// (`m4a.c:1245`..`:1277`): every live track of `owner`'s song takes
     /// `volume / 4` as its `volX`. A fade step overwrites it. An unknown
@@ -384,7 +400,7 @@ impl MultiSequencer {
         if let Some((owner, step)) = fade {
             let step = step.into();
             let ran = self.ran_this_frame.contains(&owner);
-            if let Some(player) = self.players.get_mut(&owner).filter(|p| !p.paused) {
+            if let Some(player) = self.players.get_mut(&owner).filter(|p| p.takes_fade_step()) {
                 if step == FadeStep::Idle {
                     // Nothing to apply, and no earlier step to replace.
                 } else if ran || player.holds_mix() {
@@ -489,3 +505,7 @@ mod fade_tests;
 #[cfg(test)]
 #[path = "fade_turn_tests.rs"]
 mod fade_turn_tests;
+
+#[cfg(test)]
+#[path = "pitch_control_tests.rs"]
+mod pitch_control_tests;

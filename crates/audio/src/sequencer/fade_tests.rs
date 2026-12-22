@@ -555,3 +555,41 @@ fn a_song_whose_last_track_ended_takes_no_further_fade_turns() {
     assert_eq!(turns, [1, 1, 0]);
     assert!(!seq.is_paused(), "the stop latch is a port-level fact");
 }
+
+/// The pause bit a tick without live tracks stores is not the explicit-stop
+/// latch (`m4a_1.s:1345`..`:1349`): `MPlayMain` returns before `FadeOutBody`,
+/// so the single player's raw fade path takes no step after a natural end,
+/// and the terminal step must not turn it into a stop.
+#[test]
+fn a_raw_fade_step_after_a_natural_end_is_not_taken_by_a_single_player() {
+    let mut seq = Sequencer::new(test_song(vec![vec![Event::Fine]], 150));
+    let mut out = vec![0.0; Sequencer::FRAME_SAMPLES];
+    seq.render_frame(&mut out);
+    seq.render_frame(&mut out);
+    assert!(!seq.is_paused());
+    seq.render_frame_with_fade(&mut out, Some(0));
+    assert!(
+        !seq.is_paused(),
+        "the natural end stays distinct from a stop"
+    );
+    seq.render_frame_with_fade(&mut out, Some(60));
+    assert!(!seq.is_paused());
+}
+
+/// The group's raw fade path likewise stages no step on a player whose song
+/// ended on its own, so the explicit-stop latch stays clear.
+#[test]
+fn a_raw_fade_step_after_a_natural_end_is_not_taken_by_a_group_player() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, test_song(vec![vec![Event::Fine]], 150));
+    frame(&mut group, None);
+    frame(&mut group, None);
+    assert!(!group.player_status(FIRST).unwrap().paused);
+    frame(&mut group, Some((FIRST, FadeStep::Finish)));
+    assert!(
+        !group.player_status(FIRST).unwrap().paused,
+        "the natural end stays distinct from a stop"
+    );
+    frame(&mut group, Some((FIRST, FadeStep::Suspend)));
+    assert!(!group.player_status(FIRST).unwrap().paused);
+}

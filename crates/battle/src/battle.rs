@@ -18,9 +18,11 @@ use crate::badge_boosts::BadgeBoosts;
 use crate::damage::{BattleRng, STRUGGLE};
 use crate::dex::Dex;
 use crate::error::BattleError;
+use crate::eruption::{eruption_power, is_eruption_effect};
 use crate::escape::{ensure_admissible, try_run_from_battle};
 use crate::exp::{trainer_faint_exp, wild_faint_exp};
 use crate::flail::{flail_power, is_flail_effect};
+use crate::hit::{smellingsalt_carry, ScriptCarry};
 use crate::leech_seed::leech_seed_residual_damage;
 use crate::pokemon::{BattlePokemon, MoveLearnDecision, PendingMoveLearn, MAX_LEVEL, MOVE_NONE};
 use crate::secondary;
@@ -144,6 +146,13 @@ pub struct Battle {
     /// battler's `jumptocalledmove` (`battle_script_commands.c:5743`) and
     /// cleared when the action ends (`battle_util.c:678`).
     dynamic_base_power: Option<u32>,
+    /// `sDMG_MULTIPLIER` and the certain `MOVE_EFFECT_REMOVE_PARALYSIS` byte
+    /// that `BattleScript_EffectSmellingsalt` leaves before `attackcanceler`.
+    /// `jumptocalledmove` clears neither, so a disobedient battler's
+    /// replacement move inherits both until its own script overwrites them
+    /// (`battle_script_commands.c:5743`-`:5751`, `:3621`-`:3630`); the next
+    /// action resets them (`battle_util.c:92`).
+    script_carry: ScriptCarry,
     /// Move history, Perish Song, Truant and multi-turn lock state per
     /// battler, `[player, enemy]`, reset whenever a battler leaves or enters
     /// the field.
@@ -456,6 +465,7 @@ impl Battle {
             retained_slots: [0; 2],
             last_move_used: MOVE_NONE,
             dynamic_base_power: None,
+            script_carry: ScriptCarry::default(),
             battler_states,
             acted_this_turn: [false; 2],
             pending_entry_events: Vec::new(),
@@ -616,6 +626,7 @@ impl Battle {
             retained_slots: [0; 2],
             last_move_used: MOVE_NONE,
             dynamic_base_power: None,
+            script_carry: ScriptCarry::default(),
             battler_states,
             acted_this_turn: [false; 2],
             pending_entry_events: Vec::new(),
@@ -1135,6 +1146,7 @@ impl Battle {
                     &self.player,
                     context.ai_flags(),
                     self.turn_counter,
+                    self.battler_states[BattlerSide::Player.index()].last_move_for_ai(),
                     rng,
                 )
             }
@@ -1885,6 +1897,7 @@ impl Battle {
         let move_id = self.queued_move_after_lock_end(player_is_attacker, move_id, slot)?;
         let result = self.run_action(player_is_attacker, move_id, slot, rng, events);
         self.dynamic_base_power = None;
+        self.script_carry = ScriptCarry::default();
         self.battler_states[BattlerSide::from_is_player(player_is_attacker).index()]
             .clear_last_landed_move();
         result
@@ -1957,8 +1970,10 @@ impl Battle {
         self.acted_this_turn[BattlerSide::from_is_player(player_is_attacker).index()] = true;
         // The selected script's own base-power command runs ahead of
         // `attackcanceler`, on the HP the attacker holds when its action
-        // begins (`BattleScript_EffectFlail`, `data/battle_scripts_1.s:1345`).
+        // begins (`BattleScript_EffectFlail`, `data/battle_scripts_1.s:1345`;
+        // `BattleScript_EffectEruption`, `:2493`).
         self.dynamic_base_power = None;
+        self.script_carry = ScriptCarry::default();
         self.prepare_move_script(player_is_attacker, move_id)?;
         if self.tick_attacker_sleep(player_is_attacker, move_id, events)? {
             return Ok(());
@@ -2031,26 +2046,43 @@ impl Battle {
         self.admit_and_execute(player_is_attacker, move_id, slot, false, rng, events)
     }
 
-    /// A move script's commands that run ahead of `attackcanceler` and leave
-    /// `gDynamicBasePower` behind: Flail and Reversal's
-    /// `remaininghptopower` (`data/battle_scripts_1.s:1345`-`:1347`), which
-    /// reads the attacker's HP as it stands now. Every other supported
-    /// script leaves the power untouched.
+    /// A move script's commands that run ahead of `attackcanceler`. Three
+    /// leave state behind for the rest of the action. Flail and Reversal's
+    /// `remaininghptopower` (`data/battle_scripts_1.s:1345`-`:1347`) reads the
+    /// attacker's HP as it stands now and always stores `gDynamicBasePower`.
+    /// Eruption and Water Spout's `scaledamagebyhealthratio`
+    /// (`:2493`-`:2495`) reads the same HP and stores a power only while none
+    /// is set (`battle_script_commands.c:9379`-`:9389`), so a disobedient
+    /// battler's replacement Eruption keeps the selected Flail's power.
+    /// `SmellingSalt` carries its certain paralysis cure and, against a
+    /// paralysed target, `sDMG_MULTIPLIER` of two (`:2268`-`:2275`). Every
+    /// other supported script leaves both untouched.
     fn prepare_move_script(
         &mut self,
         player_is_attacker: bool,
         move_id: MoveId,
     ) -> Result<(), BattleError> {
-        if !is_flail_effect(self.dex.move_data(move_id)?.effect) {
-            return Ok(());
+        let data = self.dex.move_data(move_id)?;
+        if data.effect == MoveEffect::SMELLINGSALT {
+            let target = if player_is_attacker {
+                &self.enemy
+            } else {
+                &self.player
+            };
+            self.script_carry = smellingsalt_carry(target);
         }
         let attacker = if player_is_attacker {
             &self.player
         } else {
             &self.enemy
         };
-        let power = flail_power(attacker.current_hp(), attacker.stats().max_hp);
-        self.dynamic_base_power = Some(u32::from(power));
+        if is_flail_effect(data.effect) {
+            let power = flail_power(attacker.current_hp(), attacker.stats().max_hp);
+            self.dynamic_base_power = Some(u32::from(power));
+        } else if is_eruption_effect(data.effect) && self.dynamic_base_power.is_none() {
+            let power = eruption_power(attacker.current_hp(), attacker.stats().max_hp, data.power);
+            self.dynamic_base_power = Some(power);
+        }
         Ok(())
     }
 
@@ -2125,8 +2157,9 @@ impl Battle {
                 secondary::ensure_admissible(&self.dex, alternate, &self.player, &self.enemy)?;
                 self.last_move_used = alternate;
                 // The replacement's own script entry runs its base-power
-                // command, if it has one; any other script leaves the power
-                // Flail's entry computed in place (`jumptocalledmove` does
+                // command, if it has one; Eruption's keeps a power already
+                // set, and any other script leaves the power the selected
+                // script's entry computed in place (`jumptocalledmove` does
                 // not clear it).
                 self.prepare_move_script(player_is_attacker, alternate)?;
                 self.admit_and_execute(player_is_attacker, alternate, Some(slot), true, rng, events)
@@ -2607,6 +2640,7 @@ mod tests {
             retained_slots: [0; 2],
             last_move_used: MOVE_NONE,
             dynamic_base_power: None,
+            script_carry: ScriptCarry::default(),
             battler_states: [BattlerState::initial_lead(); 2],
             acted_this_turn: [false; 2],
             pending_entry_events: Vec::new(),

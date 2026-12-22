@@ -855,6 +855,12 @@ pub enum SecondaryApplication {
     /// 100% effective chance the same guard is silent and returns
     /// [`SecondaryApplication::None`] instead.
     ParalysisPrevented,
+    /// The caller must cure the defender's paralysis, subject to the same
+    /// post-damage faint check (`battle_script_commands.c:2261`-`:2264`,
+    /// `:2822`-`:2838`). It is the certain effect a disobedient `SmellingSalt`'s
+    /// replacement inherits (`battle_scripts_1.s:2268`-`:2275`), so no chance
+    /// draw was spent (`battle_script_commands.c:2917`-`:2921`).
+    RemoveParalysis,
     /// The caller must draw a duration
     /// (`crate::confuse::draw_confusion_duration`) and write it to the
     /// defender's confusion volatile, subject to that same post-damage faint
