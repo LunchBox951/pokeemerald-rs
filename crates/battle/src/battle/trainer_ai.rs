@@ -162,6 +162,11 @@ const FLAIL_BONUS_ROLL_THRESHOLD: u16 = 100;
 /// (`data/battle_ai_scripts.s:1431`).
 const SUPER_FANG_HEALTHY_TARGET_HP: u32 = 50;
 
+/// `AI_CV_Eruption` spares a target above these HP percentages
+/// (`data/battle_ai_scripts.s:2492`-`:2504`).
+const ERUPTION_FASTER_TARGET_SPARED_HP: u32 = 70;
+const ERUPTION_NOT_FASTER_TARGET_SPARED_HP: u32 = 50;
+
 /// `AI_CV_SpAtkUp` compares the user's raw Special Attack stage with 9
 /// (`data/battle_ai_scripts.s:967`-`:984`); as a signed offset that is 3.
 const SP_ATK_UP_BOOSTED_STAGE: i8 = 3;
@@ -357,6 +362,11 @@ enum ScoreableEffect {
     /// power of 1 keeps it out of every simulated-damage read, and it is absent
     /// from the first-turn setup list.
     SuperFang,
+    /// `EFFECT_ERUPTION` (Eruption, Water Spout): `AI_CheckBadMove` has no row
+    /// for it, `AI_CheckViability` routes it to `AI_CV_Eruption`
+    /// (`data/battle_ai_scripts.s:761`, `:2492`-`:2504`), and it is absent from
+    /// the first-turn setup list. It stays in [`IGNORED_POWERFUL_MOVE_EFFECTS`].
+    Eruption,
     /// One of [`UNCHANGED_AFTER_PROLOGUE_EFFECTS`].
     UnchangedAfterPrologue(MoveEffect),
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
@@ -400,6 +410,8 @@ impl ScoreableEffect {
             Some(Self::Flail)
         } else if effect == MoveEffect::SUPER_FANG {
             Some(Self::SuperFang)
+        } else if effect == MoveEffect::ERUPTION {
+            Some(Self::Eruption)
         } else if let Some(label) = ai_stat_label(effect) {
             Some(Self::StatLabel(effect, label))
         } else {
@@ -485,6 +497,7 @@ impl ScoreableEffect {
             | Self::Attract
             | Self::SuperFang
             | Self::Flail
+            | Self::Eruption
             | Self::Refresh => true,
         }
     }
@@ -1132,7 +1145,9 @@ fn score_bad_move(
     }
 
     let penalty = match effect {
-        ScoreableEffect::Hit | ScoreableEffect::UnchangedAfterPrologue(_) => None,
+        ScoreableEffect::Hit
+        | ScoreableEffect::UnchangedAfterPrologue(_)
+        | ScoreableEffect::Eruption => None,
         ScoreableEffect::AttackDown => stat_label_penalty(
             user,
             target,
@@ -1374,6 +1389,9 @@ fn score_viability(
         }
         ScoreableEffect::Flail => score_flail_viability(scores, slot, user, target, rng),
         ScoreableEffect::SuperFang => score_super_fang_viability(scores, slot, target),
+        ScoreableEffect::Eruption => {
+            score_eruption_viability(dex, scores, slot, move_id, user, target, rng)?;
+        }
         // `AI_CV_SmellingSalt` (`data/battle_ai_scripts.s:2313`-`:2319`): one
         // point for a paralysed target, with no draw and no HP or Speed test.
         ScoreableEffect::UnchangedAfterPrologue(MoveEffect::SMELLINGSALT) => {
@@ -1839,6 +1857,44 @@ fn score_super_fang_viability(scores: &mut MoveScores, slot: usize, target: &Bat
     if current_hp_percent(target) <= SUPER_FANG_HEALTHY_TARGET_HP {
         scores.adjust(slot, SLIGHTLY_DISCOURAGE);
     }
+}
+
+/// `AI_CV_Eruption` (`data/battle_ai_scripts.s:761`, `:2492`-`:2504`). A move
+/// the target resists (half or quarter, with or without same-type bonus) loses
+/// one point before any speed query. Otherwise the target's HP percentage must
+/// exceed 70 when it is faster and 50 when it is not, or the move loses one
+/// point. A Speed tie spends [`target_is_faster`]'s draw. The user's HP is
+/// never read.
+fn score_eruption_viability(
+    dex: &Dex,
+    scores: &mut MoveScores,
+    slot: usize,
+    move_id: MoveId,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) -> Result<(), BattleError> {
+    let resisted = matches!(
+        ai_type_effectiveness(dex, move_id, user, target)?,
+        Some(
+            AI_EFFECTIVENESS_HALF
+                | AI_EFFECTIVENESS_HALF_WITH_STAB
+                | AI_EFFECTIVENESS_QUARTER
+                | AI_EFFECTIVENESS_QUARTER_WITH_STAB
+        )
+    );
+    let penalised = resisted || {
+        let spared_above = if target_is_faster(user, target, rng) {
+            ERUPTION_FASTER_TARGET_SPARED_HP
+        } else {
+            ERUPTION_NOT_FASTER_TARGET_SPARED_HP
+        };
+        current_hp_percent(target) <= spared_above
+    };
+    if penalised {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+    Ok(())
 }
 
 /// `AI_CV_HighCrit` (`data/battle_ai_scripts.s:1449`-`:1460`). Immunity takes
@@ -3410,6 +3466,8 @@ mod confuse_viability_tests;
 mod defense_up_viability_tests;
 #[cfg(test)]
 mod drain_viability_tests;
+#[cfg(test)]
+mod eruption_viability_tests;
 #[cfg(test)]
 mod evasion_down_viability_tests;
 #[cfg(test)]
