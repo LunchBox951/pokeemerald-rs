@@ -548,21 +548,30 @@ fn compose_from_synthetic_pack_is_deterministic_and_selection_changes_the_frame(
 #[ignore = "needs a local pack: run `cargo xtask extract` first"]
 fn checkout_pack_composes_the_continue_summary_in_the_gender_colour() {
     let pack = AssetPack::load_repo().expect("run `cargo xtask extract` first");
-    let summary = super::SaveSummary::from_save(
-        &engine::save::SaveBlock1::default(),
-        &engine::save::SaveBlock2 {
-            player_name: *b"RUSTY\xFF\xFF\xFF",
-            ..Default::default()
-        },
-    );
-    let with_summary = MainMenuScene::from_pack_with_summary(
-        &pack,
-        MainMenuType::SavedGame,
-        super::FRAME_ID,
-        Some(&summary),
-    )
-    .expect("run `cargo xtask extract` first")
-    .compose();
+    let compose_named = |name: &[u8; PLAYER_NAME_LEN]| {
+        let summary = super::SaveSummary::from_save(
+            &engine::save::SaveBlock1::default(),
+            &engine::save::SaveBlock2 {
+                player_name: *name,
+                ..Default::default()
+            },
+        );
+        let frame = MainMenuScene::from_pack_with_summary(
+            &pack,
+            MainMenuType::SavedGame,
+            super::FRAME_ID,
+            Some(&summary),
+        )
+        .expect("run `cargo xtask extract` first")
+        .compose();
+        (summary, frame)
+    };
+
+    let fixture_name = gen3_player_name("RUSTY");
+    assert_decodes_to_rusty(fixture_name);
+    let (summary, with_summary) = compose_named(&fixture_name);
+    let (_, nameless) = compose_named(&gen3_player_name(""));
+    let (_, other_name) = compose_named(&gen3_player_name("ASH"));
     let without = MainMenuScene::from_pack(&pack, MainMenuType::SavedGame)
         .expect("run `cargo xtask extract` first")
         .compose();
@@ -577,6 +586,42 @@ fn checkout_pack_composes_the_continue_summary_in_the_gender_colour() {
         "the summary must paint in the male text colour"
     );
     assert_ne!(with_summary.pixels(), without.pixels());
+    assert!(
+        with_summary.pixels() != nameless.pixels(),
+        "the player name must render: a nameless summary must look different"
+    );
+    assert!(
+        with_summary.pixels() != other_name.pixels(),
+        "the rendered name must follow the saved name"
+    );
+}
+
+const PLAYER_NAME_LEN: usize = 8;
+
+fn gen3_player_name(name: &str) -> [u8; PLAYER_NAME_LEN] {
+    let mut player_name = [engine::text::EOS; PLAYER_NAME_LEN];
+    let encoded = engine::text::encode_str(name).unwrap();
+    player_name[..encoded.len()].copy_from_slice(&encoded);
+    player_name
+}
+
+fn assert_decodes_to_rusty(player_name: [u8; PLAYER_NAME_LEN]) {
+    assert_eq!(
+        engine::text::decode_to_string(&player_name).ok().as_deref(),
+        Some("RUSTY"),
+        "the fixture's player_name must be Gen-3 encoded so the intended name renders"
+    );
+}
+
+#[test]
+fn the_summary_fixture_name_is_gen3_encoded_rusty() {
+    assert_decodes_to_rusty(gen3_player_name("RUSTY"));
+    let ascii: [u8; PLAYER_NAME_LEN] = *b"RUSTY\xFF\xFF\xFF";
+    assert_ne!(
+        engine::text::decode_to_string(&ascii).ok().as_deref(),
+        Some("RUSTY"),
+        "ASCII bytes are not the Gen-3 encoding of the name"
+    );
 }
 
 #[test]
