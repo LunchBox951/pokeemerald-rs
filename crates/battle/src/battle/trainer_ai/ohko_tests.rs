@@ -18,8 +18,8 @@ use crate::dex::Dex;
 use crate::error::BattleError;
 use crate::pokemon::{BattlePokemon, Ivs, MAX_MON_MOVES, MOVE_NONE};
 use crate::script_rng::SequenceRng;
-use assets::trainers::{AiFlags, TrainerId};
 use assets::items::ItemId;
+use assets::trainers::{AiFlags, TrainerId};
 use assets::{AbilityId, MoveEffect, MoveId, SpeciesId, Type};
 
 const LEVEL: u8 = 50;
@@ -80,7 +80,10 @@ fn target(species: SpeciesId) -> BattlePokemon {
 /// the four moves.
 fn sturdy_target() -> BattlePokemon {
     let forretress = target(SpeciesId::FORRETRESS);
-    assert_eq!(forretress.ability_slots(), [AbilityId::STURDY, AbilityId::NONE]);
+    assert_eq!(
+        forretress.ability_slots(),
+        [AbilityId::STURDY, AbilityId::NONE]
+    );
     assert_eq!(forretress.types(), [Type::Bug, Type::Steel]);
     forretress
 }
