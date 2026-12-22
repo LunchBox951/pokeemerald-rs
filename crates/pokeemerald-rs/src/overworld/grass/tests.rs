@@ -579,3 +579,17 @@ mod overlap_scan_order {
         assert_eq!(effect_draw_position(&scene, &objects), (0, 2));
     }
 }
+
+#[test]
+fn a_distant_effect_is_culled_without_overflowing_the_projection() {
+    let mut effects = TallGrassEffects::new();
+    effects.spawn_step(Owner::Player, TILE, ELEVATION);
+    for far_x in [i32::MIN, i32::MAX, 268_435_461] {
+        let player = PlayerState::new((far_x, TILE.1), ELEVATION, Direction::East);
+        assert!(effects.oam_entries(&player, 0, &[]).is_empty(), "x={far_x}");
+    }
+    for far_y in [i32::MIN, i32::MAX, 268_435_461] {
+        let player = PlayerState::new((TILE.0, far_y), ELEVATION, Direction::East);
+        assert!(effects.oam_entries(&player, 0, &[]).is_empty(), "y={far_y}");
+    }
+}

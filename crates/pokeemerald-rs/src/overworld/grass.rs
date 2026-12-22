@@ -407,13 +407,7 @@ impl TallGrassEffects {
             .filter_map(|effect| {
                 // The effect covers the tile under the player's lower half:
                 // one metatile below an object event's 16x32 top.
-                let left = i32::from(avatar::PLAYER_OBJ_X)
-                    + (effect.tile.0 - player_tile.0) * METATILE_PX
-                    + lag_x;
-                let top = i32::from(avatar::PLAYER_OBJ_Y)
-                    + METATILE_PX
-                    + (effect.tile.1 - player_tile.1) * METATILE_PX
-                    + lag_y;
+                let (left, top) = project(effect.tile, player_tile, lag_x, lag_y)?;
                 if !on_screen(left, top) {
                     return None;
                 }
@@ -444,6 +438,21 @@ impl TallGrassEffects {
     pub(super) fn len(&self) -> usize {
         self.effects.len()
     }
+}
+
+/// The screen pixel of `tile`'s top-left corner relative to the player, widened
+/// so any pair of tile coordinates projects without overflow. `None` when the
+/// corner lies outside `i32`, which no on-screen sprite can.
+fn project(tile: TilePos, player_tile: TilePos, lag_x: i32, lag_y: i32) -> Option<(i32, i32)> {
+    let metatile = i64::from(METATILE_PX);
+    let left = i64::from(avatar::PLAYER_OBJ_X)
+        + (i64::from(tile.0) - i64::from(player_tile.0)) * metatile
+        + i64::from(lag_x);
+    let top = i64::from(avatar::PLAYER_OBJ_Y)
+        + metatile
+        + (i64::from(tile.1) - i64::from(player_tile.1)) * metatile
+        + i64::from(lag_y);
+    Some((i32::try_from(left).ok()?, i32::try_from(top).ok()?))
 }
 
 /// `UpdateObjectEventSpriteInvisibility`'s on-screen test for a 16x16 sprite
