@@ -382,6 +382,37 @@ fn the_empty_scratch_pack_writer_refuses_a_planted_entry() {
     });
 }
 
+/// Re-executes this test binary on the `--exact` test `test` with `child_env`
+/// set and `pack`'s path in the pack env var. `while_running` gets that path
+/// once the child has started, then the child's stdin closes, its output is
+/// collected, and `pack` is torn down. Every subprocess fixture ends its
+/// claim here, so the teardown has one definition.
+pub(super) fn run_child_against_pack(
+    pack: ScratchClaim,
+    test: &str,
+    child_env: &str,
+    while_running: impl FnOnce(&std::path::Path),
+) -> std::process::Output {
+    let mut child = std::process::Command::new(
+        std::env::current_exe().expect("the running test binary has a path"),
+    )
+    .args(["--exact", "--nocapture", test])
+    .env(child_env, "1")
+    .env(pack_format::PACK_PATH_ENV, pack.path())
+    .stdin(std::process::Stdio::piped())
+    .stdout(std::process::Stdio::piped())
+    .stderr(std::process::Stdio::piped())
+    .spawn()
+    .expect("re-running this test binary must succeed");
+    while_running(pack.path());
+    drop(child.stdin.take());
+    let output = child
+        .wait_with_output()
+        .expect("re-running this test binary must succeed");
+    drop(pack);
+    output
+}
+
 /// Re-executes this test binary as a child against [`empty_slot`] and a
 /// scratch entryless pack, because only a subprocess can read back what
 /// [`title_to_main_menu`]'s own `eprintln!` wrote.
@@ -400,18 +431,12 @@ fn title_to_main_menu_failure_emits_its_subsystem_prefix_once_at_the_eprintln_bo
     }
 
     let pack = write_empty_scratch_pack("main-menu-load-failure-boundary");
-    let exe = std::env::current_exe().expect("the running test binary has a path");
-    let output = std::process::Command::new(exe)
-        .args([
-            "--exact",
-            "--nocapture",
-            "flow::tests::title_to_main_menu_failure_emits_its_subsystem_prefix_once_at_the_eprintln_boundary",
-        ])
-        .env(MAIN_MENU_LOAD_FAILURE_BOUNDARY_CHILD, "1")
-        .env(pack_format::PACK_PATH_ENV, pack.path())
-        .output()
-        .expect("re-running this test binary must succeed");
-    drop(pack);
+    let output = run_child_against_pack(
+        pack,
+        "flow::tests::title_to_main_menu_failure_emits_its_subsystem_prefix_once_at_the_eprintln_boundary",
+        MAIN_MENU_LOAD_FAILURE_BOUNDARY_CHILD,
+        |_| {},
+    );
 
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -432,11 +457,12 @@ fn title_to_main_menu_failure_emits_its_subsystem_prefix_once_at_the_eprintln_bo
 
 /// Set only on the child that [`a_pack_replaced_while_the_child_runs_survives_the_claims_teardown`]
 /// re-executes; it holds the child open until the parent closes its stdin.
+#[cfg(unix)]
 const REPLACED_PACK_CHILD: &str = "POKEEMERALD_RS_4601_REPLACED_PACK_CHILD";
 
 /// A same-user process that swaps the claimed pack for its own file while the
-/// child runs must still find that file after the claim drops: teardown
-/// removes only the file the claim created.
+/// child runs must still find that file after [`run_child_against_pack`]
+/// tears the claim down: teardown removes only the file the claim created.
 #[cfg(unix)]
 #[test]
 fn a_pack_replaced_while_the_child_runs_survives_the_claims_teardown() {
@@ -450,32 +476,18 @@ fn a_pack_replaced_while_the_child_runs_survives_the_claims_teardown() {
 
     let pack = write_empty_scratch_pack("replaced-while-child-runs");
     let path = pack.path().to_path_buf();
-    let mut child = std::process::Command::new(
-        std::env::current_exe().expect("the running test binary has a path"),
-    )
-    .args([
-        "--exact",
-        "--nocapture",
+    let output = run_child_against_pack(
+        pack,
         "flow::tests::a_pack_replaced_while_the_child_runs_survives_the_claims_teardown",
-    ])
-    .env(REPLACED_PACK_CHILD, "1")
-    .env(pack_format::PACK_PATH_ENV, pack.path())
-    .stdin(std::process::Stdio::piped())
-    .stdout(std::process::Stdio::piped())
-    .stderr(std::process::Stdio::piped())
-    .spawn()
-    .expect("re-running this test binary must succeed");
-
-    let staged = ScratchClaim::claim_with(
-        path.with_extension("replacement"),
-        b"replacement must survive",
+        REPLACED_PACK_CHILD,
+        |pack_path| {
+            let staged = ScratchClaim::claim_with(
+                pack_path.with_extension("replacement"),
+                b"replacement must survive",
+            );
+            std::fs::rename(staged.path(), pack_path).unwrap();
+        },
     );
-    std::fs::rename(staged.path(), &path).unwrap();
-    drop(child.stdin.take());
-    let output = child
-        .wait_with_output()
-        .expect("the child exits once its stdin closes");
-    drop(pack);
 
     let survived = std::fs::read(&path);
     let _ = std::fs::remove_file(&path);

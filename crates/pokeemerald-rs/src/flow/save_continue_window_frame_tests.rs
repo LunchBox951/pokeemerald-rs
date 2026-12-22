@@ -253,18 +253,12 @@ fn a_continued_saves_own_frame_reaches_the_field_start_menu_it_opens() {
         field_start_menu_two_frame_pack_bytes(),
     );
 
-    let exe = std::env::current_exe().expect("the running test binary has a path");
-    let output = std::process::Command::new(exe)
-        .args([
-            "--exact",
-            "--nocapture",
-            "flow::save_continue_window_frame_tests::a_continued_saves_own_frame_reaches_the_field_start_menu_it_opens",
-        ])
-        .env(FIELD_START_MENU_FRAME_BOUNDARY_CHILD, "1")
-        .env(pack_format::PACK_PATH_ENV, pack.path())
-        .output()
-        .expect("re-running this test binary must succeed");
-    drop(pack);
+    let output = super::tests::run_child_against_pack(
+        pack,
+        "flow::save_continue_window_frame_tests::a_continued_saves_own_frame_reaches_the_field_start_menu_it_opens",
+        FIELD_START_MENU_FRAME_BOUNDARY_CHILD,
+        |_| {},
+    );
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
