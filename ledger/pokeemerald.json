@@ -22237,6 +22237,14 @@
       "status": "pending"
     },
     "include/constants/global.h": {
+      "artifacts": {
+        "MAX_REMATCH_ENTRIES": {
+          "reason": "constants/global.h:61. engine::save::block::TRAINER_REMATCH_COUNT (100), the stored length of trainerRematches; upstream uses fewer entries than it stores and the port keeps all of them.",
+          "rust_target": "crates/engine/src/save/block.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        }
+      },
       "category": "code.constants",
       "kind": "file",
       "status": "pending"
@@ -22980,7 +22988,13 @@
           "status": "rewritten"
         },
         "TrainerRematchStepCounterLayout": {
-          "reason": "global.h:1013-1018. SaveBlock1 stores the unencrypted little-endian trainerRematchStepCounter at 0x9C8 (0xA30 objectEvents - 2 padding - 100 trainerRematches - 2); patching writes only those two bytes and preserves the unused bytes and the rematch array beside it.",
+          "reason": "global.h:1013-1018. SaveBlock1 stores the unencrypted little-endian trainerRematchStepCounter at 0x9C8 (0xA30 objectEvents - 2 padding - 100 trainerRematches - 2). The counter is encoded in those two bytes; the unused bytes before it stay unmodelled and are preserved, and the rematch array beside it is modelled separately (include/global.h#TrainerRematchesLayout).",
+          "rust_target": "crates/engine/src/save/block.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "TrainerRematchesLayout": {
+          "reason": "global.h:1016-1018. SaveBlock1::trainer_rematches holds all MAX_REMATCH_ENTRIES unencrypted bytes of trainerRematches at 0x9CA..0xA2E, zero by default; decode and patch keep every entry and raw value, and the two padding bytes before objectEvents stay preserved. Storage only: clearing, selection and the readiness triggers are not ported.",
           "rust_target": "crates/engine/src/save/block.rs",
           "spec": "S-5",
           "status": "rewritten"

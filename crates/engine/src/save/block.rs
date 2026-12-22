@@ -101,6 +101,9 @@ const POKEBLOCKS_OFFSET: usize = 0x848;
 // `SaveBlock1::trainerRematchStepCounter`, a plain u16 between the unused bytes
 // and the rematch array (`pokeemerald/include/global.h:1013-1017`).
 const TRAINER_REMATCH_STEP_COUNTER_OFFSET: usize = 0x9C8;
+// `SaveBlock1::trainerRematches`; two padding bytes separate it from
+// `objectEvents` (`pokeemerald/include/global.h:1016-1018`).
+const TRAINER_REMATCHES_OFFSET: usize = 0x9CA;
 const FLAGS_OFFSET: usize = 0x1270;
 const VARS_OFFSET: usize = 0x139C;
 // `SaveBlock1::gameStats` (`pokeemerald/include/global.h:1022`).
@@ -208,6 +211,10 @@ pub const PLAYER_NAME_BUF_LEN: usize = PLAYER_NAME_LENGTH + 1;
 pub const TRAINER_ID_LENGTH: usize = 4;
 /// Maximum party size.
 pub const PARTY_SIZE: usize = 6;
+/// Stored trainer-rematch readiness entries (`MAX_REMATCH_ENTRIES`,
+/// `pokeemerald/include/constants/global.h:61`), more than the rematch table
+/// uses.
+pub const TRAINER_REMATCH_COUNT: usize = 100;
 
 /// Signed world-map tile coordinates.
 #[repr(C)]
@@ -695,6 +702,10 @@ pub struct SaveBlock1 {
     /// (`trainerRematchStepCounter`, `pokeemerald/include/global.h:1015`); a
     /// loaded value is kept as stored.
     pub trainer_rematch_step_counter: u16,
+    /// Rematch readiness, one raw byte per entry, stored unencrypted at 0x9CA
+    /// (`trainerRematches`, `pokeemerald/include/global.h:1016`). Every stored
+    /// entry and byte value is kept, including entries no trainer uses.
+    pub trainer_rematches: [u8; TRAINER_REMATCH_COUNT],
     /// Plaintext bag contents.
     pub bag: Bag,
     /// Persistent flags and variables.
@@ -724,6 +735,7 @@ impl Default for SaveBlock1 {
             coins: Coins::default(),
             registered_item: ItemId::NONE,
             trainer_rematch_step_counter: 0,
+            trainer_rematches: [0; TRAINER_REMATCH_COUNT],
             bag: Bag::default(),
             event_data: EventData::default(),
             player_object_event: SavedObjectEvent::default(),
@@ -798,6 +810,8 @@ impl SaveBlock1 {
             .copy_from_slice(&self.registered_item.index().to_le_bytes());
         base[TRAINER_REMATCH_STEP_COUNTER_OFFSET..][..SERIALIZED_U16_LEN]
             .copy_from_slice(&self.trainer_rematch_step_counter.to_le_bytes());
+        base[TRAINER_REMATCHES_OFFSET..][..TRAINER_REMATCH_COUNT]
+            .copy_from_slice(&self.trainer_rematches);
         base[BAG_ITEMS_OFFSET..BAG_ITEMS_OFFSET + BAG_LEN]
             .copy_from_slice(&self.bag.to_bytes(encryption_key));
         base[FLAGS_OFFSET..FLAGS_OFFSET + event_data::NUM_FLAG_BYTES]
@@ -846,6 +860,9 @@ impl SaveBlock1 {
 
         let mut bag_bytes = [0u8; BAG_LEN];
         bag_bytes.copy_from_slice(&bytes[BAG_ITEMS_OFFSET..BAG_ITEMS_OFFSET + BAG_LEN]);
+        let mut trainer_rematches = [0u8; TRAINER_REMATCH_COUNT];
+        trainer_rematches
+            .copy_from_slice(&bytes[TRAINER_REMATCHES_OFFSET..][..TRAINER_REMATCH_COUNT]);
         let mut flags = [0u8; event_data::NUM_FLAG_BYTES];
         flags.copy_from_slice(&bytes[FLAGS_OFFSET..FLAGS_OFFSET + event_data::NUM_FLAG_BYTES]);
         let mut vars = [0u16; event_data::VARS_COUNT];
@@ -877,6 +894,7 @@ impl SaveBlock1 {
             coins: Coins::new(read_u16(bytes, COINS_OFFSET) ^ key_low16(encryption_key)),
             registered_item: ItemId(read_u16(bytes, REGISTERED_ITEM_OFFSET)),
             trainer_rematch_step_counter: read_u16(bytes, TRAINER_REMATCH_STEP_COUNTER_OFFSET),
+            trainer_rematches,
             bag: Bag::from_bytes(bag_bytes, encryption_key),
             event_data: EventData::from_saved_state(flags, vars),
             game_stats: GameStats::from_bytes(
@@ -987,6 +1005,7 @@ const _: () = assert!(SaveBlock1::PAYLOAD_LEN.is_multiple_of(SERIALIZED_U32_LEN)
 const _: () = assert!(PARTY_OFFSET + PARTY_SIZE * POKEMON_LEN == MONEY_OFFSET);
 const _: () = assert!(BAG_ITEMS_OFFSET + BAG_LEN == POKEBLOCKS_OFFSET);
 const _: () = assert!(FLAGS_OFFSET + event_data::NUM_FLAG_BYTES == VARS_OFFSET);
+const _: () = assert!(TRAINER_REMATCHES_OFFSET + TRAINER_REMATCH_COUNT == 0xA2E);
 const _: () = assert!(
     SaveBlock1::PAYLOAD_LEN
         == super::sector::SECTOR_DATA_SIZE * SAVE_BLOCK1_FULL_SECTOR_COUNT
@@ -1474,6 +1493,7 @@ mod tests {
             pos: Coords16 { x: -1234, y: 2345 },
             money: 0x1234_5678,
             registered_item: ItemId(0x1234),
+            trainer_rematches: sample_rematches(),
             ..SaveBlock1::default()
         };
         block.bag.items[0] = ItemSlot {
@@ -1509,6 +1529,8 @@ mod tests {
                 .registered_item,
             block.registered_item
         );
+        // The helper reads an unwritten span as preserved, so pin it here.
+        assert_eq!(&patched[0x9CA..0xA2E], &sample_rematches());
 
         let mut base = [0xEE_u8; SaveBlock1::PAYLOAD_LEN];
         block.player_object_event.active = true;
@@ -1681,6 +1703,7 @@ mod tests {
             player_party: std::array::from_fn(|index| sample_pokemon(u8::try_from(index).unwrap())),
             money: 0x1234_5678,
             registered_item: ItemId(0xABCD),
+            trainer_rematches: sample_rematches(),
             player_object_event: SavedObjectEvent {
                 facing_direction: DIRECTION_WEST,
                 movement_direction: DIRECTION_EAST,
@@ -1733,6 +1756,7 @@ mod tests {
             "the registered item is a plain little-endian u16, never keyed"
         );
         assert_eq!(&bytes[0x560..0x564], &[0x34, 0x12, 0xAC, 0x95]);
+        assert_eq!(&bytes[0x9CA..0xA2E], &sample_rematches());
         assert_eq!(&bytes[0x844..0x848], &[0xCD, 0xAB, 0xD5, 0x2C]);
         assert_eq!(bytes[0x1270 + event_data::NUM_FLAG_BYTES - 1], 0x80);
         assert_eq!(&bytes[0x159A..0x159C], &[0xEF, 0xBE]);
@@ -1749,6 +1773,7 @@ mod tests {
         assert_eq!(restored.player_party, block.player_party);
         assert_eq!(restored.money, block.money);
         assert_eq!(restored.registered_item, ItemId(0xABCD));
+        assert_eq!(restored.trainer_rematches, sample_rematches());
         assert_eq!(restored.bag, block.bag);
         assert_eq!(restored.event_data.flag_get(0x95F), Ok(true));
         assert_eq!(
@@ -1913,6 +1938,83 @@ mod tests {
             .collect();
         assert_eq!(changed, [0x9C8, 0x9C9]);
         assert_eq!(&patched[0x9C8..0x9CA], &[0x34, 0x12]);
+    }
+
+    /// Readiness bytes with distinct values at the first (0), last used (77)
+    /// and last stored (99) entries.
+    fn sample_rematches() -> [u8; TRAINER_REMATCH_COUNT] {
+        let mut rematches = std::array::from_fn(|index| u8::try_from(index).unwrap() + 1);
+        rematches[0] = 0x80;
+        rematches[77] = 0xFE;
+        rematches[99] = 0xFF;
+        rematches
+    }
+
+    #[test]
+    fn save_block1_trainer_rematches_default_to_100_zero_bytes() {
+        assert_eq!(SaveBlock1::default().trainer_rematches, [0; 100]);
+        for key in [0, 0xA1B2_C3D4] {
+            let bytes = SaveBlock1::default().to_bytes(key);
+            assert_eq!(&bytes[0x9CA..0xA2E], &[0; 100], "key {key:#X}");
+        }
+    }
+
+    #[test]
+    fn a_loaded_rematch_span_decodes_and_reserializes_unchanged() {
+        let key = 0xA1B2_C3D4;
+        let mut bytes = SaveBlock1::default().to_bytes(key);
+        bytes[0x9CA..0xA2E].copy_from_slice(&sample_rematches());
+
+        let block = SaveBlock1::from_bytes(&bytes, key).unwrap();
+        assert_eq!(block.trainer_rematches, sample_rematches());
+        assert_eq!(block.trainer_rematches[0], bytes[0x9CA]);
+        assert_eq!(block.trainer_rematches[77], bytes[0xA17]);
+        assert_eq!(block.trainer_rematches[99], bytes[0xA2D]);
+
+        assert_eq!(block.to_bytes(key)[0x9CA..0xA2E], sample_rematches());
+        let mut patched = bytes;
+        block.patch_bytes(&mut patched, key);
+        assert_eq!(patched, bytes);
+    }
+
+    #[test]
+    fn every_raw_rematch_byte_value_round_trips() {
+        let key = 0xA1B2_C3D4;
+        for value in 0..=u8::MAX {
+            let mut bytes = SaveBlock1::default().to_bytes(key);
+            bytes[0x9CA..0xA2E].fill(value);
+            let block = SaveBlock1::from_bytes(&bytes, key).unwrap();
+            assert_eq!(block.trainer_rematches, [value; 100]);
+            assert_eq!(block.to_bytes(key)[0x9CA..0xA2E], [value; 100]);
+        }
+    }
+
+    #[test]
+    fn save_block1_patch_bytes_writes_only_the_rematch_span() {
+        let key = 0xA1B2_C3D4;
+        let mut bytes = SaveBlock1::default().to_bytes(key);
+        bytes[0x9C7] = 0x3C;
+        bytes[0x9C8..0x9CA].copy_from_slice(&[0x34, 0x12]);
+        // A fill absent from the sample, so every entry has to change.
+        bytes[0x9CA..0xA2E].fill(0xAA);
+        bytes[0xA2E..0xA30].copy_from_slice(&[0xC3, 0x5E]);
+        let mut block = SaveBlock1::from_bytes(&bytes, key).unwrap();
+        assert_eq!(block.trainer_rematch_step_counter, 0x1234);
+
+        block.trainer_rematches = sample_rematches();
+        let mut patched = bytes;
+        block.patch_bytes(&mut patched, key);
+        let changed: Vec<usize> = (0..bytes.len())
+            .filter(|&i| bytes[i] != patched[i])
+            .collect();
+        assert_eq!(changed, (0x9CA..0xA2E).collect::<Vec<_>>());
+
+        // A cleared entry is written as zero, not left as loaded.
+        block.trainer_rematches = [0; 100];
+        block.patch_bytes(&mut patched, key);
+        assert_eq!(&patched[0x9CA..0xA2E], &[0; 100]);
+        assert_eq!(patched[..0x9CA], bytes[..0x9CA]);
+        assert_eq!(patched[0xA2E..], bytes[0xA2E..]);
     }
 
     #[test]
