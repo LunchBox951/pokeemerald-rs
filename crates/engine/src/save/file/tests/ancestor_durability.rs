@@ -161,7 +161,7 @@ fn locking_synchronises_ancestors_only_once_the_lock_is_held() {
     let path = dir.join("nested").join("deeper").join(SAVE_FILE_NAME);
     let file = SaveFile::at(&path);
 
-    let synced_while_locked = std::cell::Cell::new(false);
+    let held_at_each_sync = std::cell::RefCell::new(Vec::new());
     let lock_path = file.lock_path();
     let guard = file
         .lock_with(|_ancestor_parent| {
@@ -169,7 +169,7 @@ fn locking_synchronises_ancestors_only_once_the_lock_is_held() {
                 .write(true)
                 .open(&lock_path)
                 .expect("the lock file must already exist while ancestors are synced");
-            synced_while_locked.set(matches!(
+            held_at_each_sync.borrow_mut().push(matches!(
                 probe.try_lock(),
                 Err(std::fs::TryLockError::WouldBlock)
             ));
@@ -177,11 +177,17 @@ fn locking_synchronises_ancestors_only_once_the_lock_is_held() {
         .expect("locking must create the missing hierarchy");
     drop(guard);
 
+    let held_at_each_sync = held_at_each_sync.into_inner();
     assert!(
-        synced_while_locked.get(),
-        "ancestors must be synced only after this call holds the exclusive lock -- \
+        !held_at_each_sync.is_empty(),
+        "a first save must sync its ancestors"
+    );
+    assert!(
+        held_at_each_sync.iter().all(|&held| held),
+        "every ancestor must be synced only after this call holds the exclusive lock -- \
          syncing before locking would let a second, concurrent locker report a \
-         successful save before either locker had made them durable"
+         successful save before either locker had made them durable; lock held at each \
+         sync: {held_at_each_sync:?}"
     );
 }
 
