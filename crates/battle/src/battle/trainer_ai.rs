@@ -162,6 +162,13 @@ const FLAIL_BONUS_ROLL_THRESHOLD: u16 = 100;
 /// (`data/battle_ai_scripts.s:1431`).
 const SUPER_FANG_HEALTHY_TARGET_HP: u32 = 50;
 
+/// `AI_CV_Superpower` (`data/battle_ai_scripts.s:2392`-`:2405`) compares the
+/// user's raw Attack stage with `DEFAULT_STAT_STAGE` (6); as a signed offset
+/// that is 0.
+const SUPERPOWER_MIN_ATTACK_OFFSET: i8 = 0;
+const SUPERPOWER_FASTER_TARGET_SPARED_BELOW_HP: u32 = 60;
+const SUPERPOWER_PENALISED_ABOVE_HP: u32 = 40;
+
 /// `AI_CV_SpAtkUp` compares the user's raw Special Attack stage with 9
 /// (`data/battle_ai_scripts.s:967`-`:984`); as a signed offset that is 3.
 const SP_ATK_UP_BOOSTED_STAGE: i8 = 3;
@@ -357,6 +364,11 @@ enum ScoreableEffect {
     /// power of 1 keeps it out of every simulated-damage read, and it is absent
     /// from the first-turn setup list.
     SuperFang,
+    /// `EFFECT_SUPERPOWER`: `AI_CheckBadMove` routes it to
+    /// `AI_CBM_HighRiskForDamage` (`data/battle_ai_scripts.s:200`) and
+    /// `AI_CheckViability` to `AI_CV_Superpower` (`:754`, `:2392`-`:2405`). It
+    /// is absent from the first-turn setup list.
+    Superpower,
     /// One of [`UNCHANGED_AFTER_PROLOGUE_EFFECTS`].
     UnchangedAfterPrologue(MoveEffect),
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
@@ -400,6 +412,8 @@ impl ScoreableEffect {
             Some(Self::Flail)
         } else if effect == MoveEffect::SUPER_FANG {
             Some(Self::SuperFang)
+        } else if effect == MoveEffect::SUPERPOWER {
+            Some(Self::Superpower)
         } else if let Some(label) = ai_stat_label(effect) {
             Some(Self::StatLabel(effect, label))
         } else {
@@ -479,6 +493,7 @@ impl ScoreableEffect {
             | Self::Attract
             | Self::SuperFang
             | Self::Flail
+            | Self::Superpower
             | Self::Refresh => true,
         }
     }
@@ -1157,6 +1172,7 @@ fn score_bad_move(
         ScoreableEffect::Refresh => refresh_penalty(user),
         ScoreableEffect::HighRiskForDamage
         | ScoreableEffect::SuperFang
+        | ScoreableEffect::Superpower
         | ScoreableEffect::Flail => high_risk_for_damage_penalty(dex, move_id, user, target)?,
     };
     if let Some(penalty) = penalty {
@@ -1368,6 +1384,9 @@ fn score_viability(
         }
         ScoreableEffect::Flail => score_flail_viability(scores, slot, user, target, rng),
         ScoreableEffect::SuperFang => score_super_fang_viability(scores, slot, target),
+        ScoreableEffect::Superpower => {
+            score_superpower_viability(dex, scores, slot, move_id, user, target, rng)?;
+        }
         // `AI_CV_SmellingSalt` (`data/battle_ai_scripts.s:2313`-`:2319`): one
         // point for a paralysed target, with no draw and no HP or Speed test.
         ScoreableEffect::UnchangedAfterPrologue(MoveEffect::SMELLINGSALT) => {
@@ -1833,6 +1852,43 @@ fn score_super_fang_viability(scores: &mut MoveScores, slot: usize, target: &Bat
     if current_hp_percent(target) <= SUPER_FANG_HEALTHY_TARGET_HP {
         scores.adjust(slot, SLIGHTLY_DISCOURAGE);
     }
+}
+
+/// `AI_CV_Superpower` (`data/battle_ai_scripts.s:754`, `:2392`-`:2405`). A
+/// resisted class or an Attack stage below 6 ends at `-1` before the speed
+/// query, so a tie's draw is spent only when the script reaches it.
+fn score_superpower_viability(
+    dex: &Dex,
+    scores: &mut MoveScores,
+    slot: usize,
+    move_id: MoveId,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) -> Result<(), BattleError> {
+    let resisted = matches!(
+        ai_type_effectiveness(dex, move_id, user, target)?,
+        Some(
+            AI_EFFECTIVENESS_HALF
+                | AI_EFFECTIVENESS_HALF_WITH_STAB
+                | AI_EFFECTIVENESS_QUARTER
+                | AI_EFFECTIVENESS_QUARTER_WITH_STAB
+        )
+    );
+    if resisted || user.stages().attack.offset() < SUPERPOWER_MIN_ATTACK_OFFSET {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+        return Ok(());
+    }
+    let user_hp = current_hp_percent(user);
+    let penalised = if target_is_faster(user, target, rng) {
+        user_hp >= SUPERPOWER_FASTER_TARGET_SPARED_BELOW_HP
+    } else {
+        user_hp > SUPERPOWER_PENALISED_ABOVE_HP
+    };
+    if penalised {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+    Ok(())
 }
 
 /// `AI_CV_HighCrit` (`data/battle_ai_scripts.s:1449`-`:1460`). Immunity takes
@@ -3446,6 +3502,8 @@ mod speed_raise_viability_tests;
 mod stat_stage_tests;
 #[cfg(test)]
 mod super_fang_viability_tests;
+#[cfg(test)]
+mod superpower_viability_tests;
 #[cfg(test)]
 mod tickle_tests;
 #[cfg(test)]
