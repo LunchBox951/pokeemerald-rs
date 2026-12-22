@@ -807,3 +807,77 @@ fn a_patrolling_trainer_spotting_the_player_mid_step_finishes_it_before_the_icon
         "Andrew's step finished before the icon"
     );
 }
+
+/// Route 103's real Rhett alone on a roomy scene that binds his people sheet, the player two
+/// tiles south of him.
+fn phase_with_a_drawn_rhett() -> OverworldPhase {
+    let route_103 = assets::MapEventsTable::new().resolve(ROUTE_103).unwrap();
+    let rhett = std::slice::from_ref(rhetts_object_event());
+    let events: &'static assets::MapEvents = Box::leak(Box::new(assets::MapEvents {
+        object_events: rhett,
+        warp_events: &[],
+        coord_events: &[],
+        bg_events: &[],
+        ..*route_103
+    }));
+    let (rx, ry) = RHETT_TILE;
+    OverworldPhase::for_test(
+        crate::overworld::test_support::synthetic_scene_with_events(
+            80,
+            16,
+            events,
+            &["black_belt"],
+        ),
+        ROUTE_103,
+        PlayerState::new((rx, ry + 2), 3, Direction::South),
+        None,
+    )
+    .with_private_object_event_rng()
+}
+
+/// The walk-up through the production frame and the live OBJ composition: the sprite closes
+/// the tile one pixel a frame from its source, shows the foot for eight frames and the neutral
+/// pose for the rest, and lands on the stand cell on the sixteenth (`MovementAction_WalkNormal*`,
+/// `event_object_movement.c:5101-5124`).
+#[test]
+fn a_walked_tile_is_drawn_sliding_one_pixel_a_frame_through_its_walking_cells() {
+    const PEOPLE_FRAME_TILES: u16 = 8;
+    let mut phase = phase_with_a_drawn_rhett();
+    seed_approach(&mut phase, 1);
+    let drawn = |phase: &OverworldPhase| {
+        let entries = phase.scene.live_entries_for_test(
+            &phase.object_events,
+            &phase.player,
+            &phase.save1().event_data,
+            "OBJ_EVENT_GFX_BLACK_BELT",
+        );
+        assert_eq!(entries.len(), 1, "Rhett is drawn once");
+        (entries[0].y(), entries[0].tile_index())
+    };
+    let (rest_y, stand_tile) = drawn(&phase);
+    let cell_tile = |cell: u16| stand_tile + cell * PEOPLE_FRAME_TILES;
+
+    for _ in 0..LOCK_HANDOFF_AT_REST + EXCLAMATION_ICON_FRAMES + ICON_DISPATCH_FRAMES - 1 {
+        phase.step(ButtonState::new());
+    }
+    assert_eq!(drawn(&phase), (rest_y, stand_tile), "still under the icon");
+
+    // The icon's face action leaves the neutral pose, so the first step takes the second foot
+    // (south cell 4) for eight frames and then the neutral pose (cell 0).
+    for elapsed in 1..WALK_FRAMES_PER_TILE {
+        phase.step(ButtonState::new());
+        let cell = if elapsed <= 8 { 4 } else { 0 };
+        assert_eq!(
+            drawn(&phase),
+            (rest_y + elapsed, cell_tile(cell)),
+            "step frame {elapsed}"
+        );
+    }
+    phase.step(ButtonState::new());
+    assert!(approaching_trainer(&phase).step().is_none());
+    assert_eq!(
+        drawn(&phase),
+        (rest_y + WALK_FRAMES_PER_TILE, stand_tile),
+        "the sixteenth frame lands the sprite on the tile and the stand cell"
+    );
+}
