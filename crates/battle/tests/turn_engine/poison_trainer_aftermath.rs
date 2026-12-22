@@ -222,6 +222,7 @@ fn a_level_up_prompt_defers_the_residual_tick_to_the_answer_rather_than_dropping
             BattleEvent::MoveLearnDeclined { move_id: PECK },
             BattleEvent::TrainerSentOut {
                 species: assets::SpeciesId(TREECKO),
+                party_slot: 1,
                 bench_remaining: 0,
             },
             BattleEvent::HurtByPoison {
