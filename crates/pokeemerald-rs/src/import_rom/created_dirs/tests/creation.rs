@@ -46,7 +46,14 @@ fn only_the_levels_the_run_created_come_back_as_its_own() {
     fs::create_dir(&one).expect("the outer level is created");
 
     let created = create_directories(&two).expect("the missing level is created");
-    assert_eq!(created_paths(&created), std::slice::from_ref(&two));
+    // Where no no-replace rename can claim a level, it is made at its final
+    // name and never recorded (`acquire`), so the run owns nothing there.
+    let claimed: &[PathBuf] = if RECORDS_LEVELS {
+        std::slice::from_ref(&two)
+    } else {
+        &[]
+    };
+    assert_eq!(created_paths(&created), claimed);
     assert!(two.is_dir());
 
     let again = create_directories(&two).expect("an existing destination is not a failure");
@@ -87,7 +94,13 @@ fn a_level_is_created_under_a_parent_that_is_writable_but_not_readable() {
         let created = created
             .map_err(|(_, source)| source)
             .expect("a writable, searchable parent takes a new level");
-        assert_eq!(created_paths(&created), std::slice::from_ref(&level));
+        // A level made at its final name is never recorded (`acquire`).
+        let recorded: &[PathBuf] = if RECORDS_LEVELS {
+            std::slice::from_ref(&level)
+        } else {
+            &[]
+        };
+        assert_eq!(created_paths(&created), recorded);
         assert!(level.is_dir());
     } else {
         // A privileged user is not closed off by `0o300`, so the assertion
@@ -193,11 +206,18 @@ fn a_creation_that_fails_part_way_hands_back_the_levels_it_made() {
     let (created, _source) = create_directories(&outer.join(overlong))
         .expect_err("the overlong component cannot be created");
 
-    assert_eq!(created_paths(&created), std::slice::from_ref(&outer));
+    let claimed: &[PathBuf] = if RECORDS_LEVELS {
+        std::slice::from_ref(&outer)
+    } else {
+        &[]
+    };
+    assert_eq!(created_paths(&created), claimed);
     assert!(outer.is_dir());
 }
 
 #[cfg(unix)]
+// Pins and rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_level_removed_and_remade_under_its_inode_number_is_left_standing() {
     // Another account replaces the empty level at the same name before
@@ -223,6 +243,8 @@ fn a_level_removed_and_remade_under_its_inode_number_is_left_standing() {
 }
 
 #[cfg(unix)]
+// Pins and rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_level_whose_reopen_failed_is_left_standing_by_the_cleanup() {
     // A level whose reopen failed has no pin, so cleanup cannot tell it
@@ -254,6 +276,8 @@ fn a_level_whose_reopen_failed_is_left_standing_by_the_cleanup() {
 }
 
 #[cfg(unix)]
+// Pins and rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_level_swapped_between_stat_and_reopen_is_not_descended_into() {
     // The swap lands through the `before_reopen` hook, which runs at
@@ -299,11 +323,14 @@ fn a_deep_valid_destination_is_created_without_one_descriptor_per_level() {
     let created = create_directories(&level)
         .map_err(|(created, source)| (created.len(), source))
         .expect("a valid deep destination is created");
-    assert_eq!(created.len(), 101);
+    // Off a no-replace rename the levels are made but none is recorded.
+    assert_eq!(created.len(), if RECORDS_LEVELS { 101 } else { 0 });
     assert!(level.is_dir());
 }
 
 #[cfg(unix)]
+// Pins and rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_destination_past_the_pin_budget_rolls_back_only_the_pinned_suffix() {
     // A small injected budget keeps the cutoff independent of the runner's
@@ -354,6 +381,8 @@ fn a_destination_past_the_pin_budget_rolls_back_only_the_pinned_suffix() {
 }
 
 #[cfg(unix)]
+// Pins and rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_destination_with_dotdot_levels_pins_every_directory_it_actually_creates() {
     // Five levels descended and five `..` climbed back out, then a final
@@ -407,7 +436,10 @@ fn a_valid_deep_destination_creates_or_fully_rolls_back() {
     }
     let _fillers = fill_descriptor_table_leaving(4);
     match create_directories(&level) {
-        Ok(created) => assert_eq!(created.len(), total),
+        Ok(created) => {
+            assert_eq!(created.len(), if RECORDS_LEVELS { total } else { 0 });
+            assert!(level.is_dir(), "a successful walk made the whole chain");
+        }
         Err((created, source)) => {
             let recorded = created.len();
             super::undo_created_directories(&created);
@@ -423,6 +455,8 @@ fn a_valid_deep_destination_creates_or_fully_rolls_back() {
 }
 
 #[cfg(unix)]
+// Pins and rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_reopen_out_of_descriptors_sheds_every_earlier_level_in_order_under_repeated_pressure() {
     // The last level's reopen answers `EMFILE` three times, one per level
@@ -463,6 +497,8 @@ fn a_reopen_out_of_descriptors_sheds_every_earlier_level_in_order_under_repeated
 }
 
 #[cfg(unix)]
+// Pins and rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_dotdot_open_out_of_descriptors_sheds_a_pinned_level_and_retries() {
     // The `..` traversal open, unlike the created-level reopen, used to
@@ -500,6 +536,8 @@ fn a_dotdot_open_out_of_descriptors_sheds_a_pinned_level_and_retries() {
 }
 
 #[cfg(unix)]
+// Pins and rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn create_directories_with_hooks_never_pins_more_than_its_injected_limit() {
     let dir = TempDir::new("small-pin-limit");

@@ -164,6 +164,12 @@ pub(super) struct BattleSequence {
     /// the roster's loss is not the party's defeat and no white-out text plays.
     unplayable_member_remains: bool,
     turn_failed: bool,
+    /// Test-only: how many times the sequence has run its engine producer --
+    /// one [`Self::take_turn`] or one [`Self::decline_prompt`], failed or not
+    /// -- so a test can observe that a turn started without reading the shared
+    /// RNG, which every frame may draw from.
+    #[cfg(test)]
+    engine_advances: usize,
 }
 
 /// Resolves `gate` with `requests` against `pack`'s battle strings.
@@ -351,6 +357,8 @@ impl BattleSequence {
             sent_out: 0,
             unplayable_member_remains,
             turn_failed: false,
+            #[cfg(test)]
+            engine_advances: 0,
         })
     }
 
@@ -412,6 +420,12 @@ impl BattleSequence {
                 .collect(),
             Stage::Finished => Vec::new(),
         }
+    }
+
+    /// How many times the engine producer has run; see the field.
+    #[cfg(test)]
+    pub(super) const fn engine_advances_for_test(&self) -> usize {
+        self.engine_advances
     }
 
     /// The scene as the narrator last staged it.
@@ -501,6 +515,10 @@ impl BattleSequence {
         } else {
             self.take_turn(battle, rng)
         };
+        #[cfg(test)]
+        {
+            self.engine_advances += 1;
+        }
         let steps = self.print_steps(battle, &events)?;
         self.stage = Self::start_printing(&mut self.layer, &self.pack, gate, steps)?;
         Ok(Progress::Running)
