@@ -564,6 +564,17 @@ fn later_grass_steps_refuse_every_encounter_while_an_undecodable_healthy_reserve
         frames_only,
         "encounters did roll beyond the frame draws"
     );
+    // The first grass tile's refused roll alone would satisfy the checks above.
+    let mut first_refusal_only = quiet_field_frames(FRAMES_BEFORE_THE_ROLL);
+    first_refusal_only.push(FrameDraws::field(REFUSED_ROLL_DRAWS));
+    first_refusal_only.extend(quiet_field_frames(
+        14 * FRAMES_PER_STEP + 1 - FRAMES_BEFORE_THE_ROLL - 1,
+    ));
+    assert_ne!(
+        phase.rng.state(),
+        state_after_frames(rng_at_start, FRAME_DRAWS, &first_refusal_only),
+        "a grass step after the first refusal rolled"
+    );
     assert!(!phase.is_wild_battle_active());
     assert_eq!(phase.lead_slot_for_test(), Some(0));
     assert_eq!(phase.save1.money, 2001);
