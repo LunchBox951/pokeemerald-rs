@@ -25,7 +25,7 @@ mod staging;
 use directory::claim_promoted_dir;
 #[cfg(all(test, any(unix, windows)))]
 use directory::claim_staged_dir;
-use directory::{claim_output_dir, OutputDirClaim, StagedDirClaim};
+use directory::{claim_output_dir, OutputDirClaim, PayloadClaim, StagedDirClaim};
 
 const SCREEN_WIDTH: usize = 240;
 const SCREEN_HEIGHT: usize = 160;
@@ -284,28 +284,29 @@ where
     let pointer_path = output_dir.join(format!("{}.generation", scene.name()));
     let rgb_name = format!("{}.rgb", scene.name());
     let meta_name = format!("{}.meta", scene.name());
-    let staged_rgb = staged_dir.join(&rgb_name);
-    let staged_meta = staged_dir.join(&meta_name);
 
     let mut renamed = false;
-    let generation_matches =
-        |claim: &StagedDirClaim| claim.require_entry_in(&output_claim, &generation_dir);
+    // The directory's identity says nothing about its entries, so the payloads
+    // are checked through it too.
+    let generation_matches = |claim: &StagedDirClaim, payloads: &[PayloadClaim<'_>]| {
+        claim.require_entry_in(&output_claim, &generation_dir)?;
+        claim.require_payloads(&generation_dir, payloads)
+    };
     // The held lookup cannot see `output_dir` replaced meanwhile, and the
     // returned paths resolve through that pathname, so each check ends with a
     // lookup through it: when it runs last, it covers the paths returned.
-    let require_generation = |claim: &StagedDirClaim| {
-        generation_matches(claim)
+    let require_generation = |claim: &StagedDirClaim, payloads: &[PayloadClaim<'_>]| {
+        generation_matches(claim, payloads)
             .and_then(|()| claim.require_path(&generation_dir))
             .map_err(|error| RecordSnapshotError::Write(generation_dir.clone(), error.to_string()))
     };
     let result = (|| {
-        staged_dir_claim
-            .write_payload(&staged_dir, &rgb_name, rgb_bytes)
-            .map_err(|e| RecordSnapshotError::Write(staged_rgb.clone(), e.to_string()))?;
-        after_rgb_staged()?;
-        staged_dir_claim
-            .write_payload(&staged_dir, &meta_name, meta_bytes)
-            .map_err(|e| RecordSnapshotError::Write(staged_meta.clone(), e.to_string()))?;
+        let payloads = write_payloads(
+            &staged_dir_claim,
+            &staged_dir,
+            [(&rgb_name, rgb_bytes), (&meta_name, meta_bytes)],
+            after_rgb_staged,
+        )?;
         staged_dir_claim
             .require_path(&staged_dir)
             .map_err(|error| RecordSnapshotError::Write(staged_dir.clone(), error.to_string()))?;
@@ -322,7 +323,7 @@ where
         // Looked up in the held output directory, so the generation the
         // pointer will name is proven to sit beside it, not merely somewhere
         // the `output_dir` pathname led at the time.
-        require_generation(&staged_dir_claim)?;
+        require_generation(&staged_dir_claim, &payloads)?;
         after_generation_check();
         // The generation was verified under `output_dir`; the pointer must land
         // in that same directory, not in whatever the pathname names now.
@@ -348,11 +349,12 @@ where
         }
         before_pointer_publish();
         // The only check that sits between the last hook and the rename: a
-        // generation replaced after the earlier verification must not be named.
+        // generation or payload replaced or changed after the earlier
+        // verification must not be named.
         let staged_pointer = pointer_still_publishable(
             staged_pointer,
             &generation_dir,
-            generation_matches(&staged_dir_claim),
+            generation_matches(&staged_dir_claim, &payloads),
         )?;
         staged_pointer
             .publish(&pointer_path)
@@ -360,8 +362,9 @@ where
         after_pointer_publish();
         require_output_dir()?;
         // The pointer is already replaced; success is still reported only
-        // while the generation it names is the one this capture holds.
-        require_generation(&staged_dir_claim)?;
+        // while the generation it names, payloads included, is the one this
+        // capture wrote.
+        require_generation(&staged_dir_claim, &payloads)?;
         Ok((
             generation_dir.join(format!("{}.rgb", scene.name())),
             generation_dir.join(format!("{}.meta", scene.name())),
@@ -376,6 +379,25 @@ where
         };
         report_retained_directory(retained, &source)
     })
+}
+
+fn write_payloads<'a, F>(
+    claim: &StagedDirClaim,
+    staged_dir: &Path,
+    [rgb, meta]: [(&'a str, &'a [u8]); 2],
+    after_rgb_staged: F,
+) -> Result<[PayloadClaim<'a>; 2], RecordSnapshotError>
+where
+    F: FnOnce() -> Result<(), RecordSnapshotError>,
+{
+    let write = |(name, bytes): (&'a str, &'a [u8])| {
+        claim
+            .write_payload(staged_dir, name, bytes)
+            .map_err(|e| RecordSnapshotError::Write(staged_dir.join(name), e.to_string()))
+    };
+    let rgb = write(rgb)?;
+    after_rgb_staged()?;
+    Ok([rgb, write(meta)?])
 }
 
 // The rename binds to the staging entry's name in the held output directory,
