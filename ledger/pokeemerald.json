@@ -34516,6 +34516,12 @@
           "spec": "S-5",
           "status": "rewritten"
         },
+        "UpdateTrainerFanClubGameClear": {
+          "reason": "field_specials.c:3984-3998, with SetInitialFansOfPlayer at :4163-4168 and the bit positions at include/constants/field_specials.h:66-76. engine::field_specials::update_trainer_fan_club_game_clear takes the 16-bit VAR_FANCLUB_FAN_COUNTER word, the VAR_FANCLUB_LOSE_FAN_TIMER value and the play-time hours, and returns a FanClubGameClear: the new word, the new timer, the flag ids to clear and the new VAR_LILYCOVE_FAN_CLUB_STATE. With the first-fans bit (bit 7) already set the result is no change: same word, same timer, no flags, no state (None). Otherwise the word gains bit 7 and the member bits 13, 8 and 10 (FANCLUB_MEMBER6, 1 and 3), so zero becomes 0x2580 and the counter and other member bits are kept; the timer becomes the play-time hours; the flags to clear are FLAG_HIDE_FANCLUB_OLD_LADY 0x315, FLAG_HIDE_FANCLUB_BOY 0x316, FLAG_HIDE_FANCLUB_LITTLE_BOY 0x317, FLAG_HIDE_FANCLUB_LADY 0x318 and FLAG_HIDE_LILYCOVE_FAN_CLUB_INTERVIEWER 0x2DA (include/constants/flags.h:840-843, :781); the club state becomes 1. It makes no RNG draw. Pinned by field_specials::fan_club::tests. Not modelled: reading and writing the save-block variables and flags, the Hall of Fame script that calls it, dispatch of the special, and fan gain and loss.",
+          "rust_target": "crates/engine/src/field_specials/fan_club.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
         "UsedPokemonCenterWarp": {
           "reason": "Rewritten as used_pokemon_center_warp (field_specials.c:2008-2043): a pure predicate over the last-used warp's map id against upstream's 18-member Pokemon Center, Pokemon League and Union Room set; the list terminator is not a member. The caller must supply the map of gLastUsedWarp; this slice records no warp, heals nothing and reads no save state.",
           "rust_target": "crates/engine/src/overworld/last_warp.rs",
