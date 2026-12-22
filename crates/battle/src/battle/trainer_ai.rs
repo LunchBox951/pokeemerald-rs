@@ -326,6 +326,10 @@ enum ScoreableEffect {
     Tickle,
     /// `AI_CBM_Paralyze` (`data/battle_ai_scripts.s:397-403`).
     Paralyze,
+    /// `AI_CBM_WillOWisp` (`data/battle_ai_scripts.s:194`, `:531`-`:539`). The
+    /// effect has no `AI_CheckViability` branch and is on the first-turn setup
+    /// list (`:2696`).
+    WillOWisp,
     /// `AI_CBM_Confuse` (`data/battle_ai_scripts.s:386-395`). `EFFECT_SWAGGER`
     /// and `EFFECT_FLATTER` also reach it but stay unadmitted.
     Confuse,
@@ -384,6 +388,8 @@ impl ScoreableEffect {
             Some(Self::Tickle)
         } else if effect == MoveEffect::PARALYZE {
             Some(Self::Paralyze)
+        } else if effect == MoveEffect::WILL_O_WISP {
+            Some(Self::WillOWisp)
         } else if effect == MoveEffect::CONFUSE {
             Some(Self::Confuse)
         } else if effect == MoveEffect::FOCUS_ENERGY {
@@ -409,15 +415,16 @@ impl ScoreableEffect {
         }
     }
 
-    /// None of the four still has an unported `AI_CheckViability` branch:
+    /// None of the five still has an unported `AI_CheckViability` branch:
     /// Confuse's (`data/battle_ai_scripts.s:687`), Paralyze's (`:704`) and Leech
-    /// Seed's (`:711`) are ported and Focus Energy has none. `AI_SetupFirstTurn`
-    /// rolls for Paralyze, Confuse and Leech Seed (`:2668,2685,2687`), none of
-    /// them ported; Focus Energy's setup roll (`:2667`) is ported.
+    /// Seed's (`:711`) are ported and Focus Energy and Will-O-Wisp have none.
+    /// `AI_SetupFirstTurn` rolls for Paralyze, Confuse, Leech Seed and
+    /// Will-O-Wisp (`:2668,2685,2687,2696`), none of them ported; Focus Energy's
+    /// setup roll (`:2667`) is ported.
     const fn supported_with_status_handler(self, flags: AiFlags) -> bool {
         let viability_branch = !matches!(
             self,
-            Self::FocusEnergy | Self::Confuse | Self::Paralyze | Self::LeechSeed
+            Self::FocusEnergy | Self::Confuse | Self::Paralyze | Self::LeechSeed | Self::WillOWisp
         );
         let setup_roll = !matches!(self, Self::FocusEnergy);
         !(flags.contains(AiFlags::SETUP_FIRST_TURN) && setup_roll
@@ -443,9 +450,11 @@ impl ScoreableEffect {
     /// Whether every enabled script has a ported branch for this effect.
     fn supported_by(self, flags: AiFlags) -> bool {
         match self {
-            Self::Paralyze | Self::Confuse | Self::FocusEnergy | Self::LeechSeed => {
-                self.supported_with_status_handler(flags)
-            }
+            Self::Paralyze
+            | Self::WillOWisp
+            | Self::Confuse
+            | Self::FocusEnergy
+            | Self::LeechSeed => self.supported_with_status_handler(flags),
             Self::StatLabel(effect, _) => {
                 (!flags.contains(AiFlags::SETUP_FIRST_TURN) || effect == MoveEffect::SPEED_UP_2)
                     && (matches!(
@@ -1148,6 +1157,7 @@ fn score_bad_move(
         ScoreableEffect::Tickle => tickle_penalty(target),
         ScoreableEffect::StatLabel(_, label) => stat_label_penalty(user, target, label)?,
         ScoreableEffect::Paralyze => paralyze_penalty(dex, move_id, user, target)?,
+        ScoreableEffect::WillOWisp => will_o_wisp_penalty(dex, move_id, user, target)?,
         ScoreableEffect::Confuse => confuse_penalty(target)?,
         ScoreableEffect::FocusEnergy => {
             user.volatiles().focus_energy.then_some(STRONGLY_DISCOURAGE)
@@ -1229,6 +1239,32 @@ fn paralyze_penalty(
     } else {
         Ok(None)
     }
+}
+
+/// `AI_CBM_WillOWisp`: the ability read comes first, so an ambiguous target
+/// refuses before any score change. Each guard then ends the script with its
+/// own single penalty (`data/battle_ai_scripts.s:531`-`:539`). Safeguard is
+/// not modelled, and no admitted move can set it.
+fn will_o_wisp_penalty(
+    dex: &Dex,
+    move_id: MoveId,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+) -> Result<Option<i8>, BattleError> {
+    let ability = ai_get_ability(target)?;
+    let blocked = ability == AbilityId::WATER_VEIL
+        || !target.status1().is_healthy()
+        || has_no_effect(dex, move_id, user, target)?
+        || matches!(
+            ai_type_effectiveness(dex, move_id, user, target)?,
+            Some(
+                AI_EFFECTIVENESS_HALF
+                    | AI_EFFECTIVENESS_HALF_WITH_STAB
+                    | AI_EFFECTIVENESS_QUARTER
+                    | AI_EFFECTIVENESS_QUARTER_WITH_STAB
+            )
+        );
+    Ok(blocked.then_some(STRONGLY_DISCOURAGE))
 }
 
 /// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom, Super Fang and Flail
@@ -1378,6 +1414,7 @@ fn score_viability(
         ScoreableEffect::Hit
         | ScoreableEffect::UnchangedAfterPrologue(_)
         | ScoreableEffect::FocusEnergy
+        | ScoreableEffect::WillOWisp
         | ScoreableEffect::Attract => {}
         ScoreableEffect::HighRiskForDamage => {
             return Err(BattleError::UnscoreableMoveEffect(move_id))
@@ -3450,3 +3487,5 @@ mod super_fang_viability_tests;
 mod tickle_tests;
 #[cfg(test)]
 mod vital_throw_viability_tests;
+#[cfg(test)]
+mod will_o_wisp_tests;

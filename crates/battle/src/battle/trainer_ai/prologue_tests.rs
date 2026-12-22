@@ -828,7 +828,6 @@ fn status_handler_admission_is_flag_aware_and_exact() {
         MoveId::FLATTER,
         MoveId::TEETER_DANCE,
         MoveId::HYPNOSIS,
-        MoveId::WILL_O_WISP,
         MoveId::SUBSTITUTE,
     ] {
         assert_eq!(
