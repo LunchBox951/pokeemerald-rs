@@ -9,6 +9,7 @@ mod common;
 mod consumed_berry;
 mod create_mon;
 mod cute_charm_wild_gender;
+mod empty_move_pp;
 mod loaded_lead;
 mod mail;
 mod merge_hp;

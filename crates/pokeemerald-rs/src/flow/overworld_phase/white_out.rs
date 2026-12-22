@@ -119,6 +119,7 @@ impl OverworldPhase {
             match crate::party::from_save_pokemon(&dex, record) {
                 Ok(mut dormant) => match dormant.heal(&dex) {
                     Ok(()) => {
+                        crate::party::heal_empty_move_slots(record);
                         *record = crate::party::merge_into_save_pokemon(&dex, &dormant, record);
                     }
                     Err(error) => {
@@ -244,6 +245,39 @@ mod tests {
         let mut slot = temp.slot();
         save_from_the_start_menu(&mut phase, &mut slot);
         assert_eq!(slot.load().block1.player_party[0].status, 0);
+    }
+
+    /// `HealPlayerParty` writes PP into all four slots of every party member
+    /// (`pokeemerald/src/script_pokemon_util.c:46-51`), zero for `MOVE_NONE`.
+    /// The dormant member is otherwise already healed, so only that write can
+    /// tell its heal from an unchanged re-save.
+    #[test]
+    fn white_out_writes_zero_pp_into_every_members_empty_move_slots() {
+        let mut phase = new_game_phase();
+        let trainer_id = u32::from_le_bytes(phase.save2.player_trainer_id);
+        let mon = crate::new_game::provisional_starter().with_original_trainer_id(trainer_id);
+        let empty_slot = mon.moves().len();
+        assert!(empty_slot < 4, "fixture sanity: the mon has an empty slot");
+        let mut stored = crate::party::to_save_pokemon(&battle::Dex::new(), &mon);
+        let mut substructures = stored.box_data.substructures().unwrap();
+        substructures.attacks[8 + empty_slot..].fill(7);
+        stored.box_data.set_substructures(&substructures);
+        phase.save1.player_party_count = 2;
+        phase.save1.player_party[0] = stored;
+        phase.save1.player_party[1] = stored;
+        phase.load_lead_from_save();
+        // `saved_map_id` rejects a negative group, so the warp never runs.
+        phase.save1.last_heal_location.map_group = -1;
+
+        phase.white_out();
+
+        let temp = TempSave::new("white-out-zeroes-empty-slot-pp");
+        let mut slot = temp.slot();
+        save_from_the_start_menu(&mut phase, &mut slot);
+        for saved in &slot.load().block1.player_party[..2] {
+            let attacks = saved.box_data.substructures().unwrap().attacks;
+            assert!(attacks[8 + empty_slot..].iter().all(|pp| *pp == 0));
+        }
     }
 
     /// An EV-trained record's maximum is the battler's own cache, so the

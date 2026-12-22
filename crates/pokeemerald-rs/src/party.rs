@@ -27,6 +27,10 @@
 //! unsupported status word or an interior empty move slot: nothing in battle
 //! assumes `pp <= max_pp`, so there is no unrepresentable state to refuse.
 //!
+//! An empty (`MOVE_NONE`) slot's PP byte never reaches the battler. The merge
+//! leaves it in the record, and only a heal zeroes it
+//! ([`heal_empty_move_slots`]).
+//!
 //! # Held item
 //!
 //! [`from_save_pokemon`] reads the growth substructure's held item
@@ -503,6 +507,41 @@ fn encode_attacks(mon: &BattlePokemon) -> [u8; SUBSTRUCTURE_LEN] {
     attacks
 }
 
+/// [`encode_attacks`] over a loaded record's attacks: a slot empty both there
+/// and on `mon` keeps the saved PP byte, which no battler carries.
+fn merge_attacks(mon: &BattlePokemon, saved: &[u8; SUBSTRUCTURE_LEN]) -> [u8; SUBSTRUCTURE_LEN] {
+    let mut attacks = encode_attacks(mon);
+    for slot in mon.moves().len()..MAX_MON_MOVES {
+        if is_empty_move_slot(saved, slot) {
+            attacks[ATTACK_PP_OFFSET + slot] = saved[ATTACK_PP_OFFSET + slot];
+        }
+    }
+    attacks
+}
+
+fn is_empty_move_slot(attacks: &[u8; SUBSTRUCTURE_LEN], slot: usize) -> bool {
+    let start = slot * MOVE_ID_WIDTH;
+    assets::MoveId(read_u16(attacks, start..start + MOVE_ID_WIDTH)) == battle::MOVE_NONE
+}
+
+/// Writes zero PP into `record`'s empty move slots, as `HealPlayerParty` does:
+/// it writes all four, and `MOVE_NONE` has no PP
+/// (`pokeemerald/src/script_pokemon_util.c:46-51`, `src/data/battle_moves.h:3-13`).
+/// [`BattlePokemon::heal`] restores only the known slots, so a heal applies
+/// this before [`merge_into_save_pokemon`]. A record failing its checksum is
+/// left for the merge to reject.
+pub(crate) fn heal_empty_move_slots(record: &mut Pokemon) {
+    let Ok(mut substructures) = record.box_data.substructures() else {
+        return;
+    };
+    for slot in 0..MAX_MON_MOVES {
+        if is_empty_move_slot(&substructures.attacks, slot) {
+            substructures.attacks[ATTACK_PP_OFFSET + slot] = 0;
+        }
+    }
+    record.box_data.set_substructures(&substructures);
+}
+
 /// The party record's unencrypted tail -- level, current HP, and the six-stat
 /// block -- from the battler's own authoritative cache
 /// ([`BattlePokemon::cached_stats`]) and live HP, both written as they stand.
@@ -526,6 +565,10 @@ fn overlay_battle_stats(record: &mut Pokemon, mon: &BattlePokemon) {
 /// from [`battle::BattlePokemon::held_item`] so a Berry consumed in battle and
 /// a [`take_held_item`] both persist.
 ///
+/// The attacks substructure takes the battler's moves and PP. A slot it holds
+/// no move for is written empty, keeping the saved PP byte if the slot was
+/// already empty.
+///
 /// The battler's cache, level and HP are filed as they stand
 /// ([`overlay_battle_stats`]); nothing is recomputed or translated. A record
 /// that cannot safely retain bytes falls back to [`to_save_pokemon`]
@@ -548,7 +591,7 @@ pub(crate) fn merge_into_save_pokemon(dex: &Dex, mon: &BattlePokemon, base: &Pok
     substructures.growth[GROWTH_HELD_ITEM].copy_from_slice(&mon.held_item().0.to_le_bytes());
     substructures.growth[GROWTH_EXPERIENCE].copy_from_slice(&mon.experience().to_le_bytes());
     substructures.growth[GROWTH_PP_BONUSES] = mon.pp_bonuses().bits();
-    substructures.attacks = encode_attacks(mon);
+    substructures.attacks = merge_attacks(mon, &substructures.attacks);
 
     let retained_egg_flag = read_u32(&substructures.misc, MISC_IV_WORD) & IS_EGG_BIT;
     let merged_iv_word = pack_ivs(mon.ivs())
@@ -1206,6 +1249,7 @@ impl LoadedLead {
         self.record.hp = self.record.max_hp;
         let battler = self.battler.as_mut().expect(LENT_OUT);
         battler.heal(dex)?;
+        heal_empty_move_slots(&mut self.record);
         self.merge_and_save(dex);
         Ok(())
     }
