@@ -412,29 +412,32 @@ impl ScoreableEffect {
     /// None of the four still has an unported `AI_CheckViability` branch:
     /// Confuse's (`data/battle_ai_scripts.s:687`), Paralyze's (`:704`) and Leech
     /// Seed's (`:711`) are ported and Focus Energy has none. `AI_SetupFirstTurn`
-    /// rolls for Paralyze, Confuse and Leech Seed (`:2668,2685,2687`), none of
-    /// them ported; Focus Energy's setup roll (`:2667`) is ported.
+    /// rolls for all four (`:2667,2668,2685,2687`); only Leech Seed's roll is
+    /// not ported.
     const fn supported_with_status_handler(self, flags: AiFlags) -> bool {
         let viability_branch = !matches!(
             self,
             Self::FocusEnergy | Self::Confuse | Self::Paralyze | Self::LeechSeed
         );
-        let setup_roll = !matches!(self, Self::FocusEnergy);
-        !(flags.contains(AiFlags::SETUP_FIRST_TURN) && setup_roll
+        let unported_setup_roll = matches!(self, Self::LeechSeed);
+        !(flags.contains(AiFlags::SETUP_FIRST_TURN) && unported_setup_roll
             || viability_branch && flags.contains(AiFlags::CHECK_VIABILITY))
     }
 
     /// Whether `AI_SetupFirstTurn` takes its roll for this effect: the two
     /// dedicated stat drops, Tickle (`:2700`), Focus Energy (`:2667`), Agility
     /// (`EFFECT_SPEED_UP_2`, `data/battle_ai_scripts.s:2649`-`:2679`, `:2671`),
-    /// Special Defense Down 2 (`:2680`) and Evasion Down (`:2663`). Every other
-    /// listed effect is refused under `SETUP_FIRST_TURN` by [`Self::supported_by`].
+    /// Special Defense Down 2 (`:2680`), Evasion Down (`:2663`), Confuse
+    /// (`:2668`) and Paralyze (`:2685`). Every other listed effect is refused
+    /// under `SETUP_FIRST_TURN` by [`Self::supported_by`].
     fn rolls_first_turn_setup(self) -> bool {
         matches!(
             self,
             Self::AttackDown
                 | Self::DefenseDown
                 | Self::Tickle
+                | Self::Paralyze
+                | Self::Confuse
                 | Self::FocusEnergy
                 | Self::StatLabel(
                     MoveEffect::SPEED_UP_2
@@ -3452,6 +3455,8 @@ mod speed_raise_viability_tests;
 mod stat_drop_setup_first_turn_tests;
 #[cfg(test)]
 mod stat_stage_tests;
+#[cfg(test)]
+mod status_setup_first_turn_tests;
 #[cfg(test)]
 mod super_fang_viability_tests;
 #[cfg(test)]
