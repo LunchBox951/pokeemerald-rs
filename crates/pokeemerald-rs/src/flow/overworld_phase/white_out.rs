@@ -89,9 +89,9 @@ impl OverworldPhase {
 
     /// Restores full HP, full PP and cleared status for every occupied party
     /// slot, then re-selects the active battler so a previously fainted
-    /// earlier slot can become lead. A slot whose PP cannot be restored (the
-    /// record does not decode) still gets HP and status restored. `context`
-    /// labels the log lines.
+    /// earlier slot can become lead. A slot whose PP cannot be restored
+    /// ([`crate::party::restore_record_pp`]) still gets HP and status
+    /// restored. `context` labels the log lines.
     pub(super) fn heal_whole_party_and_reselect_lead(&mut self, context: &str) {
         let dex = Dex::new();
         let stored_count =
@@ -107,8 +107,8 @@ impl OverworldPhase {
             );
         }
 
-        // Non-lead slots: HP and status live in plaintext record fields and
-        // are restored even when the record cannot be decoded for PP.
+        // Non-lead slots are healed on the record itself, so one the battle
+        // model cannot decode is healed too.
         for slot in 0..stored_count {
             if self.owns_lead_slot(slot) {
                 continue;
@@ -116,25 +116,11 @@ impl OverworldPhase {
             let record = &mut self.save1.player_party[slot];
             record.status = 0;
             record.hp = record.max_hp;
-            match crate::party::from_save_pokemon(&dex, record) {
-                Ok(mut dormant) => match dormant.heal(&dex) {
-                    Ok(()) => {
-                        crate::party::heal_empty_move_slots(record);
-                        *record = crate::party::merge_into_save_pokemon(&dex, &dormant, record);
-                    }
-                    Err(error) => {
-                        eprintln!(
-                            "{context}: slot {slot} couldn't fully heal its PP ({error}) -- HP \
-                             and status still cleared"
-                        );
-                    }
-                },
-                Err(error) => {
-                    eprintln!(
-                        "{context}: slot {slot} {error} -- HP and status still cleared, PP left \
-                         as saved"
-                    );
-                }
+            if let Err(error) = crate::party::restore_record_pp(&dex, record) {
+                eprintln!(
+                    "{context}: slot {slot} {error} -- HP and status still cleared, PP not fully \
+                     restored"
+                );
             }
         }
 
@@ -277,6 +263,45 @@ mod tests {
         for saved in &slot.load().block1.player_party[..2] {
             let attacks = saved.box_data.substructures().unwrap().attacks;
             assert!(attacks[8 + empty_slot..].iter().all(|pp| *pp == 0));
+        }
+    }
+
+    /// `HealPlayerParty` restores PP slot by slot from the record
+    /// (`pokeemerald/src/script_pokemon_util.c:46-50`), so it also heals a
+    /// member the battle model cannot hold. Base PP is 35 for Pound and 40 for
+    /// Growl; three PP Ups raise Growl's to 64.
+    #[test]
+    fn white_out_restores_pp_of_a_member_with_an_interior_empty_move_slot() {
+        for (pp_bonuses, expected) in [(0, [35, 0, 40, 0]), (0b00_11_11_00, [35, 0, 64, 0])] {
+            let dex = battle::Dex::new();
+            let mut phase = new_game_phase();
+            let trainer_id = u32::from_le_bytes(phase.save2.player_trainer_id);
+            let mon = crate::new_game::provisional_starter().with_original_trainer_id(trainer_id);
+            let healthy = crate::party::to_save_pokemon(&dex, &mon);
+            let mut gapped = healthy;
+            let mut substructures = gapped.box_data.substructures().unwrap();
+            substructures.attacks = [0; engine::save::SUBSTRUCTURE_LEN];
+            substructures.attacks[0..2].copy_from_slice(&assets::MoveId::POUND.0.to_le_bytes());
+            substructures.attacks[4..6].copy_from_slice(&assets::MoveId::GROWL.0.to_le_bytes());
+            substructures.attacks[8..].copy_from_slice(&[1, 7, 2, 7]);
+            substructures.growth[8] = pp_bonuses;
+            gapped.box_data.set_substructures(&substructures);
+            assert!(
+                crate::party::from_save_pokemon(&dex, &gapped).is_err(),
+                "fixture sanity: the decoder refuses an interior gap"
+            );
+            phase.save1.player_party_count = 2;
+            phase.save1.player_party[0] = healthy;
+            phase.save1.player_party[1] = gapped;
+            phase.load_lead_from_save();
+            // `saved_map_id` rejects a negative group, so the warp never runs.
+            phase.save1.last_heal_location.map_group = -1;
+
+            phase.white_out();
+
+            let healed = phase.save1.player_party[1];
+            let attacks = healed.box_data.substructures().unwrap().attacks;
+            assert_eq!(attacks[8..], expected);
         }
     }
 

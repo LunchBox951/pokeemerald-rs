@@ -29,7 +29,7 @@
 //!
 //! An empty (`MOVE_NONE`) slot's PP byte never reaches the battler. The merge
 //! leaves it in the record, and only a heal zeroes it
-//! ([`heal_empty_move_slots`]).
+//! ([`restore_record_pp`]).
 //!
 //! # Held item
 //!
@@ -512,34 +512,44 @@ fn encode_attacks(mon: &BattlePokemon) -> [u8; SUBSTRUCTURE_LEN] {
 fn merge_attacks(mon: &BattlePokemon, saved: &[u8; SUBSTRUCTURE_LEN]) -> [u8; SUBSTRUCTURE_LEN] {
     let mut attacks = encode_attacks(mon);
     for slot in mon.moves().len()..MAX_MON_MOVES {
-        if is_empty_move_slot(saved, slot) {
+        if saved_move_id(saved, slot) == battle::MOVE_NONE {
             attacks[ATTACK_PP_OFFSET + slot] = saved[ATTACK_PP_OFFSET + slot];
         }
     }
     attacks
 }
 
-fn is_empty_move_slot(attacks: &[u8; SUBSTRUCTURE_LEN], slot: usize) -> bool {
+fn saved_move_id(attacks: &[u8; SUBSTRUCTURE_LEN], slot: usize) -> assets::MoveId {
     let start = slot * MOVE_ID_WIDTH;
-    assets::MoveId(read_u16(attacks, start..start + MOVE_ID_WIDTH)) == battle::MOVE_NONE
+    assets::MoveId(read_u16(attacks, start..start + MOVE_ID_WIDTH))
 }
 
-/// Writes zero PP into `record`'s empty move slots, as `HealPlayerParty` does:
-/// it writes all four, and `MOVE_NONE` has no PP
-/// (`pokeemerald/src/script_pokemon_util.c:46-51`, `src/data/battle_moves.h:3-13`).
-/// [`BattlePokemon::heal`] restores only the known slots, so a heal applies
-/// this before [`merge_into_save_pokemon`]. A record failing its checksum is
-/// left for the merge to reject.
-pub(crate) fn heal_empty_move_slots(record: &mut Pokemon) {
-    let Ok(mut substructures) = record.box_data.substructures() else {
-        return;
-    };
+/// `HealPlayerParty`'s PP restore on a saved record: every slot gets
+/// `CalculatePPWithBonus` of the move it names, so zero for `MOVE_NONE`
+/// (`pokeemerald/src/script_pokemon_util.c:46-50`). It builds no battler, so
+/// it also reaches a member [`from_save_pokemon`] refuses.
+///
+/// # Errors
+///
+/// Returns [`PartyError::Substructures`] for a record failing its checksum,
+/// which is left untouched as `SetBoxMonData` writes no secure field then
+/// (`pokeemerald/src/pokemon.c:4167-4173`), and [`PartyError::Battler`] for a
+/// move `dex` lacks, whose slot keeps its PP while the others are restored.
+pub(crate) fn restore_record_pp(dex: &Dex, record: &mut Pokemon) -> Result<(), PartyError> {
+    let mut substructures = record.box_data.substructures()?;
+    let bonuses = battle::PpBonuses::from_bits(substructures.growth[GROWTH_PP_BONUSES]);
+    let mut restored = Ok(());
     for slot in 0..MAX_MON_MOVES {
-        if is_empty_move_slot(&substructures.attacks, slot) {
-            substructures.attacks[ATTACK_PP_OFFSET + slot] = 0;
+        match dex.move_data(saved_move_id(&substructures.attacks, slot)) {
+            Ok(data) => {
+                substructures.attacks[ATTACK_PP_OFFSET + slot] =
+                    battle::calculate_pp_with_bonus(data.pp, bonuses, slot);
+            }
+            Err(error) => restored = Err(error.into()),
         }
     }
     record.box_data.set_substructures(&substructures);
+    restored
 }
 
 /// The party record's unencrypted tail -- level, current HP, and the six-stat
@@ -1249,7 +1259,9 @@ impl LoadedLead {
         self.record.hp = self.record.max_hp;
         let battler = self.battler.as_mut().expect(LENT_OUT);
         battler.heal(dex)?;
-        heal_empty_move_slots(&mut self.record);
+        // For the empty slots; the merge takes the rest from the battler and
+        // itself reports a record it cannot keep.
+        let _ = restore_record_pp(dex, &mut self.record);
         self.merge_and_save(dex);
         Ok(())
     }
