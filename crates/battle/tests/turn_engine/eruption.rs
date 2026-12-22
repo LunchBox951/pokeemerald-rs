@@ -121,6 +121,27 @@ fn water_spout_at_14_of_29_hp_hits_at_power_72() {
 }
 
 #[test]
+fn water_spout_at_hp_above_maximum_hits_at_power_300_not_150() {
+    let dex = Dex::new();
+    let probe = mon(&dex, RATTATA, WATER_SPOUT);
+    let stats = probe.stats();
+    assert_eq!(stats.max_hp, RATTATA_MAX_HP);
+    // An inconsistent imported record: 58 of 29 HP (`with_cached_stats` adopts
+    // the saved current HP unchanged).
+    let attacker = probe.with_cached_stats(stats, 2 * RATTATA_MAX_HP);
+    assert_eq!(attacker.current_hp(), 2 * RATTATA_MAX_HP);
+    let enemy = mon(&dex, ZIGZAGOON, SPLASH);
+
+    let turn = use_move(attacker, enemy, &LANDS);
+
+    // Cmd_scaledamagebyhealthratio does not clamp: 58 * 150 / 29 is 300.
+    // 6 * 300 * 13 / 16 / 50 + 2 is 31 and the 93% roll leaves 28; the clamped
+    // power of 150 would leave 14.
+    assert_eq!(player_hit(&turn.events, WATER_SPOUT), (28, false));
+    assert_eq!(turn.battle.enemy().current_hp(), ZIGZAGOON_MAX_HP - 28);
+}
+
+#[test]
 fn a_share_that_truncates_to_zero_hits_at_power_one_not_one_damage() {
     let dex = Dex::new();
     let mut attacker = mon_at_level(&dex, RATTATA, WATER_SPOUT, 100);
