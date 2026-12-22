@@ -22,7 +22,7 @@ use crate::dex::Dex;
 use crate::error::BattleError;
 use crate::move_gate::ensure_resolvable_effect;
 
-use super::{Battle, BattleEvent};
+use super::{Battle, BattleEvent, MoveResult};
 
 /// Whether `effect` uses [`Battle::execute_mud_sport_move`].
 pub(super) fn is_mud_sport_effect(effect: MoveEffect) -> bool {
@@ -47,7 +47,7 @@ impl Battle {
         attacker_is_player: bool,
         move_id: MoveId,
         events: &mut Vec<BattleEvent>,
-    ) {
+    ) -> MoveResult {
         let first = self
             .battler_mut(attacker_is_player)
             .volatiles_mut()
@@ -63,6 +63,11 @@ impl Battle {
                 move_id,
             }
         });
+        if first {
+            MoveResult::Landed
+        } else {
+            MoveResult::NoEffect
+        }
     }
 }
 
