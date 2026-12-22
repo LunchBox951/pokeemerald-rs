@@ -63,7 +63,7 @@ fn bad_move_score(move_id: MoveId, target: &BattlePokemon) -> i8 {
     let user = mon(TREECKO, &[move_id]);
     let mut rng = draws();
     let mut scores = MoveScores::initialize(&user, &mut rng);
-    score_bad_move(&Dex::new(), &mut scores, 0, move_id, &user, target).unwrap();
+    score_bad_move(&Dex::new(), &mut scores, 0, move_id, &user, target, false).unwrap();
     assert_eq!(
         rng.draws(),
         MAX_MON_MOVES,
@@ -385,6 +385,7 @@ fn chooser_refuses_an_unported_branch_before_any_draw() {
         AiFlags::CHECK_BAD_MOVE.union(AiFlags::CHECK_VIABILITY),
         0,
         crate::pokemon::MOVE_NONE,
+        false,
         &mut rng,
     );
     assert_eq!(
@@ -426,6 +427,7 @@ fn confuse_hit_keeps_the_bad_move_score_and_draw_budget() {
                 flags,
                 0,
                 crate::pokemon::MOVE_NONE,
+                false,
                 &mut rng,
             )
             .unwrap();
@@ -447,6 +449,7 @@ fn chooser_draws_four_damage_rolls_and_the_tie_break_only() {
         AiFlags::CHECK_BAD_MOVE,
         0,
         crate::pokemon::MOVE_NONE,
+        false,
         &mut rng,
     )
     .unwrap();
@@ -467,6 +470,7 @@ fn a_two_ability_target_is_refused_without_a_guess_draw() {
             AiFlags::CHECK_BAD_MOVE,
             0,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut rng
         ),
         Err(BattleError::AmbiguousPlayerAbility(VOLTORB))
@@ -674,6 +678,7 @@ fn active_focus_energy_on_the_user_scores_minus_ten() {
             MoveId::FOCUS_ENERGY,
             user,
             &target,
+            false,
         )
         .unwrap();
         assert_eq!(rng.draws(), MAX_MON_MOVES);
@@ -706,6 +711,7 @@ fn status_handlers_pick_the_action_and_draw_budget() {
         flags,
         0,
         crate::pokemon::MOVE_NONE,
+        false,
         &mut rng,
     )
     .unwrap();
@@ -721,6 +727,7 @@ fn status_handlers_pick_the_action_and_draw_budget() {
         flags,
         0,
         crate::pokemon::MOVE_NONE,
+        false,
         &mut rng,
     )
     .unwrap();
@@ -744,6 +751,7 @@ fn try_to_faint_still_rolls_for_a_quadruple_effective_status_move() {
             MoveId::THUNDER_WAVE,
             &enemy,
             &gyarados,
+            false,
         )
         .unwrap();
         super::score_try_to_faint(
@@ -766,6 +774,7 @@ fn try_to_faint_still_rolls_for_a_quadruple_effective_status_move() {
             flags,
             0,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut chooser_rng,
         )
         .unwrap();

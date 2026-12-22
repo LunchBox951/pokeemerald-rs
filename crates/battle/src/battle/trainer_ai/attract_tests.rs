@@ -51,7 +51,16 @@ fn infatuated(mut pokemon: BattlePokemon) -> BattlePokemon {
 fn score(user: &BattlePokemon, target: &BattlePokemon) -> i8 {
     let mut rng = SequenceRng::new([0; MAX_MON_MOVES]);
     let mut scores = MoveScores::initialize(user, &mut rng);
-    score_bad_move(&Dex::new(), &mut scores, 0, MoveId::ATTRACT, user, target).unwrap();
+    score_bad_move(
+        &Dex::new(),
+        &mut scores,
+        0,
+        MoveId::ATTRACT,
+        user,
+        target,
+        false,
+    )
+    .unwrap();
     assert_eq!(
         rng.draws(),
         MAX_MON_MOVES,

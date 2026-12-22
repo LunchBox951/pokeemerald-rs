@@ -92,7 +92,7 @@ fn run_script(
 
 fn bad_move_score(user: &BattlePokemon, target: &BattlePokemon) -> i8 {
     run_script(user, &[], |scores, _| {
-        score_bad_move(&Dex::new(), scores, 0, MoveId::TICKLE, user, target).unwrap();
+        score_bad_move(&Dex::new(), scores, 0, MoveId::TICKLE, user, target, false).unwrap();
     })
 }
 
@@ -368,6 +368,7 @@ fn the_chooser_spends_the_viability_roll_before_the_tie_break() {
             AiFlags::CHECK_VIABILITY,
             FIRST_TURN,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut rng,
         )
         .unwrap();
@@ -396,6 +397,7 @@ fn a_healthy_user_against_a_neutral_target_takes_no_viability_draw() {
         AiFlags::CHECK_VIABILITY,
         FIRST_TURN,
         crate::pokemon::MOVE_NONE,
+        false,
         &mut rng,
     )
     .unwrap();
@@ -421,6 +423,7 @@ fn the_chooser_runs_bad_move_viability_and_setup_in_order() {
         flags,
         FIRST_TURN,
         crate::pokemon::MOVE_NONE,
+        false,
         &mut rng,
     )
     .unwrap();
@@ -441,6 +444,7 @@ fn hp_aware_scripts_stay_unsupported_for_tickle() {
             AiFlags::HP_AWARE,
             FIRST_TURN,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut rng
         ),
         Err(BattleError::UnsupportedAiFlags(AiFlags::HP_AWARE))

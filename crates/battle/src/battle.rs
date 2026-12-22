@@ -1147,6 +1147,7 @@ impl Battle {
                     context.ai_flags(),
                     self.turn_counter,
                     self.battler_states[BattlerSide::Player.index()].last_move_for_ai(),
+                    self.battler_states[BattlerSide::Enemy.index()].is_on_first_turn(),
                     rng,
                 )
             }

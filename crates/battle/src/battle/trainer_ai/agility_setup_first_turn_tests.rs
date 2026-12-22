@@ -101,7 +101,7 @@ fn capped_speed_score(roll: u16) -> i8 {
     let target = mon(TREECKO, &[MoveId::POUND]);
     let mut rng = SequenceRng::new([0; MAX_MON_MOVES].into_iter().chain([roll]));
     let mut scores = MoveScores::initialize(&user, &mut rng);
-    score_bad_move(&dex, &mut scores, 0, MoveId::AGILITY, &user, &target).unwrap();
+    score_bad_move(&dex, &mut scores, 0, MoveId::AGILITY, &user, &target, false).unwrap();
     score_first_turn_setup(&dex, &mut scores, 0, MoveId::AGILITY, FIRST_TURN, &mut rng).unwrap();
     rng.assert_exhausted();
     scores.values[0]
@@ -167,6 +167,7 @@ fn the_chooser_spends_exactly_the_draws_each_enabled_script_takes() {
                 flags,
                 turn,
                 crate::pokemon::MOVE_NONE,
+                false,
                 &mut rng,
             )
             .unwrap();
@@ -188,6 +189,7 @@ fn choose_with_pound(turn: u8, script: &[u16]) -> EnemyAction {
         AiFlags::SETUP_FIRST_TURN,
         turn,
         crate::pokemon::MOVE_NONE,
+        false,
         &mut rng,
     )
     .unwrap();

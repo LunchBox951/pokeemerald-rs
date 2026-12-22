@@ -49,7 +49,7 @@ fn staged(mut pokemon: BattlePokemon, stat: ChangedStat, offset: i8) -> BattlePo
 fn score(move_id: MoveId, user: &BattlePokemon, target: &BattlePokemon) -> i8 {
     let mut rng = SequenceRng::new([0; MAX_MON_MOVES]);
     let mut scores = MoveScores::initialize(user, &mut rng);
-    score_bad_move(&Dex::new(), &mut scores, 0, move_id, user, target).unwrap();
+    score_bad_move(&Dex::new(), &mut scores, 0, move_id, user, target, false).unwrap();
     assert_eq!(
         rng.draws(),
         MAX_MON_MOVES,

@@ -295,6 +295,7 @@ fn a_combined_script_trainer_scores_and_picks_the_paralysing_move() {
             flags,
             0,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut rng
         ),
         Ok(EnemyAction::Move(0))
@@ -315,6 +316,7 @@ fn a_combined_script_trainer_scores_and_picks_the_paralysing_move() {
             flags,
             0,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut rng
         ),
         Ok(EnemyAction::Move(1))

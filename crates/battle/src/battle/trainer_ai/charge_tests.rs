@@ -174,6 +174,7 @@ fn charge_flips_the_chosen_move_through_the_power_comparison_without_a_new_draw(
             trainer_flags(),
             FIRST_TURN,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut rng,
         )
         .unwrap();
@@ -207,6 +208,7 @@ fn charge_moves_the_knockout_threshold_without_a_new_draw() {
             trainer_flags(),
             FIRST_TURN,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut rng,
         )
         .unwrap();

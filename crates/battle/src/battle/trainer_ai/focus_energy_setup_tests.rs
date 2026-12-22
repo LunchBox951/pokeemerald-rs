@@ -118,7 +118,16 @@ fn an_active_focus_energy_keeps_its_penalty_beneath_the_bonus() {
         let mut rng = SequenceRng::new([0, 0, 0, 0, roll]);
         let mut scores = MoveScores::initialize(&user, &mut rng);
         let dex = Dex::new();
-        score_bad_move(&dex, &mut scores, 0, MoveId::FOCUS_ENERGY, &user, &target).unwrap();
+        score_bad_move(
+            &dex,
+            &mut scores,
+            0,
+            MoveId::FOCUS_ENERGY,
+            &user,
+            &target,
+            false,
+        )
+        .unwrap();
         score_first_turn_setup(
             &dex,
             &mut scores,
@@ -148,6 +157,7 @@ fn the_roll_decides_the_chosen_move_on_the_first_turn_only() {
             flags,
             turn_counter,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut rng,
         )
         .unwrap();
@@ -175,6 +185,7 @@ fn the_roll_decides_the_chosen_move_on_the_first_turn_only() {
             flags,
             SECOND_TURN,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut rng
         ),
         Ok(EnemyAction::Move(1))

@@ -47,6 +47,7 @@ fn score(user: &BattlePokemon, target: &BattlePokemon) -> i8 {
         MoveId::LEECH_SEED,
         user,
         target,
+        false,
     )
     .unwrap();
     assert_eq!(

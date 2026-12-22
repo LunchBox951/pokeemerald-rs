@@ -347,7 +347,7 @@ fn check_bad_move_scores_a_chart_immune_target_once_at_minus_ten() {
         let user = mon(TREECKO, &[move_id]);
         let mut rng = SequenceRng::new([0; INIT_DRAWS]);
         let mut scores = MoveScores::initialize(&user, &mut rng);
-        score_bad_move(&dex, &mut scores, 0, move_id, &user, target).unwrap();
+        score_bad_move(&dex, &mut scores, 0, move_id, &user, target, false).unwrap();
         rng.assert_exhausted();
         scores.values[0]
     };
@@ -527,6 +527,7 @@ fn the_chooser_spends_the_viability_draws_between_initialisation_and_the_tie_bre
             flags,
             1,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut rng,
         );
         rng.assert_exhausted();

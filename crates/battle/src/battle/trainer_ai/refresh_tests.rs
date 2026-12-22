@@ -73,7 +73,16 @@ fn opponent() -> BattlePokemon {
 fn bad_move(user: &BattlePokemon, target: &BattlePokemon) -> i8 {
     let mut rng = SequenceRng::new([0; INIT_DRAWS]);
     let mut scores = MoveScores::initialize(user, &mut rng);
-    score_bad_move(&Dex::new(), &mut scores, 0, MoveId::REFRESH, user, target).unwrap();
+    score_bad_move(
+        &Dex::new(),
+        &mut scores,
+        0,
+        MoveId::REFRESH,
+        user,
+        target,
+        false,
+    )
+    .unwrap();
     assert_eq!(rng.draws(), INIT_DRAWS);
     rng.assert_exhausted();
     scores.values[0]
@@ -246,6 +255,7 @@ fn a_combined_script_trainer_scores_refresh_for_one_final_draw_only() {
                 flags,
                 0,
                 crate::pokemon::MOVE_NONE,
+                false,
                 &mut rng
             ),
             Ok(EnemyAction::Move(slot))
@@ -266,6 +276,7 @@ fn a_combined_script_trainer_scores_refresh_for_one_final_draw_only() {
             flags,
             0,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut rng
         ),
         Ok(EnemyAction::Move(1))

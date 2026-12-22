@@ -337,6 +337,11 @@ enum ScoreableEffect {
     /// `AI_CheckViability` branch and is absent from the first-turn setup
     /// list, so only `CHECK_BAD_MOVE` scores it.
     Attract,
+    /// `AI_CBM_FakeOut` (`data/battle_ai_scripts.s:187`, `:506`-`:509`) and
+    /// `AI_CV_FakeOut` (`:743`, `:2249`-`:2251`). It is absent from the
+    /// first-turn setup list (`:2649`-`:2705`) and keeps its power of 40 in the
+    /// prologue, the power comparison and the faint check.
+    FakeOut,
     /// `AI_CBM_Refresh` (`data/battle_ai_scripts.s:205`, `:563`-`:565`) and
     /// `AI_CV_Refresh` (`:764`, `:2514`-`:2520`). Refresh is absent from the
     /// first-turn setup list (`:2649`-`:2705`); its other list entry (`:1759`)
@@ -394,6 +399,8 @@ impl ScoreableEffect {
             Some(Self::Attract)
         } else if effect == MoveEffect::REFRESH {
             Some(Self::Refresh)
+        } else if effect == MoveEffect::FAKE_OUT {
+            Some(Self::FakeOut)
         } else if effect == MoveEffect::SONICBOOM {
             Some(Self::HighRiskForDamage)
         } else if effect == MoveEffect::FLAIL {
@@ -485,6 +492,7 @@ impl ScoreableEffect {
             | Self::Attract
             | Self::SuperFang
             | Self::Flail
+            | Self::FakeOut
             | Self::Refresh => true,
         }
     }
@@ -598,7 +606,9 @@ const SCORING_SCRIPTS_IN_FLAG_ORDER: [(AiFlags, ScoringScript); 4] = [
 /// Scoring consumes four simulated-damage draws, runs enabled scripts in
 /// ascending flag order, and consumes one final tie-break draw. A two-ability
 /// `CheckBadMove` target is refused before any draw (see the module docs). A trainer
-/// with no usable move returns Struggle without drawing.
+/// with no usable move returns Struggle without drawing. `enemy_on_first_turn`
+/// is the enemy's `isFirstTurn` test (`BattlerState::is_on_first_turn`), read by
+/// Fake Out's bad-move row.
 ///
 /// # Errors
 ///
@@ -606,6 +616,10 @@ const SCORING_SCRIPTS_IN_FLAG_ORDER: [(AiFlags, ScoringScript); 4] = [
 /// not run the trainer admission checks first, or
 /// [`BattleError::AmbiguousPlayerAbility`] for a two-ability `player` scored by
 /// `CheckBadMove`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "mirrors the script's inputs: both battlers, the turn counter, the target's last move and the user's first-turn state"
+)]
 pub(crate) fn choose_trainer_action(
     dex: &Dex,
     enemy: &BattlePokemon,
@@ -613,6 +627,7 @@ pub(crate) fn choose_trainer_action(
     ai_flags: AiFlags,
     turn_counter: u8,
     target_last_move: MoveId,
+    enemy_on_first_turn: bool,
     rng: &mut impl BattleRng,
 ) -> Result<EnemyAction, BattleError> {
     ensure_supported_flags(ai_flags)?;
@@ -644,7 +659,15 @@ pub(crate) fn choose_trainer_action(
             let move_id = enemy.moves()[slot].move_id;
             match script {
                 ScoringScript::CheckBadMove => {
-                    score_bad_move(dex, &mut scores, slot, move_id, enemy, player)?;
+                    score_bad_move(
+                        dex,
+                        &mut scores,
+                        slot,
+                        move_id,
+                        enemy,
+                        player,
+                        enemy_on_first_turn,
+                    )?;
                 }
                 ScoringScript::TryToFaint => {
                     score_try_to_faint(dex, &mut scores, slot, move_id, enemy, player, rng)?;
@@ -1124,6 +1147,7 @@ fn score_bad_move(
     move_id: MoveId,
     user: &BattlePokemon,
     target: &BattlePokemon,
+    user_on_first_turn: bool,
 ) -> Result<(), BattleError> {
     let effect = scoreable_effect(dex, move_id)?;
 
@@ -1161,6 +1185,7 @@ fn score_bad_move(
         ScoreableEffect::LeechSeed => leech_seed_penalty(target),
         ScoreableEffect::Attract => attract_penalty(user, target)?,
         ScoreableEffect::Refresh => refresh_penalty(user),
+        ScoreableEffect::FakeOut => (!user_on_first_turn).then_some(STRONGLY_DISCOURAGE),
         ScoreableEffect::HighRiskForDamage
         | ScoreableEffect::SuperFang
         | ScoreableEffect::Flail => high_risk_for_damage_penalty(dex, move_id, user, target)?,
@@ -1432,6 +1457,7 @@ fn score_viability(
         ScoreableEffect::Confuse => score_confuse_viability(scores, slot, target, rng),
         ScoreableEffect::Paralyze => score_paralyze_viability(scores, slot, user, target, rng),
         ScoreableEffect::Refresh => score_refresh_viability(scores, slot, target),
+        ScoreableEffect::FakeOut => scores.adjust(slot, ENCOURAGE),
         ScoreableEffect::LeechSeed => {
             score_leech_seed_viability(dex, scores, slot, user, target, rng)?;
         }
@@ -2201,6 +2227,7 @@ mod tests {
                     AiFlags::NONE,
                     FIRST_TURN,
                     crate::pokemon::MOVE_NONE,
+                    false,
                     &mut rng
                 ),
                 Ok(EnemyAction::Move(slot))
@@ -2443,6 +2470,7 @@ mod tests {
                 AiFlags::TRY_TO_FAINT,
                 FIRST_TURN,
                 crate::pokemon::MOVE_NONE,
+                false,
                 &mut rng,
             )
             .unwrap(),
@@ -2490,6 +2518,7 @@ mod tests {
                 flags,
                 FIRST_TURN,
                 crate::pokemon::MOVE_NONE,
+                false,
                 &mut rng,
             )
             .unwrap();
@@ -2525,6 +2554,7 @@ mod tests {
                 AiFlags::TRY_TO_FAINT,
                 FIRST_TURN,
                 crate::pokemon::MOVE_NONE,
+                false,
                 &mut rng,
             )
             .unwrap();
@@ -2578,6 +2608,7 @@ mod tests {
                 route_103_flags(),
                 FIRST_TURN,
                 crate::pokemon::MOVE_NONE,
+                false,
                 &mut rng,
             )
             .unwrap(),
@@ -2603,6 +2634,7 @@ mod tests {
             route_103_flags(),
             FIRST_TURN,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut rng,
         )
         .unwrap();
@@ -2626,6 +2658,7 @@ mod tests {
                 route_103_flags(),
                 FIRST_TURN,
                 crate::pokemon::MOVE_NONE,
+                false,
                 &mut choose_pound,
             )
             .unwrap(),
@@ -2640,6 +2673,7 @@ mod tests {
                 route_103_flags(),
                 FIRST_TURN,
                 crate::pokemon::MOVE_NONE,
+                false,
                 &mut choose_leer,
             )
             .unwrap(),
@@ -2670,6 +2704,7 @@ mod tests {
                 route_103_flags(),
                 FIRST_TURN,
                 crate::pokemon::MOVE_NONE,
+                false,
                 &mut rng,
             )
             .unwrap(),
@@ -2694,6 +2729,7 @@ mod tests {
                 first_turn_setup_flags(),
                 FIRST_TURN,
                 crate::pokemon::MOVE_NONE,
+                false,
                 &mut first_turn_rng,
             )
             .unwrap(),
@@ -2710,6 +2746,7 @@ mod tests {
                 first_turn_setup_flags(),
                 SECOND_TURN,
                 crate::pokemon::MOVE_NONE,
+                false,
                 &mut second_turn_rng,
             )
             .unwrap(),
@@ -2736,6 +2773,7 @@ mod tests {
                 route_103_flags(),
                 FIRST_TURN,
                 crate::pokemon::MOVE_NONE,
+                false,
                 &mut rng,
             )
             .unwrap(),
@@ -3037,6 +3075,7 @@ mod tests {
             AiFlags::CHECK_BAD_MOVE,
             FIRST_TURN,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut rng,
         )
         .unwrap();
@@ -3069,6 +3108,7 @@ mod tests {
             AiFlags::CHECK_BAD_MOVE,
             FIRST_TURN,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut rng,
         )
         .unwrap();
@@ -3096,6 +3136,7 @@ mod tests {
             AiFlags::CHECK_BAD_MOVE,
             FIRST_TURN,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut rng,
         )
         .unwrap();
@@ -3125,6 +3166,7 @@ mod tests {
             AiFlags::CHECK_BAD_MOVE,
             FIRST_TURN,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut rng,
         )
         .unwrap();
@@ -3155,6 +3197,7 @@ mod tests {
                 AiFlags::CHECK_BAD_MOVE,
                 FIRST_TURN,
                 crate::pokemon::MOVE_NONE,
+                false,
                 &mut rng,
             );
 
@@ -3196,6 +3239,7 @@ mod tests {
             AiFlags::CHECK_BAD_MOVE,
             FIRST_TURN,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut admitted,
         );
         let single_ability_choice = choose_trainer_action(
@@ -3205,6 +3249,7 @@ mod tests {
             AiFlags::CHECK_BAD_MOVE,
             FIRST_TURN,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut single,
         );
         assert!(trapping_choice.is_ok());
@@ -3414,6 +3459,8 @@ mod drain_viability_tests;
 mod evasion_down_viability_tests;
 #[cfg(test)]
 mod evasion_up_viability_tests;
+#[cfg(test)]
+mod fake_out_tests;
 #[cfg(test)]
 mod flail_viability_tests;
 #[cfg(test)]

@@ -77,7 +77,7 @@ fn bad_move_score(move_id: MoveId, target: &BattlePokemon) -> i8 {
     ensure_scoreable(&Dex::new(), move_id, AiFlags::CHECK_BAD_MOVE).unwrap();
     let user = mon(TREECKO, &[move_id]);
     let (mut scores, rng) = scores_for(&user, &[]);
-    score_bad_move(&Dex::new(), &mut scores, 0, move_id, &user, target).unwrap();
+    score_bad_move(&Dex::new(), &mut scores, 0, move_id, &user, target, false).unwrap();
     rng.assert_exhausted();
     scores.values[0]
 }
@@ -252,6 +252,7 @@ fn the_full_pipeline_spends_only_initialisation_and_selection_draws() {
             flags,
             FIRST_TURN,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut rng,
         )
         .unwrap();
@@ -278,6 +279,7 @@ fn an_exhausted_recoil_party_still_forces_struggle_without_drawing() {
         flags,
         FIRST_TURN,
         crate::pokemon::MOVE_NONE,
+        false,
         &mut rng,
     )
     .unwrap();
