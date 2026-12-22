@@ -147,7 +147,7 @@ fn the_enemy_can_yawn_the_player_and_a_second_yawn_fails_without_refreshing_it()
 }
 
 #[test]
-fn a_yawn_into_a_primary_status_fails_with_the_generic_message_and_no_draw() {
+fn a_yawn_into_a_primary_status_fails_with_the_generic_message() {
     for status in [
         Status1::Poisoned,
         Status1::Burned,
@@ -160,7 +160,8 @@ fn a_yawn_into_a_primary_status_fails_with_the_generic_message_and_no_draw() {
         target.set_status1(status);
         // Sleep, freeze and paralysis cancel the target's own action with
         // draws of their own, so only the move's events are asserted here;
-        // the guarded-expiry test pins the draw counts.
+        // `a_status_blocked_yawn_spends_exactly_the_draws_of_a_splash_turn`
+        // pins the draw count.
         let mut rng = SequenceRng::new(vec![0; 16]);
         let mut battle = start(fast(&dex, vec![YAWN]), target, &mut rng);
 
@@ -440,4 +441,33 @@ fn ordinary_hit_admission_still_refuses_the_zero_power_yawn_that_the_battle_admi
     )
     .expect("a wild mon knowing Yawn passes whole-moveset admission");
     rng.assert_exhausted();
+}
+
+#[test]
+fn a_status_blocked_yawn_spends_exactly_the_draws_of_a_splash_turn() {
+    for status in [
+        Status1::Poisoned,
+        Status1::Burned,
+        Status1::Paralysed,
+        Status1::Frozen,
+        Status1::Asleep { turns: 3 },
+    ] {
+        let draws_with = |player_move: MoveId| {
+            let dex = Dex::new();
+            let mut target = slow(&dex, ZIGZAGOON, vec![SPLASH]);
+            target.set_status1(status);
+            let mut rng = SequenceRng::new(vec![0; 16]);
+            let mut battle = start(fast(&dex, vec![player_move]), target, &mut rng);
+            let before = rng.draws();
+            let events = turn(&mut battle, 0, &mut rng);
+            (rng.draws() - before, events)
+        };
+        let (yawn_draws, events) = draws_with(YAWN);
+        let (splash_draws, _) = draws_with(SPLASH);
+        assert!(events.contains(&BattleEvent::ButItFailed {
+            by_player: true,
+            move_id: YAWN
+        }));
+        assert_eq!(yawn_draws, splash_draws, "{status:?}: a rejected Yawn drew");
+    }
 }
