@@ -29,7 +29,9 @@
 //! Before the animation, `CB2_InitTitleScreen`'s 35 callback frames run
 //! (`crate::flow`'s `title_init` docs): setup frames on white, a white
 //! fade-in, and `mus_title` starting on the fifth. The first [`App::step`]
-//! is the first of them, and a press is read only from the 36th.
+//! is the first of them, and a press is read only from the 36th, where it
+//! only skips the title's opening phases: the press that leaves the title is a
+//! later fresh one (`crate::flow`'s `title_task` docs).
 //!
 //! [`crate::title::TitleScene::compose`] takes a `frame` counter (the same
 //! deterministic, wall-clock-free counter [`crate::title`]'s module docs
@@ -855,8 +857,10 @@ impl App {
     /// out of the ring and the device's own advertised buffering waited out,
     /// then drop it (issue #458).
     ///
-    /// [`MusicSession::fade_out_bgm`] is idempotent, so calling it on every
-    /// post-title frame simply keeps the one running fade running.
+    /// [`MusicSession::fade_out_bgm`] restarts the ramp on every call, as
+    /// upstream's does, and upstream calls it once. This runs on every
+    /// post-title frame, so it asks only while the session holds no ordinary
+    /// fade-out, which keeps the one running fade running.
     ///
     /// A fresh advance press leaves `AppScene::Title` for its fade-wait
     /// state on the press frame itself (I-3, issue #1329), so this fade
@@ -876,7 +880,7 @@ impl App {
         let holds_title_music = self.scene.as_ref().is_some_and(AppScene::holds_title_music);
         if holds_title_music {
             music.cancel_bgm_fade();
-        } else {
+        } else if !music.has_ordinary_bgm_fade_out() {
             music.fade_out_bgm(crate::music::TITLE_FADE_OUT_SPEED);
         }
         // The title keeps rendering whatever its song does, a song that

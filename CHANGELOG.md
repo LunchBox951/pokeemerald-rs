@@ -4,9 +4,13 @@ Concise patch notes for development versions, carried from `dev` through the rel
 
 [`RELEASE.md` §Changelog](RELEASE.md#changelog) owns the update policy and entry format. Versions follow the repository's `FINAL.MAJOR.MINOR.PATCH` scheme.
 
-## [0.0.155.0] - 2026-12-11
+## [0.0.156.0] - 2026-12-22
 
 - The Oldale Pokémon Center escalators now lock your controls and play the ride with its fade-out and fade-in, then walk you off east on the other floor with the original game's timing. The escalator sound and the floor's music are not played yet.
+
+## [0.0.155.0] - 2026-12-20
+
+- Townspeople and Pokémon who wander or patrol now walk smoothly from tile to tile with their walking animation, instead of jumping between tiles while standing still.
 
 ## [0.0.154.0] - 2026-12-07
 
@@ -690,8 +694,9 @@ Concise patch notes for development versions, carried from `dev` through the rel
 
 - Initial prerelease establishing the repository release path, with an early title screen, new-game introduction, and exploration of the opening area.
 
-[0.0.155.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/d77813835bbf638dffc48a62f1bf87718009085b...dev
-[0.0.154.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/b649960cb7514a0b20d0a57beaeaf7b18ec8f904...d77813835bbf638dffc48a62f1bf87718009085b
+[0.0.156.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/7b6b90930e9d9db8891529d02a0caa5539bc6b36...dev
+[0.0.155.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/fec6c8aa4c187ba3bccd784ab311eb65c5dbf008...7b6b90930e9d9db8891529d02a0caa5539bc6b36
+[0.0.154.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/b649960cb7514a0b20d0a57beaeaf7b18ec8f904...fec6c8aa4c187ba3bccd784ab311eb65c5dbf008
 [0.0.153.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/afb471e434ac866bd9dfc0a5c91678755cefd34a...b649960cb7514a0b20d0a57beaeaf7b18ec8f904
 [0.0.152.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/97cac160a512e1fea38eb9d6d025cd017cb27ea1...afb471e434ac866bd9dfc0a5c91678755cefd34a
 [0.0.151.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/50b6eb26653a4e637e92a6367dc8ddf8693c1e75...97cac160a512e1fea38eb9d6d025cd017cb27ea1

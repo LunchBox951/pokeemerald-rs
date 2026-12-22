@@ -253,27 +253,38 @@ fn an_entering_reserve_merges_into_its_own_slot() {
     assert_eq!(phase.save1.money, 2001);
 }
 
-/// A reserve the battle engine cannot play yet (an Intimidate Mightyena) is left out of the roster
-/// rather than refusing the encounter the playable lead can fight, and keeps its bytes.
+/// A healthy reserve the battle engine cannot play yet (an Intimidate Mightyena) counts
+/// toward upstream's party HP total (`Cmd_checkteamslost`,
+/// `pokeemerald/src/battle_script_commands.c:3534-3577`), so the encounter is refused: a
+/// roster without it could be lost while the party is not, and upstream never ends a
+/// battle that way. Both records and the lead are left as saved.
 #[test]
-fn an_unplayable_reserve_is_left_out_without_refusing_the_battle() {
+fn an_unplayable_healthy_reserve_refuses_the_encounter() {
     let lead = healthy_treecko(0);
     let mightyena = player_mon(assets::SpeciesId::MIGHTYENA.0, 50, vec![MoveId::SCRATCH]);
     assert!(battle::ensure_participant_admissible(&mightyena).is_err());
     let records = [saved(&lead), saved(&mightyena)];
     let mut phase = phase_with_party(&records, 0, lead);
 
-    walk_into_the_battle(&mut phase);
-    let Some(ActiveBattle::Wild(wild)) = phase.active_battle.as_ref() else {
-        panic!("the battle starts");
-    };
-    assert_eq!(wild.battle.player_members().count(), 1);
-    finish_the_battle(&mut phase);
+    walk_east_and_land(&mut phase, 5);
 
-    assert_eq!(
-        phase.save1.player_party[1].to_bytes(),
-        records[1].to_bytes()
-    );
+    assert_encounter_refused_with_party_untouched(&phase, &records);
+}
+
+/// The encounter is refused, no battle runs, and the lead returns to slot 0 with the saved
+/// party exactly as it was.
+fn assert_encounter_refused_with_party_untouched(phase: &OverworldPhase, records: &[Pokemon]) {
+    assert_eq!(phase.player.position(), (7, 5));
+    assert!(!phase.is_wild_battle_active(), "the encounter is refused");
+    assert!(phase.lead_for_test().is_some(), "the lead is not left lent");
+    assert_eq!(phase.lead_slot_for_test(), Some(0));
+    for (slot, record) in records.iter().enumerate() {
+        assert_eq!(
+            phase.save1.player_party[slot].to_bytes(),
+            record.to_bytes(),
+            "slot {slot} keeps its bytes"
+        );
+    }
     assert_eq!(phase.save1.money, 2001);
 }
 
@@ -294,27 +305,20 @@ fn a_reserve_beyond_the_stored_count_enters() {
     assert_eq!(phase.lead_slot_for_test(), Some(3));
 }
 
-/// Upstream's party HP total (`Cmd_checkteamslost`, `src/battle_script_commands.c:3534-3564`)
-/// still counts a healthy member the roster left out, so the lead's faint is not a defeat:
-/// nothing whites out, and that member becomes the field lead.
+/// A lead one hit from fainting beside a healthy member the battle cannot play: the battle
+/// is never started, so it cannot end on the lead's faint with the party's HP total still
+/// nonzero and send the player back to the field with nothing whited out.
 #[test]
-fn a_lead_faint_with_only_an_unplayable_member_left_does_not_white_out() {
+fn a_frail_lead_beside_an_unplayable_healthy_member_never_loses_a_battle_without_a_white_out() {
     let lead = frail_shuckle();
     let mightyena = player_mon(assets::SpeciesId::MIGHTYENA.0, 50, vec![MoveId::SCRATCH]);
     let records = [saved(&lead), saved(&mightyena)];
     let mut phase = phase_with_party(&records, 0, lead);
 
-    walk_into_the_battle(&mut phase);
-    finish_the_battle(&mut phase);
+    walk_east_and_land(&mut phase, 5);
 
-    assert_eq!(phase.save1.money, 2001);
-    assert_eq!(phase.player.position(), (7, 5));
-    assert_eq!(decoded(&phase.save1.player_party[0]).current_hp(), 0);
-    assert_eq!(
-        phase.save1.player_party[1].to_bytes(),
-        records[1].to_bytes()
-    );
-    assert_eq!(phase.lead_slot_for_test(), Some(1));
+    assert_encounter_refused_with_party_untouched(&phase, &records);
+    assert_eq!(decoded(&phase.save1.player_party[0]).current_hp(), 1);
 }
 
 /// A reserve whose secure checksum fails is a Bad Egg upstream (`GetBoxMonData`,
@@ -431,16 +435,9 @@ fn a_traded_reserve_that_replaces_the_fainted_lead_earns_the_traded_award() {
     );
 }
 
-/// A checksum-valid, healthy reserve whose record does not decode into a battler (here an
-/// interior empty move slot, [`party::PartyError::InteriorEmptyMove`]) still counts toward
-/// `Cmd_checkteamslost`'s HP total, so the lead's faint is not a defeat and nothing whites
-/// out. The port cannot select that member either: [`party::select_active_battler`] skips
-/// it and falls back to slot 0, so the fainted lead is retained, the reserve keeps its
-/// bytes, and the next encounter is refused at battle construction
-/// (`begin_wild_battle`'s `FaintedBattler` drop) rather than played.
-#[test]
-fn an_undecodable_reserve_retains_the_fainted_lead_without_a_white_out() {
-    let lead = frail_shuckle();
+/// A checksum-valid, healthy record that does not decode into a battler: an interior empty
+/// move slot, [`party::PartyError::InteriorEmptyMove`].
+fn undecodable_healthy_reserve() -> Pokemon {
     let mut odd = saved(&healthy_treecko(0));
     let mut substructures = odd.box_data.substructures().unwrap();
     let pound = substructures.attacks[0..2].to_vec();
@@ -452,85 +449,57 @@ fn an_undecodable_reserve_retains_the_fainted_lead_without_a_white_out() {
         party::from_save_pokemon(&Dex::new(), &odd),
         Err(party::PartyError::InteriorEmptyMove)
     ));
-    let records = [saved(&lead), odd];
+    odd
+}
+
+/// Such a reserve still counts toward `Cmd_checkteamslost`'s HP total, and the port cannot
+/// send it out, so the encounter is refused rather than played to a loss the party has not
+/// suffered; the reserve keeps its bytes.
+#[test]
+fn an_undecodable_healthy_reserve_refuses_the_encounter() {
+    let lead = frail_shuckle();
+    let records = [saved(&lead), undecodable_healthy_reserve()];
     let mut phase = phase_with_party(&records, 0, lead);
     phase.save1.last_heal_location.map_group = -1;
 
-    walk_into_the_battle(&mut phase);
-    finish_the_battle(&mut phase);
+    walk_east_and_land(&mut phase, 5);
 
-    assert_eq!(
-        phase.save1.money, 2001,
-        "no white-out: upstream's HP total is nonzero"
-    );
-    assert_eq!(phase.player.position(), (7, 5));
-    assert_eq!(decoded(&phase.save1.player_party[0]).current_hp(), 0);
-    assert_eq!(
-        phase.save1.player_party[1].to_bytes(),
-        records[1].to_bytes(),
-        "the undecodable reserve keeps its bytes"
-    );
-    assert_eq!(
-        phase.lead_slot_for_test(),
-        Some(0),
-        "the fainted lead is retained: the only other member cannot be selected"
-    );
+    assert_encounter_refused_with_party_untouched(&phase, &records);
 }
 
-/// The same undecodable-reserve loss with the lead in slot 1 behind an already-fainted
-/// slot 0: `select_active_battler`'s fallback to slot 0 is no selection, so the retained
-/// lead stays the slot-1 member that fought.
+/// The same with the lead in slot 1 behind an already-fainted slot 0: the lead goes back to
+/// its own slot, alive.
 #[test]
-fn an_undecodable_reserve_retains_a_nonzero_slot_fainted_lead() {
+fn an_undecodable_healthy_reserve_refuses_the_encounter_of_a_nonzero_slot_lead() {
     let lead = frail_shuckle();
-    let mut odd = saved(&healthy_treecko(0));
-    let mut substructures = odd.box_data.substructures().unwrap();
-    let pound = substructures.attacks[0..2].to_vec();
-    substructures.attacks[0..2].copy_from_slice(&0u16.to_le_bytes());
-    substructures.attacks[2..4].copy_from_slice(&pound);
-    odd.box_data.set_substructures(&substructures);
-    assert!(matches!(
-        party::from_save_pokemon(&Dex::new(), &odd),
-        Err(party::PartyError::InteriorEmptyMove)
-    ));
-    let records = [saved(&fainted(healthy_treecko(0))), saved(&lead), odd];
+    let records = [
+        saved(&fainted(healthy_treecko(0))),
+        saved(&lead),
+        undecodable_healthy_reserve(),
+    ];
     let mut phase = phase_with_party(&records, 1, lead);
     phase.save1.last_heal_location.map_group = -1;
 
-    walk_into_the_battle(&mut phase);
-    finish_the_battle(&mut phase);
+    walk_east_and_land(&mut phase, 5);
 
-    assert_eq!(phase.save1.money, 2001, "no white-out");
-    assert_eq!(decoded(&phase.save1.player_party[1]).current_hp(), 0);
-    assert_eq!(
-        phase.save1.player_party[0].to_bytes(),
-        records[0].to_bytes(),
-        "the fainted slot 0 is untouched"
-    );
-    assert_eq!(
-        phase.lead_slot_for_test(),
-        Some(1),
-        "the fainted slot-1 lead is retained"
-    );
+    assert!(!phase.is_wild_battle_active(), "the encounter is refused");
+    assert_eq!(phase.lead_slot_for_test(), Some(1));
+    assert_eq!(phase.save1.money, 2001);
+    for (slot, record) in records.iter().enumerate() {
+        assert_eq!(
+            phase.save1.player_party[slot].to_bytes(),
+            record.to_bytes(),
+            "slot {slot} keeps its bytes"
+        );
+    }
 }
 
-/// After the undecodable-reserve loss the retained lead is fainted, so the shared lead screen
-/// disables the encounter roll: later grass steps draw nothing and every saved record keeps
-/// its bytes.
+/// Every encounter later grass rolls is refused while the reserve stays, and the saved
+/// party keeps its bytes.
 #[test]
-fn later_grass_steps_after_an_undecodable_reserve_loss_draw_nothing() {
+fn later_grass_steps_refuse_every_encounter_while_an_undecodable_healthy_reserve_remains() {
     let lead = frail_shuckle();
-    let mut odd = saved(&healthy_treecko(0));
-    let mut substructures = odd.box_data.substructures().unwrap();
-    let pound = substructures.attacks[0..2].to_vec();
-    substructures.attacks[0..2].copy_from_slice(&0u16.to_le_bytes());
-    substructures.attacks[2..4].copy_from_slice(&pound);
-    odd.box_data.set_substructures(&substructures);
-    assert!(matches!(
-        party::from_save_pokemon(&Dex::new(), &odd),
-        Err(party::PartyError::InteriorEmptyMove)
-    ));
-    let records = [saved(&lead), odd];
+    let records = [saved(&lead), undecodable_healthy_reserve()];
     let mut phase = phase_with_party_on_grass(
         &records,
         0,
@@ -549,36 +518,18 @@ fn later_grass_steps_after_an_undecodable_reserve_loss_draw_nothing() {
         ],
     );
     phase.save1.last_heal_location.map_group = -1;
-    walk_into_the_battle(&mut phase);
-    finish_the_battle(&mut phase);
-    assert_eq!(decoded(&phase.save1.player_party[0]).current_hp(), 0);
-    let party_after_loss: Vec<_> = phase
-        .save1
-        .player_party
-        .iter()
-        .map(|record| record.to_bytes())
-        .collect();
-    let rng_after_loss = phase.rng.state();
+    let rng_at_start = phase.rng.state();
 
-    walk_east_and_land(&mut phase, 9);
+    walk_east_and_land(&mut phase, 14);
 
-    assert_eq!(
-        phase.player.position(),
-        (16, 5),
-        "nine more grass tiles walked, past the encounter immunity"
-    );
-    assert!(!phase.is_wild_battle_active(), "no encounter may start");
-    assert_eq!(phase.rng.state(), rng_after_loss, "no roll draws");
-    let party_now: Vec<_> = phase
-        .save1
-        .player_party
-        .iter()
-        .map(|record| record.to_bytes())
-        .collect();
-    assert_eq!(
-        party_now, party_after_loss,
-        "the saved party keeps its bytes"
-    );
+    assert_eq!(phase.player.position(), (16, 5), "the walk is not blocked");
+    assert_ne!(phase.rng.state(), rng_at_start, "encounters did roll");
+    assert!(!phase.is_wild_battle_active());
+    assert_eq!(phase.lead_slot_for_test(), Some(0));
+    assert_eq!(phase.save1.money, 2001);
+    for (slot, record) in records.iter().enumerate() {
+        assert_eq!(phase.save1.player_party[slot].to_bytes(), record.to_bytes());
+    }
 }
 
 /// Mirage Tower 1F's Trapinch (Arena Trap) holds a grounded runner without Run Away. The
@@ -592,7 +543,7 @@ mod trapped_party {
 
     /// `VAR_POISON_STEP_COUNTER` (`pokeemerald/include/constants/vars.h:61`).
     const VAR_POISON_STEP_COUNTER: u16 = 0x402B;
-    const PIDGEY: u16 = 16;
+    const TAILLOW: u16 = assets::SpeciesId::TAILLOW.0;
     const RATTATA: u16 = 19;
     const ZIGZAGOON: u16 = assets::SpeciesId::ZIGZAGOON.0;
     /// A seed whose fifth-step roll on Mirage Tower 1F is Trapinch.
@@ -655,27 +606,27 @@ mod trapped_party {
             ("held lead", mon(ZIGZAGOON), vec![]),
             (
                 "held reserve behind a flyer",
-                mon(PIDGEY),
+                mon(TAILLOW),
                 vec![mon(ZIGZAGOON)],
             ),
             (
                 "Run Away reserve",
-                mon(PIDGEY),
+                mon(TAILLOW),
                 vec![mon(RATTATA), mon(ZIGZAGOON)],
             ),
             (
                 "held member ahead of Run Away",
-                mon(PIDGEY),
+                mon(TAILLOW),
                 vec![mon(ZIGZAGOON), mon(RATTATA)],
             ),
             (
                 "doomed Run Away reserve",
-                mon(PIDGEY),
+                mon(TAILLOW),
                 vec![doomed, mon(ZIGZAGOON)],
             ),
             (
                 "berried Run Away reserve",
-                mon(PIDGEY),
+                mon(TAILLOW),
                 vec![berried, mon(ZIGZAGOON)],
             ),
             ("Run Away lead", mon(RATTATA), vec![mon(ZIGZAGOON)]),
@@ -686,26 +637,19 @@ mod trapped_party {
     }
 
     /// A reserve whose only move with PP is one the engine cannot execute would have no
-    /// action when the trap refuses its Run, so it is left out of the roster like any member
-    /// the engine cannot play yet, and the rest of the party fights as before.
+    /// action when the trap refuses its Run. It cannot be left out of the roster, since
+    /// the party's HP total would still count it, so the rolled encounter is refused.
     #[test]
-    fn a_reserve_without_a_fallback_action_is_left_out_of_the_roster() {
+    fn a_reserve_without_a_fallback_action_refuses_the_encounter() {
         let unable = player_mon(ZIGZAGOON, 50, vec![MoveId::BIDE]);
-        let mut phase = party_of(mon(PIDGEY), &[unable, mon(ZIGZAGOON)]);
+        let mut phase = party_of(mon(TAILLOW), &[unable, mon(ZIGZAGOON)]);
         // A seed whose roll is one of the table's Trapinch (Arena Trap); the reserve is
         // judged against the rolled opponent, so a Sandshrew roll would keep it.
         phase.rng = Rng::new(TRAPINCH_ROLL_SEED);
         walk_east_and_land(&mut phase, 5);
 
-        let Some(ActiveBattle::Wild(wild)) = phase.active_battle.as_ref() else {
-            panic!("the encounter starts");
-        };
-        assert_eq!(wild.battle.enemy().species(), assets::SpeciesId(332));
-        assert_eq!(
-            wild.battle.player_members().count(),
-            2,
-            "the lead and the reserve with a move, not the one without"
-        );
+        assert!(!phase.is_wild_battle_active(), "the encounter is refused");
+        assert!(phase.lead_for_test().is_some(), "the lead is not left lent");
     }
 
     /// Where no trap can roll, a reserve needs no fallback move: Route 101's table has no
@@ -714,7 +658,7 @@ mod trapped_party {
     #[test]
     fn a_reserve_without_a_fallback_action_stays_where_no_trap_can_roll() {
         let unable = player_mon(ZIGZAGOON, 50, vec![MoveId::BIDE]);
-        let mut phase = party_on("MAP_ROUTE101", mon(PIDGEY), &[unable, mon(ZIGZAGOON)]);
+        let mut phase = party_on("MAP_ROUTE101", mon(TAILLOW), &[unable, mon(ZIGZAGOON)]);
         walk_east_and_land(&mut phase, 5);
 
         let Some(ActiveBattle::Wild(wild)) = phase.active_battle.as_ref() else {
@@ -742,7 +686,7 @@ mod trapped_party {
             let damage = battle::status1::poison_residual_damage(max_hp);
             reserve.apply_damage(max_hp - (damage + hp_above_damage));
             reserve.set_status1(battle::Status1::Poisoned);
-            let mut phase = party_of(mon(PIDGEY), &[reserve, mon(ZIGZAGOON)]);
+            let mut phase = party_of(mon(TAILLOW), &[reserve, mon(ZIGZAGOON)]);
             phase
                 .save1
                 .event_data

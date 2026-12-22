@@ -19,6 +19,7 @@ pub(super) const PLAYERWHITEOUT2: u16 = 32;
 pub(super) const HITXTIMES: u16 = 34;
 pub(super) const PKMNFELLASLEEP: u16 = 35;
 pub(super) const PKMNMADESLEEP: u16 = 36;
+pub(super) const PKMNALREADYASLEEP: u16 = 37;
 pub(super) const PKMNWASPOISONED: u16 = 40;
 pub(super) const PKMNPOISONEDBY: u16 = 41;
 pub(super) const PKMNHURTBYPOISON: u16 = 42;
@@ -29,6 +30,10 @@ pub(super) const PKMNHPFULL: u16 = 76;
 pub(super) const PKMNWASBURNED: u16 = 46;
 pub(super) const PKMNBURNEDBY: u16 = 47;
 pub(super) const PKMNHURTBYBURN: u16 = 48;
+/// `STRINGID_PKMNSXPREVENTSBURNS` (`include/constants/battle_string_ids.h:305`).
+pub(super) const PKMNSXPREVENTSBURNS: u16 = 305;
+/// `STRINGID_PKMNALREADYHASBURN` (`include/constants/battle_string_ids.h:348`).
+pub(super) const PKMNALREADYHASBURN: u16 = 348;
 pub(super) const PKMNISFROZEN: u16 = 51;
 pub(super) const PKMNWASDEFROSTED: u16 = 52;
 pub(super) const PKMNWASDEFROSTED2: u16 = 53;
@@ -90,6 +95,7 @@ pub(super) const PKMNCOPIEDSTATCHANGES: u16 = 156;
 /// `STRINGID_PKMNREDUCEDPP`: the target's move lost PP
 /// (`include/constants/battle_string_ids.h:141`).
 pub(super) const PKMNREDUCEDPP: u16 = 141;
+pub(super) const PKMNIDENTIFIED: u16 = 150;
 /// `STRINGID_PKMNSTATUSNORMAL`: the user's status returned to normal.
 pub(super) const PKMNSTATUSNORMAL: u16 = 167;
 /// `STRINGID_SHAREDPAIN`: Pain Split's closing line, with no placeholder
@@ -98,6 +104,7 @@ pub(super) const SHAREDPAIN: u16 = 252;
 pub(super) const POOF123: u16 = 219;
 pub(super) const ANDELLIPSIS: u16 = 220;
 pub(super) const GOTAWAYSAFELY: u16 = 223;
+pub(super) const STATCHANGESGONE: u16 = 249;
 pub(super) const WILDPKMNFLED: u16 = 224;
 pub(super) const CANTESCAPE: u16 = 226;
 pub(super) const BUTNOTHINGHAPPENED: u16 = 228;
@@ -114,9 +121,11 @@ pub(super) const PKMNPRETENDNOTNOTICE: u16 = 281;
 pub(super) const PKMNSITEMRESTOREDHEALTH: u16 = 298;
 pub(super) const PKMNSXBLOCKSY: u16 = 306;
 pub(super) const PKMNSXPREVENTSYLOSS: u16 = 309;
+pub(super) const PKMNSTAYEDAWAKEUSING: u16 = 119;
 pub(super) const PKMNSXMADEYINEFFECTIVE: u16 = 311;
 pub(super) const PKMNSXCUREDYPROBLEM: u16 = 312;
 pub(super) const ITSUCKEDLIQUIDOOZE: u16 = 313;
+pub(super) const ELECTRICITYWEAKENED: u16 = 315;
 pub(super) const PLAYERDEFEATEDTRAINER1: u16 = 321;
 pub(super) const PKMNSXINFATUATEDY: u16 = 310;
 pub(super) const PKMNSXMADEYUSELESS: u16 = 327;

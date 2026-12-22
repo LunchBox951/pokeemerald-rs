@@ -14,10 +14,11 @@ use crate::defense_curl::is_defense_curl_effect;
 use crate::dex::Dex;
 use crate::drain::is_drain_effect;
 use crate::error::BattleError;
+use crate::eruption::is_eruption_effect;
 use crate::fixed_damage::is_fixed_damage_effect;
 use crate::flag_move::is_flag_move_effect;
 use crate::flail::is_flail_effect;
-use crate::hit::{resolve_hit, HitOutcome, HitResolution};
+use crate::hit::{resolve_hit_with_power, HitOutcome, HitResolution, ScriptedHit};
 use crate::leech_seed::{is_leech_seed_effect, resolve_leech_seed_move, LeechSeedOutcome};
 use crate::multi_hit::is_multi_hit_effect;
 use crate::paralyze::{
@@ -41,11 +42,15 @@ use super::{Battle, BattleEvent, BattlerSide, BattlerState, LastLandedMove};
 
 mod attract;
 mod burn;
+mod burn_move;
 mod color_change;
 mod cute_charm;
 mod effect_spore;
+mod eruption;
 mod fake_out;
 mod flail;
+mod foresight;
+mod haze;
 mod pain_split;
 mod pipelines;
 mod poison_move;
@@ -53,12 +58,22 @@ mod psych_up;
 mod refresh;
 mod restore_hp;
 mod rollout;
+mod sleep;
 mod smellingsalt;
 mod snore;
 mod spite;
+mod sport;
 mod tickle;
 mod yawn;
 use pipelines::hit_failure_event;
+
+/// The status a hit's secondary gave a Synchronize holder, which the holder
+/// reflects onto the attacker once the target's own faint check has run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SynchronizeReflection {
+    Poison,
+    Paralysis,
+}
 
 /// Confusion's fixed self-hit power (`MOVE_POUND`'s override at
 /// `src/battle_util.c:2159`).
@@ -111,13 +126,16 @@ pub(super) enum MovePipeline {
     DefenseCurl,
     Paralyze,
     Poison,
+    Burn,
     Confuse,
     LeechSeed,
     Rollout,
     Flail,
+    Eruption,
     FakeOut,
     Attract,
     Yawn,
+    Haze,
     RestoreHp,
     Refresh,
     PsychUp,
@@ -125,6 +143,9 @@ pub(super) enum MovePipeline {
     Smellingsalt,
     Snore,
     Spite,
+    Sleep,
+    Foresight,
+    MudSport,
     OrdinaryHit,
 }
 
@@ -175,6 +196,8 @@ impl MovePipeline {
             (Self::Paralyze, crate::paralyze::ensure_resolvable)
         } else if crate::poison_move::is_poison_effect(effect) {
             (Self::Poison, crate::poison_move::ensure_resolvable)
+        } else if crate::burn_move::is_burn_move_effect(effect) {
+            (Self::Burn, crate::burn_move::ensure_resolvable)
         } else if is_confuse_effect(effect) {
             (Self::Confuse, crate::confuse::ensure_resolvable)
         } else if is_leech_seed_effect(effect) {
@@ -183,12 +206,16 @@ impl MovePipeline {
             (Self::Rollout, crate::rollout::ensure_resolvable)
         } else if is_flail_effect(effect) {
             (Self::Flail, crate::flail::ensure_resolvable)
+        } else if is_eruption_effect(effect) {
+            (Self::Eruption, crate::eruption::ensure_resolvable)
         } else if crate::secondary::is_fake_out_effect(effect) {
             (Self::FakeOut, fake_out::ensure_resolvable)
         } else if is_attract_effect(effect) {
             (Self::Attract, crate::attract::ensure_resolvable)
         } else if yawn::is_yawn_effect(effect) {
             (Self::Yawn, yawn::ensure_resolvable)
+        } else if haze::is_haze_effect(effect) {
+            (Self::Haze, haze::ensure_resolvable)
         } else if restore_hp::is_restore_hp_effect(effect) {
             (Self::RestoreHp, restore_hp::ensure_resolvable)
         } else if refresh::is_refresh_effect(effect) {
@@ -203,6 +230,12 @@ impl MovePipeline {
             (Self::Snore, snore::ensure_resolvable)
         } else if spite::is_spite_effect(effect) {
             (Self::Spite, spite::ensure_resolvable)
+        } else if sleep::is_sleep_effect(effect) {
+            (Self::Sleep, sleep::ensure_resolvable)
+        } else if foresight::is_foresight_effect(effect) {
+            (Self::Foresight, foresight::ensure_resolvable)
+        } else if sport::is_mud_sport_effect(effect) {
+            (Self::MudSport, sport::ensure_resolvable)
         } else {
             (Self::OrdinaryHit, crate::hit::ensure_resolvable)
         }
@@ -278,8 +311,12 @@ impl Battle {
     ) -> Result<(), BattleError> {
         let attacker_side = BattlerSide::from_is_player(attacker_is_player);
         let attacker_survived = !self.battlers(attacker_is_player).0.is_fainted();
-        self.battler_states[attacker_side.index()]
-            .record_chosen_move((obeyed && attacker_survived).then_some(move_id));
+        if attacker_survived {
+            self.battler_states[attacker_side.index()]
+                .record_chosen_move(obeyed.then_some(move_id));
+        } else {
+            self.battler_states[attacker_side.index()].clear_chosen_move();
+        }
         let targets_user = self.dex.move_data(move_id)?.target == MoveTarget::USER;
         let target_is_player = attacker_is_player == targets_user;
         let target_survived = !self.battlers(target_is_player).0.is_fainted();
@@ -343,8 +380,11 @@ impl Battle {
     ) {
         let survived = !self.battlers(attacker_is_player).0.is_fainted();
         let side = BattlerSide::from_is_player(attacker_is_player);
-        self.battler_states[side.index()]
-            .record_chosen_move((obeyed && survived).then_some(move_id));
+        if survived {
+            self.battler_states[side.index()].record_chosen_move(obeyed.then_some(move_id));
+        } else {
+            self.battler_states[side.index()].clear_chosen_move();
+        }
         self.battler_states[side.index()].record_move_end(
             side,
             survived,
@@ -596,6 +636,7 @@ impl Battle {
             MovePipeline::Poison => {
                 self.execute_poison_move(attacker_is_player, move_id, rng, events)
             }
+            MovePipeline::Burn => self.execute_burn_move(attacker_is_player, move_id, rng, events),
             MovePipeline::Confuse => {
                 self.execute_confuse_move(attacker_is_player, move_id, rng, events)
             }
@@ -608,6 +649,9 @@ impl Battle {
             MovePipeline::Flail => {
                 self.execute_flail_move(attacker_is_player, move_id, rng, events)
             }
+            MovePipeline::Eruption => {
+                self.execute_eruption_move(attacker_is_player, move_id, rng, events)
+            }
             MovePipeline::FakeOut => {
                 self.execute_fake_out_move(attacker_is_player, move_id, rng, events)
             }
@@ -616,6 +660,10 @@ impl Battle {
             }
             MovePipeline::Yawn => {
                 self.execute_yawn_move(attacker_is_player, move_id, events);
+                Ok(())
+            }
+            MovePipeline::Haze => {
+                self.execute_haze_move(attacker_is_player, move_id, events);
                 Ok(())
             }
             MovePipeline::RestoreHp => {
@@ -642,6 +690,16 @@ impl Battle {
             }
             MovePipeline::Spite => {
                 self.execute_spite_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::Sleep => {
+                self.execute_sleep_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::Foresight => {
+                self.execute_foresight_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::MudSport => {
+                self.execute_mud_sport_move(attacker_is_player, move_id, events);
+                Ok(())
             }
             MovePipeline::OrdinaryHit => {
                 self.execute_hit_move(attacker_is_player, move_id, rng, events)
@@ -694,11 +752,16 @@ impl Battle {
         rng: &mut impl BattleRng,
         events: &mut Vec<BattleEvent>,
     ) -> Result<(), BattleError> {
+        let power = self.script_base_power(move_id)?;
         let resolution = {
             let (attacker, defender) = self.battlers(attacker_is_player);
-            resolve_hit(
+            resolve_hit_with_power(
                 &self.dex,
                 move_id,
+                ScriptedHit {
+                    power,
+                    carry: self.script_carry,
+                },
                 attacker,
                 defender,
                 self.is_first_battle(),
@@ -762,7 +825,7 @@ impl Battle {
                 // (`UserStatChange` and `UserStatChanges` here, recoil after
                 // it) act on the attacker.
                 let user_drop_floored = self.user_drop_is_floored(attacker_is_player, move_id)?;
-                let poisoned_synchronize_holder = self.apply_hit_secondary_effect(
+                let synchronize_reflection = self.apply_hit_secondary_effect(
                     attacker_is_player,
                     move_id,
                     resolution.secondary_effect,
@@ -785,9 +848,12 @@ impl Battle {
                 }
                 // See `BattleEvent::PoisonedBySynchronize`'s docs for why the
                 // reflection runs here, after the target's own faint check.
-                if poisoned_synchronize_holder {
-                    self.reflect_synchronize_poison(attacker_is_player, move_id, events);
-                }
+                self.settle_synchronize_reflection(
+                    synchronize_reflection,
+                    attacker_is_player,
+                    move_id,
+                    events,
+                );
             }
         }
         Ok(())
@@ -798,10 +864,9 @@ impl Battle {
     /// `SetMoveEffect` leads with an `hp == 0` guard on the effect's battler
     /// (`battle_script_commands.c:2261`-`:2264`): the target for every
     /// target-side arm. Recoil is user-side too, but `execute_hit_move`
-    /// applies it, so it is a no-op here. Returns whether a Synchronize holder
-    /// was poisoned,
-    /// which [`Self::reflect_synchronize_poison`] settles after the target's
-    /// own faint check.
+    /// applies it, so it is a no-op here. Returns the status a Synchronize
+    /// holder just received, which [`Self::settle_synchronize_reflection`]
+    /// reflects after the target's own faint check.
     fn apply_hit_secondary_effect(
         &mut self,
         attacker_is_player: bool,
@@ -809,8 +874,8 @@ impl Battle {
         secondary_effect: SecondaryApplication,
         rng: &mut impl BattleRng,
         events: &mut Vec<BattleEvent>,
-    ) -> bool {
-        let mut poisoned_synchronize_holder = false;
+    ) -> Option<SynchronizeReflection> {
+        let mut synchronize_reflection = None;
         match secondary_effect {
             // Recoil acts on the attacker, so `execute_hit_move` applies it.
             SecondaryApplication::None | SecondaryApplication::Recoil => {}
@@ -825,12 +890,24 @@ impl Battle {
                 };
                 if !defender.is_fainted() {
                     defender.set_status1(Status1::Poisoned);
-                    poisoned_synchronize_holder = defender.ability() == AbilityId::SYNCHRONIZE;
+                    if defender.ability() == AbilityId::SYNCHRONIZE {
+                        synchronize_reflection = Some(SynchronizeReflection::Poison);
+                    }
                     events.push(BattleEvent::Poisoned {
                         by_player: attacker_is_player,
                         move_id,
                     });
                 }
+            }
+            SecondaryApplication::Paralyze => {
+                synchronize_reflection =
+                    self.apply_secondary_paralysis(attacker_is_player, move_id, events);
+            }
+            SecondaryApplication::RemoveParalysis => {
+                self.cure_surviving_target(attacker_is_player, move_id, events);
+            }
+            SecondaryApplication::ParalysisPrevented => {
+                self.report_secondary_paralysis_prevented(attacker_is_player, move_id, events);
             }
             SecondaryApplication::Confuse => {
                 let target_fainted = if attacker_is_player {
@@ -891,7 +968,70 @@ impl Battle {
                 self.apply_secondary_flinch(attacker_is_player, move_id, true, events);
             }
         }
-        poisoned_synchronize_holder
+        synchronize_reflection
+    }
+
+    /// `MOVE_EFFECT_PARALYSIS` as a secondary effect: paralyses a target that
+    /// survived the hit (`battle_script_commands.c:2261`-`:2264`, `:2395`-`:2426`).
+    /// The Shield Dust, Limber and existing-status guards already ran in
+    /// [`crate::secondary::spend_effect_chance_draw`]. A Synchronize holder it
+    /// paralyses is returned for [`Self::settle_synchronize_reflection`].
+    fn apply_secondary_paralysis(
+        &mut self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        events: &mut Vec<BattleEvent>,
+    ) -> Option<SynchronizeReflection> {
+        let defender = self.battler_mut(!attacker_is_player);
+        if defender.is_fainted() {
+            return None;
+        }
+        defender.set_status1(Status1::Paralysed);
+        let reflection = (defender.ability() == AbilityId::SYNCHRONIZE)
+            .then_some(SynchronizeReflection::Paralysis);
+        events.push(BattleEvent::Paralyzed {
+            by_player: attacker_is_player,
+            move_id,
+        });
+        reflection
+    }
+
+    /// The certain-effect Limber prevention of a paralysis secondary
+    /// (`battle_script_commands.c:2395`-`:2412`). The hit already dealt its
+    /// damage, so the report is the prevention message alone, and a target
+    /// the hit knocked out gets none (`:2261`-`:2264`).
+    fn report_secondary_paralysis_prevented(
+        &self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        events: &mut Vec<BattleEvent>,
+    ) {
+        if !self.battlers(attacker_is_player).1.is_fainted() {
+            events.push(BattleEvent::LimberProtected {
+                by_player: attacker_is_player,
+                move_id,
+            });
+        }
+    }
+
+    /// `MOVEEND_SYNCHRONIZE_TARGET` for the status an ordinary hit's secondary
+    /// just gave a Synchronize holder (`battle_util.c:2971`-`:2986`).
+    fn settle_synchronize_reflection(
+        &mut self,
+        reflection: Option<SynchronizeReflection>,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        events: &mut Vec<BattleEvent>,
+    ) {
+        match reflection {
+            None => {}
+            Some(SynchronizeReflection::Poison) => {
+                self.reflect_synchronize_poison(attacker_is_player, move_id, events);
+            }
+            Some(SynchronizeReflection::Paralysis) => {
+                self.reflect_synchronize_paralysis(attacker_is_player, move_id, events);
+            }
+        }
     }
 
     /// `MOVE_EFFECT_ATK_MINUS_1`, `MOVE_EFFECT_DEF_MINUS_1`,
@@ -1200,6 +1340,7 @@ impl Battle {
             // Normal typing never matches a pinch ability's Fire/Water/Grass/Bug
             // gate, so the self-hit can never trigger Overgrow/Blaze/Torrent/Swarm.
             attacker_pinch_boost: false,
+            type_power_halved: false,
         };
         let damage = apply_damage_roll(base_damage(&input), rng);
 
@@ -1642,29 +1783,36 @@ mod pipeline_agreement_tests {
         (&[3], MovePipeline::Drain),
         (&[40, 41, 87, 88, 130], MovePipeline::FixedDamage),
         (&[189], MovePipeline::Endeavor),
-        (&[29, 44], MovePipeline::MultiHit),
+        (&[29, 44, 77], MovePipeline::MultiHit),
         (&[47, 85, 174], MovePipeline::Flag),
         (&[156], MovePipeline::DefenseCurl),
         (&[67], MovePipeline::Paralyze),
         (&[66], MovePipeline::Poison),
+        (&[167], MovePipeline::Burn),
         (&[49], MovePipeline::Confuse),
         (&[84], MovePipeline::LeechSeed),
         (&[117], MovePipeline::Rollout),
         (&[99], MovePipeline::Flail),
+        (&[190], MovePipeline::Eruption),
         (&[158], MovePipeline::FakeOut),
         (&[120], MovePipeline::Attract),
         (&[187], MovePipeline::Yawn),
-        (&[32], MovePipeline::RestoreHp),
+        (&[25], MovePipeline::Haze),
+        (&[32, 157], MovePipeline::RestoreHp),
         (&[193], MovePipeline::Refresh),
         (&[143], MovePipeline::PsychUp),
         (&[91], MovePipeline::PainSplit),
         (&[171], MovePipeline::Smellingsalt),
         (&[92], MovePipeline::Snore),
         (&[100], MovePipeline::Spite),
+        (&[1], MovePipeline::Sleep),
+        (&[113], MovePipeline::Foresight),
+        (&[201], MovePipeline::MudSport),
         (
             &[
-                0, 2, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 69, 70, 71, 73,
-                74, 76, 78, 96, 101, 103, 110, 125, 131, 138, 140, 141, 150, 163, 182, 204, 209,
+                0, 2, 6, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 69, 70, 71,
+                73, 74, 76, 78, 96, 101, 103, 110, 125, 131, 138, 140, 141, 150, 163, 182, 204,
+                209,
             ],
             MovePipeline::OrdinaryHit,
         ),
@@ -1697,23 +1845,41 @@ mod pipeline_agreement_tests {
                     || crate::defense_curl::ensure_resolvable(dex, move_id).is_ok()
                     || crate::paralyze::ensure_resolvable(dex, move_id).is_ok()
                     || crate::poison_move::ensure_resolvable(dex, move_id).is_ok()
+                    || crate::burn_move::ensure_resolvable(dex, move_id).is_ok()
                     || crate::confuse::ensure_resolvable(dex, move_id).is_ok()
                     || crate::leech_seed::ensure_resolvable(dex, move_id).is_ok()
                     || crate::rollout::ensure_resolvable(dex, move_id).is_ok()
                     || crate::flail::ensure_resolvable(dex, move_id).is_ok()
+                    || crate::eruption::ensure_resolvable(dex, move_id).is_ok()
                     || move_id == MoveId::FAKE_OUT
                     || crate::attract::ensure_resolvable(dex, move_id).is_ok()
                     || move_id == MoveId::TICKLE
                     || move_id == MoveId::YAWN
+                    || move_id == MoveId::HAZE
                     || matches!(
                         move_id,
-                        MoveId::RECOVER | MoveId::SLACK_OFF | MoveId::REFRESH
+                        MoveId::RECOVER
+                            | MoveId::SLACK_OFF
+                            | MoveId::SOFT_BOILED
+                            | MoveId::MILK_DRINK
+                            | MoveId::REFRESH
                     )
                     || move_id == MoveId::PSYCH_UP
                     || move_id == MoveId::PAIN_SPLIT
                     || move_id == MoveId::SMELLING_SALT
                     || move_id == MoveId::SNORE
-                    || move_id == MoveId::SPITE;
+                    || move_id == MoveId::SPITE
+                    || matches!(move_id, MoveId::FORESIGHT | MoveId::ODOR_SLEUTH)
+                    || move_id == MoveId::MUD_SPORT
+                    || matches!(
+                        move_id,
+                        MoveId::HYPNOSIS
+                            | MoveId::SING
+                            | MoveId::SLEEP_POWDER
+                            | MoveId::LOVELY_KISS
+                            | MoveId::SPORE
+                            | MoveId::GRASS_WHISTLE
+                    );
                 if accepted {
                     Ok(())
                 } else {
@@ -1924,14 +2090,14 @@ mod flinch_adapter_tests {
         let mut battle = battle();
         let mut events = Vec::new();
         let mut rng = SequenceRng::new([]);
-        let poisoned = battle.apply_hit_secondary_effect(
+        let reflection = battle.apply_hit_secondary_effect(
             true,
             MoveId::HEADBUTT,
             SecondaryApplication::Flinch,
             &mut rng,
             &mut events,
         );
-        assert!(!poisoned);
+        assert!(reflection.is_none());
         assert!(events.is_empty());
         assert!(battle.enemy.volatiles().flinched);
         rng.assert_exhausted();

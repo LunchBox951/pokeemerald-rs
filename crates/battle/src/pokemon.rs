@@ -1060,6 +1060,12 @@ impl BattlePokemon {
     /// itself is never touched.
     pub fn clear_battle_scratch(&mut self) {
         self.clear_fainted_scratch();
+        self.clear_traced_ability();
+    }
+
+    /// Drops a Trace copy so [`BattlePokemon::ability`] reads the native
+    /// ability again: a copy lasts only until its holder leaves the field.
+    pub(crate) const fn clear_traced_ability(&mut self) {
         self.traced_ability = None;
     }
 
@@ -1096,7 +1102,10 @@ impl BattlePokemon {
     /// crate cannot execute yet is still learned, exactly like upstream. A full moveset pauses the
     /// award and returns a [`PendingMoveLearn`]; the caller must pass its
     /// decision to [`BattlePokemon::resolve_move_learn`] before applying more
-    /// experience. [`BattlePokemon::evs`] is not changed here —
+    /// experience. A level-up that leaves the mon at 0 HP ends the award after
+    /// that level's own learnset, dropping the remainder as `Cmd_getexp` does
+    /// (`src/battle_script_commands.c:3431`, `:3499-3501`).
+    /// [`BattlePokemon::evs`] is not changed here —
     /// [`BattlePokemon::gain_evs`] already folds a KO's award in before this
     /// runs; friendship is still not part of this battle model
     /// and does not change.

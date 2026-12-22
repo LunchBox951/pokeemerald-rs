@@ -18,16 +18,13 @@ use super::{ActiveBattle, OverworldPhase};
 /// The lead's own [`LoadedLead`] stays in the phase, lent for the battle; `reserves` owns
 /// the other members the battle may send out, one per [`battle::Battle::player_members`]
 /// position after the first, so position `i + 1` is `reserves[i]`'s saved slot. A member
-/// that never enters keeps the owner's untouched record.
-///
-/// `unplayable_member_remains` is set when a saved member that upstream counts toward the
-/// party's HP total could not join the roster, so the battle's own exhaustion is not the
-/// party's.
+/// that never enters keeps the owner's untouched record. Every saved member that upstream
+/// counts toward the party's HP total is on the roster, so the battle's exhaustion is the
+/// party's ([`OverworldPhase::begin_wild_battle`] refuses the encounter otherwise).
 #[derive(Debug)]
 pub(in crate::flow) struct WildBattle {
     pub(in crate::flow) battle: battle::Battle,
     reserves: Vec<LoadedLead>,
-    unplayable_member_remains: bool,
 }
 
 #[cfg(test)]
@@ -37,7 +34,6 @@ impl WildBattle {
         Self {
             battle,
             reserves: Vec::new(),
-            unplayable_member_remains: false,
         }
     }
 }
@@ -121,11 +117,7 @@ impl OverworldPhase {
         wild: WildBattle,
         buttons: ButtonState,
     ) -> Option<ActiveBattle> {
-        let WildBattle {
-            battle,
-            reserves,
-            unplayable_member_remains,
-        } = wild;
+        let WildBattle { battle, reserves } = wild;
         let mut slot = Some(battle);
         let end = if self.battle_sequence.is_some() {
             let battle = slot.as_mut()?;
@@ -137,15 +129,9 @@ impl OverworldPhase {
             wild_encounter::advance_wild_battle(&mut slot, &mut self.rng)
         };
         let Some(end) = end else {
-            return slot.map(|battle| {
-                ActiveBattle::Wild(WildBattle {
-                    battle,
-                    reserves,
-                    unplayable_member_remains,
-                })
-            });
+            return slot.map(|battle| ActiveBattle::Wild(WildBattle { battle, reserves }));
         };
-        self.complete_wild_battle(end, reserves, unplayable_member_remains);
+        self.complete_wild_battle(end, reserves);
         self.return_to_field_after_battle();
         None
     }
@@ -154,35 +140,28 @@ impl OverworldPhase {
     ///
     /// Position 0 returns to the lent lead; each reserve that was sent out returns to its
     /// own owner and is merged into its own saved slot, so members never sent out, eggs and
-    /// undecodable records keep their saved bytes. With reserves, or a member left out of
-    /// the roster, the lead is filed as well and the field lead is re-selected
-    /// ([`Self::select_lead_after_wild_battle`]), since the member that ends the battle
-    /// active need not be the one that began it. A lone lead is only handed back.
+    /// undecodable records keep their saved bytes. With reserves the lead is filed as well
+    /// and the field lead is re-selected ([`Self::select_lead_after_wild_battle`]), since
+    /// the member that ends the battle active need not be the one that began it. A lone
+    /// lead is only handed back.
     ///
     /// The battle reports `PlayerLost` once its roster has fainted, which is the party's
     /// defeat (`Cmd_checkteamslost`, `src/battle_script_commands.c:3534-3564`;
-    /// `CB2_EndWildBattle`, `src/battle_setup.c:602-616`) unless a healthy member was left
-    /// out of the roster. Then upstream's HP total is not zero, so nothing whites out.
-    fn complete_wild_battle(
-        &mut self,
-        end: PartyBattleEnd,
-        reserves: Vec<LoadedLead>,
-        unplayable_member_remains: bool,
-    ) {
+    /// `CB2_EndWildBattle`, `src/battle_setup.c:602-616`): the roster holds every member
+    /// that has HP, since an encounter that would leave one out is refused at its start.
+    fn complete_wild_battle(&mut self, end: PartyBattleEnd, reserves: Vec<LoadedLead>) {
         let dex = Dex::new();
         let PartyBattleEnd {
             outcome,
             members,
             entered,
         } = end;
-        let files_party = !reserves.is_empty() || unplayable_member_remains;
+        let files_party = !reserves.is_empty();
         let entered_owners = self.file_battle_party(&dex, members, entered, reserves, files_party);
         if let Some(outcome) = outcome {
             eprintln!("wild battle: ended -- {outcome:?}");
         }
-        let party_defeated =
-            outcome == Some(battle::BattleOutcome::PlayerLost) && !unplayable_member_remains;
-        if party_defeated {
+        if outcome == Some(battle::BattleOutcome::PlayerLost) {
             self.white_out();
         } else if files_party {
             self.select_lead_after_wild_battle(&dex, entered_owners);
@@ -257,17 +236,17 @@ impl OverworldPhase {
     }
 
     /// The saved members other than the lead that may be sent out, in slot order, each with
-    /// its own owner, and whether a member that counts toward upstream's party HP total was
-    /// left out, which is logged. The roster and the left-out members are
-    /// [`Self::saved_reserve_owners`]'s.
+    /// its own owner, and one description per member that counts toward upstream's party HP
+    /// total but cannot join the roster. Nothing is logged. The roster and the members
+    /// that cannot join are [`Self::saved_reserve_owners`]'s, plus a reserve the rolled
+    /// opponent's trap may hold that needs lasting moves to fall back on
+    /// ([`wild_encounter::ensure_wild_action_available`]) and has none.
     pub(super) fn wild_reserve_owners(
         &self,
         dex: &Dex,
         rolled_trapper: &[battle::BattlePokemon],
-    ) -> (Vec<LoadedLead>, bool) {
+    ) -> (Vec<LoadedLead>, Vec<String>) {
         let (owners, mut unplayable) = self.saved_reserve_owners(dex);
-        // A reserve the rolled opponent's trap may hold needs lasting moves to fall back on
-        // ([`wild_encounter::ensure_wild_action_available`]); one without is left out.
         let (owners, without_action): (Vec<_>, Vec<_>) = owners.into_iter().partition(|owner| {
             wild_encounter::ensure_wild_action_available(owner.battler(), rolled_trapper).is_ok()
         });
@@ -277,10 +256,7 @@ impl OverworldPhase {
                 owner.slot()
             )
         }));
-        for reason in &unplayable {
-            eprintln!("battle reserve: {reason} -- left out");
-        }
-        (owners, !unplayable.is_empty())
+        (owners, unplayable)
     }
 
     /// The saved members other than the lead that may be sent out, in slot order, each with
@@ -340,13 +316,12 @@ impl OverworldPhase {
         crate::party::slot_zero_wild_level_ability(&Dex::new(), &self.save1.player_party[..stored])
     }
 
-    /// The flute flags, the Cleanse Tag and slot 0's ability that scale this step's
-    /// encounter rate (`ApplyFluteEncounterRateMod`, `ApplyCleanseTagEncounterRateMod`,
-    /// the ability steps, `src/wild_encounter.c:507-522`). The Tag is the item the saved
-    /// party slot 0 holds even when that slot is fainted, an egg, or not the battle
-    /// lead, or the live lead of an unsaved party. The ability is the same slot's, but an
-    /// egg has none (`:509`); this caller is the ordinary land check, which passes
-    /// `ignoreAbility = FALSE` (`:601`).
+    /// The flute flags and the Cleanse Tag that scale this step's encounter rate
+    /// (`ApplyFluteEncounterRateMod`, `ApplyCleanseTagEncounterRateMod`,
+    /// `src/wild_encounter.c:507-508`). The Tag is the item the saved party slot 0 holds
+    /// even when that slot is fainted, an egg, or not the battle lead, or the live lead of
+    /// an unsaved party. Slot 0's ability is left to the roll, which takes it from
+    /// [`Self::slot_zero_wild_level_ability`] for the rate and the level alike.
     pub(super) fn encounter_rate_modifiers(
         &self,
     ) -> engine::overworld::wild_encounter::EncounterRateModifiers {
@@ -364,7 +339,7 @@ impl OverworldPhase {
             encounter_up_flute: flag_set(engine::event_data::FLAG_SYS_ENC_UP_ITEM),
             encounter_down_flute: flag_set(engine::event_data::FLAG_SYS_ENC_DOWN_ITEM),
             slot_zero_holds_cleanse_tag: slot_zero_item == assets::items::ItemId::CLEANSE_TAG,
-            slot_zero_ability: self.slot_zero_wild_level_ability(),
+            ..engine::overworld::wild_encounter::EncounterRateModifiers::default()
         }
     }
 
@@ -375,6 +350,14 @@ impl OverworldPhase {
     /// last two log and drop the encounter. The roll's own RNG draws are
     /// already consumed; the no-lead path draws nothing more, while a
     /// rejected start may have drawn while building the opponent.
+    ///
+    /// A healthy saved member that upstream's party HP total counts but the battle cannot
+    /// play is not left out of the roster: the roster's exhaustion would then end the
+    /// battle on a loss the party has not suffered, which upstream never reports
+    /// (`Cmd_checkteamslost`, `pokeemerald/src/battle_script_commands.c:3534-3577`). The
+    /// encounter is refused instead, before the opponent is built, so the refusal draws
+    /// nothing beyond the roll, and the party stays as saved. The trainer flows refuse the
+    /// same way ([`OverworldPhase::trainer_party_reserves`]).
     ///
     /// A lead that is fainted because the whole saved party is unusable is
     /// refused by the shared lead screen ([`ensure_lead_can_battle`]) with
@@ -421,8 +404,14 @@ impl OverworldPhase {
             cute_charm_gender,
             &self.rng,
         );
-        let (mut reserves, unplayable_member_remains) =
-            self.wild_reserve_owners(&dex, &rolled_trapper);
+        let (mut reserves, unplayable) = self.wild_reserve_owners(&dex, &rolled_trapper);
+        if !unplayable.is_empty() {
+            for reason in &unplayable {
+                eprintln!("wild encounter: refused -- {reason}");
+            }
+            self.restore_lead_battler(lead);
+            return;
+        }
         // Each reserve is classified against the save owner like the lead (`IsTradedMon`,
         // `pokeemerald/src/pokemon.c:6602-6626`), so its `Cmd_getexp` award is boosted too.
         let player_reserves = reserves
@@ -445,12 +434,7 @@ impl OverworldPhase {
         ) {
             Ok(battle) => {
                 let battle = battle.with_player_obedience(self.player_obedience());
-                match self.open_wild_battle_text(
-                    &battle,
-                    TurnPolicy::Run,
-                    &reserves,
-                    unplayable_member_remains,
-                ) {
+                match self.open_wild_battle_text(&battle, TurnPolicy::Run, &reserves, false) {
                     Ok(sequence) => self.battle_sequence = sequence,
                     Err(error) => {
                         // The saved records were never touched, so dropping the
@@ -460,11 +444,7 @@ impl OverworldPhase {
                         return;
                     }
                 }
-                self.active_battle = Some(ActiveBattle::Wild(WildBattle {
-                    battle,
-                    reserves,
-                    unplayable_member_remains,
-                }));
+                self.active_battle = Some(ActiveBattle::Wild(WildBattle { battle, reserves }));
                 self.count_wild_battle_start();
             }
             Err(error) => {

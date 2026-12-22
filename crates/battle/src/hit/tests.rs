@@ -1306,6 +1306,7 @@ fn hustle_raises_a_physical_attackers_landed_damage() {
         weather: Weather::None,
         is_solar_beam: false,
         attacker_pinch_boost: false,
+        type_power_halved: false,
     });
     assert!(
         expected_hustle_damage > control_damage,
@@ -1508,6 +1509,7 @@ fn thick_fat_halves_raw_special_attack_before_stage_scaling_in_the_raw_damage_in
         weather: Weather::None,
         is_solar_beam: false,
         attacker_pinch_boost: false,
+        type_power_halved: false,
     });
     let mut rng = SequenceRng::new([ORDINARY_NO_CRIT_DRAW]);
 
@@ -1680,6 +1682,7 @@ fn a_latched_flash_fire_boosts_ember_before_the_final_plus_two() {
             weather: Weather::None,
             is_solar_beam: false,
             attacker_pinch_boost: false,
+            type_power_halved: false,
         };
         crate::damage::base_damage_with_flash_fire(&input, boost)
     };
@@ -1738,6 +1741,7 @@ fn plus_minus_expected_damage(
         weather: Weather::None,
         is_solar_beam: false,
         attacker_pinch_boost: false,
+        type_power_halved: false,
     });
     apply_dual_type_effectiveness(expected_base, Type::Water, defender.types())
 }
@@ -2187,5 +2191,150 @@ fn an_immune_recoil_hit_spends_a_fourth_discarded_draw() {
             assert_eq!(resolution.secondary_effect, SecondaryApplication::None);
             assert_eq!(rng.draws(), 4, "{move_id:?} {discarded}");
         }
+    }
+}
+
+/// Every `EFFECT_PARALYZE_HIT` move with its accuracy-landing draw and chance.
+const PARALYZE_HIT_MOVES: [(MoveId, u16, u16); 8] = [
+    (MoveId::THUNDER_PUNCH, 0, 10),
+    (MoveId::BODY_SLAM, 0, 30),
+    (MoveId::THUNDER_SHOCK, 0, 10),
+    (MoveId::THUNDERBOLT, 0, 10),
+    (MoveId::LICK, 0, 30),
+    // Zap Cannon's 50 accuracy: draw 49 lands, 50 misses.
+    (MoveId::ZAP_CANNON, 49, 100),
+    (MoveId::SPARK, 0, 30),
+    (MoveId::DRAGON_BREATH, 0, 30),
+];
+
+#[test]
+fn every_paralysis_hit_move_is_admitted_through_the_ordinary_hit() {
+    let dex = Dex::new();
+    for (move_id, _, _) in PARALYZE_HIT_MOVES {
+        let effect = dex.move_data(move_id).unwrap().effect;
+        assert!(!is_ordinary_hit_effect(effect), "{move_id:?}");
+        assert_eq!(ensure_resolvable(&dex, move_id), Ok(()), "{move_id:?}");
+    }
+    // Thunder is a different effect with its own weather accuracy.
+    assert_eq!(
+        ensure_resolvable(&dex, MoveId::THUNDER),
+        Err(BattleError::UnsupportedMoveEffect(MoveId::THUNDER))
+    );
+}
+
+#[test]
+fn a_landed_paralysis_hit_spends_accuracy_critical_variance_and_chance_draws() {
+    let dex = Dex::new();
+    // Machop is neutral to every type in the family, Lick's Ghost included.
+    let defender = mon(&dex, SpeciesId(66), 50, vec![TACKLE]);
+    for (move_id, accuracy_draw, chance) in PARALYZE_HIT_MOVES {
+        let attacker = mon(&dex, BULBASAUR, 50, vec![move_id]);
+        for (chance_draw, expected) in [
+            (chance - 1, SecondaryApplication::Paralyze),
+            (
+                chance,
+                if chance == 100 {
+                    SecondaryApplication::Paralyze
+                } else {
+                    SecondaryApplication::None
+                },
+            ),
+        ] {
+            let mut rng = SequenceRng::new([accuracy_draw, 1, BEST_DAMAGE_DRAW, chance_draw]);
+            let resolution =
+                resolve_hit(&dex, move_id, &attacker, &defender, false, &mut rng).unwrap();
+            assert!(
+                matches!(resolution.outcome, HitOutcome::Hit { damage, is_critical: false } if damage > 0),
+                "{move_id:?}: {:?}",
+                resolution.outcome
+            );
+            assert_eq!(resolution.secondary_effect, expected, "{move_id:?}");
+            assert_eq!(rng.draws(), 4, "{move_id:?}");
+            rng.assert_exhausted();
+        }
+    }
+}
+
+#[test]
+fn serene_grace_doubles_the_paralysis_chance_in_the_same_resolution() {
+    let dex = Dex::new();
+    let defender = mon(&dex, RATTATA, 50, vec![TACKLE]);
+    let attacker = mon(&dex, SpeciesId(206), 50, vec![MoveId::THUNDER_SHOCK]);
+    assert_eq!(attacker.ability(), AbilityId::SERENE_GRACE);
+    for (chance_draw, expected) in [
+        (19, SecondaryApplication::Paralyze),
+        (20, SecondaryApplication::None),
+    ] {
+        let mut rng = SequenceRng::new([0, 1, BEST_DAMAGE_DRAW, chance_draw]);
+        let resolution = resolve_hit(
+            &dex,
+            MoveId::THUNDER_SHOCK,
+            &attacker,
+            &defender,
+            false,
+            &mut rng,
+        )
+        .unwrap();
+        assert_eq!(resolution.secondary_effect, expected, "{chance_draw}");
+        assert_eq!(rng.draws(), 4);
+    }
+}
+
+#[test]
+fn a_paralysis_hit_miss_stops_after_the_accuracy_draw() {
+    let dex = Dex::new();
+    let defender = mon(&dex, RATTATA, 50, vec![TACKLE]);
+    let attacker = mon(&dex, BULBASAUR, 50, vec![MoveId::ZAP_CANNON]);
+    let mut rng = SequenceRng::new([50]);
+    let resolution = resolve_hit(
+        &dex,
+        MoveId::ZAP_CANNON,
+        &attacker,
+        &defender,
+        false,
+        &mut rng,
+    )
+    .unwrap();
+    assert_eq!(resolution.outcome, HitOutcome::Miss);
+    assert_eq!(resolution.secondary_effect, SecondaryApplication::None);
+    assert_eq!(rng.draws(), 1);
+    rng.assert_exhausted();
+}
+
+#[test]
+fn an_immune_electric_paralysis_hit_deals_no_damage_but_spends_the_chance_draw() {
+    let dex = Dex::new();
+    let attacker = mon(&dex, BULBASAUR, 50, vec![MoveId::THUNDER_SHOCK]);
+    let defender = mon(&dex, SpeciesId(27), 50, vec![TACKLE]);
+    let mut rng = SequenceRng::new([0, 1, BEST_DAMAGE_DRAW, 0]);
+    let resolution = resolve_hit(
+        &dex,
+        MoveId::THUNDER_SHOCK,
+        &attacker,
+        &defender,
+        false,
+        &mut rng,
+    )
+    .unwrap();
+    assert_eq!(resolution.outcome, HitOutcome::NoEffect);
+    assert_eq!(resolution.secondary_effect, SecondaryApplication::None);
+    assert_eq!(rng.draws(), 4);
+    rng.assert_exhausted();
+}
+
+#[test]
+fn body_slam_paralyses_a_ground_target_and_dragon_breath_an_electric_one() {
+    let dex = Dex::new();
+    for (move_id, species) in [
+        (MoveId::BODY_SLAM, SpeciesId(27)),
+        (MoveId::DRAGON_BREATH, SpeciesId(100)),
+    ] {
+        let attacker = mon(&dex, BULBASAUR, 50, vec![move_id]);
+        let defender = mon(&dex, species, 50, vec![TACKLE]);
+        let mut rng = SequenceRng::new([0, 1, BEST_DAMAGE_DRAW, 0]);
+        let resolution = resolve_hit(&dex, move_id, &attacker, &defender, false, &mut rng).unwrap();
+        assert!(matches!(resolution.outcome, HitOutcome::Hit { .. }));
+        assert_eq!(resolution.secondary_effect, SecondaryApplication::Paralyze);
+        assert_eq!(rng.draws(), 4);
     }
 }
