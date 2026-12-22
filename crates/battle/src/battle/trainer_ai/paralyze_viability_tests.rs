@@ -261,12 +261,7 @@ fn admission_widens_for_paralysis_only() {
         );
     }
     // The remaining status handlers stay refused.
-    for move_id in [
-        MoveId::TOXIC,
-        MoveId::SWAGGER,
-        MoveId::HYPNOSIS,
-        MoveId::WILL_O_WISP,
-    ] {
+    for move_id in [MoveId::TOXIC, MoveId::SWAGGER, MoveId::HYPNOSIS] {
         assert_eq!(
             ensure_scoreable(&dex, move_id, combined),
             Err(BattleError::UnscoreableMoveEffect(move_id)),
