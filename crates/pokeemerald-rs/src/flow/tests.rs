@@ -13,6 +13,7 @@ use crate::game_save::{SaveFileStatus, SaveSlot, SavedGame};
 use crate::intro::{self, IntroStatus};
 use crate::main_menu::{MainMenuItem, MainMenuScene, MainMenuSceneError, MainMenuType};
 use crate::new_game::{self, NewGameOptions};
+use crate::pack_test_support::{assert_scratch_claim_is_exclusive, ScratchClaim};
 use assets::pack::PackError;
 use platform::{ButtonState, Buttons, Frame};
 
@@ -351,86 +352,6 @@ fn main_menu_load_failure_names_its_subsystem_once() {
 const MAIN_MENU_LOAD_FAILURE_BOUNDARY_CHILD: &str =
     "POKEEMERALD_RS_923_MAIN_MENU_LOAD_FAILURE_BOUNDARY_CHILD";
 
-/// Writes `bytes` to a fresh file at `path`. `create_new` (`O_EXCL`) never
-/// follows a symlink at `path`, so a planted link cannot redirect the write
-/// onto its target. A stale occupant is unlinked (the entry itself, never
-/// what it points to) and the claim retried once.
-pub(super) fn write_scratch_exclusive(path: &std::path::Path, bytes: impl AsRef<[u8]>) {
-    use std::io::Write as _;
-    let mut file = None;
-    for _ in 0..2 {
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path)
-        {
-            Ok(f) => {
-                file = Some(f);
-                break;
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                std::fs::remove_file(path).expect("a stale scratch entry is removable");
-            }
-            Err(e) => panic!("the scratch directory is writable: {e}"),
-        }
-    }
-    file.expect("the scratch path is exclusively creatable")
-        .write_all(bytes.as_ref())
-        .expect("the scratch pack is writable");
-}
-
-/// Plants a symlink at `path` pointing at a fresh victim file holding a
-/// sentinel, runs `write`, and asserts the victim is untouched and the
-/// writer replaced the link with a regular file holding `expected`. `write`
-/// returns whatever guard keeps its file alive (a fixture whose `Drop`
-/// removes it, or the path itself); the guard is dropped only after the
-/// replacement is checked, so a writer that silently skips the write fails.
-/// The victim is claimed through [`write_scratch_exclusive`], so a link
-/// planted at its own predictable name is never followed either. Removes
-/// the planted entry and the victim afterwards.
-#[cfg(unix)]
-pub(super) fn assert_planted_symlink_untouched<G>(
-    path: &std::path::Path,
-    expected: &[u8],
-    write: impl FnOnce() -> G,
-) {
-    let victim = std::env::temp_dir().join(format!(
-        "pokeemerald-rs-symlink-victim-{}-{:?}-{}",
-        std::process::id(),
-        std::thread::current().id(),
-        path.file_name().unwrap().to_string_lossy()
-    ));
-    let sentinel = b"victim must survive";
-    write_scratch_exclusive(&victim, sentinel);
-    let _ = std::fs::remove_file(path);
-    std::os::unix::fs::symlink(&victim, path).unwrap();
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(write));
-    let replaced = std::fs::symlink_metadata(path).map(|m| m.file_type().is_file());
-    let written = std::fs::read(path);
-    let completed = outcome.is_ok();
-    drop(outcome);
-    let after = std::fs::read(&victim).unwrap();
-    let _ = std::fs::remove_file(path);
-    let _ = std::fs::remove_file(&victim);
-    assert_eq!(
-        after, sentinel,
-        "a planted symlink's target was overwritten"
-    );
-    assert!(
-        completed,
-        "the writer must replace a planted symlink, not panic on it"
-    );
-    assert!(
-        matches!(replaced, Ok(true)),
-        "the writer must leave a regular file where the symlink was, got {replaced:?}"
-    );
-    assert_eq!(
-        written.ok().as_deref(),
-        Some(expected),
-        "the writer must write its bytes to the replaced path"
-    );
-}
-
 /// A scratch, valid but entryless asset pack -- see
 /// `app::tests::subprocess_harness::write_empty_scratch_pack` for the rationale; duplicated
 /// because the two boundary tests live in sibling modules with no shared
@@ -443,23 +364,20 @@ fn scratch_pack_path(label: &str) -> std::path::PathBuf {
     ))
 }
 
-fn write_empty_scratch_pack(label: &str) -> std::path::PathBuf {
-    let path = scratch_pack_path(label);
+fn write_empty_scratch_pack(label: &str) -> ScratchClaim {
     let bytes = pack_format::PackWriter::new()
         .finish()
         .expect("an entryless pack always serializes");
-    write_scratch_exclusive(&path, bytes);
-    path
+    ScratchClaim::claim_with(scratch_pack_path(label), bytes)
 }
 
-#[cfg(unix)]
 #[test]
-fn the_empty_scratch_pack_writer_refuses_a_planted_symlink() {
+fn the_empty_scratch_pack_writer_refuses_a_planted_entry() {
     let label = "symlink-regression";
     let expected = pack_format::PackWriter::new()
         .finish()
         .expect("an entryless pack always serializes");
-    assert_planted_symlink_untouched(&scratch_pack_path(label), &expected, || {
+    assert_scratch_claim_is_exclusive(&scratch_pack_path(label), &expected, || {
         write_empty_scratch_pack(label)
     });
 }
@@ -481,7 +399,7 @@ fn title_to_main_menu_failure_emits_its_subsystem_prefix_once_at_the_eprintln_bo
         return;
     }
 
-    let pack_path = write_empty_scratch_pack("main-menu-load-failure-boundary");
+    let pack = write_empty_scratch_pack("main-menu-load-failure-boundary");
     let exe = std::env::current_exe().expect("the running test binary has a path");
     let output = std::process::Command::new(exe)
         .args([
@@ -490,10 +408,10 @@ fn title_to_main_menu_failure_emits_its_subsystem_prefix_once_at_the_eprintln_bo
             "flow::tests::title_to_main_menu_failure_emits_its_subsystem_prefix_once_at_the_eprintln_boundary",
         ])
         .env(MAIN_MENU_LOAD_FAILURE_BOUNDARY_CHILD, "1")
-        .env(pack_format::PACK_PATH_ENV, &pack_path)
+        .env(pack_format::PACK_PATH_ENV, pack.path())
         .output()
         .expect("re-running this test binary must succeed");
-    drop(std::fs::remove_file(&pack_path));
+    drop(pack);
 
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -509,6 +427,68 @@ fn title_to_main_menu_failure_emits_its_subsystem_prefix_once_at_the_eprintln_bo
         output.status.success(),
         "the child test must pass: status {:?}\nstderr:\n{stderr}",
         output.status
+    );
+}
+
+/// Set only on the child that [`a_pack_replaced_while_the_child_runs_survives_the_claims_teardown`]
+/// re-executes; it holds the child open until the parent closes its stdin.
+const REPLACED_PACK_CHILD: &str = "POKEEMERALD_RS_4601_REPLACED_PACK_CHILD";
+
+/// A same-user process that swaps the claimed pack for its own file while the
+/// child runs must still find that file after the claim drops: teardown
+/// removes only the file the claim created.
+#[cfg(unix)]
+#[test]
+fn a_pack_replaced_while_the_child_runs_survives_the_claims_teardown() {
+    use std::io::Read as _;
+    if std::env::var_os(REPLACED_PACK_CHILD).is_some() {
+        std::io::stdin()
+            .read_to_end(&mut Vec::new())
+            .expect("the parent closes the child's stdin");
+        return;
+    }
+
+    let pack = write_empty_scratch_pack("replaced-while-child-runs");
+    let path = pack.path().to_path_buf();
+    let mut child = std::process::Command::new(
+        std::env::current_exe().expect("the running test binary has a path"),
+    )
+    .args([
+        "--exact",
+        "--nocapture",
+        "flow::tests::a_pack_replaced_while_the_child_runs_survives_the_claims_teardown",
+    ])
+    .env(REPLACED_PACK_CHILD, "1")
+    .env(pack_format::PACK_PATH_ENV, pack.path())
+    .stdin(std::process::Stdio::piped())
+    .stdout(std::process::Stdio::piped())
+    .stderr(std::process::Stdio::piped())
+    .spawn()
+    .expect("re-running this test binary must succeed");
+
+    let staged = ScratchClaim::claim_with(
+        path.with_extension("replacement"),
+        b"replacement must survive",
+    );
+    std::fs::rename(staged.path(), &path).unwrap();
+    drop(child.stdin.take());
+    let output = child
+        .wait_with_output()
+        .expect("the child exits once its stdin closes");
+    drop(pack);
+
+    let survived = std::fs::read(&path);
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        output.status.success(),
+        "the child test must pass: status {:?}\nstderr:\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        survived.ok().as_deref(),
+        Some(&b"replacement must survive"[..]),
+        "the claim's teardown deleted a file it did not create"
     );
 }
 
@@ -676,8 +656,9 @@ fn main_menu_confirm_on_option_fades_then_falls_back_when_the_screen_cannot_load
         scene: menu,
         saved: save_slot.load(),
     }));
-    let pack_path = write_empty_scratch_pack("confirm-option");
-    let leaked_path: &'static std::path::Path = Box::leak(pack_path.clone().into_boxed_path());
+    let pack = write_empty_scratch_pack("confirm-option");
+    let leaked_path: &'static std::path::Path =
+        Box::leak(pack.path().to_path_buf().into_boxed_path());
     let pack_source = crate::pack_source::PackSource::Test(leaked_path);
 
     let (scene, _frame) = advance_scene(
@@ -692,7 +673,7 @@ fn main_menu_confirm_on_option_fades_then_falls_back_when_the_screen_cannot_load
     );
 
     let (next, _, _) = drive_through_fade_wait(scene, &mut save_slot, &pack_source);
-    drop(std::fs::remove_file(&pack_path));
+    drop(pack);
     let AppScene::MainMenu(state) = next else {
         panic!("a failed Options load must fall back to the main menu");
     };
@@ -715,11 +696,12 @@ fn main_menu_confirm_on_new_game_waits_for_the_fade_before_dispatching() {
         saved: save_slot.load(),
     }));
 
-    let pack_path = write_empty_scratch_pack("new-game-fade-wait");
+    let pack = write_empty_scratch_pack("new-game-fade-wait");
     // `PackSource::Test` needs a `'static` path -- leaked once, reclaimed
     // only when the test process exits, matching
     // `overworld_phase::step_tests`' identical `PackSource::Test` fixture.
-    let leaked_path: &'static std::path::Path = Box::leak(pack_path.clone().into_boxed_path());
+    let leaked_path: &'static std::path::Path =
+        Box::leak(pack.path().to_path_buf().into_boxed_path());
     let pack_source = crate::pack_source::PackSource::Test(leaked_path);
 
     let (mut scene, press_frame) = advance_scene(
@@ -794,7 +776,7 @@ fn main_menu_confirm_on_new_game_waits_for_the_fade_before_dispatching() {
     // `NEW GAME`, proving the UP/DOWN presses above were ignored, not
     // merely unobserved.
     let (after, _frame) = advance_scene(scene, ButtonState::new(), &mut save_slot, pack_source);
-    drop(std::fs::remove_file(&pack_path));
+    drop(pack);
     let AppScene::MainMenu(state) = after else {
         panic!("a failed dispatch must fall back to the retained main menu, not stay waiting");
     };
@@ -816,8 +798,9 @@ fn main_menu_fade_wait_frame_fades_palettes_before_the_highlight_darkening() {
         scene: menu,
         saved: save_slot.load(),
     }));
-    let pack_path = write_empty_scratch_pack("menu-fade-wait-recompose");
-    let leaked_path: &'static std::path::Path = Box::leak(pack_path.clone().into_boxed_path());
+    let pack = write_empty_scratch_pack("menu-fade-wait-recompose");
+    let leaked_path: &'static std::path::Path =
+        Box::leak(pack.path().to_path_buf().into_boxed_path());
     let pack_source = crate::pack_source::PackSource::Test(leaked_path);
 
     let (scene, _press) = advance_scene(
@@ -827,7 +810,7 @@ fn main_menu_fade_wait_frame_fades_palettes_before_the_highlight_darkening() {
         pack_source.clone(),
     );
     let (_scene, frame) = advance_scene(scene, ButtonState::new(), &mut save_slot, pack_source);
-    drop(std::fs::remove_file(&pack_path));
+    drop(pack);
 
     // Coefficient 2 of the 5-bit black blend: white 31 -> 31 + (-31 * 2 >> 4)
     // = 27, expanded to 222.

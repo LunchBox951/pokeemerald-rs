@@ -1,6 +1,7 @@
 //! Field and sight-trainer dialog text-speed pacing against the saved option.
 
 use super::test_support::*;
+use crate::pack_test_support::ScratchClaim;
 use engine::overworld::{Direction, PlayerState};
 use platform::{ButtonState, Buttons};
 
@@ -14,11 +15,10 @@ fn scratch_pack_path(label: &str, saved_text_speed: u8) -> std::path::PathBuf {
 }
 
 /// Exclusively creates the test's scratch pack (never following a planted
-/// symlink) and returns its path.
-fn claim_scratch_pack(label: &str, saved_text_speed: u8, bytes: &[u8]) -> std::path::PathBuf {
-    let path = scratch_pack_path(label, saved_text_speed);
-    crate::flow::tests::write_scratch_exclusive(&path, bytes);
-    path
+/// symlink or taking an occupant); the claim removes it on drop only while the
+/// path still names the created file.
+fn claim_scratch_pack(label: &str, saved_text_speed: u8, bytes: &[u8]) -> ScratchClaim {
+    ScratchClaim::claim_with(scratch_pack_path(label, saved_text_speed), bytes)
 }
 
 /// A field-dialog interaction repairs an out-of-range saved
@@ -111,11 +111,12 @@ fn a_field_dialog_opened_by_the_real_step_pipeline_paces_at_the_saved_text_speed
     ]);
 
     let frames_to_reveal_third_glyph = |saved_text_speed: u8| {
-        let path = claim_scratch_pack("field-dialog", saved_text_speed, &pack_bytes_blob);
+        let pack = claim_scratch_pack("field-dialog", saved_text_speed, &pack_bytes_blob);
         // `PackSource::Test` needs a `'static` path; leaked once per call,
         // reclaimed only when the test process exits (test-only, matches
         // this crate's own `Box::leak`-for-`'static`-fixtures idiom).
-        let leaked_path: &'static std::path::Path = Box::leak(path.clone().into_boxed_path());
+        let leaked_path: &'static std::path::Path =
+            Box::leak(pack.path().to_path_buf().into_boxed_path());
 
         // One tile east of Mom, facing west -- directly adjacent (this
         // file's other Mom-interaction tests' own fixture notes).
@@ -146,7 +147,6 @@ fn a_field_dialog_opened_by_the_real_step_pipeline_paces_at_the_saved_text_speed
             }
         }
 
-        let _ = std::fs::remove_file(&path);
         frame
     };
 
@@ -206,11 +206,12 @@ fn a_sight_trainer_intro_message_paces_at_the_saved_text_speed() {
     ]);
 
     let frames_to_reveal_third_glyph = |saved_text_speed: u8| {
-        let path = claim_scratch_pack("sight-trainer-intro", saved_text_speed, &pack_bytes_blob);
+        let pack = claim_scratch_pack("sight-trainer-intro", saved_text_speed, &pack_bytes_blob);
         // `PackSource::Test` needs a `'static` path; leaked once per call,
         // reclaimed only when the test process exits (this file's own
         // Mom-dialog text-speed test uses the identical idiom).
-        let leaked_path: &'static std::path::Path = Box::leak(path.clone().into_boxed_path());
+        let leaked_path: &'static std::path::Path =
+            Box::leak(pack.path().to_path_buf().into_boxed_path());
 
         let mut phase = synthetic_phase(PlayerState::new((3, 6), 3, Direction::West), None);
         phase.pack_source = PackSource::Test(leaked_path);
@@ -244,7 +245,6 @@ fn a_sight_trainer_intro_message_paces_at_the_saved_text_speed() {
             }
         }
 
-        let _ = std::fs::remove_file(&path);
         print_frame
     };
 
@@ -258,15 +258,15 @@ fn a_sight_trainer_intro_message_paces_at_the_saved_text_speed() {
     );
 }
 
-/// A symlink planted at a dialog-pacing test's predictable scratch path must
-/// be replaced, never followed: its target stays unchanged.
-#[cfg(unix)]
+/// A symlink or an occupied file planted at a dialog-pacing test's
+/// predictable scratch path must be refused and left intact, never followed,
+/// written through, or unlinked.
 #[test]
-fn the_dialog_pacing_scratch_packs_never_follow_a_planted_symlink() {
+fn the_dialog_pacing_scratch_packs_never_write_through_a_planted_entry() {
     for label in ["field-dialog", "sight-trainer-intro"] {
         let path = scratch_pack_path(label, 2);
         let bytes = b"scratch pack bytes";
-        crate::flow::tests::assert_planted_symlink_untouched(&path, bytes, || {
+        crate::pack_test_support::assert_scratch_claim_is_exclusive(&path, bytes, || {
             claim_scratch_pack(label, 2, bytes)
         });
     }

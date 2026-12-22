@@ -4,13 +4,15 @@
 //! [`crate::pack_test_support`].
 
 use super::save_continue_support::{new_game_phase, save_from_the_start_menu};
-use super::tests::{write_scratch_exclusive, TempSave};
+use super::tests::TempSave;
 use super::{advance_scene, new_game_options_for, window_frame_for, AppScene, MainMenuState};
 use crate::game_save::{SaveSlot, SavedGame};
 use crate::main_menu::{self, MainMenuItem};
 use crate::new_game::NewGameOptions;
 use crate::pack_source::PackSource;
-use crate::pack_test_support::{image_entry, pack_bytes_with_fonts, palette_entry_with_color};
+use crate::pack_test_support::{
+    image_entry, pack_bytes_with_fonts, palette_entry_with_color, ScratchClaim,
+};
 use engine::save::{BattleStyle, ButtonMode, SoundMode};
 use engine::settings::GameSettings;
 use platform::{ButtonState, Buttons};
@@ -58,7 +60,7 @@ fn synthetic_options_entries() -> Vec<pack_format::PackEntry> {
 }
 
 pub(super) struct Fixture {
-    pack_path: std::path::PathBuf,
+    pack: ScratchClaim,
     pub(super) pack_source: PackSource,
     _temp: TempSave,
     pub(super) slot: SaveSlot,
@@ -84,11 +86,12 @@ impl Fixture {
         let pack_path = Self::pack_path(label);
         let mut entries = synthetic_options_entries();
         entries.extend(extra);
-        write_scratch_exclusive(&pack_path, pack_bytes_with_fonts(entries));
+        let pack = ScratchClaim::claim_with(pack_path, pack_bytes_with_fonts(entries));
         // `PackSource::Test` needs a `'static` path, as `flow::tests` does.
-        let leaked: &'static std::path::Path = Box::leak(pack_path.clone().into_boxed_path());
+        let leaked: &'static std::path::Path =
+            Box::leak(pack.path().to_path_buf().into_boxed_path());
         Self {
-            pack_path,
+            pack,
             pack_source: PackSource::Test(leaked),
             _temp: temp,
             slot,
@@ -148,12 +151,6 @@ impl Fixture {
             buttons,
             |s| matches!(s, AppScene::Options(o) if o.is_accepting_input()),
         )
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        drop(std::fs::remove_file(&self.pack_path));
     }
 }
 
@@ -315,7 +312,7 @@ fn a_pack_failure_opening_the_screen_returns_to_the_main_menu() {
     let mut buttons = ButtonState::new();
     let saved = f.slot.load();
     let scene = f.main_menu_on_option(saved);
-    drop(std::fs::remove_file(&f.pack_path));
+    drop(std::fs::remove_file(f.pack.path()));
     let scene = f.step(scene, &mut buttons, Buttons::A);
     let scene = f.until(scene, &mut buttons, |s| matches!(s, AppScene::MainMenu(_)));
     assert_eq!(
@@ -468,13 +465,32 @@ fn every_handoff_scene_reports_the_save_it_carries() {
     );
 }
 
-#[cfg(unix)]
 #[test]
-fn the_options_fixture_refuses_a_planted_symlink() {
+fn the_options_fixture_refuses_a_planted_entry() {
     let label = "symlink-regression";
-    super::tests::assert_planted_symlink_untouched(
+    crate::pack_test_support::assert_scratch_claim_is_exclusive(
         &Fixture::pack_path(label),
         &pack_bytes_with_fonts(synthetic_options_entries()),
         || Fixture::new(label),
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn fixture_drop_leaves_a_replacement_renamed_over_its_pack_path() {
+    let fixture = Fixture::new("identity-teardown");
+    let path = fixture.pack.path().to_path_buf();
+    let staged = ScratchClaim::claim_with(
+        path.with_extension("replacement"),
+        b"replacement must survive",
+    );
+    std::fs::rename(staged.path(), &path).unwrap();
+    drop(fixture);
+    let survived = std::fs::read(&path);
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(
+        survived.ok().as_deref(),
+        Some(&b"replacement must survive"[..]),
+        "the fixture's teardown deleted a file it did not create"
     );
 }
