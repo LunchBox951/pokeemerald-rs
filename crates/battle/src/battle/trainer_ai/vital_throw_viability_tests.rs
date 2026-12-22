@@ -360,6 +360,7 @@ fn a_combined_script_trainer_scores_and_chooses_around_vital_throw() {
             flags,
             0,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut rng
         ),
         Ok(EnemyAction::Move(1))
@@ -383,6 +384,7 @@ fn a_combined_script_trainer_scores_and_chooses_around_vital_throw() {
             flags,
             0,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut rng
         ),
         Ok(EnemyAction::Move(0))

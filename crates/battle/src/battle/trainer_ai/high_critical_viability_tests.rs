@@ -247,6 +247,7 @@ fn the_chooser_spends_the_viability_draws_between_initialisation_and_the_tie_bre
             AiFlags::CHECK_VIABILITY,
             1,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut rng,
         )
         .unwrap();

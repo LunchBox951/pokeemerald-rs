@@ -407,6 +407,7 @@ fn a_viability_trainer_scores_charm_and_screech_through_the_full_pipeline() {
             flags,
             0,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut rng
         ),
         Ok(EnemyAction::Move(1))
@@ -425,6 +426,7 @@ fn a_viability_trainer_scores_charm_and_screech_through_the_full_pipeline() {
             flags,
             0,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut rng
         ),
         Ok(EnemyAction::Move(1))

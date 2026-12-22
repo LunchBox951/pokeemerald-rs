@@ -444,6 +444,7 @@ fn the_chooser_spends_the_roll_before_the_tie_break() {
             AiFlags::CHECK_VIABILITY,
             FIRST_TURN,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut rng,
         )
         .unwrap();

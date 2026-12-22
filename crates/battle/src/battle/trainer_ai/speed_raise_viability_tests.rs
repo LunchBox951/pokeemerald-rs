@@ -260,6 +260,7 @@ fn choose(script: &[u16]) -> EnemyAction {
         AiFlags::CHECK_VIABILITY,
         FIRST_TURN,
         crate::pokemon::MOVE_NONE,
+        false,
         &mut rng,
     )
     .unwrap();

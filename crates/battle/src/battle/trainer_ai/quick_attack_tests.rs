@@ -122,6 +122,7 @@ fn the_extra_bonus_decides_the_chosen_slot_at_the_exact_threshold() {
         flags,
         0,
         crate::pokemon::MOVE_NONE,
+        false,
         &mut rng,
     )
     .unwrap();
@@ -139,6 +140,7 @@ fn the_extra_bonus_decides_the_chosen_slot_at_the_exact_threshold() {
         flags,
         0,
         crate::pokemon::MOVE_NONE,
+        false,
         &mut rng,
     )
     .unwrap();

@@ -708,6 +708,7 @@ fn the_chooser_spends_the_defense_up_draws_before_the_tie_break() {
             AiFlags::CHECK_VIABILITY,
             FIRST_TURN,
             last_move,
+            false,
             &mut rng,
         )
         .unwrap();

@@ -294,6 +294,7 @@ fn the_chooser_spends_the_viability_draw_before_the_tie_break() {
             AiFlags::CHECK_VIABILITY,
             FIRST_TURN,
             crate::pokemon::MOVE_NONE,
+            false,
             &mut rng,
         )
         .unwrap();
@@ -320,6 +321,7 @@ fn a_healthy_target_leaves_the_chooser_tied_without_a_viability_draw() {
         AiFlags::CHECK_VIABILITY,
         FIRST_TURN,
         crate::pokemon::MOVE_NONE,
+        false,
         &mut rng,
     );
     assert_eq!(action, Ok(EnemyAction::Move(0)));

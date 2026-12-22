@@ -171,7 +171,16 @@ fn check_bad_move_adds_nothing_beyond_its_prologue() {
     let score_of = |user: &BattlePokemon, target: &BattlePokemon| {
         let mut rng = SequenceRng::new([FULL_DAMAGE_DRAW; INIT_DRAWS]);
         let mut scores = MoveScores::initialize(user, &mut rng);
-        score_bad_move(&dex, &mut scores, 0, MoveId::SMELLING_SALT, user, target).unwrap();
+        score_bad_move(
+            &dex,
+            &mut scores,
+            0,
+            MoveId::SMELLING_SALT,
+            user,
+            target,
+            false,
+        )
+        .unwrap();
         rng.assert_exhausted();
         scores.values[0]
     };
@@ -312,6 +321,7 @@ fn a_viability_trainer_prefers_smelling_salt_only_against_paralysis() {
                     flags,
                     turn,
                     crate::pokemon::MOVE_NONE,
+                    false,
                     &mut rng
                 ),
                 Ok(expected),

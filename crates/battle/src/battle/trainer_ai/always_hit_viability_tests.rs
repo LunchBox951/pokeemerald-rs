@@ -292,6 +292,7 @@ fn the_chooser_spends_the_viability_draws_before_selection() {
         AiFlags::CHECK_VIABILITY,
         FIRST_TURN,
         crate::pokemon::MOVE_NONE,
+        false,
         &mut rng,
     );
     assert_eq!(action, Ok(EnemyAction::Move(1)));
@@ -312,6 +313,7 @@ fn ordinary_stages_leave_the_chooser_tied_without_a_viability_draw() {
         AiFlags::CHECK_VIABILITY,
         FIRST_TURN,
         crate::pokemon::MOVE_NONE,
+        false,
         &mut rng,
     );
     assert_eq!(action, Ok(EnemyAction::Move(0)));
