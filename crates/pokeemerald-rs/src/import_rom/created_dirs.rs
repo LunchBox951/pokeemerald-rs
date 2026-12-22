@@ -588,11 +588,8 @@ fn create_directories_pinned_after_mkdir(
     // A bare relative name has no parent, and `""` is not a directory any OS
     // accepts, so it is the current directory — the same rule
     // [`super::pack_directory`] resolves the destination with.
-    let start = first
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let mut parent_fd = match dest::open_traversal_directory(start) {
+    let start = super::pack_directory(first);
+    let mut parent_fd = match dest::open_traversal_directory(&start) {
         Ok(fd) => std::rc::Rc::new(fd),
         Err(source) => return Err((Vec::new(), source)),
     };

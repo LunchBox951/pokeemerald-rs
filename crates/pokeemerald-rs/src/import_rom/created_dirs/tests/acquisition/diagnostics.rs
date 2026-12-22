@@ -7,6 +7,7 @@ use std::ffi::OsStr;
 use std::os::fd::OwnedFd;
 use std::path::Path;
 
+use super::super::super::acquire::{left_standing_warning, Discard};
 use super::*;
 
 /// The name of the one private directory left in `dir`.
@@ -135,10 +136,7 @@ fn every_left_standing_warning_places_its_paths_under_the_parent() {
     let level = parent.join("x");
     let left = parent.join(&at);
     let (level, left) = (level.display(), left.display());
-    let warning = |outcome| {
-        super::super::super::acquire::left_standing_warning(&outcome, &parent, OsStr::new("x"))
-    };
-    use super::super::super::acquire::Discard;
+    let warning = |outcome| left_standing_warning(&outcome, &parent, OsStr::new("x"));
 
     assert_eq!(
         warning(Discard::Foreign { at: at.clone() }).unwrap(),
