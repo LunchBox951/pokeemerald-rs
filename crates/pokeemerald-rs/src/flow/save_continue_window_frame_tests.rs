@@ -2,10 +2,12 @@
 //! with. Synthetic packs come from the shared [`crate::pack_test_support`].
 
 use super::save_continue_support::{new_game_phase, save_from_the_start_menu};
-use super::tests::{write_scratch_exclusive, TempSave};
+use super::tests::TempSave;
 use super::{menu_type_for, window_frame_for};
 use crate::main_menu::{MainMenuScene, MainMenuType};
-use crate::pack_test_support::{image_entry, pack_bytes_with_fonts, palette_entry_with_color};
+use crate::pack_test_support::{
+    image_entry, pack_bytes_with_fonts, palette_entry_with_color, ScratchClaim,
+};
 
 /// A minimal pack covering what [`MainMenuScene::from_pack_with_window_frame`]
 /// needs, with two distinguishable selectable window frames -- frame 0
@@ -35,9 +37,10 @@ fn synthetic_two_frame_pack_bytes() -> Vec<u8> {
 }
 
 /// A [`synthetic_two_frame_pack_bytes`] file on a scratch path, removed on
-/// drop (including on unwind) -- mirrors [`TempSave`].
+/// drop (including on unwind) while the path still names the claimed file --
+/// mirrors [`TempSave`].
 struct TempPack {
-    path: std::path::PathBuf,
+    claim: ScratchClaim,
 }
 
 impl TempPack {
@@ -50,15 +53,12 @@ impl TempPack {
     }
 
     fn new(label: &str) -> Self {
-        let path = Self::scratch_path(label);
-        write_scratch_exclusive(&path, synthetic_two_frame_pack_bytes());
-        Self { path }
-    }
-}
-
-impl Drop for TempPack {
-    fn drop(&mut self) {
-        drop(std::fs::remove_file(&self.path));
+        Self {
+            claim: ScratchClaim::claim_with(
+                Self::scratch_path(label),
+                synthetic_two_frame_pack_bytes(),
+            ),
+        }
     }
 }
 
@@ -101,7 +101,7 @@ fn a_saved_games_own_window_frame_choice_borders_its_main_menu() {
     );
 
     let temp_pack = TempPack::new("saved-window-frame");
-    let pack = assets::pack::AssetPack::load(&temp_pack.path).unwrap();
+    let pack = assets::pack::AssetPack::load(temp_pack.claim.path()).unwrap();
     let scene = MainMenuScene::from_pack_with_window_frame(
         &pack,
         menu_type_for(&saved),
@@ -248,21 +248,17 @@ fn a_continued_saves_own_frame_reaches_the_field_start_menu_it_opens() {
         return;
     }
 
-    let pack_path = field_start_menu_scratch_path();
-    write_scratch_exclusive(&pack_path, field_start_menu_two_frame_pack_bytes());
+    let pack = ScratchClaim::claim_with(
+        field_start_menu_scratch_path(),
+        field_start_menu_two_frame_pack_bytes(),
+    );
 
-    let exe = std::env::current_exe().expect("the running test binary has a path");
-    let output = std::process::Command::new(exe)
-        .args([
-            "--exact",
-            "--nocapture",
-            "flow::save_continue_window_frame_tests::a_continued_saves_own_frame_reaches_the_field_start_menu_it_opens",
-        ])
-        .env(FIELD_START_MENU_FRAME_BOUNDARY_CHILD, "1")
-        .env(pack_format::PACK_PATH_ENV, &pack_path)
-        .output()
-        .expect("re-running this test binary must succeed");
-    drop(std::fs::remove_file(&pack_path));
+    let output = super::tests::run_child_against_pack(
+        pack,
+        "flow::save_continue_window_frame_tests::a_continued_saves_own_frame_reaches_the_field_start_menu_it_opens",
+        FIELD_START_MENU_FRAME_BOUNDARY_CHILD,
+        |_| {},
+    );
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -291,28 +287,45 @@ fn field_start_menu_scratch_path() -> std::path::PathBuf {
     ))
 }
 
-#[cfg(unix)]
 #[test]
-fn the_temp_pack_refuses_a_planted_symlink() {
-    let label = "symlink-regression";
-    super::tests::assert_planted_symlink_untouched(
-        &TempPack::scratch_path(label),
+fn the_temp_pack_refuses_a_planted_entry() {
+    crate::pack_test_support::assert_scratch_claim_is_exclusive(
+        &TempPack::scratch_path("symlink-regression"),
         &synthetic_two_frame_pack_bytes(),
-        || TempPack::new(label),
+        || TempPack::new("symlink-regression"),
+    );
+}
+
+#[test]
+fn the_field_start_menu_frame_pack_refuses_a_planted_entry() {
+    crate::pack_test_support::assert_scratch_claim_is_exclusive(
+        &field_start_menu_scratch_path(),
+        &field_start_menu_two_frame_pack_bytes(),
+        || {
+            ScratchClaim::claim_with(
+                field_start_menu_scratch_path(),
+                field_start_menu_two_frame_pack_bytes(),
+            )
+        },
     );
 }
 
 #[cfg(unix)]
 #[test]
-fn the_field_start_menu_frame_pack_refuses_a_planted_symlink() {
-    super::tests::assert_planted_symlink_untouched(
-        &field_start_menu_scratch_path(),
-        &field_start_menu_two_frame_pack_bytes(),
-        || {
-            write_scratch_exclusive(
-                &field_start_menu_scratch_path(),
-                field_start_menu_two_frame_pack_bytes(),
-            );
-        },
+fn the_temp_pack_drop_leaves_a_replacement_renamed_over_its_path() {
+    let temp_pack = TempPack::new("identity-teardown");
+    let path = temp_pack.claim.path().to_path_buf();
+    let staged = ScratchClaim::claim_with(
+        path.with_extension("replacement"),
+        b"replacement must survive",
+    );
+    std::fs::rename(staged.path(), &path).unwrap();
+    drop(temp_pack);
+    let survived = std::fs::read(&path);
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(
+        survived.ok().as_deref(),
+        Some(&b"replacement must survive"[..]),
+        "the fixture's teardown deleted a file it did not create"
     );
 }
