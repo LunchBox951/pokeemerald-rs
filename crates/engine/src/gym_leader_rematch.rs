@@ -15,13 +15,10 @@ pub const LEADER_COUNT: usize = 8;
 /// The highest next-rematch tier a leader can report: all five are fought.
 pub const MAX_TIER: u8 = 5;
 
-/// The draw is taken modulo this value (`Random() % 100`).
 const GATE_MODULUS: u16 = 100;
 /// The gate lets the choice proceed on a remainder up to and including this.
 const GATE_LAST_PASSING: u16 = 30;
-/// The highest tier that may become available once Wattson's rematch is open.
 const LIMIT_WITH_WATTSON: u8 = 5;
-/// The highest tier that may become available before then.
 const LIMIT_WITHOUT_WATTSON: u8 = 1;
 
 /// A Gym Leader with a rematch, in the order the game lists them.
