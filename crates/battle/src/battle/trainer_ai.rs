@@ -75,6 +75,9 @@ const SPEED_TIE_DRAW_MASK: u16 = 1;
 /// `AI_CV_Refresh` (`data/battle_ai_scripts.s:2514`-`:2520`): a target below
 /// this truncated HP percentage costs the move one point.
 const REFRESH_TARGET_HP_THRESHOLD: u32 = 50;
+/// `AI_CV_MudSport` (`data/battle_ai_scripts.s:2555`-`:2570`): a user below
+/// this truncated HP percentage costs the move one point.
+const MUD_SPORT_USER_HP_THRESHOLD: u32 = 50;
 /// `AI_CV_SpeedUp` (`data/battle_ai_scripts.s:956`-`:965`): a slower target
 /// costs three points; a faster one rolls `if_random_less_than 70` for +3.
 const SPEED_UP_BONUS_THRESHOLD: u16 = 70;
@@ -342,6 +345,11 @@ enum ScoreableEffect {
     /// first-turn setup list (`:2649`-`:2705`); its other list entry (`:1759`)
     /// belongs to `AI_CV_Encore`, which is not scoreable.
     Refresh,
+    /// `AI_CBM_MudSport` (`data/battle_ai_scripts.s:207`, `:567`-`:569`) and
+    /// `AI_CV_MudSport` (`:767`, `:2555`-`:2570`). Mud Sport is absent from the
+    /// first-turn setup list (`:2649`-`:2705`); its other list entry (`:1762`)
+    /// belongs to `AI_CV_Encore`, which is not scoreable.
+    MudSport,
     /// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom
     /// (`data/battle_ai_scripts.s:177,368-376`).
     HighRiskForDamage,
@@ -394,6 +402,8 @@ impl ScoreableEffect {
             Some(Self::Attract)
         } else if effect == MoveEffect::REFRESH {
             Some(Self::Refresh)
+        } else if effect == MoveEffect::MUD_SPORT {
+            Some(Self::MudSport)
         } else if effect == MoveEffect::SONICBOOM {
             Some(Self::HighRiskForDamage)
         } else if effect == MoveEffect::FLAIL {
@@ -485,7 +495,8 @@ impl ScoreableEffect {
             | Self::Attract
             | Self::SuperFang
             | Self::Flail
-            | Self::Refresh => true,
+            | Self::Refresh
+            | Self::MudSport => true,
         }
     }
 }
@@ -1161,6 +1172,7 @@ fn score_bad_move(
         ScoreableEffect::LeechSeed => leech_seed_penalty(target),
         ScoreableEffect::Attract => attract_penalty(user, target)?,
         ScoreableEffect::Refresh => refresh_penalty(user),
+        ScoreableEffect::MudSport => user.volatiles().mud_sport.then_some(STRONGLY_DISCOURAGE),
         ScoreableEffect::HighRiskForDamage
         | ScoreableEffect::SuperFang
         | ScoreableEffect::Flail => high_risk_for_damage_penalty(dex, move_id, user, target)?,
@@ -1432,6 +1444,7 @@ fn score_viability(
         ScoreableEffect::Confuse => score_confuse_viability(scores, slot, target, rng),
         ScoreableEffect::Paralyze => score_paralyze_viability(scores, slot, user, target, rng),
         ScoreableEffect::Refresh => score_refresh_viability(scores, slot, target),
+        ScoreableEffect::MudSport => score_mud_sport_viability(scores, slot, user, target),
         ScoreableEffect::LeechSeed => {
             score_leech_seed_viability(dex, scores, slot, user, target, rng)?;
         }
@@ -1676,6 +1689,22 @@ fn score_leech_seed_viability(
 fn score_refresh_viability(scores: &mut MoveScores, slot: usize, target: &BattlePokemon) {
     if current_hp_percent(target) < REFRESH_TARGET_HP_THRESHOLD {
         scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+}
+
+/// `AI_CV_MudSport` (`data/battle_ai_scripts.s:767`, `:2555`-`:2570`). Draws
+/// nothing.
+fn score_mud_sport_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+) {
+    let electric_target = target.types().contains(&Type::Electric);
+    if current_hp_percent(user) < MUD_SPORT_USER_HP_THRESHOLD || !electric_target {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    } else {
+        scores.adjust(slot, SLIGHTLY_ENCOURAGE);
     }
 }
 
@@ -3424,6 +3453,8 @@ mod high_critical_viability_tests;
 mod leech_seed_tests;
 #[cfg(test)]
 mod leech_seed_viability_tests;
+#[cfg(test)]
+mod mud_sport_scoring_tests;
 #[cfg(test)]
 mod mud_sport_tests;
 #[cfg(test)]
