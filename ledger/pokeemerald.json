@@ -35174,6 +35174,12 @@
           "spec": "S-5",
           "status": "rewritten"
         },
+        "PickLotteryCornerTicket": {
+          "reason": "src/lottery_corner.c:48-119. Selection is modelled: lottery_corner::pick_lottery_corner_ticket reads the caller-decoded party up to its first SPECIES_NONE slot, then every PC box slot, skips eggs in both, compares only the low 16 bits of each trainer ID through matching_digits, needs two matching digits, lets a later equal ticket replace an earlier one, and returns the party slot or box slot with its tier (matching digits minus one) and item, or no winner. It draws no RNG and changes no input. Not modelled: decoding Pokemon into these records, the winning number in gSpecialVar_Result, the writes to gSpecialVar_0x8004, 0x8005 and 0x8006, the winner nickname, and the PickLotteryCornerTicket script special binding. Prize giving and daily eligibility are outside this function.",
+          "rust_target": "crates/engine/src/overworld/lottery_corner/selection.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
         "SetLotteryNumber": {
           "reason": "lottery_corner.c:146-152. lottery_corner::set_lottery_number: writes the low 16 bits of the u32 to VAR_POKELOT_RND1 (0x404B, vars.h:95) and the high 16 bits to VAR_POKELOT_RND2 (0x404C, vars.h:96) through EventData::var_set; no other variable or flag changes. The daily reseeding caller and script binding are not modelled.",
           "rust_target": "crates/engine/src/overworld/lottery_corner.rs",
@@ -35181,7 +35187,7 @@
           "status": "rewritten"
         },
         "sLotteryPrizes": {
-          "reason": "src/lottery_corner.c:14-20 sLotteryPrizes, read at :106 as sLotteryPrizes[tier - 1] where the tier in gSpecialVar_0x8004 is the best matching-digit count minus one (:72, :96; two to five matching digits give tiers 1 to 4), transcribed as the four prize ItemId values in order (PP Up, Exp. Share, Max Revive, Master Ball) behind lottery_prize, which takes a tier 1 to 4 and refuses tier 0 and any tier above 4 instead of clamping. Pinned by unit tests. Data only: the digit matching, ticket draw, party and box scan and script binding of src/lottery_corner.c stay pending with the parent file.",
+          "reason": "src/lottery_corner.c:14-20 sLotteryPrizes, read at :106 as sLotteryPrizes[tier - 1] where the tier in gSpecialVar_0x8004 is the best matching-digit count minus one (:72, :96; two to five matching digits give tiers 1 to 4), transcribed as the four prize ItemId values in order (PP Up, Exp. Share, Max Revive, Master Ball) behind lottery_prize, which takes a tier 1 to 4 and refuses tier 0 and any tier above 4 instead of clamping. Pinned by unit tests. Data only: digit matching, number storage and winning-ticket selection are tracked on their own sub-artifacts of src/lottery_corner.c. Upstream resets the number from NewGameInitData (src/new_game.c:194) and reseeds it from the daily clock update (src/clock.c:54); neither call is wired in Rust.",
           "rust_target": "crates/assets/src/lottery_prizes.rs",
           "spec": "S-4",
           "status": "ported"
