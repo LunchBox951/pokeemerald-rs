@@ -5,7 +5,9 @@
 //! `CB2_EndWildBattle`, `pokeemerald/src/battle_setup.c:602-616`).
 
 use super::test_support::{
-    held, player_mon, route_101_phase_with_grass, walk_east_and_land, ENCOUNTER_SEED, ROUTE_101,
+    held, player_mon, quiet_field_frames, route_101_phase_with_grass, seed_before_frames,
+    seed_reaching_the_encounter_seed_after, state_after_frames, walk_east_and_land,
+    walk_east_and_land_calls, FrameDraws, ENCOUNTER_SEED, FRAMES_PER_STEP, FRAME_DRAWS, ROUTE_101,
 };
 use crate::flow::overworld_phase::{ActiveBattle, OverworldPhase};
 use crate::flow::save_continue_support::dormant_party_member;
@@ -23,6 +25,17 @@ const SHUCKLE: u16 = 213;
 /// `SPECIES_TREECKO`: at level 50 it outruns that Wurmple, so its run succeeds.
 const TREECKO: u16 = 277;
 const IS_EGG_BIT: u32 = 1 << 30;
+
+/// The field frames before the roll of the five-tile walk into `(7, 5)`: the roll is the
+/// landing, call 81.
+const FRAMES_BEFORE_THE_ROLL: usize = walk_east_and_land_calls(5) - 1;
+
+/// The stream whose landing-call roll draws from [`ENCOUNTER_SEED`], whatever [`FRAME_DRAWS`] is.
+fn stream_reaching_the_seeded_roll() -> Rng {
+    Rng::new(seed_reaching_the_encounter_seed_after(
+        FRAMES_BEFORE_THE_ROLL,
+    ))
+}
 
 fn base_pound_pp() -> u8 {
     Dex::new().move_data(MoveId::POUND).unwrap().pp
@@ -81,7 +94,7 @@ fn phase_with_party_on_grass(
 ) -> OverworldPhase {
     let mut phase =
         route_101_phase_with_grass(20, 10, PlayerState::new((2, 5), 3, Direction::East), grass);
-    phase.rng = Rng::new(ENCOUNTER_SEED);
+    phase.rng = stream_reaching_the_seeded_roll();
     phase.save1.money = 2001;
     for (slot, record) in records.iter().enumerate() {
         phase.save1.player_party[slot] = *record;
@@ -178,6 +191,7 @@ fn an_exhausted_party_still_whites_out() {
         phase.save1.money, 2001,
         "the second member is out, nothing whited out"
     );
+    // Battle frames take no frame draw yet (#4429), so this seed reaches the attempt intact.
     phase.rng = Rng::new(RESERVE_RUN_SEED);
     finish_the_battle(&mut phase);
 
@@ -271,9 +285,23 @@ fn an_unplayable_healthy_reserve_refuses_the_encounter() {
     assert_encounter_refused_with_party_untouched(&phase, &records);
 }
 
+/// The draws a roll makes before the roster refuses it. Pinned so a fixture that miscounts its
+/// frames, and so never rolls, cannot pass as a refusal.
+const REFUSED_ROLL_DRAWS: usize = 4;
+
+/// The walk ended on a roll from `seed` that the roster refused.
+fn assert_the_walk_ended_on_the_refusing_roll(phase: &OverworldPhase, seed: u32) {
+    assert_eq!(
+        phase.rng.state(),
+        state_after_frames(seed, FRAME_DRAWS, &[FrameDraws::field(REFUSED_ROLL_DRAWS)]),
+        "the walk's roll drew from the seeded stream"
+    );
+}
+
 /// The encounter is refused, no battle runs, and the lead returns to slot 0 with the saved
 /// party exactly as it was.
 fn assert_encounter_refused_with_party_untouched(phase: &OverworldPhase, records: &[Pokemon]) {
+    assert_the_walk_ended_on_the_refusing_roll(phase, ENCOUNTER_SEED);
     assert_eq!(phase.player.position(), (7, 5));
     assert!(!phase.is_wild_battle_active(), "the encounter is refused");
     assert!(phase.lead_for_test().is_some(), "the lead is not left lent");
@@ -482,6 +510,7 @@ fn an_undecodable_healthy_reserve_refuses_the_encounter_of_a_nonzero_slot_lead()
 
     walk_east_and_land(&mut phase, 5);
 
+    assert_the_walk_ended_on_the_refusing_roll(&phase, ENCOUNTER_SEED);
     assert!(!phase.is_wild_battle_active(), "the encounter is refused");
     assert_eq!(phase.lead_slot_for_test(), Some(1));
     assert_eq!(phase.save1.money, 2001);
@@ -523,7 +552,29 @@ fn later_grass_steps_refuse_every_encounter_while_an_undecodable_healthy_reserve
     walk_east_and_land(&mut phase, 14);
 
     assert_eq!(phase.player.position(), (16, 5), "the walk is not blocked");
+    // Field frames draw too, so only a state beyond the frames-only one proves a roll.
+    let frames_only = state_after_frames(
+        rng_at_start,
+        FRAME_DRAWS,
+        &quiet_field_frames(14 * FRAMES_PER_STEP + 1),
+    );
     assert_ne!(phase.rng.state(), rng_at_start, "encounters did roll");
+    assert_ne!(
+        phase.rng.state(),
+        frames_only,
+        "encounters did roll beyond the frame draws"
+    );
+    // The first grass tile's refused roll alone would satisfy the checks above.
+    let mut first_refusal_only = quiet_field_frames(FRAMES_BEFORE_THE_ROLL);
+    first_refusal_only.push(FrameDraws::field(REFUSED_ROLL_DRAWS));
+    first_refusal_only.extend(quiet_field_frames(
+        14 * FRAMES_PER_STEP + 1 - FRAMES_BEFORE_THE_ROLL - 1,
+    ));
+    assert_ne!(
+        phase.rng.state(),
+        state_after_frames(rng_at_start, FRAME_DRAWS, &first_refusal_only),
+        "a grass step after the first refusal rolled"
+    );
     assert!(!phase.is_wild_battle_active());
     assert_eq!(phase.lead_slot_for_test(), Some(0));
     assert_eq!(phase.save1.money, 2001);
@@ -575,7 +626,7 @@ mod trapped_party {
         }
         phase.save1.player_party_count = u8::try_from(reserves.len()).unwrap() + 1;
         phase.set_backed_lead_for_test(0, phase.save1.player_party[0], lead);
-        phase.rng = Rng::new(ENCOUNTER_SEED);
+        phase.rng = stream_reaching_the_seeded_roll();
         phase
     }
 
@@ -645,8 +696,13 @@ mod trapped_party {
         let mut phase = party_of(mon(TAILLOW), &[unable, mon(ZIGZAGOON)]);
         // A seed whose roll is one of the table's Trapinch (Arena Trap); the reserve is
         // judged against the rolled opponent, so a Sandshrew roll would keep it.
-        phase.rng = Rng::new(TRAPINCH_ROLL_SEED);
+        phase.rng = Rng::new(seed_before_frames(
+            TRAPINCH_ROLL_SEED,
+            FRAME_DRAWS,
+            &quiet_field_frames(FRAMES_BEFORE_THE_ROLL),
+        ));
         walk_east_and_land(&mut phase, 5);
+        assert_the_walk_ended_on_the_refusing_roll(&phase, TRAPINCH_ROLL_SEED);
 
         assert!(!phase.is_wild_battle_active(), "the encounter is refused");
         assert!(phase.lead_for_test().is_some(), "the lead is not left lent");
