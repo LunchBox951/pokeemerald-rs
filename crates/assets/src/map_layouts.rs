@@ -115,11 +115,28 @@ impl MapLayout {
     ///
     /// # Errors
     ///
-    /// Returns [`AssetError::LayoutGridTooShort`] when the buffer does not
-    /// contain every declared cell.
+    /// Returns [`AssetError::LayoutGridSizeOverflow`] when the grid's byte
+    /// length does not fit in a `usize`, or
+    /// [`AssetError::LayoutGridTooShort`] when the buffer does not contain
+    /// every declared cell.
     pub fn grid<'a>(&self, bytes: &'a [u8]) -> Result<LayoutGrid<'a>, AssetError> {
         LayoutGrid::new(self, bytes)
     }
+}
+
+/// Returns the encoded byte length of `layout`'s grid as an `L`, which is
+/// `usize` outside tests. Tests name a narrower type to reach the 32-bit limit.
+fn encoded_grid_byte_len<L: TryFrom<u64>>(layout: &MapLayout) -> Result<L, AssetError> {
+    let cells = u64::from(layout.width) * u64::from(layout.height);
+    u64::try_from(BYTES_PER_METATILE_CELL)
+        .ok()
+        .and_then(|bytes_per_cell| cells.checked_mul(bytes_per_cell))
+        .and_then(|bytes| L::try_from(bytes).ok())
+        .ok_or(AssetError::LayoutGridSizeOverflow(
+            layout.id.name(),
+            layout.width,
+            layout.height,
+        ))
 }
 
 /// A validated, borrowed view of a row-major little-endian metatile grid.
@@ -137,10 +154,12 @@ impl<'a> LayoutGrid<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`AssetError::LayoutGridTooShort`] when the buffer does not
-    /// contain every declared cell.
+    /// Returns [`AssetError::LayoutGridSizeOverflow`] when the grid's byte
+    /// length does not fit in a `usize`, or
+    /// [`AssetError::LayoutGridTooShort`] when the buffer does not contain
+    /// every declared cell.
     pub fn new(layout: &MapLayout, bytes: &'a [u8]) -> Result<Self, AssetError> {
-        let expected = layout.cell_count() * BYTES_PER_METATILE_CELL;
+        let expected: usize = encoded_grid_byte_len(layout)?;
         if bytes.len() < expected {
             return Err(AssetError::LayoutGridTooShort(
                 layout.id.0,
@@ -3834,8 +3853,8 @@ impl Default for LayoutTable {
 #[cfg(test)]
 mod tests {
     use super::{
-        BorderGrid, LayoutGrid, LayoutId, LayoutTable, MapLayout, MetatileCell, BORDER_BYTE_LEN,
-        BYTES_PER_METATILE_CELL, LAYOUT_COUNT, NO_TILESET,
+        encoded_grid_byte_len, BorderGrid, LayoutGrid, LayoutId, LayoutTable, MapLayout,
+        MetatileCell, BORDER_BYTE_LEN, BYTES_PER_METATILE_CELL, LAYOUT_COUNT, NO_TILESET,
     };
     use crate::error::AssetError;
     use std::collections::HashSet;
@@ -4029,6 +4048,50 @@ mod tests {
         let layout = test_layout(3, 2);
         let bytes = vec![0; layout.cell_count() * BYTES_PER_METATILE_CELL];
         assert!(LayoutGrid::new(&layout, &bytes).is_ok());
+    }
+
+    #[test]
+    fn encoded_grid_byte_len_rejects_lengths_beyond_32_bits() {
+        let largest_fitting = [
+            (65_535, 32_768, 4_294_901_760),
+            (65_534, 32_769, 4_294_967_292),
+        ];
+        for (width, height, expected) in largest_fitting {
+            let layout = test_layout(width, height);
+            assert_eq!(encoded_grid_byte_len::<u32>(&layout), Ok(expected));
+        }
+
+        for (width, height) in [(65_535, 32_769), (u16::MAX, u16::MAX)] {
+            let layout = test_layout(width, height);
+            assert_eq!(
+                encoded_grid_byte_len::<u32>(&layout),
+                Err(AssetError::LayoutGridSizeOverflow(
+                    TEST_LAYOUT_ID.name(),
+                    width,
+                    height
+                ))
+            );
+        }
+    }
+
+    #[test]
+    fn layout_grid_rejects_a_buffer_of_the_32_bit_wrapped_length() {
+        let layout = test_layout(u16::MAX, 32_769);
+        // 4_295_032_830 encoded bytes modulo 2^32.
+        let bytes = vec![0; 65_534];
+        let expected = match usize::try_from(4_295_032_830_u64) {
+            Ok(len) => AssetError::LayoutGridTooShort(TEST_LAYOUT_ID.name(), len, bytes.len()),
+            Err(_) => AssetError::LayoutGridSizeOverflow(TEST_LAYOUT_ID.name(), u16::MAX, 32_769),
+        };
+        assert_eq!(LayoutGrid::new(&layout, &bytes).unwrap_err(), expected);
+    }
+
+    #[test]
+    fn layout_grid_size_overflow_names_the_layout_and_dimensions() {
+        assert_eq!(
+            AssetError::LayoutGridSizeOverflow(TEST_LAYOUT_ID.name(), u16::MAX, 32_769).to_string(),
+            "layout `LAYOUT_TEST` grid byte length overflows: dimensions 65535x32769"
+        );
     }
 
     #[test]
