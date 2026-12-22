@@ -158,6 +158,12 @@ const FLAIL_NEUTRAL_HP: u32 = 20;
 const FLAIL_NEAR_FAINT_HP: u32 = 8;
 const FLAIL_BONUS_ROLL_THRESHOLD: u16 = 100;
 
+/// `AI_CV_Overheat` spares a user above this HP percentage when the target is
+/// faster, and above [`OVERHEAT_SLOWER_TARGET_SPARED_HP`] when it is not
+/// (`data/battle_ai_scripts.s:2572`-`:2584`).
+const OVERHEAT_FASTER_TARGET_SPARED_HP: u32 = 80;
+const OVERHEAT_SLOWER_TARGET_SPARED_HP: u32 = 60;
+
 /// `AI_CV_SuperFang` spares a target above this HP percentage
 /// (`data/battle_ai_scripts.s:1431`).
 const SUPER_FANG_HEALTHY_TARGET_HP: u32 = 50;
@@ -357,6 +363,11 @@ enum ScoreableEffect {
     /// power of 1 keeps it out of every simulated-damage read, and it is absent
     /// from the first-turn setup list.
     SuperFang,
+    /// `EFFECT_OVERHEAT` (Overheat, Psycho Boost): it has no `AI_CheckBadMove`
+    /// row, so only the prologue applies there, and `AI_CheckViability` routes
+    /// it to `AI_CV_Overheat` (`data/battle_ai_scripts.s:768`, `:2572`-`:2584`).
+    /// It is absent from the first-turn setup list.
+    Overheat,
     /// One of [`UNCHANGED_AFTER_PROLOGUE_EFFECTS`].
     UnchangedAfterPrologue(MoveEffect),
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
@@ -400,6 +411,8 @@ impl ScoreableEffect {
             Some(Self::Flail)
         } else if effect == MoveEffect::SUPER_FANG {
             Some(Self::SuperFang)
+        } else if effect == MoveEffect::OVERHEAT {
+            Some(Self::Overheat)
         } else if let Some(label) = ai_stat_label(effect) {
             Some(Self::StatLabel(effect, label))
         } else {
@@ -479,6 +492,7 @@ impl ScoreableEffect {
             | Self::Attract
             | Self::SuperFang
             | Self::Flail
+            | Self::Overheat
             | Self::Refresh => true,
         }
     }
@@ -1126,7 +1140,9 @@ fn score_bad_move(
     }
 
     let penalty = match effect {
-        ScoreableEffect::Hit | ScoreableEffect::UnchangedAfterPrologue(_) => None,
+        ScoreableEffect::Hit
+        | ScoreableEffect::Overheat
+        | ScoreableEffect::UnchangedAfterPrologue(_) => None,
         ScoreableEffect::AttackDown => stat_label_penalty(
             user,
             target,
@@ -1368,6 +1384,9 @@ fn score_viability(
         }
         ScoreableEffect::Flail => score_flail_viability(scores, slot, user, target, rng),
         ScoreableEffect::SuperFang => score_super_fang_viability(scores, slot, target),
+        ScoreableEffect::Overheat => {
+            score_overheat_viability(dex, scores, slot, move_id, user, target, rng)?;
+        }
         // `AI_CV_SmellingSalt` (`data/battle_ai_scripts.s:2313`-`:2319`): one
         // point for a paralysed target, with no draw and no HP or Speed test.
         ScoreableEffect::UnchangedAfterPrologue(MoveEffect::SMELLINGSALT) => {
@@ -1833,6 +1852,41 @@ fn score_super_fang_viability(scores: &mut MoveScores, slot: usize, target: &Bat
     if current_hp_percent(target) <= SUPER_FANG_HEALTHY_TARGET_HP {
         scores.adjust(slot, SLIGHTLY_DISCOURAGE);
     }
+}
+
+/// `AI_CV_Overheat` (`data/battle_ai_scripts.s:768`, `:2572`-`:2584`). A
+/// resisted move (x0.25 or x0.5, STAB-adjusted or not) costs one point before
+/// the speed query, so it spends no tie-break draw. Otherwise the speed query
+/// picks the HP cutoff, which costs one point for a user at or below it.
+fn score_overheat_viability(
+    dex: &Dex,
+    scores: &mut MoveScores,
+    slot: usize,
+    move_id: MoveId,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) -> Result<(), BattleError> {
+    let resisted = matches!(
+        ai_type_effectiveness(dex, move_id, user, target)?,
+        Some(
+            AI_EFFECTIVENESS_HALF
+                | AI_EFFECTIVENESS_HALF_WITH_STAB
+                | AI_EFFECTIVENESS_QUARTER
+                | AI_EFFECTIVENESS_QUARTER_WITH_STAB
+        )
+    );
+    let spared_above = if resisted {
+        u32::MAX
+    } else if target_is_faster(user, target, rng) {
+        OVERHEAT_FASTER_TARGET_SPARED_HP
+    } else {
+        OVERHEAT_SLOWER_TARGET_SPARED_HP
+    };
+    if current_hp_percent(user) <= spared_above {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+    Ok(())
 }
 
 /// `AI_CV_HighCrit` (`data/battle_ai_scripts.s:1449`-`:1460`). Immunity takes
@@ -3420,6 +3474,8 @@ mod leech_seed_tests;
 mod leech_seed_viability_tests;
 #[cfg(test)]
 mod mud_sport_tests;
+#[cfg(test)]
+mod overheat_viability_tests;
 #[cfg(test)]
 mod paralyze_viability_tests;
 #[cfg(test)]
