@@ -331,3 +331,25 @@ fn an_intermediate_walked_tile_settles_its_elevation_before_the_next() {
         (0, 5)
     );
 }
+
+/// `GetWalkNormalMovementAction` holds a real walk action, so each walked tile
+/// interpolates over its sixteen frames rather than jumping.
+#[test]
+fn a_walk_up_tile_starts_a_walk_action_on_its_source_tile() {
+    let (mut approach, mut objects) = approaching_from((10, 5), Direction::South, 2);
+    for _ in 0..ICON_STAGE_FRAMES {
+        approach.advance_movement(trainer_mut(&mut objects), (10, 8), |_| {});
+    }
+    assert!(matches!(approach.stage, ApproachStage::WalkUp { .. }));
+    assert_eq!(trainer(&objects).position(), (10, 6));
+    let step = trainer(&objects).step();
+    assert!(
+        step.is_some(),
+        "the first walked tile holds no step action: {step:?}"
+    );
+    assert_ne!(
+        step.unwrap().pixel_offset(),
+        (0, 0),
+        "the sprite must start on the source tile"
+    );
+}
