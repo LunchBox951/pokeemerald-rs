@@ -24,6 +24,7 @@ pub(in super::super) fn claim_level(
     created: &mut [CreatedDirectory],
     pin_from: &mut usize,
     parent: &std::rc::Rc<std::os::fd::OwnedFd>,
+    _parent_path: &std::path::Path,
     name: &OsStr,
     owner: u32,
     after_mkdir: &mut dyn FnMut(),

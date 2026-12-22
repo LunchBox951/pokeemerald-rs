@@ -631,6 +631,7 @@ fn create_directories_pinned_after_mkdir(
                     &mut created,
                     &mut pin_from,
                     &parent_fd,
+                    &super::pack_directory(&level),
                     &name,
                     owner,
                     after_mkdir,

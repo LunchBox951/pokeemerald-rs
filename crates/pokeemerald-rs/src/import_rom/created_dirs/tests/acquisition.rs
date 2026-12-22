@@ -7,6 +7,9 @@
 use super::claim_seams::ClaimSeam;
 use super::*;
 
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+mod diagnostics;
+
 /// Creates `target` as `owner`, running `after_mkdir` right after each
 /// level's `mkdirat` succeeded, before anything looks at the name.
 pub(super) fn create_as(
@@ -595,6 +598,7 @@ fn a_private_directory_warning_keeps_a_control_character_in_a_name_on_one_line()
     // newline or a terminal escape; the warning must stay one line and show
     // it escaped, as the rollback warnings do.
     let name = std::ffi::OsStr::new("line\nbreak\u{1b}[2J");
+    let parent = std::path::Path::new("parent\ndir");
     let outcomes = [
         super::acquire::Discard::Kept {
             at: ".import-0123456789abcdef".into(),
@@ -605,10 +609,12 @@ fn a_private_directory_warning_keeps_a_control_character_in_a_name_on_one_line()
         },
     ];
     for outcome in &outcomes {
-        let warning = super::acquire::left_standing_warning(outcome, name).expect("a warning");
+        let warning =
+            super::acquire::left_standing_warning(outcome, parent, name).expect("a warning");
         assert!(!warning.contains('\n'), "{warning:?}");
         assert!(!warning.contains('\u{1b}'), "{warning:?}");
         assert!(warning.contains("line\\nbreak"), "{warning:?}");
+        assert!(warning.contains("parent\\ndir"), "{warning:?}");
     }
 }
 
@@ -636,8 +642,9 @@ fn a_private_directory_moved_away_before_cleanup_is_not_reported_as_standing() {
     );
 
     assert!(moved.is_dir(), "cleanup removed the directory moved away");
-    let warning = super::acquire::left_standing_warning(&outcome, std::ffi::OsStr::new("a"))
-        .expect("the user is told the directory was not removed");
+    let warning =
+        super::acquire::left_standing_warning(&outcome, &dir.path, std::ffi::OsStr::new("a"))
+            .expect("the user is told the directory was not removed");
     assert!(
         !warning.contains("check it before deleting") && warning.contains("moved away"),
         "{warning:?}"
@@ -674,8 +681,9 @@ fn a_replacement_at_the_private_name_that_could_not_be_moved_is_not_called_this_
         matches!(&outcome, super::acquire::Discard::Foreign { at } if *at == name),
         "the replacement was reported as this run's directory"
     );
-    let warning = super::acquire::left_standing_warning(&outcome, std::ffi::OsStr::new("a"))
-        .expect("the user is told what was left");
+    let warning =
+        super::acquire::left_standing_warning(&outcome, &dir.path, std::ffi::OsStr::new("a"))
+            .expect("the user is told what was left");
     assert!(!warning.contains("check it before deleting"), "{warning:?}");
     assert!(replacement.is_dir(), "the replacement was removed");
     assert!(moved.is_dir(), "the verified directory was removed");
@@ -739,8 +747,9 @@ fn a_private_directory_moved_away_from_aside_before_its_unlink_is_reported_gone(
         matches!(&outcome, super::acquire::Discard::Gone { at } if *at == aside),
         "a directory moved away from the aside name was reported as standing there"
     );
-    let warning = super::acquire::left_standing_warning(&outcome, std::ffi::OsStr::new("a"))
-        .expect("the user is told the directory was not removed");
+    let warning =
+        super::acquire::left_standing_warning(&outcome, &dir.path, std::ffi::OsStr::new("a"))
+            .expect("the user is told the directory was not removed");
     assert!(
         !warning.contains("check it before deleting") && warning.contains("moved away"),
         "{warning:?}"
@@ -777,8 +786,9 @@ fn a_private_directory_moved_away_from_aside_before_it_is_checked_is_reported_go
         matches!(&outcome, super::acquire::Discard::Gone { at } if *at == aside),
         "a directory moved away from the aside name was reported as a replacement there"
     );
-    let warning = super::acquire::left_standing_warning(&outcome, std::ffi::OsStr::new("a"))
-        .expect("the user is told the directory was not removed");
+    let warning =
+        super::acquire::left_standing_warning(&outcome, &dir.path, std::ffi::OsStr::new("a"))
+            .expect("the user is told the directory was not removed");
     assert!(warning.contains("moved away"), "{warning:?}");
     assert!(moved.is_dir(), "cleanup removed the directory moved away");
     assert_eq!(entry_names(&dir.path), ["moved"]);
@@ -819,8 +829,9 @@ fn a_replacement_left_at_the_aside_name_is_not_called_untouched() {
         "the replacement was removed"
     );
     assert!(moved.is_dir(), "the verified directory was removed");
-    let warning = super::acquire::left_standing_warning(&outcome, std::ffi::OsStr::new("a"))
-        .expect("the user is told what was left");
+    let warning =
+        super::acquire::left_standing_warning(&outcome, &dir.path, std::ffi::OsStr::new("a"))
+            .expect("the user is told what was left");
     assert!(!warning.contains("untouched"), "{warning:?}");
     assert!(warning.contains(".import-fedcba9876543210"), "{warning:?}");
 }
