@@ -12,6 +12,11 @@ pub const VAR_POKELOT_RND2: u16 = 0x404C;
 /// `src/lottery_corner.c:127`).
 pub const MAX_MATCHING_DIGITS: u8 = 5;
 
+mod selection;
+pub use selection::{
+    pick_lottery_corner_ticket, LotteryEntry, LotteryTicketLocation, LotteryWinner,
+};
+
 /// Counts the equal decimal digits shared by `win_number` and `ot_id`, from the
 /// units place upward, stopping at the first difference or after
 /// [`MAX_MATCHING_DIGITS`] digits (`GetMatchingDigits`, `src/lottery_corner.c:122-143`).
