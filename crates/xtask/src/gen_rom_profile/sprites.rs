@@ -18,6 +18,8 @@
 
 use rom_import::Encoding;
 
+mod shapes;
+
 use super::error::GenRomProfileError;
 use super::images::{locate_images, ImageQuery};
 use super::locate::{only_one_matching, slice_at_addr, to_offset, u16_at_addr, u32_at_addr};
@@ -47,7 +49,9 @@ const MAX_RECORDS: u32 = 128;
 ///
 /// # Errors
 ///
-/// Any [`GenRomProfileError`] a locator raises, plus
+/// [`GenRomProfileError::EntryShape`] for a sheet the overworld loads at a
+/// size other than the pack entry's, before anything is searched. Any other
+/// [`GenRomProfileError`] a locator raises, plus
 /// [`GenRomProfileError::StructMismatch`] if `sObjectEventSpritePalettes`
 /// cannot be found or does not reference exactly one copy of a bank.
 pub fn locate(
@@ -55,6 +59,7 @@ pub fn locate(
     report: &mut Vec<ReportLine>,
 ) -> Result<SpritePlan, GenRomProfileError> {
     super::inventory::require_sprites(ctx.pack)?;
+    check_sheet_shapes(ctx)?;
     let queries: Vec<ImageQuery> = ctx
         .pack
         .ids_with_prefix("sprite/")
@@ -149,6 +154,32 @@ pub fn locate(
         palettes,
         field_effect_palettes,
     })
+}
+
+/// Refuse a sheet whose size the overworld rejects, before the sheets are
+/// located: the search would otherwise plan the entry's own width and height
+/// for a ROM that holds the right tiles.
+fn check_sheet_shapes(ctx: &Context<'_>) -> Result<(), GenRomProfileError> {
+    let ids = ctx
+        .pack
+        .ids_with_prefix("sprite/")
+        .into_iter()
+        .chain([TALL_GRASS_IMAGE_ID.to_owned()]);
+    for id in ids {
+        let Some((want_width, want_height)) = shapes::required(&id) else {
+            continue;
+        };
+        let (width, height, _) = ctx.pack.get(&id)?.image_shape(&id)?;
+        if (width, height) != (want_width, want_height) {
+            return Err(GenRomProfileError::EntryShape {
+                id,
+                reason: format!(
+                    "is {width}x{height}: the overworld takes {want_width}x{want_height}"
+                ),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// The extent of `sObjectEventSpritePalettes`, in GBA bus addresses.
@@ -284,11 +315,34 @@ mod tests {
         record(0, 0)
     }
 
-    /// Distinct 4bpp art for sheet `index`.
-    fn sheet_art(index: usize) -> [u8; 32] {
-        let mut art = [0x12; 32];
-        art[0] = u8::try_from(index).expect("sheet index fits a byte");
-        art
+    /// Where the fixture plants the first sheet, clear of the palettes, the
+    /// table and the tall-grass sheet.
+    const SHEETS_AT: usize = 0x10_0000;
+
+    /// The size sheet `id` is packed at: what the overworld takes, else one
+    /// tile.
+    fn sheet_size(id: &str) -> (u32, u32) {
+        super::shapes::required(id).unwrap_or((8, 8))
+    }
+
+    /// Distinct 4bpp art for sheet `index`, repeated to fill `width`x`height`.
+    fn sheet_art(index: usize, (width, height): (u32, u32)) -> Vec<u8> {
+        let mut tile = [0x12; 32];
+        tile[0] = u8::try_from(index).expect("sheet index fits a byte");
+        let tiles = usize::try_from(width / 8 * (height / 8)).expect("a tile count");
+        tile.repeat(tiles)
+    }
+
+    /// `ids` packed at their [`sheet_size`] from [`sheet_art`].
+    fn sheet_entries(ids: &[String]) -> Vec<PackEntry> {
+        ids.iter()
+            .enumerate()
+            .map(|(index, id)| {
+                let (width, height) = sheet_size(id);
+                let art = sheet_art(index, (width, height));
+                image_entry_from_tiles(id.clone(), &art, 4, width, height, None).expect("sheet")
+            })
+            .collect()
     }
 
     /// A pack holding every required sheet plus the seed and target
@@ -308,13 +362,7 @@ mod tests {
         let seed = colors(0x0100);
         let target = colors(0x0200);
         let sheet_ids = crate::extract::scope::sprite_sheet_ids();
-        let mut entries: Vec<PackEntry> = sheet_ids
-            .iter()
-            .enumerate()
-            .map(|(index, id)| {
-                image_entry_from_tiles(id.clone(), &sheet_art(index), 4, 8, 8, None).expect("sheet")
-            })
-            .collect();
+        let mut entries = sheet_entries(&sheet_ids);
         let grass_tiles = distinctive_tiles(GRASS_TILES);
         entries.push(
             image_entry_from_tiles(
@@ -339,10 +387,13 @@ mod tests {
         let mut rom = RomFixture::new()
             .emerald_header()
             .write(0x2000, &bytes(&seed));
-        // Each sheet gets distinct art and one copy, clear of the palettes
-        // and the table: ids sharing art would need a copy apiece.
-        for index in 0..sheet_ids.len() {
-            rom = rom.write(0x1_0000 + index * 0x40, &sheet_art(index));
+        // Each sheet gets distinct art and one copy: ids sharing art would
+        // need a copy apiece.
+        let mut at = SHEETS_AT;
+        for (index, id) in sheet_ids.iter().enumerate() {
+            let art = sheet_art(index, sheet_size(id));
+            rom = rom.write(at, &art);
+            at += art.len().next_multiple_of(0x40);
         }
         for &at in target_copies {
             rom = rom.write(at, &bytes(&target));
@@ -353,6 +404,133 @@ mod tests {
         }
         let table: Vec<u8> = records.concat();
         (rom.write(0x4000, &table).finish(), entries)
+    }
+
+    /// `entries` with `id` repacked at `size` from the art the ROM holds for
+    /// it, cut to the new raster.
+    fn reshaped(
+        mut entries: Vec<PackEntry>,
+        id: &str,
+        (width, height): (u32, u32),
+    ) -> Vec<PackEntry> {
+        let art = if id == TALL_GRASS_IMAGE_ID {
+            distinctive_tiles(GRASS_TILES)
+        } else {
+            let index = crate::extract::scope::sprite_sheet_ids()
+                .iter()
+                .position(|sheet| sheet == id)
+                .expect("an inventory sheet");
+            sheet_art(index, sheet_size(id))
+        };
+        let tiles = usize::try_from(width / 8 * (height / 8)).expect("a tile count");
+        let entry = entries
+            .iter_mut()
+            .find(|entry| entry.id == id)
+            .expect("a packed sheet");
+        *entry = image_entry_from_tiles(
+            id.into(),
+            &art[..art.len().min(tiles * 32)],
+            4,
+            width,
+            height,
+            None,
+        )
+        .expect("reshaped sheet");
+        entries
+    }
+
+    fn records_for_shape_tests() -> Vec<Vec<u8>> {
+        vec![
+            record(0x0800_2000, 0x1100),
+            record(0x0800_3000, 0x1101),
+            terminator(),
+        ]
+    }
+
+    #[test]
+    fn a_player_walking_sheet_the_avatar_rejects_is_refused() {
+        // The avatar takes 144x32.
+        let (rom, entries) = fixture(&records_for_shape_tests(), &[0x3000]);
+        let entries = reshaped(entries, "sprite/brendan/walking", (8, 8));
+        with_context("player-sheet-geometry", &rom, entries, |ctx| {
+            let mut report = Vec::new();
+            let result = locate(ctx, &mut report);
+            assert!(
+                matches!(&result, Err(GenRomProfileError::EntryShape { id, .. }) if id == "sprite/brendan/walking"),
+                "expected EntryShape for sprite/brendan/walking, got {:?}",
+                result.map(|plan| plan
+                    .sheets
+                    .iter()
+                    .find(|s| s.id == "sprite/brendan/walking")
+                    .map(|s| (s.width, s.height)))
+            );
+            assert!(report.is_empty(), "nothing was located before the refusal");
+        });
+    }
+
+    /// Every sheet the overworld loads, in inventory order.
+    fn enforced_ids() -> Vec<String> {
+        crate::extract::scope::sprite_sheet_ids()
+            .into_iter()
+            .chain([TALL_GRASS_IMAGE_ID.to_owned()])
+            .filter(|id| super::shapes::required(id).is_some())
+            .collect()
+    }
+
+    #[test]
+    fn every_sheet_the_overworld_loads_is_refused_at_another_size() {
+        let ids = enforced_ids();
+        assert_eq!(ids.len(), 45);
+        for id in &ids {
+            let (width, height) = super::shapes::required(id).expect("enforced");
+            // The same tiles as a different raster: byte agreement cannot tell them apart.
+            let wrong = (width * 2, height / 2);
+            let (rom, entries) = fixture(&records_for_shape_tests(), &[0x3000]);
+            let entries = reshaped(entries, id, wrong);
+            with_context("sprite-shape-refused", &rom, entries, |ctx| {
+                match locate(ctx, &mut Vec::new()) {
+                    Err(GenRomProfileError::EntryShape {
+                        id: refused,
+                        reason,
+                    }) => {
+                        assert_eq!(&refused, id);
+                        assert!(
+                            reason.contains(&format!("{}x{}", wrong.0, wrong.1))
+                                && reason.contains(&format!("{width}x{height}")),
+                            "{id}: {reason}"
+                        );
+                    }
+                    other => panic!("{id}: expected EntryShape, got {other:?}"),
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn the_sheets_are_located_at_the_sizes_the_overworld_takes() {
+        let (rom, entries) = fixture(&records_for_shape_tests(), &[0x3000]);
+        with_context("sprite-shape-accepted", &rom, entries, |ctx| {
+            let plan = locate(ctx, &mut Vec::new()).expect("located");
+            let size_of = |id: &str| {
+                plan.sheets
+                    .iter()
+                    .find(|sheet| sheet.id == id)
+                    .map(|sheet| (sheet.width, sheet.height))
+            };
+            for (id, size) in [
+                ("sprite/brendan/running", (144, 32)),
+                ("sprite/may/walking", (144, 32)),
+                ("sprite/nurse", (64, 32)),
+                ("sprite/ninja_boy", (144, 16)),
+                ("sprite/misc/truck", (48, 48)),
+                ("sprite/pokemon/enemy_zigzagoon", (288, 32)),
+                (TALL_GRASS_IMAGE_ID, (80, 16)),
+            ] {
+                assert_eq!(size_of(id), Some(size), "{id}");
+            }
+            // A sheet the overworld never loads is taken at whatever size it has.
+            assert_eq!(size_of("sprite/brendan/acro_bike"), Some((8, 8)));
+        });
     }
 
     #[test]
