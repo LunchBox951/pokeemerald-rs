@@ -1,14 +1,12 @@
 //! Mud Sport in the trainer AI's simulated damage: `AI_CalcDmg` calls
 //! `CalculateBaseDamage`, which halves an Electric move's power while either
 //! active battler carries the flag (`src/battle_script_commands.c:1306-1316`,
-//! `src/pokemon.c:3215`-`:3216`). Only the damage arithmetic follows the flag:
-//! scoring Mud Sport itself stays refused (`ensure_scoreable`).
+//! `src/pokemon.c:3215`-`:3216`). Scoring the move itself is pinned in
+//! `mud_sport_scoring_tests`.
 
-use super::{ensure_scoreable, estimated_damage, PERCENT_SCALE};
+use super::{estimated_damage, PERCENT_SCALE};
 use crate::dex::Dex;
-use crate::error::BattleError;
 use crate::pokemon::{BattlePokemon, Ivs};
-use assets::trainers::AiFlags;
 use assets::{MoveId, SpeciesId};
 
 const MUDKIP: SpeciesId = SpeciesId(283);
@@ -84,18 +82,5 @@ fn a_non_electric_estimate_ignores_the_flag() {
             &pokemon(MUDKIP, false),
             &pokemon(TORCHIC, false)
         ),
-    );
-}
-
-#[test]
-fn scoring_mud_sport_itself_stays_refused() {
-    let dex = Dex::new();
-    assert_eq!(
-        ensure_scoreable(&dex, MoveId::MUD_SPORT, AiFlags::CHECK_BAD_MOVE),
-        Err(BattleError::UnscoreableMoveEffect(MoveId::MUD_SPORT))
-    );
-    assert_eq!(
-        ensure_scoreable(&dex, MoveId::MUD_SPORT, AiFlags::NONE),
-        Ok(())
     );
 }
