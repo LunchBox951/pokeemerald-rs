@@ -136,6 +136,28 @@ fn a_step_for_a_suspended_player_waits_and_the_latest_wins() {
     assert!(volume_of(&group, 60) < (127, 127));
 }
 
+/// A terminal step handed to a player started during a held frame waits for
+/// that player's first turn; it must not apply when the held frame commits.
+#[test]
+fn a_fade_for_an_owner_started_in_a_held_frame_waits_for_its_first_turn() {
+    let mut group = MultiSequencer::new();
+    group.start(SECOND, yielding(64));
+    frame(&mut group, None);
+    assert!(group.players[&SECOND].suspended_tick.is_some());
+
+    group.start(FIRST, held(60));
+    frame(&mut group, Some((FIRST, 0)));
+    assert!(group.players[&SECOND].suspended_tick.is_none());
+    let status = group.player_status(FIRST).unwrap();
+    assert!(
+        !status.paused && status.first_tick_pending,
+        "the terminal step applied before the new player's first turn: {status:?}"
+    );
+
+    frame(&mut group, None);
+    assert!(group.player_status(FIRST).unwrap().paused);
+}
+
 #[test]
 fn restoring_full_volume_cancels_a_fade_but_not_a_pause() {
     let mut group = MultiSequencer::new();

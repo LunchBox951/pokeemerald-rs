@@ -128,9 +128,13 @@ pub struct MultiSequencer {
     /// Players that already ran the frame being rendered. A tick that yields
     /// holds the whole frame, exactly as it holds the later tracks of one
     /// player: the players behind it neither run nor mix until it completes,
-    /// and the players ahead of it do not run again. A player started while
-    /// the frame is held is marked too, so it waits for the next frame.
+    /// and the players ahead of it do not run again.
     ran_this_frame: Vec<TrackOwner>,
+    /// Players started while the frame is held. They sit that frame out like
+    /// the players that ran, but have not taken their first turn, so a fade
+    /// step aimed at one waits for that turn instead of the held frame's
+    /// commit.
+    deferred_this_frame: Vec<TrackOwner>,
     /// A frame began, a tick yielded, and the mix has not committed. Kept
     /// apart from the players, since stopping the yielded player ends its hold
     /// on the mix without ending the frame.
@@ -164,6 +168,7 @@ impl MultiSequencer {
                 .with_reverb_level(reverb_level.min(MAX_REVERB_LEVEL)),
             players: BTreeMap::new(),
             ran_this_frame: Vec::new(),
+            deferred_this_frame: Vec::new(),
             frame_held: false,
         }
     }
@@ -184,10 +189,9 @@ impl MultiSequencer {
         }
         // Upstream's tick never yields, so a start made after a frame began
         // belongs to the next frame.
-        if !frame_held {
-            self.ran_this_frame.retain(|&ran| ran != owner);
-        } else if !self.ran_this_frame.contains(&owner) {
-            self.ran_this_frame.push(owner);
+        self.ran_this_frame.retain(|&ran| ran != owner);
+        if frame_held && !self.deferred_this_frame.contains(&owner) {
+            self.deferred_this_frame.push(owner);
         }
         if let Some(level) = song.reverb_override() {
             self.mixer.set_reverb_level(level.min(MAX_REVERB_LEVEL));
@@ -396,8 +400,10 @@ impl MultiSequencer {
     /// the frame being resumed, waits (the latest step wins) and applies
     /// after the group commits its mix, so a terminal step cannot silence a
     /// tick whose first mix has not happened yet; see
-    /// [`Sequencer::render_frame_with_fade`]. A step for an owner with no song
-    /// is ignored.
+    /// [`Sequencer::render_frame_with_fade`]. A player started while a yielded
+    /// tick held the frame sits that frame out without having run, so its step
+    /// waits for its first turn in the next frame. A step for an owner with no
+    /// song is ignored.
     ///
     /// A step handed to a stopped player is ignored, as its `MPlayMain`
     /// returns before `FadeOutBody` (`m4a_1.s:1154`..`:1157`). A step that
@@ -461,7 +467,7 @@ impl MultiSequencer {
             "render_frame expects one frame of interleaved stereo",
         );
         for (&owner, player) in &mut self.players {
-            if self.ran_this_frame.contains(&owner) {
+            if self.ran_this_frame.contains(&owner) || self.deferred_this_frame.contains(&owner) {
                 continue;
             }
             if let Some((scheduled, step)) = schedule.as_mut() {
@@ -482,6 +488,7 @@ impl MultiSequencer {
             self.ran_this_frame.push(owner);
         }
         self.ran_this_frame.clear();
+        self.deferred_this_frame.clear();
         self.frame_held = false;
         self.mixer.mix_frame(out);
         for player in self.players.values_mut() {
