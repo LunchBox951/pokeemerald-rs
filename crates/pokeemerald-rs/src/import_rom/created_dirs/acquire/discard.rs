@@ -4,6 +4,7 @@
 
 use std::ffi::OsStr;
 use std::io;
+use std::path::Path;
 
 use super::super::{same_directory_identity, Restorers};
 use super::no_replace_unsupported;
@@ -195,33 +196,39 @@ fn unless_held_at(
 
 /// Says on stderr where a private directory that [`discard_private`] did not
 /// remove now stands, as [`left_standing_warning`] words it.
-pub(super) fn report_left_standing(outcome: &Discard, name: &OsStr) {
-    if let Some(warning) = left_standing_warning(outcome, name) {
+pub(super) fn report_left_standing(outcome: &Discard, parent_path: &Path, name: &OsStr) {
+    if let Some(warning) = left_standing_warning(outcome, parent_path, name) {
         eprintln!("{warning}");
     }
 }
 
 /// The warning for a private directory that [`discard_private`] did not
-/// remove: the pathname the user can act on, relative to the level being
-/// made (`name`). `None` once it is gone.
-pub(in super::super) fn left_standing_warning(outcome: &Discard, name: &OsStr) -> Option<String> {
-    let name = rom_import::OneLinePath(std::path::Path::new(name));
+/// remove: the pathname the user can act on and that of the level being made
+/// (`name`), both under `parent_path`, the parent as the destination spells
+/// it. A parent renamed since takes the entry with it. `None` once it is gone.
+pub(in super::super) fn left_standing_warning(
+    outcome: &Discard,
+    parent_path: &Path,
+    name: &OsStr,
+) -> Option<String> {
+    let level = parent_path.join(name);
+    let level = rom_import::OneLinePath(&level);
     match outcome {
         Discard::Removed => None,
         Discard::Kept { at, error } => Some(format!(
-            "warning: could not remove the directory {} made while creating {name}: \
+            "warning: could not remove the directory {} made while creating {level}: \
              {error}; it may no longer be empty, so check it before deleting",
-            rom_import::OneLinePath(std::path::Path::new(at))
+            rom_import::OneLinePath(&parent_path.join(at))
         )),
         Discard::Foreign { at } => Some(format!(
-            "warning: the directory made while creating {name} was replaced, and \
+            "warning: the directory made while creating {level} was replaced, and \
              what stands at {} is not this import's to delete",
-            rom_import::OneLinePath(std::path::Path::new(at))
+            rom_import::OneLinePath(&parent_path.join(at))
         )),
         Discard::Gone { at } => Some(format!(
-            "warning: the directory {} made while creating {name} was moved away \
+            "warning: the directory {} made while creating {level} was moved away \
              before it could be removed, and nothing was removed",
-            rom_import::OneLinePath(std::path::Path::new(at))
+            rom_import::OneLinePath(&parent_path.join(at))
         )),
     }
 }

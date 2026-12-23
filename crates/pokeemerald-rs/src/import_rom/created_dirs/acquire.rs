@@ -182,7 +182,9 @@ pub(super) struct Claimed {
 /// Where the umask took the owner's access to the directory, it is restored
 /// through `restorers`, as for the walk's own levels. `restorers` also says
 /// how a no-replace rename is made and whether `parent` appends only, so a
-/// test can change either for one walk.
+/// test can change either for one walk. `parent_path` is `parent` as the
+/// destination spells it, only for saying where a private directory was left:
+/// every filesystem operation goes through `parent`.
 #[cfg(all(
     unix,
     any(target_os = "linux", target_os = "android", target_vendor = "apple")
@@ -195,6 +197,7 @@ pub(super) fn claim_level(
     created: &mut [CreatedDirectory],
     pin_from: &mut usize,
     parent: &std::rc::Rc<std::os::fd::OwnedFd>,
+    parent_path: &std::path::Path,
     name: &OsStr,
     owner: u32,
     after_mkdir: &mut dyn FnMut(),
@@ -241,7 +244,7 @@ pub(super) fn claim_level(
             format!(
                 "{source}; the directory {} made for the level could not be \
                      checked and was left in place",
-                std::path::Path::new(&private).display()
+                rom_import::OneLinePath(&parent_path.join(&private))
             ),
         ))
     })?;
@@ -250,6 +253,7 @@ pub(super) fn claim_level(
         Err(errno) => {
             report_left_standing(
                 &discard_private(parent, &private, &aside, &held, &mut || {}, restorers),
+                parent_path,
                 name,
             );
             if no_replace_unsupported(errno) {
