@@ -626,3 +626,57 @@ fn a_coin_balance_survives_save_and_load_without_disturbing_neighbouring_bytes()
     assert_eq!(reopened.base_block1[..0x494], before[..0x494]);
     assert_eq!(reopened.base_block1[0x496..], before[0x496..]);
 }
+
+#[test]
+fn an_edited_rematch_array_survives_save_and_load_beside_preserved_bytes() {
+    // Bytes the model does not own, around the array and in a later chunk.
+    const PRESERVED: [(usize, u8); 5] = [
+        (0x100, 0xA5),
+        (0x9C7, 0x3C),
+        (0xA2E, 0xC3),
+        (0xA2F, 0x5E),
+        (0x2000, 0x7D),
+    ];
+
+    let block2 = sample_block2();
+    let mut block1 = sample_block1();
+    block1.trainer_rematch_step_counter = 0x1234;
+    let mut store = SaveStore::new();
+    store.save(&block1, &block2);
+
+    let mut image = block1.to_bytes(block2.encryption_key);
+    image[0x9CA] = 0x80;
+    image[0xA17] = 0xFE;
+    image[0xA2D] = 0xFF;
+    for (offset, value) in PRESERVED {
+        image[offset] = value;
+    }
+    for chunk_num in [0, 2] {
+        let id = SECTOR_ID_SAVEBLOCK1_START + u16::try_from(chunk_num).unwrap();
+        let sector = Sector::write(id, chunk_of(&image, chunk_num), 1);
+        let pos = store.find_sector_in_slot(1, id);
+        store.write_physical(1, pos, &sector);
+    }
+
+    let mut imported = SaveStore::from_flash_image(store.flash_image()).expect("valid image");
+    let mut outcome = imported.load();
+    assert_eq!(outcome.status, SaveStatus::Ok);
+    let mut expected = [0; 100];
+    (expected[0], expected[77], expected[99]) = (0x80, 0xFE, 0xFF);
+    assert_eq!(outcome.block1.trainer_rematches, expected);
+
+    (expected[0], expected[1], expected[99]) = (0, 0x4E, 0x01);
+    outcome.block1.trainer_rematches = expected;
+    imported.save(&outcome.block1, &outcome.block2);
+
+    let mut reopened = SaveStore::from_flash_image(imported.flash_image()).expect("valid image");
+    let reloaded = reopened.load();
+    assert_eq!(reloaded.status, SaveStatus::Ok);
+    assert_eq!(reloaded.block1.trainer_rematches, expected);
+    assert_eq!(reloaded.block1.trainer_rematch_step_counter, 0x1234);
+    for (offset, value) in PRESERVED {
+        assert_eq!(reopened.base_block1[offset], value, "byte {offset:#X}");
+    }
+    assert_eq!(reopened.base_block1[..0x9CA], image[..0x9CA]);
+    assert_eq!(reopened.base_block1[0xA2E..], image[0xA2E..]);
+}
