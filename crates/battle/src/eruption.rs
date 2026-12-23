@@ -35,17 +35,24 @@ pub fn ensure_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> 
 /// Returns the base power of a move of `move_power` used at `hp` of `max_hp`
 /// (`src/battle_script_commands.c:9379`-`:9389`).
 ///
-/// The power falls linearly with the HP share, truncated, and never below one
-/// while the move has power to scale. A zero `max_hp` has no share to take and
-/// gives the minimum. An `hp` above `max_hp`, which upstream does not define
-/// and only a malformed save can produce, counts as `max_hp`, so the power
-/// never exceeds the move's own.
+/// The power is `hp * move_power / max_hp`, product first and truncated, with
+/// no clamp: an `hp` above `max_hp`, which only an inconsistent imported
+/// record can hold, scales past the move's own power exactly as upstream does.
+/// The result goes into the `u16` `gDynamicBasePower` (`include/battle.h:699`),
+/// so a result past 65,535 keeps its low 16 bits, and only then is a zero
+/// raised to one (a power, not a damage).
+///
+/// A zero `max_hp` is the one input upstream leaves undefined (it divides by
+/// zero); it has no share to take and gives the minimum of one, without
+/// panicking.
 #[must_use]
 pub fn eruption_power(hp: u32, max_hp: u32, move_power: u8) -> u32 {
-    let scaled = (u64::from(hp.min(max_hp)) * u64::from(move_power))
+    let scaled = (u64::from(hp) * u64::from(move_power))
         .checked_div(u64::from(max_hp))
         .unwrap_or(0);
-    u32::try_from(scaled).map_or(u32::MAX, |power| power.max(1))
+    // The low 16 bits: the `u16` store of `gDynamicBasePower`.
+    let stored = u32::try_from(scaled & u64::from(u16::MAX)).unwrap_or(0);
+    stored.max(1)
 }
 
 #[cfg(test)]
