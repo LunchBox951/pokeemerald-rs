@@ -317,11 +317,7 @@ fn ai_stat_label(effect: MoveEffect) -> Option<StatChangeEffect> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ScoreableEffect {
-    /// `EFFECT_LOW_KICK`: `AI_CheckBadMove` routes it to
-    /// `AI_CBM_HighRiskForDamage` (`data/battle_ai_scripts.s:206`,
-    /// `:368`-`:376`). Its power of 1 keeps it out of every simulated-damage
-    /// read, and neither `AI_CheckViability` nor the first-turn setup list
-    /// names it. Scoring only: battle execution refuses the move.
+    /// `AI_CBM_HighRiskForDamage` (`data/battle_ai_scripts.s:206,368-376`).
     LowKick,
     Hit,
     AttackDown,
@@ -1252,7 +1248,7 @@ fn paralyze_penalty(
 /// Guard target the move does not hit for exactly double damage ends at `-10`
 /// (`:368-376`). Unlike the prologue, it runs for
 /// power-1 moves too, and it draws nothing.
-/// Low Kick reaches it too (`data/battle_ai_scripts.s:206`).
+/// Low Kick reaches it too.
 fn high_risk_for_damage_penalty(
     dex: &Dex,
     move_id: MoveId,
