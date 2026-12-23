@@ -824,3 +824,102 @@ fn a_volume_guid_appdata_is_an_absolute_windows_root() {
         Some(PathBuf::from(root))
     );
 }
+
+/// A new XDG data directory for one developer-checkout guard case, holding
+/// the user pack's parent and nothing at the pack path.
+///
+/// The root is claimed with a create that fails on an occupied name, so
+/// nothing this fixture did not make is ever entered. Drop removes the pack
+/// entry and then each directory with `remove_dir`, which refuses a populated
+/// one, so no tree is ever deleted.
+#[cfg(unix)]
+struct GuardScratch {
+    root: PathBuf,
+    candidate: PathBuf,
+}
+
+#[cfg(unix)]
+impl GuardScratch {
+    fn new(case: &str) -> Self {
+        use std::os::unix::fs::DirBuilderExt as _;
+
+        let root =
+            std::env::temp_dir().join(format!("pack-format-guard-{case}-{}", std::process::id()));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&root)
+            .expect("an unclaimed scratch root");
+        let candidate = root
+            .join(super::APP_DATA_SUBDIRECTORY)
+            .join("pokeemerald.pack");
+        let scratch = Self { root, candidate };
+        std::fs::create_dir_all(scratch.candidate.parent().expect("a pack parent"))
+            .expect("scratch directories");
+        scratch
+    }
+
+    /// `default_pack_path`'s own core with the real probe, over an
+    /// environment that holds only this scratch `XDG_DATA_HOME`.
+    fn resolved_path(&self) -> PathBuf {
+        let data_home = self.root.clone().into_os_string();
+        let env = move |key: &str| (key == "XDG_DATA_HOME").then(|| data_home.clone());
+        resolve(&env, None, &super::probe, HostFamily::Xdg)
+    }
+}
+
+#[cfg(unix)]
+impl Drop for GuardScratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.candidate);
+        for dir in self
+            .candidate
+            .ancestors()
+            .skip(1)
+            .take_while(|dir| dir.starts_with(&self.root))
+        {
+            let _ = std::fs::remove_dir(dir);
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_developer_checkout_guard_does_not_skip_a_missing_user_pack() {
+    let scratch = GuardScratch::new("missing");
+
+    assert_eq!(super::probe(&scratch.candidate), Probe::Missing);
+    assert!(
+        !a_user_pack_may_stop_resolution(&scratch.candidate),
+        "an absent user pack must not skip the plain-checkout assertion"
+    );
+    // A channel build stops at its own user pack whether or not it exists.
+    let expected = if super::RELEASE_CHANNEL == "dev" {
+        repo_pack_path()
+    } else {
+        scratch.candidate.clone()
+    };
+    assert_eq!(scratch.resolved_path(), expected);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_developer_checkout_guard_skips_an_unreadable_user_pack_resolution_stops_at() {
+    let scratch = GuardScratch::new("unreadable");
+    // A self-referential symlink fails `metadata` with `ELOOP` under any uid.
+    std::os::unix::fs::symlink("pokeemerald.pack", &scratch.candidate).expect("the loop links");
+
+    assert_eq!(
+        super::probe(&scratch.candidate),
+        Probe::Unreadable,
+        "ELOOP is not proof of absence"
+    );
+    assert!(
+        a_user_pack_may_stop_resolution(&scratch.candidate),
+        "the guard must treat an unreadable user pack as stopping resolution"
+    );
+    assert_eq!(
+        scratch.resolved_path(),
+        scratch.candidate,
+        "resolution hands the unreadable candidate back"
+    );
+}
