@@ -251,7 +251,7 @@ fn is_ignored_powerful_move_effect(effect: MoveEffect) -> bool {
 /// passes: none appears in its `if_effect` chain
 /// (`data/battle_ai_scripts.s:105-214`). `EFFECT_HIT` has its own variant. Any
 /// other effect is never an implicit no-op.
-const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 20] = [
+const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 21] = [
     MoveEffect::ABSORB,
     MoveEffect::POISON_HIT,
     MoveEffect::THAW_HIT,
@@ -272,6 +272,7 @@ const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 20] = [
     MoveEffect::ROLLOUT,
     MoveEffect::RECOIL,
     MoveEffect::SMELLINGSALT,
+    MoveEffect::YAWN,
 ];
 
 /// AI-only: effects `AI_CheckBadMove` routes to an `AI_CBM_*Up` / `*Down` label
@@ -424,7 +425,7 @@ impl ScoreableEffect {
             || viability_branch && flags.contains(AiFlags::CHECK_VIABILITY))
     }
 
-    /// Whether `AI_SetupFirstTurn` takes its roll for this effect: the two
+    /// Whether `AI_SetupFirstTurn` takes its roll for this effect: Yawn (`:2692`), the two
     /// dedicated stat drops, Tickle (`:2700`), Focus Energy (`:2667`), Agility
     /// (`EFFECT_SPEED_UP_2`, `data/battle_ai_scripts.s:2649`-`:2679`, `:2671`),
     /// Special Defense Down 2 (`:2680`) and Evasion Down (`:2663`). Every other
@@ -433,6 +434,7 @@ impl ScoreableEffect {
         matches!(
             self,
             Self::AttackDown
+                | Self::UnchangedAfterPrologue(MoveEffect::YAWN)
                 | Self::DefenseDown
                 | Self::Tickle
                 | Self::FocusEnergy
@@ -3458,3 +3460,5 @@ mod super_fang_viability_tests;
 mod tickle_tests;
 #[cfg(test)]
 mod vital_throw_viability_tests;
+#[cfg(test)]
+mod yawn_setup_first_turn_tests;
