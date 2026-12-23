@@ -361,8 +361,7 @@ enum ScoreableEffect {
     UnchangedAfterPrologue(MoveEffect),
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
     /// `AI_CheckViability` and `AI_SetupFirstTurn` branches are not ported,
-    /// except that Agility (`EFFECT_SPEED_UP_2`), Special Defense Down 2 and
-    /// Evasion Down have their `AI_SetupFirstTurn` roll ported, Defense Curl has no viability branch, Attack-up has
+    /// except the rolls in [`Self::rolls_first_turn_setup`], Defense Curl has no viability branch, Attack-up has
     /// `AI_CV_AttackUp`, Evasion-down has `AI_CV_EvasionDown`, Accuracy-down
     /// has `AI_CV_AccuracyDown`, the Evasion raises have `AI_CV_EvasionUp`, the Speed raises and drops have
     /// `AI_CV_SpeedUp` and `AI_CV_SpeedDown`, the Special Attack raises have
@@ -424,11 +423,8 @@ impl ScoreableEffect {
             || viability_branch && flags.contains(AiFlags::CHECK_VIABILITY))
     }
 
-    /// Whether `AI_SetupFirstTurn` takes its roll for this effect: the two
-    /// dedicated stat drops, Tickle (`:2700`), Focus Energy (`:2667`), Agility
-    /// (`EFFECT_SPEED_UP_2`, `data/battle_ai_scripts.s:2649`-`:2679`, `:2671`),
-    /// Special Defense Down 2 (`:2680`) and Evasion Down (`:2663`). Every other
-    /// listed effect is refused under `SETUP_FIRST_TURN` by [`Self::supported_by`].
+    /// Ported `AI_SetupFirstTurn` list membership (`data/battle_ai_scripts.s:2649`-`:2705`).
+    /// Other listed effects are refused under `SETUP_FIRST_TURN` by [`Self::supported_by`].
     fn rolls_first_turn_setup(self) -> bool {
         matches!(
             self,
@@ -439,7 +435,10 @@ impl ScoreableEffect {
                 | Self::StatLabel(
                     MoveEffect::SPEED_UP_2
                         | MoveEffect::SPECIAL_DEFENSE_DOWN_2
-                        | MoveEffect::EVASION_DOWN,
+                        | MoveEffect::EVASION_DOWN
+                        | MoveEffect::DEFENSE_UP
+                        | MoveEffect::DEFENSE_UP_2
+                        | MoveEffect::SPECIAL_DEFENSE_UP_2,
                     _
                 )
         )
@@ -3408,6 +3407,8 @@ mod charge_tests;
 mod confuse_viability_tests;
 #[cfg(test)]
 mod defense_up_viability_tests;
+#[cfg(test)]
+mod defensive_boost_setup_first_turn_tests;
 #[cfg(test)]
 mod drain_viability_tests;
 #[cfg(test)]
