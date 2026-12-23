@@ -30,8 +30,9 @@
 //! Movement types plug in at [`LiveObjectEvent::movement_type_step`], one match arm per upstream
 //! `gMovementTypeFuncs_*` table; [`Lifecycle::Active`]'s `type_func_id` is that table's
 //! `sTypeFuncId` index. Only the four fixed-facing types, the two random-facing ones
-//! (`LookAround`, `FaceDownAndRight`, in [`random_facing`]), and the wanderers and bounded
-//! patrols (in [`wandering`]) are modelled; every other type is inert.
+//! (`LookAround`, `FaceDownAndRight`, in [`random_facing`]), the wanderers and bounded
+//! patrols (in [`wandering`]), and the walker facing up and the joggers facing left and right
+//! in place (in [`in_place`]) are modelled; every other type is inert.
 
 use assets::{MapId, MovementType};
 
@@ -45,6 +46,9 @@ use super::{LiveObjectEvent, ObjectEventCollection, Occupant};
 
 #[path = "object_event_random_facing.rs"]
 mod random_facing;
+
+#[path = "object_event_in_place.rs"]
+mod in_place;
 
 #[path = "object_event_wandering.rs"]
 mod wandering;
@@ -454,6 +458,10 @@ impl LiveObjectEvent {
             }
             MovementType::WanderLeftAndRight => {
                 self.wander_step(&wandering::WANDER_LEFT_AND_RIGHT, context, rng, occupants)
+            }
+            MovementType::WalkInPlaceUp => self.in_place_step(in_place::InPlacePace::Normal),
+            MovementType::JogInPlaceLeft | MovementType::JogInPlaceRight => {
+                self.in_place_step(in_place::InPlacePace::Fast)
             }
             MovementType::WalkUpAndDown
             | MovementType::WalkDownAndUp
