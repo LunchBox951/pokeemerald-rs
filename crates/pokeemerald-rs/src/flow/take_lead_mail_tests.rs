@@ -436,6 +436,7 @@ fn a_later_save_flush_keeps_the_mail_gone() {
     let temp = TempSave::new("take-mail-reflush");
     let mut save_slot = temp.slot();
     let mut phase = phase_with_mail_lead(1, 0, ItemId::WAVE_MAIL);
+    let original = phase.save1().mail[0];
 
     select_take(&mut phase, &mut save_slot);
     run_flow(&mut phase, &mut save_slot, &[Answer::Yes]);
@@ -450,11 +451,21 @@ fn a_later_save_flush_keeps_the_mail_gone() {
         }
         phase.advance_start_menu_frame(pressed(Buttons::A), &mut save_slot);
     }
+    assert!(phase.start_menu().is_none(), "the SAVE flow finishes");
 
+    let loaded = temp.slot().load();
     assert!(
-        temp.slot().load().status.menu_shows_continue(),
+        loaded.status.menu_shows_continue(),
         "setup: SAVE (the first entry) wrote the file"
     );
     assert_eq!(phase.save1().player_party[1].mail, MAIL_NONE);
     assert_eq!(phase.lead_record_for_test().unwrap().mail, MAIL_NONE);
+
+    let disk = &loaded.block1.player_party[1];
+    assert_eq!(disk.mail, MAIL_NONE, "the saved record names no mail");
+    let disk_lead = crate::party::from_save_pokemon(&Dex::new(), disk).unwrap();
+    assert_eq!(disk_lead.held_item(), ItemId::NONE);
+    assert_eq!(loaded.block1.player_party, phase.save1().player_party);
+    assert_eq!(loaded.block1.mail[MAIL_PARTY_SLOTS], original);
+    assert_eq!(loaded.block1.mail[0].item_id, ItemId::NONE);
 }
