@@ -17,7 +17,10 @@ mod creation;
 mod durability;
 #[cfg(unix)]
 mod final_name;
+#[cfg(unix)]
+mod final_name_rollback;
 // Takes back levels it claimed; a target without a no-replace rename records none.
+// With no record there is no quarantine and no no-room take-back to observe.
 #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 mod no_room;
 #[cfg(unix)]
@@ -31,9 +34,11 @@ mod races;
 #[cfg(unix)]
 mod report;
 // Restores levels it took back; a target without a no-replace rename records none.
+// With no record nothing is captured, so no capture can need restoring.
 #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 mod restore;
 // Reports levels it took back; a target without a no-replace rename records none.
+// With no record there is no level, capture or quarantine to report.
 #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 mod unexamined;
 

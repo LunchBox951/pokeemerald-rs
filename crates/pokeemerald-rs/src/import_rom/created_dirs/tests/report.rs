@@ -1,5 +1,9 @@
 //! Where rollback reports a level or quarantine it left standing or that was moved
 //! away, read through the held descriptors.
+//!
+//! The tests gated to targets with a no-replace rename report a recorded level
+//! or its quarantine. A level made at its final name has neither, so rollback
+//! has nothing to report there.
 
 use super::*;
 
