@@ -1082,6 +1082,7 @@ fn a_replacement_is_named_after_the_faint_that_precedes_it() {
         BattleEvent::Fainted { by_player: false },
         BattleEvent::TrainerSentOut {
             species: ZIGZAGOON,
+            party_slot: 1,
             bench_remaining: 0,
         },
         BattleEvent::Missed {
@@ -1280,6 +1281,7 @@ fn a_request_keeps_the_names_it_was_made_with() {
         &mut narrator,
         &[BattleEvent::TrainerSentOut {
             species: ZIGZAGOON,
+            party_slot: 1,
             bench_remaining: 0,
         }],
     );
@@ -1415,6 +1417,7 @@ fn an_unstaged_send_out_still_names_the_absorbing_ability() {
     let mut narrator = narrator(BattleKind::Trainer);
     let sent_out = BattleEvent::TrainerSentOut {
         species: ZIGZAGOON,
+        party_slot: 1,
         bench_remaining: 0,
     };
     let absorbed = [
