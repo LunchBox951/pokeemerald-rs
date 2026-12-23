@@ -277,7 +277,7 @@ fn admission_covers_exactly_the_named_effects_under_setup_first_turn() {
         AiFlags::CHECK_VIABILITY.union(AiFlags::SETUP_FIRST_TURN),
     ] {
         for move_id in [
-            MoveId::HARDEN,
+            MoveId::DEFENSE_CURL,
             MoveId::DOUBLE_TEAM,
             MoveId::SAND_ATTACK,
             MoveId::MINIMIZE,
