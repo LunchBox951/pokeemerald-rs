@@ -317,6 +317,12 @@ fn ai_stat_label(effect: MoveEffect) -> Option<StatChangeEffect> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ScoreableEffect {
+    /// `EFFECT_LOW_KICK`: `AI_CheckBadMove` routes it to
+    /// `AI_CBM_HighRiskForDamage` (`data/battle_ai_scripts.s:206`,
+    /// `:368`-`:376`). Its power of 1 keeps it out of every simulated-damage
+    /// read, and neither `AI_CheckViability` nor the first-turn setup list
+    /// names it. Scoring only: battle execution refuses the move.
+    LowKick,
     Hit,
     AttackDown,
     DefenseDown,
@@ -374,7 +380,9 @@ enum ScoreableEffect {
 
 impl ScoreableEffect {
     fn from_raw(effect: MoveEffect) -> Option<Self> {
-        if effect == MoveEffect::HIT {
+        if effect == MoveEffect::LOW_KICK {
+            Some(Self::LowKick)
+        } else if effect == MoveEffect::HIT {
             Some(Self::Hit)
         } else if effect == MoveEffect::ATTACK_DOWN {
             Some(Self::AttackDown)
@@ -448,6 +456,7 @@ impl ScoreableEffect {
     /// Whether every enabled script has a ported branch for this effect.
     fn supported_by(self, flags: AiFlags) -> bool {
         match self {
+            Self::LowKick => true,
             Self::Paralyze | Self::Confuse | Self::FocusEnergy | Self::LeechSeed => {
                 self.supported_with_status_handler(flags)
             }
@@ -1132,6 +1141,7 @@ fn score_bad_move(
     }
 
     let penalty = match effect {
+        ScoreableEffect::LowKick => high_risk_for_damage_penalty(dex, move_id, user, target)?,
         ScoreableEffect::Hit | ScoreableEffect::UnchangedAfterPrologue(_) => None,
         ScoreableEffect::AttackDown => stat_label_penalty(
             user,
@@ -1237,11 +1247,11 @@ fn paralyze_penalty(
     }
 }
 
-/// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom, Super Fang and Flail
-/// (`data/battle_ai_scripts.s:129,160,177`): a chart-immune target or a Wonder
-/// Guard target the move does not hit for exactly double damage ends at `-10`
-/// (`:368-376`). Unlike the prologue, it runs for
-/// power-1 moves too, and it draws nothing.
+/// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom, Super Fang, Flail and
+/// Low Kick (`data/battle_ai_scripts.s:129,160,177,206`): a chart-immune
+/// target or a Wonder Guard target the move does not hit for exactly double
+/// damage ends at `-10` (`:368-376`). Unlike the prologue, it runs for power-1
+/// moves too, and it draws nothing.
 fn high_risk_for_damage_penalty(
     dex: &Dex,
     move_id: MoveId,
@@ -1357,6 +1367,7 @@ fn score_viability(
     rng: &mut impl BattleRng,
 ) -> Result<(), BattleError> {
     match scoreable_effect(dex, move_id)? {
+        ScoreableEffect::LowKick => {}
         ScoreableEffect::UnchangedAfterPrologue(MoveEffect::ALWAYS_HIT) => {
             score_always_hit_viability(scores, slot, user, target, rng);
         }
@@ -3424,6 +3435,8 @@ mod high_critical_viability_tests;
 mod leech_seed_tests;
 #[cfg(test)]
 mod leech_seed_viability_tests;
+#[cfg(test)]
+mod low_kick_tests;
 #[cfg(test)]
 mod mud_sport_tests;
 #[cfg(test)]
