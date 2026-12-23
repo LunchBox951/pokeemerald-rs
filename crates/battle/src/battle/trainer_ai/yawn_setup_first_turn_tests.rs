@@ -205,7 +205,7 @@ fn an_unported_setup_effect_beside_yawn_is_still_refused_before_any_draw() {
     for mask in 0_u8..16 {
         let flags = flags_for(mask);
         let expected = if flags.contains(AiFlags::SETUP_FIRST_TURN) {
-            refusal.clone()
+            refusal
         } else {
             Ok(())
         };
