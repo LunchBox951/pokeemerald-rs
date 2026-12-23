@@ -342,6 +342,10 @@ enum ScoreableEffect {
     /// first-turn setup list (`:2649`-`:2705`); its other list entry (`:1759`)
     /// belongs to `AI_CV_Encore`, which is not scoreable.
     Refresh,
+    /// `AI_CBM_OneHitKO` (`data/battle_ai_scripts.s:127,358-363`). Its
+    /// `AI_CV_OneHitKO` branch is empty (`:682,1427-1428`) and it is off the
+    /// first-turn setup list. Scoring only: no executor pipeline runs it.
+    OneHitKo,
     /// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom
     /// (`data/battle_ai_scripts.s:177,368-376`).
     HighRiskForDamage,
@@ -394,6 +398,8 @@ impl ScoreableEffect {
             Some(Self::Attract)
         } else if effect == MoveEffect::REFRESH {
             Some(Self::Refresh)
+        } else if effect == MoveEffect::OHKO {
+            Some(Self::OneHitKo)
         } else if effect == MoveEffect::SONICBOOM {
             Some(Self::HighRiskForDamage)
         } else if effect == MoveEffect::FLAIL {
@@ -479,6 +485,7 @@ impl ScoreableEffect {
             // or has its branch ported (`data/battle_ai_scripts.s:686,706,708`).
             Self::UnchangedAfterPrologue(_)
             | Self::Hit
+            | Self::OneHitKo
             | Self::AttackDown
             | Self::DefenseDown
             | Self::Tickle
@@ -1160,6 +1167,7 @@ fn score_bad_move(
         }
         ScoreableEffect::LeechSeed => leech_seed_penalty(target),
         ScoreableEffect::Attract => attract_penalty(user, target)?,
+        ScoreableEffect::OneHitKo => one_hit_ko_penalty(dex, move_id, user, target)?,
         ScoreableEffect::Refresh => refresh_penalty(user),
         ScoreableEffect::HighRiskForDamage
         | ScoreableEffect::SuperFang
@@ -1300,6 +1308,22 @@ fn attract_penalty(
     Ok(blocked.then_some(STRONGLY_DISCOURAGE))
 }
 
+/// `AI_CBM_OneHitKO`: a chart immunity, then a Sturdy target, then a user
+/// below the target's level (condition 1,
+/// `src/battle_ai_script_commands.c:2227-2248`) ends at `-10`. It draws
+/// nothing.
+fn one_hit_ko_penalty(
+    dex: &Dex,
+    move_id: MoveId,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+) -> Result<Option<i8>, BattleError> {
+    let blocked = has_no_effect(dex, move_id, user, target)?
+        || ai_get_ability(target)? == AbilityId::STURDY
+        || user.level() < target.level();
+    Ok(blocked.then_some(STRONGLY_DISCOURAGE))
+}
+
 fn score_try_to_faint(
     dex: &Dex,
     scores: &mut MoveScores,
@@ -1383,6 +1407,7 @@ fn score_viability(
         }
         ScoreableEffect::Hit
         | ScoreableEffect::UnchangedAfterPrologue(_)
+        | ScoreableEffect::OneHitKo
         | ScoreableEffect::FocusEnergy
         | ScoreableEffect::Attract => {}
         ScoreableEffect::HighRiskForDamage => {
@@ -3426,6 +3451,8 @@ mod leech_seed_tests;
 mod leech_seed_viability_tests;
 #[cfg(test)]
 mod mud_sport_tests;
+#[cfg(test)]
+mod ohko_tests;
 #[cfg(test)]
 mod paralyze_viability_tests;
 #[cfg(test)]
