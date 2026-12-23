@@ -35174,8 +35174,20 @@
           "spec": "S-5",
           "status": "rewritten"
         },
+        "ResetLotteryCorner": {
+          "reason": "src/lottery_corner.c:24-30. lottery_corner::reset_lottery_corner takes exactly two RandomSource draws, the first as the low half and the second as the high half, stores the number through set_lottery_number, then clears VAR_POKELOT_PRIZE_ITEM (0x4045, vars.h:89) to ItemId::NONE (items.h:4). The new-game caller (src/new_game.c:194) is not modelled.",
+          "rust_target": "crates/engine/src/overworld/lottery_corner.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "SetLotteryNumber": {
-          "reason": "lottery_corner.c:146-152. lottery_corner::set_lottery_number: writes the low 16 bits of the u32 to VAR_POKELOT_RND1 (0x404B, vars.h:95) and the high 16 bits to VAR_POKELOT_RND2 (0x404C, vars.h:96) through EventData::var_set; no other variable or flag changes. The daily reseeding caller and script binding are not modelled.",
+          "reason": "lottery_corner.c:146-154. lottery_corner::set_lottery_number: writes the low 16 bits of the u32 to VAR_POKELOT_RND1 (0x404B, vars.h:95) and the high 16 bits to VAR_POKELOT_RND2 (0x404C, vars.h:96) through EventData::var_set; no other variable or flag changes. The clock-driven daily update that reaches it through SetRandomLotteryNumber and script binding are not modelled.",
+          "rust_target": "crates/engine/src/overworld/lottery_corner.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "SetRandomLotteryNumber": {
+          "reason": "src/lottery_corner.c:32-40. lottery_corner::set_random_lottery_number takes one RandomSource draw, widens it to u32, applies rng::iso_randomize2 (include/random.h:17) as many times as the caller's u16 count, and stores the result through set_lottery_number; the prize variable is untouched. The clock-driven daily caller (src/clock.c:54) is not modelled.",
           "rust_target": "crates/engine/src/overworld/lottery_corner.rs",
           "spec": "S-5",
           "status": "rewritten"
