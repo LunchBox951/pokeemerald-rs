@@ -456,7 +456,6 @@ impl ScoreableEffect {
     /// Whether every enabled script has a ported branch for this effect.
     fn supported_by(self, flags: AiFlags) -> bool {
         match self {
-            Self::LowKick => true,
             Self::Paralyze | Self::Confuse | Self::FocusEnergy | Self::LeechSeed => {
                 self.supported_with_status_handler(flags)
             }
@@ -491,6 +490,7 @@ impl ScoreableEffect {
             | Self::AttackDown
             | Self::DefenseDown
             | Self::Tickle
+            | Self::LowKick
             | Self::Attract
             | Self::SuperFang
             | Self::Flail
@@ -1141,7 +1141,6 @@ fn score_bad_move(
     }
 
     let penalty = match effect {
-        ScoreableEffect::LowKick => high_risk_for_damage_penalty(dex, move_id, user, target)?,
         ScoreableEffect::Hit | ScoreableEffect::UnchangedAfterPrologue(_) => None,
         ScoreableEffect::AttackDown => stat_label_penalty(
             user,
@@ -1172,6 +1171,7 @@ fn score_bad_move(
         ScoreableEffect::Attract => attract_penalty(user, target)?,
         ScoreableEffect::Refresh => refresh_penalty(user),
         ScoreableEffect::HighRiskForDamage
+        | ScoreableEffect::LowKick
         | ScoreableEffect::SuperFang
         | ScoreableEffect::Flail => high_risk_for_damage_penalty(dex, move_id, user, target)?,
     };
@@ -1247,11 +1247,12 @@ fn paralyze_penalty(
     }
 }
 
-/// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom, Super Fang, Flail and
-/// Low Kick (`data/battle_ai_scripts.s:129,160,177,206`): a chart-immune
-/// target or a Wonder Guard target the move does not hit for exactly double
-/// damage ends at `-10` (`:368-376`). Unlike the prologue, it runs for power-1
-/// moves too, and it draws nothing.
+/// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom, Super Fang and Flail
+/// (`data/battle_ai_scripts.s:129,160,177`): a chart-immune target or a Wonder
+/// Guard target the move does not hit for exactly double damage ends at `-10`
+/// (`:368-376`). Unlike the prologue, it runs for
+/// power-1 moves too, and it draws nothing.
+/// Low Kick reaches it too (`data/battle_ai_scripts.s:206`).
 fn high_risk_for_damage_penalty(
     dex: &Dex,
     move_id: MoveId,
@@ -1367,7 +1368,6 @@ fn score_viability(
     rng: &mut impl BattleRng,
 ) -> Result<(), BattleError> {
     match scoreable_effect(dex, move_id)? {
-        ScoreableEffect::LowKick => {}
         ScoreableEffect::UnchangedAfterPrologue(MoveEffect::ALWAYS_HIT) => {
             score_always_hit_viability(scores, slot, user, target, rng);
         }
@@ -1395,6 +1395,7 @@ fn score_viability(
         ScoreableEffect::Hit
         | ScoreableEffect::UnchangedAfterPrologue(_)
         | ScoreableEffect::FocusEnergy
+        | ScoreableEffect::LowKick
         | ScoreableEffect::Attract => {}
         ScoreableEffect::HighRiskForDamage => {
             return Err(BattleError::UnscoreableMoveEffect(move_id))
