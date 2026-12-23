@@ -4,7 +4,7 @@ Concise patch notes for development versions, carried from `dev` through the rel
 
 [`RELEASE.md` §Changelog](RELEASE.md#changelog) owns the update policy and entry format. Versions follow the repository's `FINAL.MAJOR.MINOR.PATCH` scheme.
 
-## [0.0.156.0] - 2026-12-22
+## [0.0.156.0] - 2026-12-23
 
 - The rival battle on Route 103 and the battles with trainers who spot you there now show their battle text and wait for you to read it: each Pokémon sent out, the trainer's words on losing, your prize money, and the message when you are out of usable Pokémon. Level-up messages are not shown yet.
 
