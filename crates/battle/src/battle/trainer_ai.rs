@@ -162,6 +162,10 @@ const FLAIL_BONUS_ROLL_THRESHOLD: u16 = 100;
 /// (`data/battle_ai_scripts.s:1431`).
 const SUPER_FANG_HEALTHY_TARGET_HP: u32 = 50;
 
+/// `AI_CV_Bide` spares a user above this HP percentage
+/// (`data/battle_ai_scripts.s:1285`).
+const BIDE_HEALTHY_USER_HP: u32 = 90;
+
 /// `AI_CV_SpAtkUp` compares the user's raw Special Attack stage with 9
 /// (`data/battle_ai_scripts.s:967`-`:984`); as a signed offset that is 3.
 const SP_ATK_UP_BOOSTED_STAGE: i8 = 3;
@@ -357,6 +361,13 @@ enum ScoreableEffect {
     /// power of 1 keeps it out of every simulated-damage read, and it is absent
     /// from the first-turn setup list.
     SuperFang,
+    /// `EFFECT_BIDE`: `AI_CheckBadMove` routes it to
+    /// `AI_CBM_HighRiskForDamage` (`data/battle_ai_scripts.s:123`) and
+    /// `AI_CheckViability` to `AI_CV_Bide` (`:675`, `:1284`-`:1288`). Its
+    /// power of 1 keeps it out of every simulated-damage read, and it is absent
+    /// from the first-turn setup list. No executor pipeline runs it, so battle
+    /// admission still refuses the move.
+    Bide,
     /// One of [`UNCHANGED_AFTER_PROLOGUE_EFFECTS`].
     UnchangedAfterPrologue(MoveEffect),
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
@@ -400,6 +411,8 @@ impl ScoreableEffect {
             Some(Self::Flail)
         } else if effect == MoveEffect::SUPER_FANG {
             Some(Self::SuperFang)
+        } else if effect == MoveEffect::BIDE {
+            Some(Self::Bide)
         } else if let Some(label) = ai_stat_label(effect) {
             Some(Self::StatLabel(effect, label))
         } else {
@@ -485,6 +498,7 @@ impl ScoreableEffect {
             | Self::Attract
             | Self::SuperFang
             | Self::Flail
+            | Self::Bide
             | Self::Refresh => true,
         }
     }
@@ -1163,7 +1177,8 @@ fn score_bad_move(
         ScoreableEffect::Refresh => refresh_penalty(user),
         ScoreableEffect::HighRiskForDamage
         | ScoreableEffect::SuperFang
-        | ScoreableEffect::Flail => high_risk_for_damage_penalty(dex, move_id, user, target)?,
+        | ScoreableEffect::Flail
+        | ScoreableEffect::Bide => high_risk_for_damage_penalty(dex, move_id, user, target)?,
     };
     if let Some(penalty) = penalty {
         scores.adjust(slot, penalty);
@@ -1237,8 +1252,8 @@ fn paralyze_penalty(
     }
 }
 
-/// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom, Super Fang and Flail
-/// (`data/battle_ai_scripts.s:129,160,177`): a chart-immune target or a Wonder
+/// `AI_CBM_HighRiskForDamage`, reached from Bide, Sonic Boom, Super Fang and
+/// Flail (`data/battle_ai_scripts.s:123,129,160,177`): a chart-immune target or a Wonder
 /// Guard target the move does not hit for exactly double damage ends at `-10`
 /// (`:368-376`). Unlike the prologue, it runs for
 /// power-1 moves too, and it draws nothing.
@@ -1374,6 +1389,7 @@ fn score_viability(
         }
         ScoreableEffect::Flail => score_flail_viability(scores, slot, user, target, rng),
         ScoreableEffect::SuperFang => score_super_fang_viability(scores, slot, target),
+        ScoreableEffect::Bide => score_bide_viability(scores, slot, user),
         // `AI_CV_SmellingSalt` (`data/battle_ai_scripts.s:2313`-`:2319`): one
         // point for a paralysed target, with no draw and no HP or Speed test.
         ScoreableEffect::UnchangedAfterPrologue(MoveEffect::SMELLINGSALT) => {
@@ -1838,6 +1854,14 @@ fn score_flail_viability(
 fn score_super_fang_viability(scores: &mut MoveScores, slot: usize, target: &BattlePokemon) {
     if current_hp_percent(target) <= SUPER_FANG_HEALTHY_TARGET_HP {
         scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+    }
+}
+
+/// `AI_CV_Bide` (`data/battle_ai_scripts.s:675`, `:1284`-`:1288`): a user at or
+/// below 90% HP costs the move two points. It draws nothing.
+fn score_bide_viability(scores: &mut MoveScores, slot: usize, user: &BattlePokemon) {
+    if current_hp_percent(user) <= BIDE_HEALTHY_USER_HP {
+        scores.adjust(slot, DISCOURAGE);
     }
 }
 
@@ -3402,6 +3426,8 @@ mod attack_defense_drop_viability_tests;
 mod attack_up_viability_tests;
 #[cfg(test)]
 mod attract_tests;
+#[cfg(test)]
+mod bide_tests;
 #[cfg(test)]
 mod charge_tests;
 #[cfg(test)]
