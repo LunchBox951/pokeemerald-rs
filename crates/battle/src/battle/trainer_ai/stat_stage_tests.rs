@@ -367,7 +367,11 @@ fn stat_labels_are_admitted_only_where_the_other_scripts_are_ported() {
             matches!(effect, MoveEffect::ATTACK_DOWN | MoveEffect::DEFENSE_DOWN);
         let has_setup_roll = matches!(
             effect,
-            MoveEffect::SPECIAL_DEFENSE_DOWN_2 | MoveEffect::EVASION_DOWN
+            MoveEffect::SPECIAL_DEFENSE_DOWN_2
+                | MoveEffect::EVASION_DOWN
+                | MoveEffect::DEFENSE_UP
+                | MoveEffect::DEFENSE_UP_2
+                | MoveEffect::SPECIAL_DEFENSE_UP_2
         );
         let expected_setup =
             if has_dedicated_stat_drop_handler || has_setup_roll || move_id == MoveId::AGILITY {
