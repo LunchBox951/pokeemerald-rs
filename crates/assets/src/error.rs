@@ -78,6 +78,11 @@ pub enum AssetError {
     /// Contains the layout name, minimum byte length, and actual byte length.
     LayoutGridTooShort(&'static str, usize, usize),
 
+    /// A layout's encoded grid byte length does not fit in a `usize`.
+    ///
+    /// Contains the layout name, grid width, and grid height in metatiles.
+    LayoutGridSizeOverflow(&'static str, u16, u16),
+
     /// A layout border buffer is not exactly [`BORDER_CELLS`] times two bytes.
     ///
     /// Contains the actual byte length.
@@ -199,6 +204,10 @@ impl fmt::Display for AssetError {
             Self::LayoutGridTooShort(name, expected, actual) => write!(
                 f,
                 "layout `{name}` grid buffer too short: expected at least {expected} bytes, got {actual}"
+            ),
+            Self::LayoutGridSizeOverflow(name, width, height) => write!(
+                f,
+                "layout `{name}` grid byte length overflows: dimensions {width}x{height}"
             ),
             Self::LayoutBorderWrongSize(actual) => write!(
                 f,
