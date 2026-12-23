@@ -317,6 +317,8 @@ fn ai_stat_label(effect: MoveEffect) -> Option<StatChangeEffect> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ScoreableEffect {
+    /// `AI_CBM_HighRiskForDamage` (`data/battle_ai_scripts.s:206,368-376`).
+    LowKick,
     Hit,
     AttackDown,
     DefenseDown,
@@ -374,7 +376,9 @@ enum ScoreableEffect {
 
 impl ScoreableEffect {
     fn from_raw(effect: MoveEffect) -> Option<Self> {
-        if effect == MoveEffect::HIT {
+        if effect == MoveEffect::LOW_KICK {
+            Some(Self::LowKick)
+        } else if effect == MoveEffect::HIT {
             Some(Self::Hit)
         } else if effect == MoveEffect::ATTACK_DOWN {
             Some(Self::AttackDown)
@@ -482,6 +486,7 @@ impl ScoreableEffect {
             | Self::AttackDown
             | Self::DefenseDown
             | Self::Tickle
+            | Self::LowKick
             | Self::Attract
             | Self::SuperFang
             | Self::Flail
@@ -1162,6 +1167,7 @@ fn score_bad_move(
         ScoreableEffect::Attract => attract_penalty(user, target)?,
         ScoreableEffect::Refresh => refresh_penalty(user),
         ScoreableEffect::HighRiskForDamage
+        | ScoreableEffect::LowKick
         | ScoreableEffect::SuperFang
         | ScoreableEffect::Flail => high_risk_for_damage_penalty(dex, move_id, user, target)?,
     };
@@ -1242,6 +1248,7 @@ fn paralyze_penalty(
 /// Guard target the move does not hit for exactly double damage ends at `-10`
 /// (`:368-376`). Unlike the prologue, it runs for
 /// power-1 moves too, and it draws nothing.
+/// Low Kick reaches it too.
 fn high_risk_for_damage_penalty(
     dex: &Dex,
     move_id: MoveId,
@@ -1384,6 +1391,7 @@ fn score_viability(
         ScoreableEffect::Hit
         | ScoreableEffect::UnchangedAfterPrologue(_)
         | ScoreableEffect::FocusEnergy
+        | ScoreableEffect::LowKick
         | ScoreableEffect::Attract => {}
         ScoreableEffect::HighRiskForDamage => {
             return Err(BattleError::UnscoreableMoveEffect(move_id))
@@ -3424,6 +3432,8 @@ mod high_critical_viability_tests;
 mod leech_seed_tests;
 #[cfg(test)]
 mod leech_seed_viability_tests;
+#[cfg(test)]
+mod low_kick_tests;
 #[cfg(test)]
 mod mud_sport_tests;
 #[cfg(test)]
