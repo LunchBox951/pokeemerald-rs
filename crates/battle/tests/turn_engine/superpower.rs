@@ -305,17 +305,20 @@ fn a_no_effect_hit_spends_the_discarded_chance_draw_and_drops_nothing() {
 }
 
 /// A certain effect never reaches the chance branch Serene Grace doubles, so
-/// no refusal is needed.
+/// no refusal is needed and no chance draw is spent. The knockout leaves the
+/// target no turn.
 #[test]
 fn a_serene_grace_user_is_admitted_and_still_drops_both() {
     let user = max_iv_mon(&Dex::new(), DUNSPARCE, 20, vec![SUPERPOWER]);
     assert_eq!(user.ability(), AbilityId::SERENE_GRACE);
-    let mut rng = SequenceRng::new(SETUP.into_iter().chain(LANDING).chain(TACKLE_TURN));
+    let mut rng = SequenceRng::new(SETUP.into_iter().chain(LANDING));
     let mut battle = Battle::new(Dex::new(), user, plain(ZIGZAGOON, 5), false, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
 
+    rng.assert_exhausted();
+    assert_eq!(battle.outcome(), Some(BattleOutcome::PlayerWon));
     assert_eq!(battle.player().stages(), stages(-1, -1), "{events:?}");
 }
 
