@@ -2867,3 +2867,220 @@ fn a_capture_under_an_owner_stripping_umask_stays_owner_readable() {
     assert_eq!(std::fs::read(&meta).unwrap(), b"meta");
     assert_ne!(std::fs::read(&pointer).unwrap(), b"previous");
 }
+
+/// Publishes a generation for a later, failing capture to leave visible, and
+/// returns the pointer's bytes.
+fn publish_previous_generation(scene: Scene, output_dir: &std::path::Path) -> Vec<u8> {
+    super::publish_generation(scene, output_dir, b"old-rgb", b"old-meta", || Ok(())).unwrap();
+    std::fs::read(output_dir.join(format!("{}.generation", scene.name()))).unwrap()
+}
+
+/// The directory the capture in progress is writing: its staging directory
+/// before promotion, its generation after.
+fn capture_in_progress(output_dir: &std::path::Path, previous_pointer: &[u8]) -> PathBuf {
+    let previous = std::str::from_utf8(previous_pointer).unwrap().trim();
+    std::fs::read_dir(output_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.is_dir() && !path.ends_with(previous))
+        .expect("this capture's own directory must exist by now")
+}
+
+/// What each entry of `directory` is, with a regular file's bytes. Nothing
+/// else is opened, so a FIFO cannot block.
+fn entries_of(
+    directory: &std::path::Path,
+) -> std::collections::BTreeMap<PathBuf, (std::fs::FileType, Option<Vec<u8>>)> {
+    std::fs::read_dir(directory)
+        .unwrap()
+        .map(|entry| {
+            let path = entry.unwrap().path();
+            let kind = std::fs::symlink_metadata(&path).unwrap().file_type();
+            let bytes = kind.is_file().then(|| std::fs::read(&path).unwrap());
+            (path, (kind, bytes))
+        })
+        .collect()
+}
+
+/// A staged RGB payload removed after it was written must not be published.
+#[test]
+fn a_staged_rgb_payload_removed_after_writing_is_never_published() {
+    let scene = Scene::MainMenuNewGame;
+    let output_dir = scratch_path("staged-rgb-removed");
+    let _guard = ScratchGuard(output_dir.clone());
+    std::fs::create_dir_all(&output_dir).unwrap();
+    let previous = publish_previous_generation(scene, &output_dir);
+    let rgb_name = format!("{}.rgb", scene.name());
+
+    let remove_the_staged_rgb = || {
+        std::fs::remove_file(capture_in_progress(&output_dir, &previous).join(&rgb_name)).unwrap();
+        Ok(())
+    };
+    let error = super::publish_generation(
+        scene,
+        &output_dir,
+        b"rgb-bytes",
+        b"meta-bytes",
+        remove_the_staged_rgb,
+    )
+    .expect_err("a generation without its RGB payload must not be published")
+    .to_string();
+
+    let retained = capture_in_progress(&output_dir, &previous);
+    assert!(
+        error.contains(&rgb_name)
+            && error.contains(&format!("last known path: {}", retained.display())),
+        "{error}"
+    );
+    assert_eq!(
+        std::fs::read(output_dir.join(format!("{}.generation", scene.name()))).unwrap(),
+        previous
+    );
+    assert!(!retained.join(&rgb_name).exists());
+    assert_eq!(
+        std::fs::read(retained.join(format!("{}.meta", scene.name()))).unwrap(),
+        b"meta-bytes"
+    );
+}
+
+/// Every directory check passes when only an entry inside the generation
+/// changed, so the last check before the pointer must look at the payloads.
+#[test]
+fn a_payload_changed_before_the_pointer_publication_is_never_published() {
+    type Change = fn(&std::path::Path);
+    #[cfg_attr(not(unix), expect(unused_mut, reason = "only Unix adds cases below"))]
+    let mut cases: Vec<(&str, &str, Change)> = vec![
+        ("removed", "rgb", |payload| {
+            std::fs::remove_file(payload).unwrap();
+        }),
+        ("replaced-by-equal-bytes", "meta", |payload| {
+            std::fs::rename(payload, payload.with_extension("original")).unwrap();
+            std::fs::write(payload, b"meta-bytes").unwrap();
+        }),
+        ("overwritten-in-place", "meta", |payload| {
+            std::fs::write(payload, b"META-bytes").unwrap();
+        }),
+        ("extended-in-place", "rgb", |payload| {
+            std::fs::write(payload, b"rgb-bytes-and-more").unwrap();
+        }),
+        ("replaced-by-a-directory", "rgb", |payload| {
+            std::fs::remove_file(payload).unwrap();
+            std::fs::create_dir(payload).unwrap();
+            std::fs::write(payload.join("foreign.marker"), b"foreign").unwrap();
+        }),
+    ];
+    #[cfg(unix)]
+    cases.extend::<[(&str, &str, Change); 2]>([
+        ("replaced-by-a-symlink", "rgb", |payload| {
+            let original = payload.with_extension("original");
+            std::fs::rename(payload, &original).unwrap();
+            std::os::unix::fs::symlink(&original, payload).unwrap();
+        }),
+        ("replaced-by-a-fifo", "meta", |payload| {
+            std::fs::remove_file(payload).unwrap();
+            let made = std::process::Command::new("mkfifo")
+                .arg(payload)
+                .status()
+                .unwrap();
+            assert!(made.success());
+        }),
+    ]);
+
+    let scene = Scene::MainMenuNewGame;
+    for (case, extension, change) in cases {
+        let output_dir = scratch_path(&format!("payload-{case}"));
+        let _guard = ScratchGuard(output_dir.clone());
+        std::fs::create_dir_all(&output_dir).unwrap();
+        let previous = publish_previous_generation(scene, &output_dir);
+        let name = format!("{}.{extension}", scene.name());
+
+        let mut changed = None;
+        let change_the_payload = || {
+            let generation_dir = capture_in_progress(&output_dir, &previous);
+            change(&generation_dir.join(&name));
+            changed = Some((entries_of(&generation_dir), generation_dir));
+        };
+        let error = super::publish_generation_with(
+            scene,
+            &output_dir,
+            b"rgb-bytes",
+            b"meta-bytes",
+            || Ok(()),
+            || {},
+            || {},
+            change_the_payload,
+        )
+        .expect_err(case)
+        .to_string();
+        let (entries, generation_dir) = changed.expect("the hook must have run");
+
+        assert!(
+            error.contains(&name)
+                && error.contains(&format!("last known path: {}", generation_dir.display())),
+            "{case}: {error}"
+        );
+        assert_eq!(
+            std::fs::read(output_dir.join(format!("{}.generation", scene.name()))).unwrap(),
+            previous,
+            "{case}"
+        );
+        assert_eq!(entries_of(&generation_dir), entries, "{case}");
+        assert!(
+            entries_of(&output_dir)
+                .keys()
+                .any(|path| path.to_string_lossy().contains(".tmp.")),
+            "{case}: the staged pointer must be retained"
+        );
+        #[cfg(unix)]
+        assert_staged_pointers_reported(&output_dir, &error);
+    }
+}
+
+/// A payload changed after the pointer already names its generation cannot be
+/// un-published, but success must not be reported for it.
+#[test]
+fn a_payload_changed_after_the_pointer_publication_is_not_reported_as_published() {
+    let scene = Scene::MainMenuNewGame;
+    for (extension, replacement) in [("rgb", b"RGB-bytes".as_slice()), ("meta", b"META-bytes")] {
+        let output_dir = scratch_path(&format!("published-{extension}-overwritten"));
+        let _guard = ScratchGuard(output_dir.clone());
+        std::fs::create_dir_all(&output_dir).unwrap();
+        let name = format!("{}.{extension}", scene.name());
+
+        let mut published = None;
+        let overwrite_the_payload = || {
+            let generation_dir = visible_generation(&output_dir, scene)
+                .expect("the pointer names the generation by now");
+            std::fs::write(generation_dir.join(&name), replacement).unwrap();
+            published = Some(generation_dir);
+        };
+        let error = super::publish_generation_hooked(
+            scene,
+            &output_dir,
+            b"rgb-bytes",
+            b"meta-bytes",
+            || Ok(()),
+            || {},
+            || {},
+            || {},
+            overwrite_the_payload,
+        )
+        .expect_err("changed bytes must not be reported as published")
+        .to_string();
+        let generation_dir = published.expect("the hook must have run");
+
+        assert!(
+            error.contains(&name)
+                && error.contains(&format!("last known path: {}", generation_dir.display())),
+            "{error}"
+        );
+        assert_eq!(
+            visible_generation(&output_dir, scene).as_deref(),
+            Some(generation_dir.as_path())
+        );
+        assert_eq!(
+            std::fs::read(generation_dir.join(&name)).unwrap(),
+            replacement
+        );
+    }
+}

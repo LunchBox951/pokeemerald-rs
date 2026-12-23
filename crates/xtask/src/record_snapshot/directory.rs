@@ -3,6 +3,20 @@ use std::path::Path;
 #[cfg(windows)]
 use win_fs::WindowsFileIdentity;
 
+/// A payload this capture wrote, retained so that a later check can tell
+/// whether its name still holds that file with those bytes.
+pub(super) struct PayloadClaim<'a> {
+    name: &'a str,
+    bytes: &'a [u8],
+    /// Held open, so no replacement can be given the same inode.
+    #[cfg(unix)]
+    file: std::fs::File,
+    /// Windows refuses to rename a directory holding an open file, so the
+    /// identity is kept rather than the handle.
+    #[cfg(windows)]
+    identity: WindowsFileIdentity,
+}
+
 /// Pins the directory used for payload writes. The claim starts at the
 /// successful open, not at the directory's creation.
 pub(super) struct StagedDirClaim {
@@ -30,12 +44,12 @@ impl StagedDirClaim {
     }
 
     #[cfg(unix)]
-    pub(super) fn write_payload(
+    pub(super) fn write_payload<'a>(
         &self,
         staged: &Path,
-        name: &str,
-        bytes: &[u8],
-    ) -> std::io::Result<()> {
+        name: &'a str,
+        bytes: &'a [u8],
+    ) -> std::io::Result<PayloadClaim<'a>> {
         use std::io::Write as _;
         let hold = self
             .hold
@@ -44,7 +58,7 @@ impl StagedDirClaim {
         let fd = rustix::fs::openat(
             hold,
             name,
-            rustix::fs::OFlags::WRONLY
+            rustix::fs::OFlags::RDWR
                 | rustix::fs::OFlags::CREATE
                 | rustix::fs::OFlags::EXCL
                 | rustix::fs::OFlags::NOFOLLOW,
@@ -60,23 +74,124 @@ impl StagedDirClaim {
         // Under a umask that strips owner bits the open left a file its owner
         // cannot read back; the rename into the output carries the mode over.
         super::staging::restore_owner_access(&file)?;
-        file.write_all(bytes)
+        file.write_all(bytes)?;
+        Ok(PayloadClaim { name, bytes, file })
     }
 
-    #[cfg(not(unix))]
-    pub(super) fn write_payload(
+    #[cfg(windows)]
+    pub(super) fn write_payload<'a>(
         &self,
         staged: &Path,
-        name: &str,
-        bytes: &[u8],
-    ) -> std::io::Result<()> {
+        name: &'a str,
+        bytes: &'a [u8],
+    ) -> std::io::Result<PayloadClaim<'a>> {
         use std::io::Write as _;
         self.require_path(staged)?;
-        std::fs::OpenOptions::new()
+        let mut file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(staged.join(name))?
-            .write_all(bytes)
+            .open(staged.join(name))?;
+        file.write_all(bytes)?;
+        Ok(PayloadClaim {
+            name,
+            bytes,
+            identity: WindowsFileIdentity::of(&file)?,
+        })
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    pub(super) fn write_payload<'a>(
+        &self,
+        _staged: &Path,
+        _name: &'a str,
+        _bytes: &'a [u8],
+    ) -> std::io::Result<PayloadClaim<'a>> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+
+    /// Fails unless each payload's name in this directory, found at
+    /// `directory`, still holds the file the capture wrote with the bytes it
+    /// wrote. A writer can still change either once it has been checked.
+    pub(super) fn require_payloads(
+        &self,
+        directory: &Path,
+        payloads: &[PayloadClaim<'_>],
+    ) -> std::io::Result<()> {
+        payloads
+            .iter()
+            .try_for_each(|payload| self.require_payload(directory, payload))
+    }
+
+    fn require_payload(&self, directory: &Path, payload: &PayloadClaim<'_>) -> std::io::Result<()> {
+        let path = directory.join(payload.name);
+        match self.payload_is_unchanged(directory, payload) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(std::io::Error::other(format!(
+                "the payload at {} no longer matches what the capture wrote",
+                path.display()
+            ))),
+            Err(error) => Err(std::io::Error::new(
+                error.kind(),
+                format!(
+                    "the payload at {} could not be verified: {error}",
+                    path.display()
+                ),
+            )),
+        }
+    }
+
+    /// The name is only looked up, through the held directory, and the bytes
+    /// are read through the retained handle: a symlink or FIFO planted at the
+    /// name is never opened.
+    #[cfg(unix)]
+    fn payload_is_unchanged(
+        &self,
+        directory: &Path,
+        payload: &PayloadClaim<'_>,
+    ) -> std::io::Result<bool> {
+        use std::io::Seek as _;
+        let hold = self
+            .hold
+            .as_ref()
+            .ok_or_else(|| unpinned_directory(directory))?;
+        let mut file = &payload.file;
+        file.rewind()?;
+        let same_bytes = holds_exactly(file, payload.bytes)?;
+        let written = rustix::fs::fstat(file)?;
+        let named = rustix::fs::statat(hold, payload.name, rustix::fs::AtFlags::SYMLINK_NOFOLLOW)?;
+        Ok(same_bytes && (written.st_dev, written.st_ino) == (named.st_dev, named.st_ino))
+    }
+
+    #[cfg(windows)]
+    fn payload_is_unchanged(
+        &self,
+        directory: &Path,
+        payload: &PayloadClaim<'_>,
+    ) -> std::io::Result<bool> {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        self.require_path(directory)?;
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(directory.join(payload.name))?;
+        // A reparse point opened as itself is a different file from the one
+        // written, so the identity refuses it before anything is read.
+        Ok(WindowsFileIdentity::of(&file)? == payload.identity
+            && holds_exactly(&file, payload.bytes)?)
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    #[expect(
+        clippy::unused_self,
+        reason = "one signature for every platform; no claim exists to check here"
+    )]
+    fn payload_is_unchanged(
+        &self,
+        _directory: &Path,
+        _payload: &PayloadClaim<'_>,
+    ) -> std::io::Result<bool> {
+        Err(std::io::ErrorKind::Unsupported.into())
     }
 
     /// Fails unless `path`'s final component names the held directory inside
@@ -140,6 +255,17 @@ fn entry_name(path: &Path) -> std::io::Result<&std::ffi::OsStr> {
             format!("{} names no directory entry", path.display()),
         )
     })
+}
+
+/// Whether `file` holds `expected` and nothing more, reading at most one byte
+/// past it.
+#[cfg(any(unix, windows))]
+fn holds_exactly(file: impl std::io::Read, expected: &[u8]) -> std::io::Result<bool> {
+    use std::io::Read as _;
+    let mut found = Vec::new();
+    file.take(expected.len() as u64 + 1)
+        .read_to_end(&mut found)?;
+    Ok(found == expected)
 }
 
 fn unpinned_directory(path: &Path) -> std::io::Error {
