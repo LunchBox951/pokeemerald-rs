@@ -1877,6 +1877,7 @@ impl Battle {
         self.last_move_used = MOVE_NONE;
         events.push(BattleEvent::TrainerSentOut {
             species: self.enemy.species(),
+            party_slot: slot,
             bench_remaining: context.bench_len(),
         });
         Ok(())
@@ -2726,6 +2727,7 @@ mod tests {
         assert!(
             events.contains(&BattleEvent::TrainerSentOut {
                 species: SQUIRTLE,
+                party_slot: 1,
                 bench_remaining: 0,
             }),
             "the replacement should enter after the turn: {events:?}"

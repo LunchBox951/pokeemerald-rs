@@ -358,6 +358,7 @@ fn a_trainer_replacement_sent_out_by_an_action_ko_skips_that_turn_and_boosts_the
     assert!(
         first.contains(&BattleEvent::TrainerSentOut {
             species: SpeciesId(NINJASK),
+            party_slot: 1,
             bench_remaining: 0,
         }),
         "{first:?}"
