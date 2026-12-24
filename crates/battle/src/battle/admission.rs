@@ -21,10 +21,8 @@ const fn always_refused(ability: AbilityId) -> bool {
 /// Intimidate's entry and switch-in Attack drop (`:2559-2564`, `:3003-3016`, `:3074-3088`),
 /// or the switch-in weather setters
 /// Drizzle, Sand Stream, and Drought (`:2532-2558`), whose weather lifecycle is unmodelled.
-/// A seeded Liquid Ooze holder is refused too: the inverted drain
-/// (`data/battle_scripts_1.s:3275`-`:3276`) is unmodelled. So is an
-/// infatuated Oblivious holder, whose move-end cure (`battle_util.c:2923`-
-/// `:2941`) is unmodelled.
+/// An infatuated Oblivious holder is refused too: its move-end cure
+/// (`battle_util.c:2923`-`:2941`) is unmodelled.
 ///
 /// # Errors
 ///
@@ -33,7 +31,6 @@ pub fn ensure_participant_admissible(participant: &BattlePokemon) -> Result<(), 
     let ability = participant.ability();
     let status = participant.status1();
     let confused = participant.volatiles().confused();
-    let seeded = participant.volatiles().seeded();
     let infatuated = participant.volatiles().infatuated();
     let unported_interaction = match ability {
         AbilityId::LIMBER => status == Status1::Paralysed,
@@ -42,7 +39,6 @@ pub fn ensure_participant_admissible(participant: &BattlePokemon) -> Result<(), 
         AbilityId::MAGMA_ARMOR => status == Status1::Frozen,
         AbilityId::OWN_TEMPO => confused,
         AbilityId::OBLIVIOUS => infatuated,
-        AbilityId::LIQUID_OOZE => seeded,
         AbilityId::INSOMNIA | AbilityId::VITAL_SPIRIT => status.is_asleep(),
         _ => always_refused(ability),
     };

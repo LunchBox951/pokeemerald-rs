@@ -909,16 +909,18 @@ fn end_turn_and_spore_results(
             context.attacker = Some(Side::user(by_player));
             table(id::PKMNHURTBYBURN, context)
         }
-        // `BattleScript_LeechSeedTurnDrain` prints `gLeechSeedStringIds`'s
-        // drain entry once, after both HP updates (`data/battle_scripts_1.s:3265`-
-        // `:3284`), naming the seeded battler as the attacker
-        // (`src/battle_util.c:1509`-`:1523`); the seeder's share prints nothing.
-        BattleEvent::SappedByLeechSeed { by_player, .. } => {
+        // `BattleScript_LeechSeedTurnDrain` prints one `gLeechSeedStringIds`
+        // entry, after both HP updates (`data/battle_scripts_1.s:3265`-`:3284`),
+        // so the sap waits for the seeder's side to say which: a heal prints
+        // the drain entry here, and a `LiquidOoze` prints its own line.
+        BattleEvent::SappedByLeechSeed { .. } => return Some(Vec::new()),
+        // The drain entry names the seeded battler, opposite the seeder, as
+        // the attacker (`src/battle_util.c:1509`-`:1523`).
+        BattleEvent::LeechSeedHealed { by_player, .. } => {
             let mut context = base;
-            context.attacker = Some(Side::user(by_player));
+            context.attacker = Some(Side::user(!by_player));
             table(id::PKMNSAPPEDBYLEECHSEED, context)
         }
-        BattleEvent::LeechSeedHealed { .. } => return Some(Vec::new()),
         // `ItemBattleEffects` names the holder as both the attacker and the
         // scripting battler, with its item as the last used one, before
         // `BattleScript_ItemHealHP_RemoveItem` prints

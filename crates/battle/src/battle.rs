@@ -1490,11 +1490,12 @@ impl Battle {
     }
 
     /// `ENDTURN_LEECH_SEED`: a seeded battler loses an eighth of its max HP,
-    /// at least one, and the seeder's slot regains the HP actually lost, with
-    /// no RNG draw. Nothing happens unless the seeder's slot is occupied by a
-    /// living battler (`src/battle_util.c:1509`-`:1523`;
+    /// at least one, and the seeder's slot regains the HP actually lost, or
+    /// loses it when the seeded battler has Liquid Ooze, with no RNG draw.
+    /// Nothing happens unless the seeder's slot is occupied by a living
+    /// battler (`src/battle_util.c:1509`-`:1523`;
     /// `data/battle_scripts_1.s:3265`-`:3284`). Reports whether the drain
-    /// felled the seeded battler, after settling that faint.
+    /// felled the seeded battler, after settling both faints.
     fn apply_leech_seed_residual(
         &mut self,
         is_player: bool,
@@ -1515,6 +1516,7 @@ impl Battle {
         }
         let damage = leech_seed_residual_damage(seeded.stats().max_hp);
         let dealt = damage.min(seeded.current_hp());
+        let inverted = crate::ability::inverts_drain(seeded.ability());
         let victim = if is_player {
             &mut self.player
         } else {
@@ -1532,16 +1534,26 @@ impl Battle {
             &mut self.enemy
         };
         let before = receiver.current_hp();
-        receiver.heal_hp(dealt);
-        // A loaded record keeps its HP byte-exact, so `before` can sit above
-        // the maximum the heal clamps to; that case healed nothing.
-        events.push(BattleEvent::LeechSeedHealed {
-            by_player: receiver_is_player,
-            healed: receiver.current_hp().saturating_sub(before),
-        });
-        // The script tries both faints (`data/battle_scripts_1.s:3282`-`:3283`):
-        // a receiver whose loaded maximum is zero is clamped to no HP by its
-        // own heal, and that faint is settled like any other.
+        if inverted {
+            receiver.apply_damage(dealt);
+            events.push(BattleEvent::LiquidOoze {
+                by_player: receiver_is_player,
+                move_id: MoveId::LEECH_SEED,
+                damage: before - receiver.current_hp(),
+            });
+        } else {
+            receiver.heal_hp(dealt);
+            // A loaded record keeps its HP byte-exact, so `before` can sit
+            // above the maximum the heal clamps to; that case healed nothing.
+            events.push(BattleEvent::LeechSeedHealed {
+                by_player: receiver_is_player,
+                healed: receiver.current_hp().saturating_sub(before),
+            });
+        }
+        // The script tries both faints, the seeded battler's first
+        // (`data/battle_scripts_1.s:3282`-`:3283`). A receiver whose loaded
+        // maximum is zero is clamped to no HP by its own heal, and that faint
+        // is settled like any other.
         self.settle_faint(is_player, events);
         self.settle_faint(receiver_is_player, events);
         fainted
