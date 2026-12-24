@@ -310,8 +310,14 @@ impl SlotSurvey {
     /// Upstream writes ids 0-13 in order at `(id + rotation) % 14`
     /// (`pokeemerald/src/save.c:138-173,176-184`), so a rotation-zero write
     /// that has laid the five head sectors reaches position 5 next. A blank
-    /// there is that write's sixth sector, torn after its erase, whatever
-    /// else the older tail holds. Blanks elsewhere lie in the older tail's
+    /// there is classified as that write's sixth sector, torn after its
+    /// erase, whatever else the older tail holds. The bytes do not prove
+    /// that history: a completed five-sector write over a tail whose
+    /// position 5 was already blank leaves the same flash, and it is refused
+    /// too, because upstream reads those bytes as an error
+    /// (`pokeemerald/src/save.c:529-546`).
+    ///
+    /// Blanks elsewhere lie in the older tail's
     /// own rotation, which the head's write never reached, so they are not
     /// held against the slot; a write torn further leaves the head's
     /// generation in the tail, which [`Self::tail_generation`] refuses. A
