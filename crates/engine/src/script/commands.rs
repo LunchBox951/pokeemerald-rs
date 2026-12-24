@@ -1239,16 +1239,29 @@ mod tests {
 
     #[test]
     fn comparevars_sets_comparison_result() {
-        let (mut ctx, mut host) = setup();
-        host.event_data.var_set(VARS_START, 3).unwrap();
-        host.event_data.var_set(VARS_START + 1, 9).unwrap();
-        let mut bytes = vec![opcode!(COMPARE_VAR_TO_VAR)];
-        bytes.extend_from_slice(&VARS_START.to_le_bytes());
-        bytes.extend_from_slice(&(VARS_START + 1).to_le_bytes());
-        ctx.setup_bytecode(&bytes);
+        for (first, second, prior, expected) in [
+            (3u16, 9u16, RESULT_GREATER, RESULT_LESS),
+            (7, 7, RESULT_LESS, RESULT_EQUAL),
+            (9, 3, RESULT_LESS, RESULT_GREATER),
+        ] {
+            let (mut ctx, mut host) = setup();
+            host.event_data.var_set(VARS_START, first).unwrap();
+            host.event_data.var_set(VARS_START + 1, second).unwrap();
+            ctx.set_comparison_result(prior);
+            let mut bytes = vec![opcode!(COMPARE_VAR_TO_VAR)];
+            bytes.extend_from_slice(&VARS_START.to_le_bytes());
+            bytes.extend_from_slice(&(VARS_START + 1).to_le_bytes());
+            bytes.push(opcode!(END));
+            ctx.setup_bytecode(&bytes);
 
-        ctx.run(&mut host);
-        assert_eq!(ctx.comparison_result(), RESULT_LESS, "3 < 9");
+            assert!(!ctx.run(&mut host));
+            assert_eq!(host.trap, None, "first={first} second={second}");
+            assert_eq!(
+                ctx.comparison_result(),
+                expected,
+                "first={first} second={second}"
+            );
+        }
     }
 
     #[test]
