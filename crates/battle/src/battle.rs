@@ -24,7 +24,9 @@ use crate::exp::{trainer_faint_exp, wild_faint_exp};
 use crate::flail::{flail_power, is_flail_effect};
 use crate::hit::{smellingsalt_carry, ScriptCarry};
 use crate::leech_seed::leech_seed_residual_damage;
-use crate::pokemon::{BattlePokemon, MoveLearnDecision, PendingMoveLearn, MAX_LEVEL, MOVE_NONE};
+use crate::pokemon::{
+    BattlePokemon, ExperienceStep, MoveLearnDecision, PendingMoveLearn, MAX_LEVEL, MOVE_NONE,
+};
 use crate::secondary;
 use crate::stat_change::{self, ChangedStat};
 use crate::stat_stage::StatStage;
@@ -814,6 +816,12 @@ impl Battle {
                 move_id: asked_move,
             }),
         }
+        events.extend(
+            resolution
+                .steps
+                .into_iter()
+                .map(|step| staged.experience_event(step)),
+        );
         if let Some(next) = resolution.next {
             events.push(BattleEvent::MoveLearnPrompt {
                 move_id: next.move_id(),
@@ -1785,15 +1793,15 @@ impl Battle {
             amount: exp,
             boosted,
         });
-        // `BattleScript_LearnedNewMove` prints each free-slot learn as the
-        // walk reaches it (`data/battle_scripts_1.s:3182`-`:3188`), ahead of
-        // the question the first full-moveset entry opens
-        // (`:3164`-`:3171`).
+        // `BattleScript_LevelUp` prints each level, then each free-slot learn
+        // as the walk reaches it (`data/battle_scripts_1.s:3155`-`:3160`,
+        // `:3182`-`:3188`), ahead of the question the first full-moveset entry
+        // opens (`:3164`-`:3171`).
         events.extend(
             award
-                .learned
+                .steps
                 .into_iter()
-                .map(|move_id| BattleEvent::MoveLearned { move_id }),
+                .map(|step| self.experience_event(step)),
         );
         if let Some(prompt) = award.pending {
             events.push(BattleEvent::MoveLearnPrompt {
@@ -1801,6 +1809,17 @@ impl Battle {
             });
         }
         Ok(())
+    }
+
+    /// The event reporting one step of the active player Pokémon's award.
+    const fn experience_event(&self, step: ExperienceStep) -> BattleEvent {
+        match step {
+            ExperienceStep::LevelGained(new_level) => BattleEvent::LevelGained {
+                party_slot: self.player_slot,
+                new_level,
+            },
+            ExperienceStep::MoveLearned(move_id) => BattleEvent::MoveLearned { move_id },
+        }
     }
 
     fn settle_fainted_enemy(&mut self, events: &mut Vec<BattleEvent>) -> Result<(), BattleError> {

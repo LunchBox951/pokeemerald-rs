@@ -1,5 +1,5 @@
-//! Messages for a battle's run attempts, send-outs, experience, move
-//! learning, and outcome.
+//! Messages for a battle's run attempts, send-outs, experience, level-ups,
+//! move learning, and outcome.
 
 use assets::AbilityId;
 use battle::{BattleEvent, BattleOutcome};
@@ -151,7 +151,7 @@ fn trace_copy(narrator: &mut Narrator, by_player: bool, ability: AbilityId) -> N
     table(id::PKMNTRACED, context)
 }
 
-/// Send-outs, experience, and move learning.
+/// Send-outs, experience, level-ups, and move learning.
 fn party(
     narrator: &mut Narrator,
     names: &impl NarrationNames,
@@ -200,6 +200,22 @@ fn party(
                     }]),
                 );
             Ok(vec![table(id::PKMNGAINEDEXP, context)])
+        }
+        BattleEvent::LevelGained { new_level, .. } => {
+            // `Cmd_getexp` buffers the recipient's nickname and the new level
+            // in three digits (`src/battle_script_commands.c:3450`-`:3463`).
+            // The recipient is the Pokémon on the field, as for the award.
+            let context = narrator
+                .context()
+                .with_buffer(0, mon_nick(&player_nick))
+                .with_buffer(
+                    1,
+                    BattleBuffer::Program(vec![BufferOp::Number {
+                        value: u32::from(new_level),
+                        width: 3,
+                    }]),
+                );
+            Ok(vec![table(id::PKMNGREWTOLV, context)])
         }
         BattleEvent::MoveLearned { move_id } => {
             // A free slot takes the move without a question: the script goes
