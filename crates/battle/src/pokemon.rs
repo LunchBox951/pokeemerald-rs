@@ -398,9 +398,11 @@ pub struct BattlePokemon {
     /// switch-in reload sees (`gBaseStats[species].type1`/`type2`).
     types: [Type; 2],
     /// A battle-only typing laid over [`Self::types`] while the mon is on the
-    /// field: Color Change's `SET_BATTLER_TYPE` writes `gBattleMons[].type1`
-    /// and `.type2`, never the party record (`src/battle_util.c:2749`-`:2766`).
-    /// Cleared with the rest of the battle scratch.
+    /// field: Color Change's and Camouflage's `SET_BATTLER_TYPE` writes
+    /// `gBattleMons[].type1` and `.type2`, never the party record
+    /// (`src/battle_util.c:2749`-`:2766`,
+    /// `src/battle_script_commands.c:9831`-`:9843`). Cleared with the rest of
+    /// the battle scratch.
     temporary_types: Option<[Type; 2]>,
     base_stats: BaseStats,
     experience: u32,
@@ -847,7 +849,7 @@ impl BattlePokemon {
     }
 
     /// The typing this Pokémon fights with: a battle-only change such as
-    /// Color Change's if it holds one, otherwise [`BattlePokemon::species_types`].
+    /// Color Change's or Camouflage's if it holds one, otherwise [`BattlePokemon::species_types`].
     /// Every damage, STAB and type-immunity read goes through here
     /// (`IS_BATTLER_OF_TYPE` reads `gBattleMons[].type1`/`.type2`).
     #[must_use]

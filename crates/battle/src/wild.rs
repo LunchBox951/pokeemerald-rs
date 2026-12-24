@@ -38,6 +38,10 @@ pub fn initial_moveset(species: SpeciesId, level: u8) -> Vec<MoveId> {
 /// Checks whether a wild Pokémon can enter battle without building it or
 /// consuming RNG.
 ///
+/// It takes no battle environment, so a moveset holding Camouflage is refused
+/// with [`BattleError::MissingBattleEnvironment`] if no earlier move is
+/// refused first.
+///
 /// # Errors
 ///
 /// Returns the first Pokémon validation, ability-admission, or move-execution error. The
@@ -48,7 +52,7 @@ pub fn ensure_wild_startable(dex: &Dex, species: SpeciesId, level: u8) -> Result
     BattlePokemon::validate(dex, species, level, &moves)?;
     crate::battle::admission::ensure_every_ability_slot_admissible(dex, species)?;
     for move_id in &moves {
-        crate::battle::ensure_executable(dex, *move_id)?;
+        crate::battle::ensure_executable(dex, *move_id, None)?;
     }
     Ok(())
 }

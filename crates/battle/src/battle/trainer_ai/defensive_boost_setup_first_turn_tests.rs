@@ -234,7 +234,7 @@ fn admission_and_playability_follow_the_enabled_scripts() {
                 "{move_id:?} mask {mask:#06b}"
             );
             assert_eq!(
-                ensure_move_playable(&dex, move_id, flags),
+                ensure_move_playable(&dex, move_id, flags, None),
                 expected,
                 "{move_id:?} mask {mask:#06b}"
             );

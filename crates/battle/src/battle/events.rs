@@ -984,6 +984,17 @@ pub enum BattleEvent {
         /// The holder's new type in both slots.
         new_type: Type,
     },
+    /// The user's own move changed both of its types: Camouflage gave it the
+    /// type of the battle environment (`BattleScript_EffectCamouflage`,
+    /// `data/battle_scripts_1.s:2798`-`:2807`). No `Random()` call is made.
+    UserTypeChanged {
+        /// Whether the player's battler used the move and changed type.
+        by_player: bool,
+        /// The move that changed it.
+        move_id: MoveId,
+        /// The user's new type in both slots.
+        new_type: Type,
+    },
     /// The target's [`AbilityId::POISON_POINT`] poisoned the attacker after a
     /// damaging contact hit (`MOVEEND_ON_DAMAGE_ABILITIES`,
     /// `battle_script_commands.c:4280`; `ABILITY_POISON_POINT`,

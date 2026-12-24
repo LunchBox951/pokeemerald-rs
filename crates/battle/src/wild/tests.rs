@@ -424,7 +424,7 @@ fn ensure_wild_startable_accepts_route_101_mons_and_rejects_a_bide_seedot() {
         }
     }
     assert_eq!(initial_moveset(SEEDOT, 3), vec![BIDE, HARDEN]);
-    assert_eq!(crate::battle::ensure_executable(&dex, HARDEN), Ok(()));
+    assert_eq!(crate::battle::ensure_executable(&dex, HARDEN, None), Ok(()));
     assert_eq!(dex.move_data(BIDE).unwrap().power, 1);
     assert_eq!(
         ensure_wild_startable(&dex, SEEDOT, 3),

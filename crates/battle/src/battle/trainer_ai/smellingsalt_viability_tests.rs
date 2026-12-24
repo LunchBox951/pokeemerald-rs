@@ -279,7 +279,7 @@ fn admission_covers_every_supported_flag() {
             "{flags:?}"
         );
         assert_eq!(
-            crate::battle::trainer::ensure_move_playable(&dex, MoveId::SMELLING_SALT, flags),
+            crate::battle::trainer::ensure_move_playable(&dex, MoveId::SMELLING_SALT, flags, None),
             Ok(()),
             "{flags:?}"
         );

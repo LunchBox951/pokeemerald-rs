@@ -128,7 +128,7 @@ fn every_scoring_flag_combination_admits_take_down_and_submission() {
                 "{move_id:?} under {flags:?}"
             );
             assert_eq!(
-                crate::battle::trainer::ensure_move_playable(&dex, move_id, flags),
+                crate::battle::trainer::ensure_move_playable(&dex, move_id, flags, None),
                 Ok(()),
                 "{move_id:?} under {flags:?}"
             );

@@ -2385,7 +2385,12 @@ mod tests {
         let moves = vec![MoveId::ROCK_THROW, GROWL, MoveId::ICICLE_SPEAR];
         for move_id in &moves {
             assert_eq!(
-                crate::battle::trainer::ensure_move_playable(&dex, *move_id, AiFlags::TRY_TO_FAINT),
+                crate::battle::trainer::ensure_move_playable(
+                    &dex,
+                    *move_id,
+                    AiFlags::TRY_TO_FAINT,
+                    None
+                ),
                 Ok(()),
                 "{move_id:?}"
             );
@@ -2474,7 +2479,7 @@ mod tests {
                 "{move_id:?}"
             );
             assert_eq!(
-                crate::battle::trainer::ensure_move_playable(&dex, move_id, flags),
+                crate::battle::trainer::ensure_move_playable(&dex, move_id, flags, None),
                 Ok(()),
                 "{move_id:?}"
             );

@@ -109,6 +109,18 @@ pub(super) fn requests(
             new_type,
         )]);
     }
+    if let BattleEvent::UserTypeChanged {
+        by_player,
+        new_type,
+        ..
+    } = *event
+    {
+        return Ok(vec![user_type_changed_request(
+            narrator.context(),
+            by_player,
+            new_type,
+        )]);
+    }
     if let Some(requests) = yawn_protection_results(narrator, event) {
         return Ok(requests);
     }
@@ -399,11 +411,26 @@ fn type_changed_request(
         id::PKMNCHANGEDTYPEWITH,
         base.user_vs_target(Side::user(by_player))
             .with_ability(Side::user(by_player).other(), AbilityId::COLOR_CHANGE)
-            .with_buffer(
-                0,
-                BattleBuffer::Program(vec![BufferOp::Type(new_type.id())]),
-            ),
+            .with_buffer(0, type_name(new_type)),
     )
+}
+
+/// `BattleScript_EffectCamouflage`'s `STRINGID_PKMNCHANGEDTYPE`: the user names
+/// itself and the type it took.
+fn user_type_changed_request(
+    base: NarrationContext,
+    by_player: bool,
+    new_type: assets::Type,
+) -> NarrationRequest {
+    table(
+        id::PKMNCHANGEDTYPE,
+        base.user_vs_target(Side::user(by_player))
+            .with_buffer(0, type_name(new_type)),
+    )
+}
+
+fn type_name(new_type: assets::Type) -> BattleBuffer {
+    BattleBuffer::Program(vec![BufferOp::Type(new_type.id())])
 }
 
 /// Results that name an ability, and the stat changes it prevents.
