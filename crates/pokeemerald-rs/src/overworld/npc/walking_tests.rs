@@ -8,7 +8,7 @@ use super::sheets::{object_sheet, WalkCycle};
 use super::test_support::{admitted, object, open_runtime, DEFAULT_ELEVATION};
 use super::*;
 use assets::MovementType;
-use engine::overworld::object_event::ObjectEventCollection;
+use engine::overworld::object_event::{ObjectEventCollection, NORMAL_STEP_FRAMES};
 use engine::overworld::Direction;
 
 const BASE_TILE: u16 = 32;
@@ -47,9 +47,22 @@ fn state_of(
 
 /// Runs the step until `frames` of its frames have elapsed.
 fn run_to(objects: &mut ObjectEventCollection, frames: u8) {
-    while state_of(objects).step().unwrap().frames_elapsed() < frames {
-        assert!(!state_of(objects).advance_step());
+    for _ in 0..NORMAL_STEP_FRAMES {
+        if state_of(objects).step().unwrap().frames_elapsed() < frames {
+            assert!(!state_of(objects).advance_step());
+        }
     }
+    assert!(
+        state_of(objects).step().unwrap().frames_elapsed() >= frames,
+        "the step reaches elapsed {frames} within its length"
+    );
+}
+
+fn finish_step(objects: &mut ObjectEventCollection) {
+    assert!(
+        (0..NORMAL_STEP_FRAMES).any(|_| state_of(objects).advance_step()),
+        "the step finishes within its length"
+    );
 }
 
 /// `(x, y, tile, h_flip)` of an entry.
@@ -118,7 +131,7 @@ fn consecutive_steps_alternate_the_foot_and_a_second_step_starts_on_the_other_on
         first_frames.push(drawn(&objects, &bindings, &player).tile_index());
         run_to(&mut objects, 9);
         first_frames.push(drawn(&objects, &bindings, &player).tile_index());
-        while !state_of(&mut objects).advance_step() {}
+        finish_step(&mut objects);
     }
     let cells = [3, 0, 4, 0, 3, 0].map(people_tile);
     assert_eq!(first_frames, cells);
@@ -168,7 +181,7 @@ fn faceplayer_keeps_the_foot_that_follows() {
     let player = player_at((5, 5));
     let mut objects = mom_at(7, 5);
     state_of(&mut objects).begin_normal_walk(Direction::South);
-    while !state_of(&mut objects).advance_step() {}
+    finish_step(&mut objects);
     state_of(&mut objects).face_with_animation(Direction::South);
     state_of(&mut objects).begin_normal_walk(Direction::South);
     assert_eq!(
@@ -281,7 +294,7 @@ fn the_carrying_vigoroth_walks_cells_one_zero_two_zero_and_flips_east() {
             "east elapsed {elapsed}"
         );
     }
-    while !state_of(&mut objects).advance_step() {}
+    finish_step(&mut objects);
     assert_eq!(
         view(drawn(&objects, &bindings, &player)),
         (152, 56, BASE_TILE, true)
