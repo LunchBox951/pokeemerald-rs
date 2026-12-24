@@ -162,10 +162,13 @@ fn a_respawn_drops_a_running_action() {
 fn commands_over_a_step(state: &ObjectEventState) -> Vec<u8> {
     let mut state = *state;
     let mut seen = vec![state.step().unwrap().go_command()];
-    while !state.advance_step() {
+    for _ in 0..NORMAL_STEP_FRAMES {
+        if state.advance_step() {
+            return seen;
+        }
         seen.push(state.step().unwrap().go_command());
     }
-    seen
+    panic!("the step did not finish within {NORMAL_STEP_FRAMES} frames");
 }
 
 #[test]
