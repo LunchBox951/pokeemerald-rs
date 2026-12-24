@@ -7,6 +7,7 @@ use super::*;
 /// refused, so the levels come back unsynced and the later shedding and
 /// recovery syncs are what the test exercises.
 #[cfg(unix)]
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 fn create_pinned_unsynced(
     target: &std::path::Path,
 ) -> Result<super::DirectoryCreation, (Vec<CreatedDirectory>, std::io::Error)> {
@@ -21,6 +22,8 @@ fn create_pinned_unsynced(
 }
 
 #[cfg(unix)]
+// Syncs and sheds levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_sync_out_of_descriptors_still_syncs_every_levels_parent() {
     // The outermost level's reopen is refused before anything is synced,
@@ -66,6 +69,8 @@ fn a_sync_out_of_descriptors_still_syncs_every_levels_parent() {
 }
 
 #[cfg(unix)]
+// Syncs and sheds levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn the_held_final_directory_does_not_cost_a_new_levels_parent_sync() {
     // With the table full after creation, the sync's only recovery is
@@ -127,6 +132,8 @@ fn a_destination_acquired_before_the_sync_survives_the_sync_shedding_its_level()
 }
 
 #[cfg(unix)]
+// Syncs and sheds levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn acquiring_the_destination_under_three_free_descriptors_keeps_the_parent_sync() {
     // Mirrors `import_to_with_hooks`: ROM open, one new level, acquire, then
@@ -150,7 +157,7 @@ fn acquiring_the_destination_under_three_free_descriptors_keeps_the_parent_sync(
             .expect("the destination opens through the pin");
     drop(creation.final_directory);
     let mut synced = Vec::new();
-    super::sync::sync_shed_parents_with(&mut created, &dest, &mut |parent| {
+    super::sync::sync_shed_parents_with(&mut created, &[], &dest, &mut |parent| {
         let stat = rustix::fs::fstat(parent).expect("parent stats");
         synced.push((stat.st_dev, stat.st_ino));
         true
@@ -168,6 +175,8 @@ fn acquiring_the_destination_under_three_free_descriptors_keeps_the_parent_sync(
 }
 
 #[cfg(unix)]
+// Syncs and sheds levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_shed_parent_past_a_raced_level_is_synced_not_its_child() {
     // `base/a/x/b`: this run makes `a` and `b`, another creator makes `x` in
@@ -203,7 +212,7 @@ fn a_shed_parent_past_a_raced_level_is_synced_not_its_child() {
     created[0].parent = None;
     created[0].own = None;
     let mut synced = Vec::new();
-    super::sync::sync_shed_parents_with(&mut created, &dest, &mut |parent| {
+    super::sync::sync_shed_parents_with(&mut created, &[], &dest, &mut |parent| {
         let stat = rustix::fs::fstat(parent).expect("parent stats");
         synced.push((stat.st_dev, stat.st_ino));
         true
@@ -217,6 +226,8 @@ fn a_shed_parent_past_a_raced_level_is_synced_not_its_child() {
 }
 
 #[cfg(unix)]
+// Syncs and sheds levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_shed_level_off_the_destinations_ancestry_does_not_stop_the_parent_sync() {
     // `base/a/b/../c`: the walk up from `c` never passes `b`, which must not
@@ -234,7 +245,7 @@ fn a_shed_level_off_the_destinations_ancestry_does_not_stop_the_parent_sync() {
     created[0].parent = None;
     created[0].own = None;
     let mut synced = Vec::new();
-    super::sync::sync_shed_parents_with(&mut created, &dest, &mut |parent| {
+    super::sync::sync_shed_parents_with(&mut created, &[], &dest, &mut |parent| {
         let stat = rustix::fs::fstat(parent).expect("parent stats");
         synced.push((stat.st_dev, stat.st_ino));
         true
@@ -248,6 +259,8 @@ fn a_shed_level_off_the_destinations_ancestry_does_not_stop_the_parent_sync() {
 }
 
 #[cfg(unix)]
+// Syncs and sheds levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_full_table_after_acquisition_still_syncs_every_shed_parent() {
     // Every level's own pin but the last is shared with the next level's
@@ -281,7 +294,7 @@ fn a_full_table_after_acquisition_still_syncs_every_shed_parent() {
     }
     let fillers = fill_descriptor_table_leaving(0);
     let mut synced = Vec::new();
-    super::sync::sync_shed_parents_with(&mut created, &dest, &mut |parent| {
+    super::sync::sync_shed_parents_with(&mut created, &[], &dest, &mut |parent| {
         let stat = rustix::fs::fstat(parent).expect("parent stats");
         synced.push((stat.st_dev, stat.st_ino));
         true
@@ -302,6 +315,8 @@ fn a_full_table_after_acquisition_still_syncs_every_shed_parent() {
 }
 
 #[cfg(unix)]
+// Syncs and sheds levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_shed_parent_behind_a_symlinked_level_is_still_synced() {
     // `base/a/x/c`: this run makes `a`, another creator makes `x` a symlink
@@ -365,7 +380,7 @@ fn a_shed_parent_behind_a_symlinked_level_is_still_synced() {
     drop(pin);
     drop(creation.final_directory);
     assert!(created[0].parent.is_none(), "a was shed");
-    super::sync::sync_shed_parents_with(&mut created, &dest, &mut |parent| {
+    super::sync::sync_shed_parents_with(&mut created, &[], &dest, &mut |parent| {
         synced.push(record(parent));
         true
     });
@@ -381,6 +396,8 @@ fn a_shed_parent_behind_a_symlinked_level_is_still_synced() {
 }
 
 #[cfg(unix)]
+// Syncs and sheds levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn creation_syncs_a_parent_before_shedding_its_pin_behind_a_symlinked_level() {
     // `base/a/b/x/c`: this run makes `a` and `b`, another creator makes `x`
@@ -444,6 +461,8 @@ fn creation_syncs_a_parent_before_shedding_its_pin_behind_a_symlinked_level() {
 }
 
 #[cfg(unix)]
+// Syncs and sheds levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_shed_levels_entry_is_synced_when_no_slot_is_left_to_sync_it_at_shedding() {
     // `base/a/b/x/c` as above, but from the moment opening `x` runs out of
@@ -498,6 +517,7 @@ fn a_shed_levels_entry_is_synced_when_no_slot_is_left_to_sync_it_at_shedding() {
 }
 
 #[cfg(unix)]
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 fn reopen_to_an_unsyncable_descriptor(
     _parent: &std::os::fd::OwnedFd,
 ) -> std::io::Result<std::os::fd::OwnedFd> {
@@ -507,6 +527,8 @@ fn reopen_to_an_unsyncable_descriptor(
 }
 
 #[cfg(unix)]
+// Syncs and sheds levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_failed_shed_time_sync_leaves_the_entry_unsynced() {
     let dir = TempDir::new("shed-sync-fails");
@@ -530,6 +552,8 @@ fn a_failed_shed_time_sync_leaves_the_entry_unsynced() {
 }
 
 #[cfg(unix)]
+// Syncs and sheds levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_failed_recovery_sync_leaves_the_entry_unsynced_and_the_final_pass_retries() {
     let dir = TempDir::new("final-sync-fails");
@@ -546,6 +570,8 @@ fn a_failed_recovery_sync_leaves_the_entry_unsynced_and_the_final_pass_retries()
 }
 
 #[cfg(unix)]
+// Syncs and sheds levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_failed_final_sync_does_not_unsync_an_entry_synced_at_creation() {
     // `a/b`, both entries synced at creation. A redundant final-pass sync

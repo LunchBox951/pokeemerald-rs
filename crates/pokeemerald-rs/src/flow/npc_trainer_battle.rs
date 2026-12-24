@@ -67,7 +67,8 @@ use super::wild_encounter::SharedRng;
 /// Maximum wallet balance.
 pub const MAX_MONEY: u32 = 999_999;
 
-fn credit_money(money: &mut u32, amount: u32) {
+/// `AddMoney` (`pokeemerald/src/money.c:90-108`): the wallet stops at [`MAX_MONEY`].
+pub(super) fn credit_money(money: &mut u32, amount: u32) {
     *money = money.saturating_add(amount).min(MAX_MONEY);
 }
 

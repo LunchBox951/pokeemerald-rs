@@ -38,10 +38,15 @@ const FADE_WAIT_FRAMES: usize = 21;
 /// S35 (`pokeemerald/src/title_screen.c:570-680`; `pokeemerald_rs`'s
 /// `flow::title_init_tests`). A press on any of them is ignored, so the
 /// scripts hold nothing for this long and press START on the frame after.
+/// That press only skips the title's Phase 1; the press that leaves the title
+/// comes after a release, on S37 at the earliest.
 const TITLE_INIT_FRAMES: usize = 35;
 
-/// Wait out the title's setup frames and white fade-in, press Start, hold through the white title fade-wait
-/// (`pokeemerald_rs::flow::AppScene::TitleFadeWait`, reported as
+/// Wait out the title's setup frames and white fade-in, press Start to skip
+/// the title's opening phases, release for the frame Phase 3 takes over, press
+/// Start afresh to leave the title (`pokeemerald/src/title_screen.c:684-787`;
+/// `pokeemerald_rs`'s `flow::title_init_tests`), hold through the white title
+/// fade-wait (`pokeemerald_rs::flow::AppScene::TitleFadeWait`, reported as
 /// `AppState::Title` throughout), then confirm the main menu is current and
 /// stays current one frame later.
 fn boot_to_main_menu_frames() -> &'static [ScenarioFrame] {
@@ -51,6 +56,16 @@ fn boot_to_main_menu_frames() -> &'static [ScenarioFrame] {
             Segment {
                 buttons: AppButtons::NONE,
                 count: TITLE_INIT_FRAMES,
+                expected: AppState::Title,
+            },
+            Segment {
+                buttons: AppButtons::START,
+                count: 1,
+                expected: AppState::Title,
+            },
+            Segment {
+                buttons: AppButtons::NONE,
+                count: 1,
                 expected: AppState::Title,
             },
             Segment {
@@ -359,12 +374,15 @@ mod tests {
         ///
         /// Frames 0 through 34 are the title's setup frames and white fade-in
         /// with nothing held (`CB2_InitTitleScreen`, 35 callback frames, the
-        /// last installing `MainCB2`). Frame 35 presses START and stays on the
-        /// title while its white fade begins. Frames 36 through 56 are the released fade-wait, still
-        /// reported as the title: `rendering::palette_fade`'s 22 updates
-        /// after `begin`, less the one the press frame runs, the last of
-        /// them the frame the fade reports done. Frames 57 and 58 are the
-        /// main menu.
+        /// last installing `MainCB2`). Frame 35 presses START, which only skips
+        /// the title's Phase 1 (`title_screen.c:684-691`), and frame 36
+        /// releases while Phase 2 hands over to Phase 3 (`:736-762`). Frame 37
+        /// presses START afresh and stays on the title while its white fade
+        /// begins (`:780-787`). Frames 38 through 58 are the released
+        /// fade-wait, still reported as the title: `rendering::palette_fade`'s
+        /// 22 updates after `begin`, less the one the press frame runs, the
+        /// last of them the frame the fade reports done. Frames 59 and 60 are
+        /// the main menu.
         fn boot_to_main_menu() -> Self {
             let frame = |expected_buttons, next_state| FakeFrame {
                 expected_buttons,
@@ -375,7 +393,11 @@ mod tests {
             frames.extend(
                 std::iter::repeat_with(|| frame(AppButtons::NONE, AppState::Title)).take(35),
             );
-            frames.push_back(frame(AppButtons::START, AppState::Title));
+            frames.extend([
+                frame(AppButtons::START, AppState::Title),
+                frame(AppButtons::NONE, AppState::Title),
+                frame(AppButtons::START, AppState::Title),
+            ]);
             frames.extend(
                 std::iter::repeat_with(|| frame(AppButtons::NONE, AppState::Title)).take(21),
             );
@@ -428,7 +450,7 @@ mod tests {
         let report = run_with_driver(spec(ScenarioName::BootToMainMenu), &mut driver)
             .expect("the proving scenario should pass");
 
-        assert_eq!(report.frames_run, 59);
+        assert_eq!(report.frames_run, 61);
         assert_eq!(report.first_battle_outcome, None);
         assert_eq!(
             report.milestones,

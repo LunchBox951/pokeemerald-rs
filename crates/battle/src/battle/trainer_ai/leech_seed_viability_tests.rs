@@ -94,6 +94,7 @@ fn viability(user: &BattlePokemon, target: &BattlePokemon, tail: &[u16]) -> i8 {
         MoveId::LEECH_SEED,
         user,
         target,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     )
     .unwrap();

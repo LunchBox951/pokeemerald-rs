@@ -242,6 +242,7 @@ fn the_audited_row_set_is_exact() {
         MoveEffect::ROLLOUT,
         MoveEffect::RECOIL,
         MoveEffect::SMELLINGSALT,
+        MoveEffect::YAWN,
     ];
     let raw: Vec<u8> = effects.iter().map(|effect| effect.0).collect();
     let mut expected: Vec<u8> = UNCHANGED_AFTER_PROLOGUE_EFFECTS
@@ -374,8 +375,8 @@ fn admission_is_flag_aware() {
 
 #[test]
 fn chooser_refuses_an_unported_branch_before_any_draw() {
-    // Harden's `AI_CV_DefenseUp` (`data/battle_ai_scripts.s:660`) is not ported.
-    let enemy = mon(TREECKO, &[MoveId::HARDEN, MoveId::POUND]);
+    // Minimize's `AI_CV_EvasionUp` dispatch (`data/battle_ai_scripts.s:724`) is not ported.
+    let enemy = mon(TREECKO, &[MoveId::MINIMIZE, MoveId::POUND]);
     let player = mon(MUDKIP, &[MoveId::POUND]);
     let mut rng = draws();
     let refused = choose_trainer_action(
@@ -384,11 +385,12 @@ fn chooser_refuses_an_unported_branch_before_any_draw() {
         &player,
         AiFlags::CHECK_BAD_MOVE.union(AiFlags::CHECK_VIABILITY),
         0,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     );
     assert_eq!(
         refused,
-        Err(BattleError::UnscoreableMoveEffect(MoveId::HARDEN))
+        Err(BattleError::UnscoreableMoveEffect(MoveId::MINIMIZE))
     );
     assert_eq!(rng.draws(), 0);
 }
@@ -418,7 +420,16 @@ fn confuse_hit_keeps_the_bad_move_score_and_draw_budget() {
         for flags in [AiFlags::CHECK_BAD_MOVE, all_scripts] {
             assert_eq!(ensure_scoreable(&dex, move_id, flags), Ok(()));
             let mut rng = SequenceRng::new([MAX_DAMAGE_DRAW, 0, 0, 0, 1]);
-            let action = choose_trainer_action(&dex, &enemy, &target, flags, 0, &mut rng).unwrap();
+            let action = choose_trainer_action(
+                &dex,
+                &enemy,
+                &target,
+                flags,
+                0,
+                crate::pokemon::MOVE_NONE,
+                &mut rng,
+            )
+            .unwrap();
             assert_eq!(action, EnemyAction::Move(0));
             assert_eq!(rng.draws(), MAX_MON_MOVES + 1);
         }
@@ -436,6 +447,7 @@ fn chooser_draws_four_damage_rolls_and_the_tie_break_only() {
         &player,
         AiFlags::CHECK_BAD_MOVE,
         0,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     )
     .unwrap();
@@ -455,6 +467,7 @@ fn a_two_ability_target_is_refused_without_a_guess_draw() {
             &player,
             AiFlags::CHECK_BAD_MOVE,
             0,
+            crate::pokemon::MOVE_NONE,
             &mut rng
         ),
         Err(BattleError::AmbiguousPlayerAbility(VOLTORB))
@@ -687,14 +700,31 @@ fn status_handlers_pick_the_action_and_draw_budget() {
     let enemy = mon(TREECKO, &[MoveId::THUNDER_WAVE, MoveId::POUND]);
     let mut rng = SequenceRng::new([MAX_DAMAGE_DRAW, 0, 0, 0, 0]);
     let sandshrew = mon(SANDSHREW, &[MoveId::POUND]);
-    let action = choose_trainer_action(&dex, &enemy, &sandshrew, flags, 0, &mut rng).unwrap();
+    let action = choose_trainer_action(
+        &dex,
+        &enemy,
+        &sandshrew,
+        flags,
+        0,
+        crate::pokemon::MOVE_NONE,
+        &mut rng,
+    )
+    .unwrap();
     assert_eq!(action, EnemyAction::Move(1));
     assert_eq!(rng.draws(), MAX_MON_MOVES + 1);
 
     let enemy = mon(TREECKO, &[MoveId::CONFUSE_RAY, MoveId::POUND]);
     let mut rng = SequenceRng::new([MAX_DAMAGE_DRAW, 0, 0, 0, 0]);
-    let action =
-        choose_trainer_action(&dex, &enemy, &confused(MUDKIP), flags, 0, &mut rng).unwrap();
+    let action = choose_trainer_action(
+        &dex,
+        &enemy,
+        &confused(MUDKIP),
+        flags,
+        0,
+        crate::pokemon::MOVE_NONE,
+        &mut rng,
+    )
+    .unwrap();
     assert_eq!(action, EnemyAction::Move(1));
     assert_eq!(rng.draws(), MAX_MON_MOVES + 1);
 }
@@ -730,8 +760,16 @@ fn try_to_faint_still_rolls_for_a_quadruple_effective_status_move() {
         assert_eq!(scores.values[0], FULL + score_delta);
         assert_eq!(rng.draws(), MAX_MON_MOVES + 1);
         let mut chooser_rng = SequenceRng::new([MAX_DAMAGE_DRAW, 0, 0, 0, roll, 0]);
-        let action =
-            choose_trainer_action(&dex, &enemy, &gyarados, flags, 0, &mut chooser_rng).unwrap();
+        let action = choose_trainer_action(
+            &dex,
+            &enemy,
+            &gyarados,
+            flags,
+            0,
+            crate::pokemon::MOVE_NONE,
+            &mut chooser_rng,
+        )
+        .unwrap();
         assert_eq!(action, EnemyAction::Move(0));
         assert_eq!(chooser_rng.draws(), MAX_MON_MOVES + 2);
     }
