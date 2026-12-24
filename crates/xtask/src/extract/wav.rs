@@ -477,6 +477,11 @@ fn decode_pcm(format: SampleFormat, data: &[u8], sample_count: u32) -> Vec<i8> {
     pcm
 }
 
+/// Whether the declared RIFF length plus its prefix is exactly the file length.
+fn riff_length_matches(declared_riff_len: usize, file_len: usize) -> bool {
+    declared_riff_len.checked_add(RIFF_LENGTH_PREFIX_SIZE) == Some(file_len)
+}
+
 /// Decodes a WAV file into one `DirectSound` sample.
 ///
 /// # Errors
@@ -488,7 +493,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<WavSample, WavError> {
         return Err(WavError::BadRiffMagic);
     }
     let declared_riff_len = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
-    if declared_riff_len as usize + RIFF_LENGTH_PREFIX_SIZE != bytes.len() {
+    if !riff_length_matches(declared_riff_len as usize, bytes.len()) {
         return Err(WavError::RiffSizeMismatch {
             declared: declared_riff_len,
             actual: bytes.len(),
