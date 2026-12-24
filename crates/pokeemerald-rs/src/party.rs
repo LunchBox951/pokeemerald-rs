@@ -532,9 +532,11 @@ fn saved_move_id(attacks: &[u8; SUBSTRUCTURE_LEN], slot: usize) -> assets::MoveI
 /// # Errors
 ///
 /// Returns [`PartyError::Substructures`] for a record failing its checksum,
-/// which is left untouched as `SetBoxMonData` writes no secure field then
-/// (`pokeemerald/src/pokemon.c:4167-4173`), and [`PartyError::Battler`] for a
-/// move `dex` lacks, whose slot keeps its PP while the others are restored.
+/// which is left untouched: `SetBoxMonData` skips the requested field then,
+/// but also raises the Bad Egg bits, which this does not
+/// (`pokeemerald/src/pokemon.c:4167-4173`). Returns [`PartyError::Battler`]
+/// for a move `dex` lacks, whose slot keeps its PP while the others are
+/// restored.
 pub(crate) fn restore_record_pp(dex: &Dex, record: &mut Pokemon) -> Result<(), PartyError> {
     let mut substructures = record.box_data.substructures()?;
     let bonuses = battle::PpBonuses::from_bits(substructures.growth[GROWTH_PP_BONUSES]);
