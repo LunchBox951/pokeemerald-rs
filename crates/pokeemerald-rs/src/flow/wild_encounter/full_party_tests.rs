@@ -532,6 +532,43 @@ fn later_grass_steps_refuse_every_encounter_while_an_undecodable_healthy_reserve
     }
 }
 
+/// A refusal does not stop later grass from rolling: once the immune steps have passed
+/// again, a second encounter fires and is refused too.
+#[test]
+fn a_refused_encounter_does_not_stop_later_grass_from_rolling() {
+    use super::test_support::walk_east_and_land_calls;
+    /// Its first draw, the rate check of a roll between two grass tiles, passes.
+    const SECOND_ROLL_SEED: u32 = 0;
+
+    let lead = frail_shuckle();
+    let records = [saved(&lead), undecodable_healthy_reserve()];
+    let grass: Vec<(u16, u16)> = (7..=12).map(|x| (x, 5)).collect();
+    let mut phase = phase_with_party_on_grass(&records, 0, lead, &grass);
+    let mut fired_at = Vec::new();
+
+    // Ten steps reach (12, 5); the eleventh covers the call each refusal costs the walk.
+    for _ in 0..walk_east_and_land_calls(11) {
+        let tile = phase.player.position();
+        let immunity = phase.wild.immunity_steps();
+        if tile == (12, 5) && !phase.player.in_transit() {
+            // Whatever the walk drew before it, the second roll fires.
+            phase.rng = Rng::new(SECOND_ROLL_SEED);
+        }
+        phase.step(held(Buttons::RIGHT));
+        assert!(!phase.is_wild_battle_active(), "every encounter is refused");
+        // Only a fired encounter drops the immunity count.
+        if phase.wild.immunity_steps() < immunity {
+            fired_at.push(tile);
+        }
+    }
+
+    assert_eq!(fired_at, [(7, 5), (12, 5)]);
+    assert_eq!(phase.lead_slot_for_test(), Some(0));
+    for (slot, record) in records.iter().enumerate() {
+        assert_eq!(phase.save1.player_party[slot].to_bytes(), record.to_bytes());
+    }
+}
+
 /// Mirage Tower 1F's Trapinch (Arena Trap) holds a grounded runner without Run Away. The
 /// party's make-up does not decide whether the trap map rolls: the battle answers a refused
 /// Run itself ([`super::super::take_run_turn`]), including for a reserve sent out after a
