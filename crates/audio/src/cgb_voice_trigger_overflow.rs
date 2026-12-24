@@ -147,3 +147,49 @@ fn the_off_write_ends_a_trigger_hold() {
     voice.apply_hardware_off_write();
     assert!(!voice.hardware_muted && !voice.sweep_held);
 }
+
+/// The second `NR14` write's catch-up (`m4a.c:1221-1225`) sets the level an
+/// overflowing upward Square1 retrigger holds.
+#[test]
+fn second_nr14_catch_up_sets_the_held_level() {
+    let mut mismatches = Vec::new();
+    for pre in 0..400usize {
+        let mut voice = square_voice(
+            CgbChannelNumber::Square1,
+            Some(upward_sweep(1, 1)),
+            full_level_note(0),
+        )
+        .with_square_frequency_register(1046);
+        voice.begin_frame(false);
+        assert!(!voice.hardware_muted);
+        // Pitch-only retune to high bits 0x700: no trigger, no shadow reload.
+        voice.set_track_pitch(i32::from(OVERFLOW_KEY), 0);
+        voice.begin_frame(false);
+        assert!(!voice.hardware_muted);
+        assert_eq!(voice.square_frequency(), Some(2032));
+        // Sweep tick from the 1046 shadow: commits 1569, look-ahead overflows.
+        let _ = render(&mut voice, 1, &[0]);
+        assert!(voice.sweep_held);
+        assert_eq!(voice.square_frequency(), Some(1569));
+        let _ = render(&mut voice, pre, &[]);
+        // Volume-only retrigger restores 0x700 | 0x21 = 1825 and overflows.
+        voice.set_track_volume(MAX_TRACK_VOLUME, MAX_TRACK_VOLUME);
+        voice.begin_frame(false);
+        assert_eq!(voice.square_frequency(), Some(1825));
+        assert!(voice.hardware_muted && voice.sweep_held);
+        let held = voice.last_contribution.signal.signum();
+        let position = match &mut voice.oscillator {
+            Oscillator::Square(square) => i32::from(square.held_level()),
+            _ => unreachable!(),
+        };
+        if held != position {
+            mismatches.push((pre, held, position));
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "{} mismatches: {:?}",
+        mismatches.len(),
+        &mismatches[..mismatches.len().min(10)]
+    );
+}

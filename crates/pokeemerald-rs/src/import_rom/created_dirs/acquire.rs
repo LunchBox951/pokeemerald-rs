@@ -129,7 +129,13 @@ pub(super) enum ClaimError {
     /// a symlink, which the walk descends through; a name that no longer
     /// holds a directory is [`Self::Failed`]. Its parent has been synced and
     /// its owner's access restored, as for a claimed level.
-    Unowned(std::os::fd::OwnedFd),
+    Unowned {
+        /// The directory the walk descends through.
+        level: std::os::fd::OwnedFd,
+        /// The identity of the parent, when its sync failed: nothing records
+        /// this level, so the walk carries it for a second attempt.
+        unsynced_parent: Option<Box<rustix::fs::Stat>>,
+    },
     /// Anything else, including everything that went wrong once a directory
     /// was made: the caller must not take the name for an existing level.
     Failed(io::Error),

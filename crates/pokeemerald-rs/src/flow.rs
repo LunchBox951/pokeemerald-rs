@@ -101,8 +101,9 @@ mod lead_screen;
 /// place for all three headless battle drivers — see that module's docs for
 /// the stand-in answer it gives and exactly where the seam ends.
 mod move_learn;
-/// The shared `CreateNPCTrainerParty` construction and headless one-turn
-/// driver every NPC trainer battle in this crate goes through: both
+/// The shared `CreateNPCTrainerParty` construction every NPC trainer battle in
+/// this crate goes through, and the headless one-turn driver of a test battle
+/// without text: both
 /// [`route103_rival`]'s own scripted rival and
 /// [`overworld_phase`]'s `sight_trainer_trigger` (Route 103's Daisy, Andrew,
 /// Miguel, Rhett, Marcos, Isabelle, Pete) build their battles through this

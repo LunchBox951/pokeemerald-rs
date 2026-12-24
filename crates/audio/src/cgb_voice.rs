@@ -711,13 +711,18 @@ impl CgbVoice {
     /// Returns the unit duty level a failed sweep check holds: the position
     /// the trigger's catch-up reached, which the caller scales by the reset
     /// initial volume (`mgba/src/gb/audio.c:180-193,916-918`).
+    ///
+    /// Only an upward sweep fails the check, and an upward Square1 retrigger
+    /// writes `NR14` twice (`m4a.c:1221-1225`): the second write's catch-up
+    /// runs at the restored frequency, which `retrigger` retimes the duty
+    /// position to, so the held level is read after it, not before.
     fn apply_retrigger(&mut self) -> Option<i8> {
         self.settle_owed_noise_clocks();
+        self.hardware_muted = !self.oscillator.retrigger();
         let duty_level = match &mut self.oscillator {
             Oscillator::Square(square) => Some(square.held_level()),
             Oscillator::Wave { .. } | Oscillator::Noise(_) => None,
         };
-        self.hardware_muted = !self.oscillator.retrigger();
         self.sweep_held = self.hardware_muted && duty_level.is_some();
         self.trigger_length();
         duty_level.filter(|_| self.sweep_held)
