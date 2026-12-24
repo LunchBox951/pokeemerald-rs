@@ -13,6 +13,9 @@
 //! applies the same cut, so the pack's whole palette matches. Palette import
 //! never restores omitted black, so a pack cut differently from the ROM fails
 //! closed rather than yielding a plan that imports to a different entry.
+//!
+//! A version banner or press-start sheet of a size the title screen does not
+//! take is refused.
 
 use rom_import::Encoding;
 
@@ -31,16 +34,26 @@ const TRIMMED_PALETTE: &str = "title/palette/pokemon_logo";
 /// The pack id of the palette stored immediately after it.
 const ADJACENT_PALETTE: &str = "title/palette/rayquaza_and_clouds";
 
+/// The sprite sheets the runtime takes at exactly one size, in pixels
+/// (`build_sprite_tilesets`,
+/// `crates/pokeemerald-rs/src/title/asset_tilesets.rs`).
+const SPRITE_SHEET_SHAPES: [(&str, (u32, u32)); 2] = [
+    ("title/image/emerald_version", (128, 32)),
+    ("title/image/press_start", (160, 24)),
+];
+
 /// Locate the whole title screen.
 ///
 /// # Errors
 ///
-/// Any [`GenRomProfileError`] a locator raises.
+/// [`GenRomProfileError::EntryShape`] for a sprite sheet whose dimensions the
+/// runtime rejects, or any other [`GenRomProfileError`] a locator raises.
 pub fn locate(
     ctx: &Context<'_>,
     report: &mut Vec<ReportLine>,
 ) -> Result<TitleScreenPlan, GenRomProfileError> {
     super::inventory::require_title(ctx.pack)?;
+    check_image_shapes(ctx)?;
     let queries: Vec<ImageQuery> = ctx
         .pack
         .ids_with_prefix("title/image/")
@@ -57,6 +70,24 @@ pub fn locate(
         palettes,
         bg_palettes,
     })
+}
+
+/// Refuse a sprite sheet whose dimensions the runtime rejects, before it is
+/// located: the search would otherwise plan the entry's own width and height
+/// for a ROM that holds the right tiles.
+fn check_image_shapes(ctx: &Context<'_>) -> Result<(), GenRomProfileError> {
+    for (id, (want_width, want_height)) in SPRITE_SHEET_SHAPES {
+        let (width, height, _) = ctx.pack.get(id)?.image_shape(id)?;
+        if (width, height) != (want_width, want_height) {
+            return Err(GenRomProfileError::EntryShape {
+                id: id.to_owned(),
+                reason: format!(
+                    "is {width}x{height}: the runtime takes {want_width}x{want_height}"
+                ),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Locate the `title/raw/*` tilemaps, all LZ77 streams.
@@ -188,11 +219,15 @@ fn locate_trimmed_palette(
 }
 
 #[cfg(test)]
+#[path = "title_shape_tests.rs"]
+mod shape_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::gen_rom_profile::images::local_image_symbol;
     use crate::gen_rom_profile::tests::{assert_survives_ld_map, distinctive_tiles, lz77_literals};
-    use pack_format::{image_entry_from_tiles, palette_entry, raw_entry};
+    use pack_format::{image_entry_from_tiles, palette_entry, raw_entry, EntryKind};
     use rom_import::fixture::RomFixture;
 
     /// Tiles unique to `seed`, so each planted sheet has exactly one hit.
@@ -280,25 +315,38 @@ mod tests {
     /// A complete synthetic title pack and ROM. The ROM holds 8 logo colours
     /// with the rayquaza/clouds palette right after them; the pack holds
     /// those 8 followed by `logo_pack_tail`.
-    fn title_fixture(logo_pack_tail: &[u16]) -> (Vec<u8>, Vec<pack_format::PackEntry>) {
+    ///
+    /// The two sprite sheets take upstream's sizes and depths: the version
+    /// banner is 8bpp, and press start is 4bpp in the ROM but 8bpp in the pack.
+    pub(super) fn title_fixture(logo_pack_tail: &[u16]) -> (Vec<u8>, Vec<pack_format::PackEntry>) {
         let images = [
-            ("clouds", 0x11u8),
-            ("emerald_version", 0x22),
-            ("logo_shine", 0x33),
-            ("pokemon_logo", 0x44),
-            ("press_start", 0x55),
-            ("rayquaza", 0x66),
+            ("clouds", 0x11u8, (16, 16), 4, 4),
+            ("emerald_version", 0x22, (128, 32), 8, 8),
+            ("logo_shine", 0x33, (16, 16), 4, 4),
+            ("pokemon_logo", 0x44, (16, 16), 4, 4),
+            ("press_start", 0x55, (160, 24), 4, 8),
+            ("rayquaza", 0x66, (16, 16), 4, 4),
         ];
         let tilemaps = [("clouds", 3u8), ("pokemon_logo", 5), ("rayquaza", 7)];
         let mut fixture = RomFixture::new().emerald_header();
         let mut entries = Vec::new();
-        for (index, (name, seed)) in (0usize..).zip(images) {
-            let tiles = seeded_tiles(seed);
-            fixture = fixture.write(0x40_0000 + index * 0x1000, &lz77_literals(&tiles));
-            entries.push(
-                image_entry_from_tiles(format!("title/image/{name}"), &tiles, 4, 16, 16, None)
-                    .expect("image entry"),
-            );
+        for (index, (name, seed, (width, height), rom_depth, pack_depth)) in (0usize..).zip(images)
+        {
+            let len = (width * height * u32::from(rom_depth) / 8) as usize;
+            let tiles: Vec<u8> = distinctive_tiles(len / 32)
+                .into_iter()
+                .map(|byte| byte ^ seed)
+                .collect();
+            fixture = fixture.write(0x40_0000 + index * 0x2000, &lz77_literals(&tiles));
+            let id = format!("title/image/{name}");
+            let mut entry = image_entry_from_tiles(id, &tiles, rom_depth, width, height, None)
+                .expect("image entry");
+            entry.kind = EntryKind::Image {
+                width,
+                height,
+                bit_depth: pack_depth,
+            };
+            entries.push(entry);
         }
         for (index, (name, seed)) in (0usize..).zip(tilemaps) {
             let map: Vec<u8> = (0..64u8)
