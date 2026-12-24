@@ -5,7 +5,7 @@
 
 use std::mem::size_of;
 
-use super::{decode, SampleFormat, WavError};
+use super::{decode, riff_length_matches, SampleFormat, WavError};
 
 const FIXTURE_MONO_CHANNEL_COUNT: u16 = 1;
 const FIXTURE_FMT_CHUNK_SIZE: usize = 16;
@@ -361,6 +361,25 @@ fn riff_size_mismatch_is_rejected() {
         decode(&bytes).unwrap_err(),
         WavError::RiffSizeMismatch { .. }
     ));
+}
+
+#[test]
+fn riff_length_sum_past_usize_max_is_a_mismatch() {
+    // A 64-bit `usize` holds any `u32` length plus the prefix, so this stands
+    // in for the sum a 32-bit host reaches from a `u32` header field.
+    assert!(!riff_length_matches(usize::MAX, 12));
+}
+
+#[test]
+fn maximum_declared_riff_length_is_a_size_mismatch() {
+    let bytes = *b"RIFF\xFF\xFF\xFF\xFFWAVE";
+    assert_eq!(
+        decode(&bytes).unwrap_err(),
+        WavError::RiffSizeMismatch {
+            declared: u32::MAX,
+            actual: bytes.len(),
+        }
+    );
 }
 
 #[test]
