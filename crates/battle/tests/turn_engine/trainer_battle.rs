@@ -399,6 +399,7 @@ fn a_fainted_trainer_mon_is_replaced_by_the_next_one_in_party_order() {
     assert!(
         events.contains(&BattleEvent::TrainerSentOut {
             species: SpeciesId(TORCHIC),
+            party_slot: 1,
             bench_remaining: 1,
         }),
         "the second party member comes out, not the third: {events:?}"
@@ -423,6 +424,7 @@ fn a_fainted_trainer_mon_is_replaced_by_the_next_one_in_party_order() {
     assert!(
         events.contains(&BattleEvent::TrainerSentOut {
             species: SpeciesId(MUDKIP),
+            party_slot: 2,
             bench_remaining: 0,
         }),
         "the third party member comes out: {events:?}"
@@ -477,6 +479,7 @@ fn a_fainted_trainer_mon_is_replaced_by_the_most_suitable_bench_member() {
     assert!(
         events.contains(&BattleEvent::TrainerSentOut {
             species: SpeciesId(MUDKIP),
+            party_slot: 2,
             bench_remaining: 1,
         }),
         "the super-effective Mudkip comes out, not the party-order Treecko: {events:?}"
@@ -521,6 +524,7 @@ fn a_fainted_trainer_mon_is_replaced_by_the_stab_boosted_bench_member_out_of_par
     assert!(
         events.contains(&BattleEvent::TrainerSentOut {
             species: SpeciesId(PICHU),
+            party_slot: 2,
             bench_remaining: 1,
         }),
         "Tackle's STAB from the Normal-type Zigzagoon sends out Pichu, not the party-order Mudkip: {events:?}"
@@ -562,6 +566,7 @@ fn tied_move_types_send_out_the_earlier_bench_member_regardless_of_base_power() 
     assert!(
         events.contains(&BattleEvent::TrainerSentOut {
             species: SpeciesId(PICHU),
+            party_slot: 1,
             bench_remaining: 1,
         }),
         "Mega Kick's power cannot outscore Tackle when both are Normal: {events:?}"
@@ -1110,6 +1115,7 @@ fn a_prompts_deferred_send_out_arrives_with_the_answer_and_the_battle_plays_on()
             BattleEvent::MoveLearnDeclined { move_id: PECK },
             BattleEvent::TrainerSentOut {
                 species: SpeciesId(TREECKO),
+                party_slot: 1,
                 bench_remaining: 0,
             },
         ]
@@ -1895,6 +1901,7 @@ fn a_residual_poison_knockout_scores_replacements_with_no_move_resolving() {
         events[sent_out_index],
         BattleEvent::TrainerSentOut {
             species: SpeciesId(PICHU),
+            party_slot: 1,
             bench_remaining: BENCH_REMAINING_AFTER_SEND_OUT,
         },
         "a cleared gCurrentMove scores every candidate off the floor base, \

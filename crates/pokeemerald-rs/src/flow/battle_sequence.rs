@@ -19,6 +19,12 @@
 //!
 //! One [`BattleSequence::tick`] is one presentation frame: the layer ticks
 //! once, and at most one stage change follows it.
+//!
+//! A trainer's prize reaches the wallet between the defeat speech and the
+//! message that reports it, as `getmoneyreward` sits between the two prints
+//! (`pokeemerald/data/battle_scripts_1.s:2936-2941`).
+
+mod opponent;
 
 use std::collections::VecDeque;
 
@@ -28,12 +34,14 @@ use engine::rng::Rng;
 use engine::text::render::PrinterInput;
 use rendering::Framebuffer;
 
+use self::opponent::{opponent_health_at, party_member};
 use super::first_usable_move::take_first_usable_move_turn;
 use super::move_learn::decline_pending_move_learn;
+use super::npc_trainer_battle::credit_money;
 use super::wild_encounter::take_run_turn;
 use crate::battle_narration::{
     AssetNames, BattleMessageLayer, Battler, NarrationError, NarrationGate, NarrationRequest,
-    Narrator, PresentationError, Scene, Side,
+    Narrator, PresentationError, Scene, Side, TrainerTextError,
 };
 
 /// `B_WAIT_TIME_LONG` (`pokeemerald/include/constants/battle.h:324`).
@@ -46,6 +54,8 @@ pub(super) enum SequenceError {
     Presentation(PresentationError),
     /// A battle event had no narration.
     Narration(NarrationError),
+    /// The opposing trainer's class or defeat speech could not be built.
+    Trainer(TrainerTextError),
 }
 
 impl std::fmt::Display for SequenceError {
@@ -53,6 +63,7 @@ impl std::fmt::Display for SequenceError {
         match self {
             Self::Presentation(error) => error.fmt(f),
             Self::Narration(error) => error.fmt(f),
+            Self::Trainer(error) => error.fmt(f),
         }
     }
 }
@@ -69,6 +80,12 @@ impl From<NarrationError> for SequenceError {
     }
 }
 
+impl From<TrainerTextError> for SequenceError {
+    fn from(error: TrainerTextError) -> Self {
+        Self::Trainer(error)
+    }
+}
+
 impl From<assets::pack::PackError> for SequenceError {
     fn from(error: assets::pack::PackError) -> Self {
         Self::Presentation(error.into())
@@ -79,7 +96,8 @@ impl From<assets::pack::PackError> for SequenceError {
 /// action menu, so the flow that owns the battle names its one choice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TurnPolicy {
-    /// The first move slot the engine accepts: the scripted Route 101 fight.
+    /// The first move slot the engine accepts: the scripted Route 101 fight and
+    /// the trainer battles.
     FirstUsableMove,
     /// An attempt to run, until the party escapes or is defeated: a wild
     /// encounter. A turn whose Run selection a trap refuses takes the first
@@ -102,6 +120,8 @@ pub(super) enum Progress {
 struct PrintStep {
     request: NarrationRequest,
     hold: u16,
+    /// The print reports the prize, which is paid as it starts.
+    pays_prize: bool,
 }
 
 /// A `waitmessage` counter (`gPauseCounterBattle`), started on the frame after
@@ -158,8 +178,13 @@ pub(super) struct BattleSequence {
     /// The player's reserves in the order the engine sends them out, named as
     /// the replacement's print needs them.
     reserves: Vec<Battler>,
-    /// How many replacements have been narrated.
+    /// How many of the player's replacements have been narrated.
     sent_out: usize,
+    /// The original trainer-party slot of the opponent on the field as of the
+    /// events narrated so far. A trainer's party leads with slot 0.
+    opponent_slot: usize,
+    /// Prize money the engine has awarded that the wallet has not received.
+    unpaid_prize: u32,
     /// A healthy member the engine cannot play was left out of the roster, so
     /// the roster's loss is not the party's defeat and no white-out text plays.
     unplayable_member_remains: bool,
@@ -203,9 +228,9 @@ fn resolve(
 /// - a replacement's send-out, whose `STRINGID_SWITCHINMON` is followed by
 ///   `hidepartystatussummary` and `switchinanim`, not a `waitmessage`
 ///   (`:2883-2897`; `Cmd_printstring` only waits for a free controller,
-///   `battle_script_commands.c:2137-2146`). The switch-in animation is not
-///   modelled here; when it is, it waits on the controller, apart from this
-///   table.
+///   `battle_script_commands.c:2137-2146`). A trainer's replacement prints the
+///   same string the same way. The switch-in animation is not modelled here;
+///   when it is, it waits on the controller, apart from this table.
 ///
 /// The opening send-outs are opening prints with no hold of their own
 /// ([`BattleSequence::begin`]).
@@ -217,96 +242,11 @@ fn script_hold(event: &BattleEvent, position: usize, count: usize) -> u16 {
         | BattleEvent::ExpGained { .. }
         | BattleEvent::MoveLearnPrompt { .. }
         | BattleEvent::MoveLearnDeclined { .. }
-        | BattleEvent::PlayerSentOut { .. } => 0,
+        | BattleEvent::PlayerSentOut { .. }
+        | BattleEvent::TrainerSentOut { .. } => 0,
         BattleEvent::MoveReplaced { .. } | BattleEvent::MoneyGained(_) if !last => 0,
         _ => WAIT_TIME_LONG,
     }
-}
-
-/// What `event` did to the opponent's hit points: negative for HP lost, positive
-/// for HP regained, by the amounts the engine actually applied.
-fn opponent_hp_change(event: &BattleEvent) -> i64 {
-    match *event {
-        // A hit lands on, and an absorbing ability heals, the side that did not
-        // use the move.
-        BattleEvent::Hit {
-            by_player: true,
-            damage,
-            ..
-        }
-        // These name the battler that lost the HP.
-        | BattleEvent::ConfusionSelfHit {
-            by_player: false,
-            damage,
-        }
-        | BattleEvent::Recoil {
-            by_player: false,
-            damage,
-            ..
-        }
-        | BattleEvent::LiquidOoze {
-            by_player: false,
-            damage,
-            ..
-        }
-        | BattleEvent::RoughSkinDamage {
-            by_player: false,
-            damage,
-            ..
-        }
-        | BattleEvent::HurtByPoison {
-            by_player: false,
-            damage,
-        }
-        | BattleEvent::HurtByBurn {
-            by_player: false,
-            damage,
-        }
-        | BattleEvent::SappedByLeechSeed {
-            by_player: false,
-            damage,
-        } => -i64::from(damage),
-        BattleEvent::AbilityHealed {
-            by_player: true,
-            healed,
-            ..
-        }
-        // These name the battler that regained the HP.
-        | BattleEvent::Drained {
-            by_player: false,
-            healed,
-            ..
-        }
-        | BattleEvent::LeechSeedHealed {
-            by_player: false,
-            healed,
-        }
-        | BattleEvent::ItemRestoredHealth {
-            by_player: false,
-            healed,
-            ..
-        } => i64::from(healed),
-        // Both records name the battler whose HP they report; the user's own
-        // record can describe the opponent when the opponent used the move.
-        BattleEvent::PainSplitHpChanged {
-            battler_is_player: false,
-            hp_before,
-            hp_after,
-            ..
-        } => i64::from(hp_after) - i64::from(hp_before),
-        _ => 0,
-    }
-}
-
-/// The opponent's hit points when the events before `later` had happened,
-/// recovered from its hit points once `later` has too. A turn resolves whole,
-/// so a replacement's send-out is narrated after the end-of-turn effects that
-/// follow it, yet upstream reads the opponent's health at the switch-in.
-fn opponent_health_at(enemy: &battle::BattlePokemon, later: &[BattleEvent]) -> u32 {
-    let changed: i64 = later.iter().map(opponent_hp_change).sum();
-    let before =
-        (i64::from(enemy.current_hp()) - changed).clamp(0, i64::from(enemy.stats().max_hp));
-    u32::try_from(before).unwrap_or(0)
 }
 
 impl BattleSequence {
@@ -343,7 +283,11 @@ impl BattleSequence {
         let opening: VecDeque<PrintStep> = std::iter::once(narrator.introduction())
             .chain(narrator.initial_send_out(Side::Opponent))
             .chain(narrator.initial_send_out(Side::Player))
-            .map(|request| PrintStep { request, hold: 0 })
+            .map(|request| PrintStep {
+                request,
+                hold: 0,
+                pays_prize: false,
+            })
             .collect();
         let gate = layer.reserve();
         let stage = Self::start_printing(&mut layer, &pack, gate, opening)?;
@@ -355,6 +299,8 @@ impl BattleSequence {
             policy,
             reserves,
             sent_out: 0,
+            opponent_slot: 0,
+            unpaid_prize: 0,
             unplayable_member_remains,
             turn_failed: false,
             #[cfg(test)]
@@ -364,11 +310,11 @@ impl BattleSequence {
 
     /// The prints for `events` in order, each with its hold.
     ///
-    /// A replacement is staged before its send-out is narrated, with the
-    /// opponent's health that picks the wording: upstream names the incoming
-    /// mon by its nickname (`Cmd_switchindataupdate`,
-    /// `pokeemerald/src/battle_script_commands.c:4669`) and runs
-    /// `hpthresholds BS_FAINTED` ahead of `STRINGID_SWITCHINMON`
+    /// A replacement is staged before its send-out is narrated: upstream names
+    /// the incoming mon by its nickname (`Cmd_switchindataupdate`,
+    /// `pokeemerald/src/battle_script_commands.c:4669`). The player's wording
+    /// follows the health of the opponent then on the field, as
+    /// `hpthresholds BS_FAINTED` runs ahead of `STRINGID_SWITCHINMON`
     /// (`pokeemerald/data/battle_scripts_1.s:2887-2888`).
     fn print_steps(
         &mut self,
@@ -377,16 +323,24 @@ impl BattleSequence {
     ) -> Result<VecDeque<PrintStep>, NarrationError> {
         let mut steps = VecDeque::new();
         for (index, event) in events.iter().enumerate() {
-            if matches!(event, BattleEvent::PlayerSentOut { .. }) {
-                let enemy = battle.enemy();
-                let health = opponent_health_at(enemy, &events[index + 1..]);
-                self.narrator
-                    .observe_opponent_health(health, enemy.stats().max_hp);
-                if let Some(replacement) = self.reserves.get(self.sent_out) {
+            match *event {
+                BattleEvent::PlayerSentOut { .. } => {
+                    let enemy = party_member(battle, self.opponent_slot);
+                    let health = opponent_health_at(enemy, &events[index + 1..]);
                     self.narrator
-                        .stage_replacement(Side::Player, replacement.clone());
+                        .observe_opponent_health(health, enemy.stats().max_hp);
+                    if let Some(replacement) = self.reserves.get(self.sent_out) {
+                        self.narrator
+                            .stage_replacement(Side::Player, replacement.clone());
+                    }
+                    self.sent_out += 1;
                 }
-                self.sent_out += 1;
+                BattleEvent::TrainerSentOut { party_slot, .. } => {
+                    self.opponent_slot = party_slot;
+                    let incoming = opponent::battler(party_member(battle, party_slot))?;
+                    self.narrator.stage_replacement(Side::Opponent, incoming);
+                }
+                _ => {}
             }
             let requests = if self.unplayable_member_remains
                 && matches!(event, BattleEvent::Ended(BattleOutcome::PlayerLost))
@@ -403,6 +357,8 @@ impl BattleSequence {
                     .map(|(position, request)| PrintStep {
                         request,
                         hold: script_hold(event, position, count),
+                        pays_prize: matches!(event, BattleEvent::MoneyGained(_))
+                            && position + 1 == count,
                     }),
             );
         }
@@ -420,6 +376,13 @@ impl BattleSequence {
                 .collect(),
             Stage::Finished => Vec::new(),
         }
+    }
+
+    /// Whether the print on screen has completed, so only its hold remains.
+    #[cfg(test)]
+    pub(super) fn print_completed_for_test(&self) -> bool {
+        matches!(&self.stage, Stage::Printing(printing)
+            if self.layer.gate_status(&printing.gate).is_complete())
     }
 
     /// How many times the engine producer has run; see the field.
@@ -453,17 +416,37 @@ impl BattleSequence {
         }))
     }
 
-    /// Plays one frame with `input`, the frame's confirm-button state.
+    /// Plays one frame with `input`, the frame's confirm-button state. A prize
+    /// is paid into `money`.
     ///
     /// # Errors
     ///
     /// Returns [`SequenceError`] when a print does not expand or an event has
     /// no narration. The sequence is then spent and the caller ends the
-    /// battle.
+    /// battle; a prize the engine already awarded is paid first.
     pub(super) fn tick(
         &mut self,
         battle: &mut Battle,
         rng: &mut Rng,
+        money: &mut u32,
+        input: PrinterInput,
+    ) -> Result<Progress, SequenceError> {
+        let progress = self.play_frame(battle, rng, money, input);
+        if progress.is_err() {
+            self.pay_prize(money);
+        }
+        progress
+    }
+
+    fn pay_prize(&mut self, money: &mut u32) {
+        credit_money(money, std::mem::take(&mut self.unpaid_prize));
+    }
+
+    fn play_frame(
+        &mut self,
+        battle: &mut Battle,
+        rng: &mut Rng,
+        money: &mut u32,
         input: PrinterInput,
     ) -> Result<Progress, SequenceError> {
         self.layer.tick(input);
@@ -476,6 +459,9 @@ impl BattleSequence {
             return Ok(Progress::Running);
         }
         if let Some(step) = printing.rest.pop_front() {
+            if step.pays_prize {
+                credit_money(money, std::mem::take(&mut self.unpaid_prize));
+            }
             let gate = self.layer.reserve();
             resolve(
                 &mut self.layer,
@@ -518,6 +504,11 @@ impl BattleSequence {
         #[cfg(test)]
         {
             self.engine_advances += 1;
+        }
+        for event in &events {
+            if let BattleEvent::MoneyGained(amount) = *event {
+                self.unpaid_prize = self.unpaid_prize.saturating_add(amount);
+            }
         }
         let steps = self.print_steps(battle, &events)?;
         self.stage = Self::start_printing(&mut self.layer, &self.pack, gate, steps)?;

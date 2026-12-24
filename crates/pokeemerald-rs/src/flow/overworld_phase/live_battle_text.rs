@@ -7,19 +7,21 @@
 //! driver is replaced by [`OverworldPhase::tick_battle_text`] until the
 //! sequencer reports the battle over.
 
+use assets::AssetPack;
 use battle::Battle;
-use engine::save::Pokemon;
+use engine::save::{PlayerGender, Pokemon};
 use engine::text::decode_to_string;
 use platform::ButtonState;
 use rendering::Framebuffer;
 
 use crate::battle_narration::{
-    AssetNames, BattleKind, Battler, NarrationError, NarrationNames, Scene,
+    AssetNames, BattleKind, Battler, NarrationError, NarrationNames, Scene, Trainer,
+    TrainerTextError,
 };
 use crate::flow::battle_sequence::{BattleSequence, Progress, SequenceError, TurnPolicy};
 use crate::overworld::dialog::confirm_printer_input;
 
-use super::OverworldPhase;
+use super::{OverworldPhase, PartyReserves};
 use crate::party::LoadedLead;
 
 /// Test-only: whether a phase's battles play their text. Production phases
@@ -59,7 +61,6 @@ impl OverworldPhase {
     /// The text sequencer for `battle`, a wild battle against the lead on
     /// loan, or `None` when this test phase's battles skip their text.
     ///
-    /// The pack is read once per battle from the phase's [`Self::pack_source`].
     /// `policy` is the action each of the battle's turns takes, and `reserves`
     /// the owners of the player's members after the lead, in the battle's order.
     /// `unplayable_member_remains` is [`WildBattle`]'s flag of that name.
@@ -75,11 +76,55 @@ impl OverworldPhase {
         reserves: &[LoadedLead],
         unplayable_member_remains: bool,
     ) -> Result<Option<BattleSequence>, SequenceError> {
+        self.open_battle_text(
+            battle,
+            policy,
+            reserves,
+            unplayable_member_remains,
+            |_, _, _| Ok(None),
+        )
+    }
+
+    /// [`Self::open_wild_battle_text`] for a trainer battle, whose opposing
+    /// trainer `trainer` builds from the pack with the player's name and gender.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::open_wild_battle_text`], and [`SequenceError::Trainer`] when
+    /// the pack cannot supply the trainer's class or defeat speech.
+    pub(super) fn open_trainer_battle_text(
+        &self,
+        battle: &Battle,
+        reserves: &PartyReserves,
+        trainer: impl FnOnce(&AssetPack, &str, PlayerGender) -> Result<Trainer, TrainerTextError>,
+    ) -> Result<Option<BattleSequence>, SequenceError> {
+        self.open_battle_text(
+            battle,
+            TurnPolicy::FirstUsableMove,
+            reserves.owners(),
+            false,
+            |pack, player_name, gender| trainer(pack, player_name, gender).map(Some),
+        )
+    }
+
+    /// The sequencer both kinds of battle open. The pack is read once per battle
+    /// from the phase's [`Self::pack_source`].
+    fn open_battle_text(
+        &self,
+        battle: &Battle,
+        policy: TurnPolicy,
+        reserves: &[LoadedLead],
+        unplayable_member_remains: bool,
+        trainer: impl FnOnce(
+            &AssetPack,
+            &str,
+            PlayerGender,
+        ) -> Result<Option<Trainer>, TrainerTextError>,
+    ) -> Result<Option<BattleSequence>, SequenceError> {
         #[cfg(test)]
         if self.battle_text == BattleText::Skipped {
             return Ok(None);
         }
-        let scene = self.wild_scene(battle)?;
         let replacements = battle
             .player_members()
             .skip(1)
@@ -92,6 +137,9 @@ impl OverworldPhase {
             })
             .collect::<Result<Vec<_>, NarrationError>>()?;
         let pack = self.pack_source.load()?;
+        let player_name = decode_to_string(&self.save2.player_name).unwrap_or_default();
+        let trainer = trainer(&pack, &player_name, self.save2.player_gender)?;
+        let scene = self.battle_scene(battle, player_name, trainer)?;
         BattleSequence::begin(
             pack,
             self.save2.options_text_speed,
@@ -103,33 +151,42 @@ impl OverworldPhase {
         .map(Some)
     }
 
-    /// The narrator's opening scene for a wild battle: the player's name, the
-    /// lead's nickname and ability as `BufferStringBattle` copies them, and
-    /// the opponent named after its species (`CreateMon` gives a wild mon its
-    /// species name as nickname).
-    fn wild_scene(&self, battle: &Battle) -> Result<Scene, NarrationError> {
+    /// The narrator's opening scene: the player's name, the lead's nickname and
+    /// ability as `BufferStringBattle` copies them, the opponent named after its
+    /// species (`CreateMon` gives a wild or trainer mon its species name as
+    /// nickname), and the opposing `trainer` of a trainer battle.
+    fn battle_scene(
+        &self,
+        battle: &Battle,
+        player_name: String,
+        trainer: Option<Trainer>,
+    ) -> Result<Scene, NarrationError> {
         let player = battle.player();
         let species_name = |species| {
             AssetNames
                 .species_name(species)
                 .ok_or(NarrationError::UnknownName("species"))
         };
-        let player_name = match &self.lead {
+        let lead_name = match &self.lead {
             Some(lead) => nickname_or_species(lead.record(), player.species())?,
             None => species_name(player.species())?,
         };
         Ok(Scene {
-            kind: BattleKind::Wild,
-            player_name: decode_to_string(&self.save2.player_name).unwrap_or_default(),
+            kind: if trainer.is_some() {
+                BattleKind::Trainer
+            } else {
+                BattleKind::Wild
+            },
+            player_name,
             player: Battler {
-                name: player_name,
+                name: lead_name,
                 ability: Some(player.ability()),
             },
             opponent: Battler {
                 name: species_name(battle.enemy().species())?,
                 ability: Some(battle.enemy().ability()),
             },
-            trainer: None,
+            trainer,
             hp_scale: 0,
         })
     }
@@ -144,7 +201,12 @@ impl OverworldPhase {
         buttons: ButtonState,
     ) -> Option<bool> {
         let sequence = self.battle_sequence.as_mut()?;
-        let progress = sequence.tick(battle, &mut self.rng, confirm_printer_input(buttons));
+        let progress = sequence.tick(
+            battle,
+            &mut self.rng,
+            &mut self.save1.money,
+            confirm_printer_input(buttons),
+        );
         let turn_failed = match progress {
             Ok(Progress::Running) => return None,
             Ok(Progress::Finished { turn_failed }) => turn_failed,
