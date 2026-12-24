@@ -527,13 +527,17 @@ fn acquire_dest(
 
 /// Syncs the created levels' parent entries once the destination is open;
 /// the parents acquisition shed are reached through the destination itself.
-fn sync_after_acquire(created: &mut [created_dirs::CreatedDirectory], dest: Option<&Dest>) {
+fn sync_after_acquire(
+    created: &mut [created_dirs::CreatedDirectory],
+    unsynced_parents: &[created_dirs::ParentIdentity],
+    dest: &io::Result<Dest>,
+) {
     #[cfg(unix)]
-    if let Some(dest) = dest {
-        created_dirs::sync_shed_parents(created, dest);
+    if let Ok(dest) = dest {
+        created_dirs::sync_shed_parents(created, unsynced_parents, dest);
     }
     #[cfg(not(unix))]
-    let _ = dest;
+    let _ = (dest, unsynced_parents);
     sync_created_directories(created);
 }
 
@@ -633,7 +637,7 @@ fn import_to_with_hooks(
     // and must not take a slot the sync's or the temporary file's open needs.
     #[cfg(unix)]
     drop(creation.final_directory);
-    sync_after_acquire(&mut created, dest_result.as_ref().ok());
+    sync_after_acquire(&mut created, &creation.unsynced_parents, &dest_result);
     let dest = match dest_result {
         Ok(dest) => dest,
         Err(source) => {
