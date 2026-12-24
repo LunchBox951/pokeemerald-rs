@@ -263,8 +263,45 @@ fn a_higher_level_mon_knows_the_moves_it_has_reached_in_learning_order() {
 
 #[test]
 fn a_full_moveset_drops_the_oldest_move_first() {
-    let learnsets = assets::LevelUpLearnsets::new();
-    for species in [POOCHYENA, ZIGZAGOON, WURMPLE, BULBASAUR, TREECKO] {
+    for (species, expected) in [
+        (
+            POOCHYENA,
+            vec![
+                MoveId::TAKE_DOWN,
+                MoveId::TAUNT,
+                MoveId::CRUNCH,
+                MoveId::THIEF,
+            ],
+        ),
+        (
+            ZIGZAGOON,
+            vec![
+                MoveId::COVET,
+                MoveId::FLAIL,
+                MoveId::REST,
+                MoveId::BELLY_DRUM,
+            ],
+        ),
+        (WURMPLE, vec![TACKLE, STRING_SHOT, MoveId::POISON_STING]),
+        (
+            BULBASAUR,
+            vec![
+                MoveId::SWEET_SCENT,
+                MoveId::GROWTH,
+                MoveId::SYNTHESIS,
+                MoveId::SOLAR_BEAM,
+            ],
+        ),
+        (
+            TREECKO,
+            vec![
+                MoveId::AGILITY,
+                MoveId::SLAM,
+                MoveId::DETECT,
+                MoveId::GIGA_DRAIN,
+            ],
+        ),
+    ] {
         let moves = initial_moveset(species, 100);
         assert!(
             moves.len() <= MAX_MON_MOVES,
@@ -275,21 +312,31 @@ fn a_full_moveset_drops_the_oldest_move_first() {
         let mut deduped = moves.clone();
         deduped.dedup();
         assert_eq!(deduped, moves, "species {} repeated a move", species.0);
-
-        let learnset = learnsets
-            .get(species)
-            .expect("species is in the extracted learnset table");
-        let mut all: Vec<MoveId> = Vec::new();
-        for entry in learnset {
-            if entry.level() <= 100 && !all.contains(&entry.move_id()) {
-                all.push(entry.move_id());
-            }
-        }
-        assert_eq!(
-            moves,
-            all[all.len().saturating_sub(MAX_MON_MOVES)..].to_vec()
-        );
+        assert_eq!(moves, expected, "species {} at level 100", species.0);
     }
+}
+
+#[test]
+fn a_move_evicted_and_relearned_is_known_again() {
+    // Jirachi learns Rest at 5, loses it at 25 and learns it again at 30.
+    assert_eq!(
+        initial_moveset(SpeciesId::JIRACHI, 30),
+        vec![
+            MoveId::HELPING_HAND,
+            MoveId::PSYCHIC,
+            MoveId::REFRESH,
+            MoveId::REST,
+        ]
+    );
+}
+
+#[test]
+fn a_move_still_known_is_not_learned_twice() {
+    // Butterfree learns Confusion at 1 and again at 10.
+    assert_eq!(
+        initial_moveset(SpeciesId::BUTTERFREE, 10),
+        vec![MoveId::CONFUSION]
+    );
 }
 
 #[test]
