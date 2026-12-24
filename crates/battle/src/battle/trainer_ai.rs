@@ -438,6 +438,7 @@ impl ScoreableEffect {
                     MoveEffect::SPEED_UP_2
                         | MoveEffect::SPECIAL_DEFENSE_DOWN_2
                         | MoveEffect::EVASION_DOWN
+                        | MoveEffect::EVASION_UP
                         | MoveEffect::DEFENSE_UP
                         | MoveEffect::DEFENSE_UP_2
                         | MoveEffect::SPECIAL_DEFENSE_UP_2,
