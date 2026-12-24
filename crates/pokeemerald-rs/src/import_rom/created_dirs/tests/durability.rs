@@ -157,7 +157,7 @@ fn acquiring_the_destination_under_three_free_descriptors_keeps_the_parent_sync(
             .expect("the destination opens through the pin");
     drop(creation.final_directory);
     let mut synced = Vec::new();
-    super::sync::sync_shed_parents_with(&mut created, &dest, &mut |parent| {
+    super::sync::sync_shed_parents_with(&mut created, &[], &dest, &mut |parent| {
         let stat = rustix::fs::fstat(parent).expect("parent stats");
         synced.push((stat.st_dev, stat.st_ino));
         true
@@ -212,7 +212,7 @@ fn a_shed_parent_past_a_raced_level_is_synced_not_its_child() {
     created[0].parent = None;
     created[0].own = None;
     let mut synced = Vec::new();
-    super::sync::sync_shed_parents_with(&mut created, &dest, &mut |parent| {
+    super::sync::sync_shed_parents_with(&mut created, &[], &dest, &mut |parent| {
         let stat = rustix::fs::fstat(parent).expect("parent stats");
         synced.push((stat.st_dev, stat.st_ino));
         true
@@ -245,7 +245,7 @@ fn a_shed_level_off_the_destinations_ancestry_does_not_stop_the_parent_sync() {
     created[0].parent = None;
     created[0].own = None;
     let mut synced = Vec::new();
-    super::sync::sync_shed_parents_with(&mut created, &dest, &mut |parent| {
+    super::sync::sync_shed_parents_with(&mut created, &[], &dest, &mut |parent| {
         let stat = rustix::fs::fstat(parent).expect("parent stats");
         synced.push((stat.st_dev, stat.st_ino));
         true
@@ -294,7 +294,7 @@ fn a_full_table_after_acquisition_still_syncs_every_shed_parent() {
     }
     let fillers = fill_descriptor_table_leaving(0);
     let mut synced = Vec::new();
-    super::sync::sync_shed_parents_with(&mut created, &dest, &mut |parent| {
+    super::sync::sync_shed_parents_with(&mut created, &[], &dest, &mut |parent| {
         let stat = rustix::fs::fstat(parent).expect("parent stats");
         synced.push((stat.st_dev, stat.st_ino));
         true
@@ -380,7 +380,7 @@ fn a_shed_parent_behind_a_symlinked_level_is_still_synced() {
     drop(pin);
     drop(creation.final_directory);
     assert!(created[0].parent.is_none(), "a was shed");
-    super::sync::sync_shed_parents_with(&mut created, &dest, &mut |parent| {
+    super::sync::sync_shed_parents_with(&mut created, &[], &dest, &mut |parent| {
         synced.push(record(parent));
         true
     });
