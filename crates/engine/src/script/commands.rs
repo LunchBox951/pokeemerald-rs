@@ -1381,6 +1381,28 @@ mod tests {
         );
     }
 
+    /// `MsgboxSign`'s index byte is also `RETURN`'s opcode, so a false branch
+    /// that leaves it unread halts cleanly; only the flag set after it shows
+    /// that execution resumed past the operand.
+    #[test]
+    fn gotostd_if_false_branch_resumes_after_the_index_operand() {
+        let (mut ctx, mut host) = setup();
+        let mut bytes = vec![
+            opcode!(GOTO_STD_IF),
+            COND_NOT_EQUAL,
+            StdScript::MsgboxSign.index(),
+            opcode!(SET_FLAG),
+        ];
+        bytes.extend_from_slice(&5u16.to_le_bytes());
+        bytes.push(opcode!(END));
+        ctx.setup_bytecode(&bytes);
+        ctx.set_comparison_result(RESULT_EQUAL);
+
+        assert!(!ctx.run(&mut host));
+        assert_eq!(host.trap, None);
+        assert_eq!(host.event_data.flag_get(5), Ok(true));
+    }
+
     #[test]
     fn gotostd_if_dispatches_when_the_condition_matches() {
         let (mut ctx, mut host) = setup();
