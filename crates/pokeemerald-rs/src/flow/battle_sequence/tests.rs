@@ -73,6 +73,19 @@ fn a_replacement_send_out_carries_no_hold() {
     assert_eq!(script_hold(&replacement_send_out(), 0, 1), 0);
 }
 
+/// `BattleScript_FaintedMonSendOutNew` prints a trainer's replacement through the
+/// same `STRINGID_SWITCHINMON` with no `waitmessage`
+/// (`battle_scripts_1.s:2883-2897`).
+#[test]
+fn a_trainer_replacement_send_out_carries_no_hold() {
+    let sent_out = BattleEvent::TrainerSentOut {
+        species: assets::SpeciesId(19),
+        party_slot: 1,
+        bench_remaining: 0,
+    };
+    assert_eq!(script_hold(&sent_out, 0, 1), 0);
+}
+
 #[test]
 fn a_completed_replacement_print_releases_at_once_where_a_result_message_waits() {
     let released_after = |event: &BattleEvent| released_on(Hold::new(script_hold(event, 0, 1)));
@@ -289,6 +302,39 @@ fn the_opponents_health_at_a_send_out_undoes_the_effects_after_it() {
     ];
     assert_eq!(opponent_health_at(&enemy, &later), 50 + 12 - 3);
     assert_eq!(opponent_health_at(&enemy, &[]), 50);
+}
+
+/// What happens to a trainer's next send-out says nothing about the opponent
+/// that was on the field before it.
+#[test]
+fn the_opponents_health_at_a_send_out_ignores_the_trainers_next_replacement() {
+    use super::opponent_health_at;
+    use battle::{BattlePokemon, Dex, Ivs};
+
+    let mut enemy = BattlePokemon::new(
+        &Dex::new(),
+        assets::SpeciesId(277),
+        50,
+        Ivs::default(),
+        0,
+        vec![MoveId::POUND],
+    )
+    .unwrap();
+    enemy.apply_damage(enemy.stats().max_hp - 50);
+    let poisoned = |damage| BattleEvent::HurtByPoison {
+        by_player: false,
+        damage,
+    };
+    let later = [
+        poisoned(12),
+        BattleEvent::TrainerSentOut {
+            species: assets::SpeciesId(19),
+            party_slot: 1,
+            bench_remaining: 0,
+        },
+        poisoned(30),
+    ];
+    assert_eq!(opponent_health_at(&enemy, &later), 50 + 12);
 }
 
 /// Pain Split reports each battler's own HP change, so the opponent's records

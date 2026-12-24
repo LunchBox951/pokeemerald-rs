@@ -208,6 +208,30 @@ fn a_walk_in_place_alternates_like_a_walk_and_does_not_move() {
 }
 
 #[test]
+fn a_fast_walk_in_place_is_eight_frames_of_four_frame_commands_and_does_not_move() {
+    let mut state = state_at(5, 5);
+    state.begin_fast_walk_in_place(Direction::West);
+    assert_eq!(state.facing(), Direction::West);
+    assert_eq!(state.step().unwrap().kind(), StepKind::WalkInPlaceFast);
+    assert_eq!(StepKind::WalkInPlaceFast.frames(), 8);
+
+    let mut commands = vec![state.step().unwrap().go_command()];
+    for frame in 2..8 {
+        assert!(!state.advance_step(), "frame {frame} is mid-action");
+        let step = state.step().unwrap();
+        assert_eq!(step.frames_elapsed(), frame);
+        assert_eq!(step.pixel_offset(), (0, 0));
+        commands.push(step.go_command());
+    }
+    assert_eq!(commands, [0, 0, 0, 0, 1, 1, 1], "four frames per command");
+    assert!(state.advance_step(), "frame 8 completes the action");
+    assert_eq!(state.step(), None);
+    assert_eq!(state.go_command(), 1);
+    assert_eq!(state.position(), (5, 5));
+    assert_eq!(state.previous_position(), (5, 5));
+}
+
+#[test]
 fn a_face_action_keeps_the_foot_that_follows_but_a_fresh_object_moves_to_neutral() {
     // A wanderer's face action before its first walk normalises command 0 to 1, so that
     // first walk takes the second foot (`SetStepAnim`, `event_object_movement.c:4601-4618`).

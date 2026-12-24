@@ -199,6 +199,13 @@ struct TrackState {
     bend_range: u8,
     tune: i8,
     key_shift: i8,
+    /// This track's `keyShiftX` input to `TrkVolPitSet` (`m4a.c:797`): the
+    /// signed coarse half of the external pitch, written by
+    /// [`MultiSequencer::pitch_control`] and zero otherwise.
+    key_shift_x: i8,
+    /// This track's `pitX` input to `TrkVolPitSet` (`m4a.c:798`): the
+    /// unsigned fine half of the external pitch, with the same writer.
+    pit_x: u8,
     /// Reused as the match key when [`Event::EndOfTie`] omits its key
     /// operand (`m4a_1.s:1830`).
     key: u8,
@@ -250,6 +257,8 @@ impl TrackState {
             bend_range: DEFAULT_BEND_RANGE,
             tune: 0,
             key_shift: 0,
+            key_shift_x: 0,
+            pit_x: 0,
             key: 0,
             lfo_depth: 0,
             modulation_target: ModulationTarget::PITCH,
@@ -1303,7 +1312,10 @@ fn track_volume(track: &TrackState) -> (u8, u8) {
 
 fn track_pitch(track: &TrackState) -> (i32, u8) {
     let bend = i32::from(track.bend) * i32::from(track.bend_range);
-    let mut pitch = (i32::from(track.tune) + bend) * 4 + (i32::from(track.key_shift) << 8);
+    let mut pitch = (i32::from(track.tune) + bend) * 4
+        + (i32::from(track.key_shift) << 8)
+        + (i32::from(track.key_shift_x) << 8)
+        + i32::from(track.pit_x);
     if track.modulation_target.is_pitch() {
         pitch += 16 * i32::from(track.modulation);
     }

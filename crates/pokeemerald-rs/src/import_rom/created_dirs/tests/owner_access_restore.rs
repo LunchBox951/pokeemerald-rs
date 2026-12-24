@@ -2,6 +2,7 @@
 //! before the next level is made, through a descriptor tied to the level,
 //! and a level no such route reaches fails closed and is left as it was.
 
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 use super::creation::created_paths;
 use super::*;
 
@@ -11,8 +12,12 @@ use super::*;
 const WITHOUT_PROCFS: Restorers<'static> = Restorers {
     set_mode: &dest::set_held_directory_mode_without_procfs,
     open_readable: &dest::open_readable_created_at,
+    ..REAL_RESTORERS
 };
 
+// Restores a level it claimed at its reopen; a target without a no-replace rename records none.
+// Counterpart: `final_name_rollback::final_name_creation_restores_owner_access_before_descent`.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_created_level_keeps_owner_access_and_every_other_bit_as_the_umask_left_it() {
     use std::os::unix::fs::PermissionsExt as _;
@@ -78,6 +83,7 @@ fn a_created_level_keeps_owner_access_and_every_other_bit_as_the_umask_left_it()
 /// Whether mode bits do not bind this process: a `0o000` directory can
 /// still be listed. Asked of the outcome rather than of the uid, so it needs
 /// no libc.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 fn running_privileged(dir: &TempDir) -> bool {
     use std::os::unix::fs::PermissionsExt as _;
 
@@ -90,6 +96,8 @@ fn running_privileged(dir: &TempDir) -> bool {
     privileged
 }
 
+// Only Linux and Android restore through procfs. Counterpart for the route left without it:
+// `final_name_rollback::final_name_creation_restores_by_name_where_the_held_descriptor_cannot`.
 #[cfg(all(unix, any(target_os = "linux", target_os = "android")))]
 #[test]
 fn a_level_without_owner_search_but_with_read_is_restored_without_procfs() {
@@ -129,6 +137,8 @@ fn a_level_without_owner_search_but_with_read_is_restored_without_procfs() {
     }
 }
 
+// Sheds a recorded level's pin. A level made at its final name holds none, so there is no
+// pin to shed there.
 #[cfg(all(unix, any(target_os = "linux", target_os = "android")))]
 #[test]
 fn a_recovery_open_out_of_descriptors_sheds_a_pin_and_retries() {
@@ -179,6 +189,8 @@ fn a_recovery_open_out_of_descriptors_sheds_a_pin_and_retries() {
     assert_eq!(created.len(), levels.len());
 }
 
+// Only Linux and Android restore through procfs. Counterpart for a level no route reaches:
+// `final_name_rollback::a_final_name_restore_refusal_leaves_the_failed_level_unrecorded`.
 #[cfg(all(unix, any(target_os = "linux", target_os = "android")))]
 #[test]
 fn a_level_without_owner_search_or_read_fails_closed_without_procfs() {
@@ -226,6 +238,9 @@ fn a_level_without_owner_search_or_read_fails_closed_without_procfs() {
     }
 }
 
+// Restores a level it claimed at its reopen; a target without a no-replace rename records none.
+// Counterpart: `final_name_rollback::final_name_creation_restores_owner_access_before_descent`.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_pin_the_mode_refused_is_retried_once_the_level_is_restored_through_a_descriptor() {
     use std::os::unix::fs::PermissionsExt as _;
@@ -258,6 +273,9 @@ fn a_pin_the_mode_refused_is_retried_once_the_level_is_restored_through_a_descri
     assert_eq!(mode_of(&level), 0o700);
 }
 
+// Restores a level it claimed at its reopen; a target without a no-replace rename records none.
+// Counterpart: `final_name_rollback::a_final_name_restore_refusal_leaves_the_failed_level_unrecorded`.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_pin_refused_for_a_level_without_owner_read_fails_closed() {
     use std::os::unix::fs::PermissionsExt as _;
