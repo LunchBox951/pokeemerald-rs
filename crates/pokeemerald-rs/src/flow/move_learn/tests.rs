@@ -4,6 +4,7 @@ use battle::{Battle, BattleEvent, BattleOutcome, BattlePokemon, Dex, Ivs, PpBonu
 use engine::rng::Rng;
 
 use super::settle_move_learn_prompts;
+use crate::flow::first_usable_move::take_first_usable_move_turn;
 use crate::flow::npc_trainer_battle::advance_npc_trainer_battle;
 use crate::flow::wild_encounter::SharedRng;
 
@@ -363,20 +364,45 @@ fn npc_trainer_driver_credits_prize_released_by_the_final_prompt() {
     let player = torchic_one_point_from_a_full_moveset_level_up(&dex);
     let final_knockout_party =
         vec![BattlePokemon::new(&dex, TREECKO, 5, Ivs::default(), 0, vec![POUND, LEER]).unwrap()];
-    let expected_money = {
-        let mut rng = Rng::new(1);
-        Battle::new_trainer(
-            dex.clone(),
-            player.clone(),
-            MAY_ROUTE_103_MUDKIP,
-            final_knockout_party.clone(),
-            &mut SharedRng::new(&mut rng),
-        )
-        .unwrap()
-        .trainer()
-        .expect("a trainer battle")
-        .money()
-    };
+
+    // The driver discards its events, so a probe of the same seed and fixture
+    // shows that the prize is withheld until the final prompt is settled.
+    let mut probe_rng = Rng::new(1);
+    let mut probe = Battle::new_trainer(
+        dex.clone(),
+        player.clone(),
+        MAY_ROUTE_103_MUDKIP,
+        final_knockout_party.clone(),
+        &mut SharedRng::new(&mut probe_rng),
+    )
+    .unwrap();
+    let expected_money = probe.trainer().expect("a trainer battle").money();
+    let mut before_settlement = Vec::new();
+    for _ in 0..MAX_TEST_TURNS {
+        before_settlement.extend(take_first_usable_move_turn(&mut probe, &mut probe_rng).unwrap());
+        if probe.pending_move_learn().is_some() || probe.outcome().is_some() {
+            break;
+        }
+    }
+    assert_eq!(
+        probe.pending_move_learn().map(|pending| pending.move_id()),
+        Some(PECK),
+        "fixture sanity: the final knockout must raise the Peck prompt"
+    );
+    assert!(
+        !before_settlement
+            .iter()
+            .any(|event| matches!(event, BattleEvent::MoneyGained(_) | BattleEvent::Ended(_))),
+        "the prize waits on the prompt: {before_settlement:?}"
+    );
+    assert_eq!(
+        settle_move_learn_prompts(&mut probe, &mut probe_rng),
+        vec![
+            BattleEvent::MoveLearnDeclined { move_id: PECK },
+            BattleEvent::MoneyGained(expected_money),
+            BattleEvent::Ended(BattleOutcome::PlayerWon),
+        ]
+    );
 
     let mut rng = Rng::new(1);
     let battle = Battle::new_trainer(
