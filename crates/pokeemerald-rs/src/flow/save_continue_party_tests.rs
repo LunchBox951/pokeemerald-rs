@@ -218,6 +218,42 @@ fn a_continued_traded_lead_preserves_its_original_trainer_id() {
     );
 }
 
+/// A continue and save with no battle or heal in between owns no byte of an
+/// empty move slot (`LoadPlayerParty` and `SavePlayerParty` copy whole
+/// records, `pokeemerald/src/load_save.c:160-178`).
+#[test]
+fn a_re_saved_continued_party_keeps_the_pp_bytes_of_empty_move_slots() {
+    let temp = TempSave::new("empty-slot-pp");
+    let mut slot = temp.slot();
+    let mut seed = new_game_phase();
+    let trainer_id = u32::from_le_bytes(seed.save2.player_trainer_id);
+    let lead = a_damaged_lead().with_original_trainer_id(trainer_id);
+    let empty_slot = lead.moves().len();
+    assert!(empty_slot < 4, "fixture sanity: the lead has an empty slot");
+    let mut stored = crate::party::to_save_pokemon(&battle::Dex::new(), &lead);
+    let mut substructures = stored.box_data.substructures().unwrap();
+    substructures.attacks[8 + empty_slot..].fill(7);
+    stored.box_data.set_substructures(&substructures);
+    seed.save1.player_party_count = 2;
+    seed.save1.player_party[0] = stored;
+    seed.save1.player_party[1] = stored;
+    let map_id = seed.map_id;
+    let (mut block1, mut block2) = (seed.save1, seed.save2);
+
+    for _ in 0..2 {
+        let mut resumed = OverworldPhase::from_saved(
+            crate::overworld::test_support::synthetic_scene(10, 10).in_room_for_test(map_id),
+            map_id,
+            block1,
+            block2,
+        );
+        save_from_the_start_menu(&mut resumed, &mut slot);
+        let saved = slot.load();
+        assert_eq!(saved.block1.player_party[..2], [stored, stored]);
+        (block1, block2) = (saved.block1, saved.block2);
+    }
+}
+
 /// A save whose party count is zero resumes with no lead at all -- not
 /// with a fabricated [`new_game::provisional_starter`], which is what the
 /// #214 slice did and what #232 removed.

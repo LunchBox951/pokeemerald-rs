@@ -27,6 +27,10 @@
 //! unsupported status word or an interior empty move slot: nothing in battle
 //! assumes `pp <= max_pp`, so there is no unrepresentable state to refuse.
 //!
+//! An empty (`MOVE_NONE`) slot's PP byte never reaches the battler. The merge
+//! leaves it in the record, and only a heal zeroes it
+//! ([`restore_record_pp`]).
+//!
 //! # Held item
 //!
 //! [`from_save_pokemon`] reads the growth substructure's held item
@@ -503,6 +507,53 @@ fn encode_attacks(mon: &BattlePokemon) -> [u8; SUBSTRUCTURE_LEN] {
     attacks
 }
 
+/// [`encode_attacks`] over a loaded record's attacks: a slot empty both there
+/// and on `mon` keeps the saved PP byte, which no battler carries.
+fn merge_attacks(mon: &BattlePokemon, saved: &[u8; SUBSTRUCTURE_LEN]) -> [u8; SUBSTRUCTURE_LEN] {
+    let mut attacks = encode_attacks(mon);
+    for slot in mon.moves().len()..MAX_MON_MOVES {
+        if saved_move_id(saved, slot) == battle::MOVE_NONE {
+            attacks[ATTACK_PP_OFFSET + slot] = saved[ATTACK_PP_OFFSET + slot];
+        }
+    }
+    attacks
+}
+
+fn saved_move_id(attacks: &[u8; SUBSTRUCTURE_LEN], slot: usize) -> assets::MoveId {
+    let start = slot * MOVE_ID_WIDTH;
+    assets::MoveId(read_u16(attacks, start..start + MOVE_ID_WIDTH))
+}
+
+/// `HealPlayerParty`'s PP restore on a saved record: every slot gets
+/// `CalculatePPWithBonus` of the move it names, so zero for `MOVE_NONE`
+/// (`pokeemerald/src/script_pokemon_util.c:46-50`). It builds no battler, so
+/// it also reaches a member [`from_save_pokemon`] refuses.
+///
+/// # Errors
+///
+/// Returns [`PartyError::Substructures`] for a record failing its checksum,
+/// which is left untouched: `SetBoxMonData` skips the requested field then,
+/// but also raises the Bad Egg bits, which this does not
+/// (`pokeemerald/src/pokemon.c:4167-4173`). Returns [`PartyError::Battler`]
+/// for a move `dex` lacks, whose slot keeps its PP while the others are
+/// restored.
+pub(crate) fn restore_record_pp(dex: &Dex, record: &mut Pokemon) -> Result<(), PartyError> {
+    let mut substructures = record.box_data.substructures()?;
+    let bonuses = battle::PpBonuses::from_bits(substructures.growth[GROWTH_PP_BONUSES]);
+    let mut restored = Ok(());
+    for slot in 0..MAX_MON_MOVES {
+        match dex.move_data(saved_move_id(&substructures.attacks, slot)) {
+            Ok(data) => {
+                substructures.attacks[ATTACK_PP_OFFSET + slot] =
+                    battle::calculate_pp_with_bonus(data.pp, bonuses, slot);
+            }
+            Err(error) => restored = Err(error.into()),
+        }
+    }
+    record.box_data.set_substructures(&substructures);
+    restored
+}
+
 /// The party record's unencrypted tail -- level, current HP, and the six-stat
 /// block -- from the battler's own authoritative cache
 /// ([`BattlePokemon::cached_stats`]) and live HP, both written as they stand.
@@ -526,6 +577,10 @@ fn overlay_battle_stats(record: &mut Pokemon, mon: &BattlePokemon) {
 /// from [`battle::BattlePokemon::held_item`] so a Berry consumed in battle and
 /// a [`take_held_item`] both persist.
 ///
+/// The attacks substructure takes the battler's moves and PP. A slot it holds
+/// no move for is written empty, keeping the saved PP byte if the slot was
+/// already empty.
+///
 /// The battler's cache, level and HP are filed as they stand
 /// ([`overlay_battle_stats`]); nothing is recomputed or translated. A record
 /// that cannot safely retain bytes falls back to [`to_save_pokemon`]
@@ -548,7 +603,7 @@ pub(crate) fn merge_into_save_pokemon(dex: &Dex, mon: &BattlePokemon, base: &Pok
     substructures.growth[GROWTH_HELD_ITEM].copy_from_slice(&mon.held_item().0.to_le_bytes());
     substructures.growth[GROWTH_EXPERIENCE].copy_from_slice(&mon.experience().to_le_bytes());
     substructures.growth[GROWTH_PP_BONUSES] = mon.pp_bonuses().bits();
-    substructures.attacks = encode_attacks(mon);
+    substructures.attacks = merge_attacks(mon, &substructures.attacks);
 
     let retained_egg_flag = read_u32(&substructures.misc, MISC_IV_WORD) & IS_EGG_BIT;
     let merged_iv_word = pack_ivs(mon.ivs())
@@ -1206,6 +1261,9 @@ impl LoadedLead {
         self.record.hp = self.record.max_hp;
         let battler = self.battler.as_mut().expect(LENT_OUT);
         battler.heal(dex)?;
+        // For the empty slots; the merge takes the rest from the battler and
+        // itself reports a record it cannot keep.
+        let _ = restore_record_pp(dex, &mut self.record);
         self.merge_and_save(dex);
         Ok(())
     }
