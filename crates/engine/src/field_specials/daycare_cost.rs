@@ -4,13 +4,13 @@
 /// levels, as upstream's `PrepareDaycareCostStringForSelectedMon`
 /// (`src/daycare.c:313-322`) computes it: 100 plus 100 per level gained.
 ///
-/// `levels_gained` is the `u8` that `GetNumLevelsGainedFromSteps`
-/// (`src/daycare.c:295-303`) returns. Returns the fee as a plain number, 100
-/// for no gain and at most 25600 for 255 levels; it cannot overflow and
-/// draws no random number. There is no error case.
+/// `levels_gained` is the `u8` that upstream's `GetNumLevelsGainedFromSteps`
+/// returns, here [`super::DaycareLevels::levels_gained`]. Returns the fee as a
+/// plain number, 100 for no gain and at most 25600 for 255 levels; it cannot
+/// overflow and draws no random number. There is no error case.
 ///
-/// Not modelled: the level gain itself, the nickname, the padded cost string,
-/// taking the money and the script that calls it.
+/// Not modelled: the nickname, the padded cost string, taking the money and
+/// the script that calls it.
 #[must_use]
 pub const fn daycare_fee(levels_gained: u8) -> u32 {
     100 + 100 * levels_gained as u32

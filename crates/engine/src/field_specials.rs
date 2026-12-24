@@ -1,13 +1,13 @@
 //! Field-script specials, as pure functions of the values they read.
 //!
-//! Thirteen pure functions and one read model are modelled here: the friendship
-//! classifier, the
+//! Modelled here are the friendship classifier, the
 //! starter-in-party membership check, the current-map Pokemon Center check
 //! ([`in_pokemon_center`]), the one-shot box-was-full message
 //! decision, the effort-value maxed-out predicate, the contest-condition
 //! threshold, the week count ([`week_count()`]), the Grass-type party check in
 //! `party_types`, the Name Rater's original-trainer check in
-//! `original_trainer`, the Day Care withdrawal fee ([`daycare_fee`]), the
+//! `original_trainer`, the Day Care level projection
+//! ([`daycare_levels_gained`]) and withdrawal fee ([`daycare_fee`]), the
 //! capped Frontier Battle Point award and charge in `frontier_battle_points`,
 //! the lead party slot selection ([`lead_mon_index()`]) and, in `fan_club`,
 //! the read side of the Trainer Fan Club word and the gain of new fans from
@@ -40,6 +40,7 @@ mod abnormal_weather;
 mod abnormal_weather_generation;
 mod contest_condition;
 mod daycare_cost;
+mod daycare_levels;
 mod effort;
 mod fan_club;
 mod frontier_battle_points;
@@ -59,6 +60,7 @@ pub use abnormal_weather_generation::{
 };
 pub use contest_condition::is_condition_maxed;
 pub use daycare_cost::daycare_fee;
+pub use daycare_levels::{daycare_levels_gained, DaycareLevels};
 pub use effort::evs_are_maxed_out;
 pub use fan_club::{
     did_player_get_first_fans, fan_counter, is_fan_of_player, num_fans_of_player,
