@@ -4,8 +4,9 @@
 //!
 //! Each test runs the rescue trigger through [`OverworldPhase::step`] with the
 //! checkout's extracted pack and its battles playing their text. A turn is
-//! observed as a change of the phase's shared RNG state, since the live path
-//! draws from it only inside a turn.
+//! observed through the text sequence's own count of engine advances
+//! ([`OverworldPhase::battle_engine_advances_for_test`]), not through the
+//! shared RNG, which frames outside a turn may draw from.
 
 use super::live_battle_text::BattleText;
 use super::test_support::*;
@@ -93,7 +94,7 @@ pub(super) fn composed_pixels(phase: &OverworldPhase) -> Vec<u32> {
 #[ignore = "needs a local pack: run `cargo xtask extract` first"]
 fn the_opening_text_holds_the_first_turn_until_its_prompt_is_answered() {
     let mut phase = phase_in_battle(new_game::provisional_starter());
-    let rng_at_start = phase.rng.state();
+    assert_eq!(phase.battle_engine_advances_for_test(), Some(0));
 
     // Nothing, then held buttons with no fresh press: neither answers the
     // wild-appearance page prompt.
@@ -106,16 +107,25 @@ fn the_opening_text_holds_the_first_turn_until_its_prompt_is_answered() {
         }
     }
 
+    assert_eq!(
+        phase.battle_engine_advances_for_test(),
+        Some(0),
+        "no turn has run"
+    );
     assert!(phase.is_first_battle_active());
-    assert_eq!(phase.rng.state(), rng_at_start, "no turn has run");
     assert_eq!(phase.first_battle_outcome, None);
 
     let mut frame = 0;
-    while phase.rng.state() == rng_at_start {
+    while phase.battle_engine_advances_for_test() == Some(0) {
         phase.step(tapping(frame));
         frame += 1;
         assert!(frame < FRAME_LIMIT, "an answered prompt lets the turn run");
     }
+    assert_eq!(
+        phase.battle_engine_advances_for_test(),
+        Some(1),
+        "the first turn ran, not an aborted battle"
+    );
 }
 
 #[test]
@@ -183,13 +193,18 @@ fn each_turn_of_a_longer_fight_starts_only_after_the_previous_turns_text() {
     let mut phase = phase_in_battle(treecko(2, vec![MoveId::GROWL]));
 
     let mut turn_starts = Vec::new();
-    let mut rng_state = phase.rng.state();
+    assert_eq!(phase.battle_engine_advances_for_test(), Some(0));
+    let mut advances = 0;
     let mut frame = 0;
     while phase.is_first_battle_active() {
         phase.step(tapping(frame));
-        if phase.rng.state() != rng_state {
-            rng_state = phase.rng.state();
-            turn_starts.push(frame);
+        // `None` is the sequence's disposal when the battle ends, not a count.
+        if let Some(now) = phase.battle_engine_advances_for_test() {
+            if now != advances {
+                assert_eq!(now, advances + 1, "two turns started in one frame");
+                advances = now;
+                turn_starts.push(frame);
+            }
         }
         frame += 1;
         assert!(frame < FRAME_LIMIT, "the fight ends");
@@ -207,7 +222,7 @@ fn each_turn_of_a_longer_fight_starts_only_after_the_previous_turns_text() {
 
 /// A level-15 Torchic with a full moveset, one experience point short of the
 /// level-16 move it will be asked to learn.
-fn torchic_one_point_from_a_move_prompt() -> BattlePokemon {
+pub(super) fn torchic_one_point_from_a_move_prompt() -> BattlePokemon {
     const TORCHIC: SpeciesId = SpeciesId(280);
     let dex = Dex::new();
     let mut mon = BattlePokemon::new(
