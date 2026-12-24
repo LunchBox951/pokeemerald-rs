@@ -2,9 +2,11 @@
 //! per-frame stage dispatch that applies each step to the live object-event
 //! collection, the intro speech and the handoff into the battle.
 
+use assets::TrainerTable;
 use platform::ButtonState;
 
 use crate::authored_message;
+use crate::battle_narration::{Trainer, TrainerTextError};
 use crate::overworld::dialog::confirm_printer_input;
 use crate::overworld::{DialogOutcome, NpcDialog};
 
@@ -350,9 +352,9 @@ impl OverworldPhase {
     /// classification the battle starts under, so the battle and the reconciliation that files
     /// it back describe the party as it is now. The trigger's screen covers every refusal the
     /// pre-flight can raise, and nothing between the trigger and this frame changes the
-    /// party, so the build is expected to succeed. If it does not, the approach is dropped
-    /// without a battle ([`Self::cancel_sight_handoff`]): a refusal that only surfaced after
-    /// the cutscene must not replay it.
+    /// party, so the build is expected to succeed. If it does not, or the battle's text cannot
+    /// be opened, the approach is dropped without a battle ([`Self::cancel_sight_handoff`]): a
+    /// refusal that only surfaced after the cutscene must not replay it.
     ///
     /// This is where the lead is finally lent -- not at trigger time (module docs on the
     /// mid-approach save).
@@ -360,10 +362,31 @@ impl OverworldPhase {
         let Some(approach) = self.sight_approach.take() else {
             return SightTrainerOutcome::Refused;
         };
+        // A setup the pack rejects hands the stream back, so it draws nothing.
+        let rng_before = self.rng.clone();
         let (battle, reserves) = match self.build_sight_trainer_battle(approach.trainer_id) {
             Ok(built) => built,
             Err(reason) => return self.cancel_sight_handoff(approach.trainer_id, &reason),
         };
+        match self.open_trainer_battle_text(&battle, &reserves, |pack, name, gender| {
+            let data = TrainerTable::new()
+                .trainer(approach.trainer_id)
+                .map_err(|_| TrainerTextError::UnknownTrainer)?;
+            Trainer::from_pack(
+                pack,
+                data.class,
+                data.name,
+                approach.defeat_speech,
+                name,
+                gender,
+            )
+        }) {
+            Ok(sequence) => self.battle_sequence = sequence,
+            Err(error) => {
+                self.rng = rng_before;
+                return self.cancel_sight_handoff(approach.trainer_id, &error.to_string());
+            }
+        }
         // The battle was built from a copy of the lead; lend the original so
         // the owner holds it on loan until the battle returns it.
         let _lent = self.take_lead_battler();
@@ -474,6 +497,7 @@ impl OverworldPhase {
             1,
             "Whoa!",
             TrainerId(703),
+            assets::TrainerDefeatSpeechContext::Route103Rhett,
         ));
     }
 }

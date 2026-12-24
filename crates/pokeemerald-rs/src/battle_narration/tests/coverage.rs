@@ -298,6 +298,7 @@ fn party_events() -> Vec<BattleEvent> {
         },
         BattleEvent::TrainerSentOut {
             species: RATTATA,
+            party_slot: 1,
             bench_remaining: 1,
         },
         BattleEvent::PlayerSentOut {
