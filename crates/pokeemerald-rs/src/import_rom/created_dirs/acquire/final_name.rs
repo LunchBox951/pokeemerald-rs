@@ -53,7 +53,8 @@ pub(in super::super) fn claim_level(
 /// holds a directory, a symlink included, is [`ClaimError::Failed`] rather
 /// than followed. The entry and the mode are still this run's `mkdirat`'s, so
 /// two things a claimed level gets from the walk are done here: `parent` is
-/// synced, since no later pass syncs an unrecorded level's entry, and the
+/// synced, its identity going back to the walk if that fails since no record
+/// of this level lets a later pass retry it, and the
 /// owner's access the umask took is restored through `restorers`, since the
 /// next level is made in it.
 #[expect(
@@ -74,8 +75,13 @@ pub(super) fn claim_at_final_name(
         return ClaimError::from_errno(errno);
     }
     after_mkdir();
-    // Best effort, like a claimed level's sync.
-    sync_new_entry(created, pin_from, parent, sync_reopen);
+    // Best effort, like a claimed level's sync; an unrecorded level has no
+    // later pass of its own, so a failed one is handed back to the walk.
+    let unsynced_parent = if sync_new_entry(created, pin_from, parent, sync_reopen) {
+        None
+    } else {
+        rustix::fs::fstat(&**parent).ok().map(Box::new)
+    };
     match open_unclaimed_level(
         created,
         pin_from,
@@ -85,7 +91,10 @@ pub(super) fn claim_at_final_name(
         sync_reopen,
         restorers,
     ) {
-        Ok(level) => ClaimError::Unowned(level),
+        Ok(level) => ClaimError::Unowned {
+            level,
+            unsynced_parent,
+        },
         Err(source) => ClaimError::Failed(source),
     }
 }
