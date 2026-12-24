@@ -276,8 +276,7 @@
 //! [`secondary::ensure_admissible`], which screens the *defender*'s primary
 //! status for a poison or burn landing and the *defender*'s Own
 //! Tempo and Shield Dust — never a primary status — for a confusion
-//! landing, and Leech Seed's defender against Liquid Ooze, whose inverted
-//! drain is unmodelled) —
+//! landing) —
 //! and the move effects the twelve
 //! pipelines still do not cover — the secondary-effect trampolines
 //! ([`secondary::SECONDARY_TRAMPOLINES`] lists them all, of which
