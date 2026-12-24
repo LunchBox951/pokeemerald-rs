@@ -48,7 +48,7 @@ fn render(voice: &mut CgbVoice, samples: usize, ticks: &[usize]) -> Vec<(i32, i3
 
 fn assert_held(voice: &CgbVoice, acc: &[(i32, i32)], level: (i32, i32)) {
     assert!(acc.iter().all(|&sample| sample == level), "{acc:?}");
-    assert_eq!(voice.last_contribution, level.0);
+    assert_eq!(voice.last_contribution.signal, level.0);
     assert_eq!(voice.hardware_envelope_volume.volume(), 15);
     assert_eq!(voice.frame_gain, FULL_LEVEL_GAIN);
     assert!(voice.is_active(), "the software voice keeps its slot");
@@ -177,7 +177,7 @@ fn second_nr14_catch_up_sets_the_held_level() {
         voice.begin_frame(false);
         assert_eq!(voice.square_frequency(), Some(1825));
         assert!(voice.hardware_muted && voice.sweep_held);
-        let held = voice.last_contribution.signum();
+        let held = voice.last_contribution.signal.signum();
         let position = match &mut voice.oscillator {
             Oscillator::Square(square) => i32::from(square.held_level()),
             _ => unreachable!(),
