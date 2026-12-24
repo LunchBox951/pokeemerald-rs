@@ -33152,8 +33152,14 @@
           "spec": "S-5",
           "status": "stubbed"
         },
+        "GetNumLevelsGainedFromSteps": {
+          "reason": "src/daycare.c:286-303 (GetLevelAfterDaycareSteps and GetNumLevelsGainedFromSteps), with the experience-to-level lookup at src/pokemon.c:2922-2931. daycare_levels_gained takes a caller-resolved GrowthRate, the deposited u32 experience and the u32 steps, and uses assets::experience_for_level to return the projected level and the u8 level difference. As upstream, zero experience is level 0, the lookup stops at level 100, the experience sum wraps at 32 bits and the difference wraps at 8 bits, with no clamping. It draws no random number and mutates no deposited record. Not modelled: reading the species and growth rate from the deposited record, slot selection and step accumulation.",
+          "rust_target": "crates/engine/src/field_specials/daycare_levels.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "PrepareDaycareCostStringForSelectedMon": {
-          "reason": "src/daycare.c:313-322 (PrepareDaycareCostStringForSelectedMon). Modelled: the fee, 100 plus 100 per level gained, as daycare_fee in crates/engine/src/field_specials/daycare_cost.rs, from the u8 level gain (a gain of 0 still costs 100; 255 gives 25600, no overflow), returned as a plain number and drawing no random number. Not modelled: the level gain itself (GetNumLevelsGainedFromSteps, :295-303), the nickname copy into gStringVar1, the padded ConvertIntToDecimalStringN cost string in gStringVar2, taking the money, and the script that calls it (data/scripts/day_care.inc:172-181).",
+          "reason": "src/daycare.c:313-322 (PrepareDaycareCostStringForSelectedMon). Modelled: the fee, 100 plus 100 per level gained, as daycare_fee in crates/engine/src/field_specials/daycare_cost.rs, from the u8 level gain (a gain of 0 still costs 100; 255 gives 25600, no overflow), returned as a plain number and drawing no random number. The level gain (GetNumLevelsGainedFromSteps, src/daycare.c:295-303) is daycare_levels_gained in crates/engine/src/field_specials/daycare_levels.rs. Not modelled: the nickname copy into gStringVar1, the padded ConvertIntToDecimalStringN cost string in gStringVar2, taking the money, and the script that calls it (data/scripts/day_care.inc:172-181).",
           "rust_target": "crates/engine/src/field_specials/daycare_cost.rs",
           "spec": "S-5",
           "status": "stubbed"
