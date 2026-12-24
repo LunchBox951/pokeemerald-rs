@@ -412,3 +412,143 @@ fn a_level_under_an_append_only_parent_is_made_at_its_final_name() {
     assert_eq!(private_entries(&dir.path), Vec::<String>::new());
     assert_eq!(private_entries(&first), Vec::<String>::new());
 }
+
+/// Walks to `target` with every level made at its final name, `sync_reopen`
+/// answering `reopen`, and acquires the destination through the walk's pin.
+fn walk_at_final_name_then_acquire(
+    target: &std::path::Path,
+    reopen: &mut dyn FnMut(&std::os::fd::OwnedFd) -> io::Result<std::os::fd::OwnedFd>,
+) -> (Vec<CreatedDirectory>, Vec<rustix::fs::Stat>, dest::Dest) {
+    let fallback = at_final_name();
+    let creation = super::create_directories_pinned_after_mkdir(
+        target,
+        super::MAX_PINNED_LEVELS,
+        &mut || {},
+        &mut || None,
+        &mut || None,
+        reopen,
+        rustix::process::geteuid().as_raw(),
+        &mut || {},
+        &fallback.restorers(),
+    )
+    .map_err(|(_, source)| source)
+    .expect("every level is made");
+    let mut created = creation.created;
+    let dest =
+        super::super::super::acquire_dest(&mut created, target, creation.final_directory.as_ref())
+            .expect("the destination opens through the walk's pin");
+    drop(creation.final_directory);
+    (created, creation.unsynced_parents, dest)
+}
+
+/// Records the directory `fsync` is called on, and reports the sync as made.
+fn record_fsync(synced: &mut Vec<rustix::fs::Stat>, directory: &std::os::fd::OwnedFd) -> bool {
+    synced.push(rustix::fs::fstat(directory).expect("directory stats"));
+    true
+}
+
+/// Whether `directory` is among the `synced` ones.
+fn was_synced(synced: &[rustix::fs::Stat], directory: &std::path::Path) -> bool {
+    let stat = rustix::fs::stat(directory).expect("directory stats");
+    synced
+        .iter()
+        .any(|synced| super::same_directory_identity(synced, &stat))
+}
+
+#[test]
+fn a_parent_whose_sync_at_creation_failed_is_synced_after_acquisition() {
+    // A level made at its final name is never recorded, so only the walk's
+    // own carry gives its parent a second sync once the first one failed.
+    let dir = TempDir::new("final-name-retry");
+    let first = dir.join("a");
+    let target = first.join("b");
+    let (created, unsynced, dest) = walk_at_final_name_then_acquire(&target, &mut |_| {
+        Err(io::Error::other("sync reopen refused"))
+    });
+    assert!(
+        created.is_empty(),
+        "a level made at its final name was recorded"
+    );
+    assert_eq!(unsynced.len(), 2, "both parents failed their first sync");
+
+    let mut synced = Vec::new();
+    let mut created = created;
+    super::sync::sync_shed_parents_with(&mut created, &unsynced, &dest, &mut |directory| {
+        record_fsync(&mut synced, directory)
+    });
+
+    for parent in [&dir.path, &first] {
+        assert!(
+            was_synced(&synced, parent),
+            "{parent:?} was not synced again"
+        );
+    }
+    super::undo_created_directories(&created);
+    assert!(
+        target.is_dir(),
+        "rollback removed a level made at its final name"
+    );
+}
+
+#[test]
+fn a_parent_synced_at_creation_is_not_synced_again_after_acquisition() {
+    let dir = TempDir::new("final-name-no-retry");
+    let target = dir.join("a").join("b");
+    let (mut created, unsynced, dest) =
+        walk_at_final_name_then_acquire(&target, &mut dest::reopen_for_sync);
+    assert!(unsynced.is_empty(), "a synced parent was carried");
+
+    let mut synced = Vec::new();
+    super::sync::sync_shed_parents_with(&mut created, &unsynced, &dest, &mut |directory| {
+        record_fsync(&mut synced, directory)
+    });
+    assert!(
+        synced.is_empty(),
+        "a parent that had its sync was synced again"
+    );
+}
+
+#[test]
+fn a_carried_parent_that_is_the_destination_itself_is_synced() {
+    // `base/a/b/..` ends in `a`, which `b` was made in: the first directory
+    // the climb stands in, and the walk's `..` is not what carried it.
+    let dir = TempDir::new("final-name-retry-dest");
+    let first = dir.join("a");
+    let target = first.join("b").join("..");
+    let (mut created, unsynced, dest) = walk_at_final_name_then_acquire(&target, &mut |_| {
+        Err(io::Error::other("sync reopen refused"))
+    });
+
+    let mut synced = Vec::new();
+    super::sync::sync_shed_parents_with(&mut created, &unsynced, &dest, &mut |directory| {
+        record_fsync(&mut synced, directory)
+    });
+
+    for parent in [&dir.path, &first] {
+        assert!(
+            was_synced(&synced, parent),
+            "{parent:?} was not synced again"
+        );
+    }
+}
+
+#[test]
+fn a_carried_parent_whose_sync_fails_again_does_not_stop_the_climb() {
+    let dir = TempDir::new("final-name-retry-fails");
+    let target = dir.join("a").join("b");
+    let (mut created, unsynced, dest) = walk_at_final_name_then_acquire(&target, &mut |_| {
+        Err(io::Error::other("sync reopen refused"))
+    });
+
+    let mut attempts = 0;
+    super::sync::sync_shed_parents_with(&mut created, &unsynced, &dest, &mut |_| {
+        attempts += 1;
+        false
+    });
+    assert!(created.is_empty());
+    assert!(
+        attempts >= 2,
+        "the climb gave up after {attempts} attempt(s)"
+    );
+    assert!(target.is_dir());
+}
