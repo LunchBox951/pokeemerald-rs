@@ -50,7 +50,7 @@ fn scripted_wild_battle_runs_move_vs_move_to_a_faint_and_reports_victory() {
     assert_eq!(enemy.nature(), Nature::Hardy);
     assert_eq!(enemy.ivs().hp, 0);
 
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).expect("Battle::new");
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).expect("Battle::new");
 
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -167,7 +167,7 @@ fn a_wild_opponent_resolves_its_own_tackle_through_accuracy_crit_and_damage() {
     assert_eq!(enemy.stats().speed, 12);
     let enemy_max_hp = enemy.stats().max_hp;
 
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).expect("Battle::new");
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).expect("Battle::new");
 
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -238,7 +238,7 @@ fn a_faster_player_always_escapes_a_wild_battle_successfully() {
 
     let player_hp_before = player.current_hp();
     let enemy_hp_before = enemy.current_hp();
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).expect("Battle::new");
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).expect("Battle::new");
 
     let events = battle
         .take_turn(PlayerAction::Run, &mut rng)
@@ -286,7 +286,7 @@ fn a_battle_with_a_move_outside_this_slice_is_refused_before_it_starts() {
 
     let mut rng = ScriptedRng::new([]);
     assert_eq!(
-        Battle::new(dex, player, enemy, false, &mut rng).err(),
+        Battle::new(dex, player, enemy, false, None, &mut rng).err(),
         Some(BattleError::UnsupportedMoveEffect(MoveId::HORN_DRILL))
     );
     assert_eq!(rng.draws(), 0);
@@ -306,7 +306,7 @@ fn an_exhausted_player_party_loses_only_after_every_reserve_has_had_its_turn() {
     // opponent move selection, accuracy, crit, damage, and effect-chance rolls.
     let mut rng = ScriptedRng::new([0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0]);
     let mut battle =
-        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, &mut rng)
+        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, None, &mut rng)
             .expect("Battle::new_with_player_reserves");
 
     let turn1 = battle

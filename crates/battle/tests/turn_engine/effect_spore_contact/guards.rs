@@ -24,7 +24,7 @@ fn an_attacker_that_fainted_to_its_own_recoil_draws_no_roll() {
         NO_CRIT,
         DAMAGE_ROLL,
     ]);
-    let mut battle = Battle::new(dex, holder, attacker, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, holder, attacker, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

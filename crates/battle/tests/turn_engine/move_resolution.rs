@@ -106,7 +106,7 @@ fn every_move_event_names_the_move_that_was_used() {
     let player = max_iv_mon(&dex, BULBASAUR, 5, vec![TACKLE]);
     let enemy = max_iv_mon(&dex, CHARMANDER, 50, vec![TACKLE, SCRATCH]);
     let mut rng = SequenceRng::new(RUN_FAILS_THEN_ENEMY_SCRATCH_HITS);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
     assert!(
         events.iter().any(|e| matches!(
@@ -124,7 +124,7 @@ fn every_move_event_names_the_move_that_was_used() {
     let player = max_iv_mon(&dex, CHARMANDER, 50, vec![TACKLE]);
     let enemy = max_iv_mon(&dex, RATTATA, 5, vec![TACKLE]);
     let mut rng = SequenceRng::new(BOTH_TACKLES_MISS);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -153,7 +153,7 @@ fn a_forced_struggle_follows_the_first_movers_hit_in_the_same_turn() {
     }
 
     let mut rng = SequenceRng::new(FORCED_STRUGGLE_FOLLOWS_THE_FIRST_HIT);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -211,7 +211,7 @@ fn an_immune_first_hit_reports_no_effect_and_the_turn_continues() {
     let enemy_hp_before = enemy.current_hp();
 
     let mut rng = SequenceRng::new(TWO_ORDINARY_HIT_DRAWS);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -262,7 +262,7 @@ fn an_overkill_hit_reports_only_the_hp_actually_lost() {
     let enemy_max_hp = enemy.stats().max_hp;
 
     let mut rng = SequenceRng::new(PLAYER_ACTS_ALONE);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -295,7 +295,7 @@ fn a_ground_multi_hit_move_does_not_affect_a_levitate_holder() {
     let enemy_hp_before = enemy.current_hp();
 
     let mut rng = SequenceRng::new(MULTI_HIT_STOPS_AT_FIRST_ATTEMPT);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -344,7 +344,7 @@ fn a_levitate_block_is_reported_distinctly_from_a_typing_immunity() {
     assert_eq!(enemy.ability(), AbilityId::LEVITATE);
     let enemy_hp_before = enemy.current_hp();
     let mut rng = SequenceRng::new(MULTI_HIT_STOPS_AT_FIRST_ATTEMPT);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -385,7 +385,7 @@ fn wonder_guard_blocks_a_neutral_ordinary_hit() {
     let enemy_hp_before = enemy.current_hp();
 
     let mut rng = SequenceRng::new(TWO_ORDINARY_HIT_DRAWS);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -426,7 +426,7 @@ fn wonder_guard_blocks_a_neutral_fixed_damage_move() {
     let enemy_hp_before = enemy.current_hp();
 
     let mut rng = SequenceRng::new(FIXED_DAMAGE_MOVE_THEN_ENEMY_HIT);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -465,7 +465,7 @@ fn wonder_guard_permits_a_super_effective_hit() {
     assert_eq!(enemy.ability(), AbilityId::WONDER_GUARD);
 
     let mut rng = SequenceRng::new(ALWAYS_HIT_FAINTS_BEFORE_ENEMY_TURN);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -499,7 +499,7 @@ fn wonder_guard_stops_a_multi_hit_move_on_its_first_attempt() {
     let enemy_hp_before = enemy.current_hp();
 
     let mut rng = SequenceRng::new(MULTI_HIT_STOPS_AT_FIRST_ATTEMPT);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -546,7 +546,7 @@ fn wonder_guard_admits_a_serene_grace_poison_hit_move() {
     let enemy_hp_before = enemy.current_hp();
 
     let mut rng = SequenceRng::new(TWO_ORDINARY_HIT_DRAWS);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -583,7 +583,7 @@ fn a_missed_ground_multi_hit_move_reports_levitate_rather_than_a_generic_miss() 
     let enemy_hp_before = enemy.current_hp();
 
     let mut rng = SequenceRng::new(MULTI_HIT_MOVE_MISSES_THEN_ENEMY_HIT);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

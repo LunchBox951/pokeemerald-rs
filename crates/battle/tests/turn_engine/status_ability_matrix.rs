@@ -150,7 +150,7 @@ fn the_status1_matrix_refuses_exactly_the_limber_immunity_water_veil_and_magma_a
             } else {
                 admission_script(false)
             });
-            let result = Battle::new(Dex::new(), mon, enemy, false, &mut rng);
+            let result = Battle::new(Dex::new(), mon, enemy, false, None, &mut rng);
             if refuses {
                 assert!(
                     matches!(

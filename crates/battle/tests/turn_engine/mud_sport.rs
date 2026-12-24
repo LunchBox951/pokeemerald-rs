@@ -82,7 +82,7 @@ struct Game {
 impl Game {
     fn new(player: BattlePokemon, enemy: BattlePokemon, script: &[u16]) -> Self {
         let mut rng = SequenceRng::new(script.iter().copied());
-        let battle = Battle::new(Dex::new(), player, enemy, false, &mut rng).unwrap();
+        let battle = Battle::new(Dex::new(), player, enemy, false, None, &mut rng).unwrap();
         Self { battle, rng }
     }
 
@@ -448,6 +448,7 @@ fn water_sport_stays_refused() {
         rattata(&dex, vec![SPLASH], FAST),
         zigzagoon(&dex, vec![MoveId::WATER_SPORT], SLOW),
         false,
+        None,
         &mut rng,
     );
     assert!(result.is_err(), "Water Sport is not admitted by this slice");

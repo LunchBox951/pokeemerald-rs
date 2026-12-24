@@ -49,7 +49,7 @@ fn run(
     groups: &[&[u16]],
 ) -> (Battle, Vec<BattleEvent>, SequenceRng) {
     let mut rng = SequenceRng::new(groups.concat());
-    let mut battle = Battle::new(Dex::new(), player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(Dex::new(), player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -303,7 +303,7 @@ fn a_fire_hit_that_faints_its_frozen_target_reports_no_thaw() {
             .into_iter()
             .chain([0; 8]),
     );
-    let mut battle = Battle::new(dex, strong, weak, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, strong, weak, false, None, &mut rng).unwrap();
 
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -333,7 +333,7 @@ fn flame_wheel_and_sacred_fire_are_admitted_on_every_participant_path() {
     // A wild enemy, ordinary and first battle, and the player's own picks.
     for first_battle in [false, true] {
         let mut rng = generous();
-        let mut battle = Battle::new(Dex::new(), player(), both(), first_battle, &mut rng)
+        let mut battle = Battle::new(Dex::new(), player(), both(), first_battle, None, &mut rng)
             .unwrap_or_else(|error| panic!("wild enemy refused: {error:?}"));
         for slot in 0..2 {
             battle
@@ -346,9 +346,15 @@ fn flame_wheel_and_sacred_fire_are_admitted_on_every_participant_path() {
     let mut rng = generous();
     // The trainer path refuses a player species with an ambiguous ability.
     let mudkip = max_iv_mon(&dex, SpeciesId::MUDKIP.0, LEVEL, vec![FLAME_WHEEL]);
-    let mut battle =
-        Battle::new_trainer(dex, mudkip, TrainerId(529), vec![both(), both()], &mut rng)
-            .unwrap_or_else(|error| panic!("trainer party refused: {error:?}"));
+    let mut battle = Battle::new_trainer(
+        dex,
+        mudkip,
+        TrainerId(529),
+        vec![both(), both()],
+        None,
+        &mut rng,
+    )
+    .unwrap_or_else(|error| panic!("trainer party refused: {error:?}"));
     battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap_or_else(|error| panic!("trainer turn refused: {error:?}"));
@@ -368,6 +374,7 @@ fn the_enemys_burn_lands_on_the_player_and_ticks_at_end_of_turn() {
         max_iv_mon(&dex, RATTATA, LEVEL, vec![TACKLE]),
         max_iv_mon(&dex, ZIGZAGOON, LEVEL, vec![FLAME_WHEEL]),
         false,
+        None,
         &mut rng,
     )
     .unwrap();
@@ -459,6 +466,7 @@ fn burn_hits_keep_refusing_the_unported_ability_interactions() {
         ralts,
         max_iv_mon(&dex, ZIGZAGOON, LEVEL, vec![FLAME_WHEEL]),
         false,
+        None,
         &mut rng,
     )
     .err();
@@ -476,6 +484,7 @@ fn burn_hits_keep_refusing_the_unported_ability_interactions() {
         max_iv_mon(&dex, ZIGZAGOON, LEVEL, vec![TACKLE]),
         dunsparce,
         false,
+        None,
         &mut rng,
     )
     .err();
@@ -497,6 +506,7 @@ fn blaze_kick_stays_refused_despite_sharing_the_burn_byte() {
         max_iv_mon(&dex, RATTATA, LEVEL, vec![TACKLE]),
         max_iv_mon(&dex, ZIGZAGOON, LEVEL, vec![MoveId::BLAZE_KICK]),
         false,
+        None,
         &mut rng,
     )
     .err();

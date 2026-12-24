@@ -68,7 +68,7 @@ pub(super) fn wild_turn(
     draws: &[u16],
 ) -> (Battle, Vec<BattleEvent>, SequenceRng) {
     let mut rng = SequenceRng::new(draws.iter().copied());
-    let mut battle = Battle::new(Dex::new(), player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(Dex::new(), player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

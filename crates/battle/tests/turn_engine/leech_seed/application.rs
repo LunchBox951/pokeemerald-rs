@@ -180,7 +180,7 @@ fn the_enemy_can_seed_the_player_and_the_drain_heals_the_enemy() {
     let player = mon(WURMPLE, &[SPLASH]);
     let enemy = wounded(mon(RATTATA, &[LEECH_SEED]), 40);
     let tick = player.stats().max_hp / 8;
-    let mut battle = Battle::new(Dex::new(), player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(Dex::new(), player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -217,6 +217,7 @@ fn liquid_ooze_and_a_seeded_ooze_holder_are_refused_before_any_draw() {
         mon(RATTATA, &[LEECH_SEED]),
         ooze(),
         false,
+        None,
         &mut rng,
     )
     .unwrap();
@@ -233,6 +234,7 @@ fn liquid_ooze_and_a_seeded_ooze_holder_are_refused_before_any_draw() {
         ooze(),
         mon(RATTATA, &[LEECH_SEED]),
         false,
+        None,
         &mut rng,
     );
     assert_eq!(constructed.err(), Some(refusal));
@@ -241,7 +243,14 @@ fn liquid_ooze_and_a_seeded_ooze_holder_are_refused_before_any_draw() {
     // An Ooze holder that already carries a seed.
     let mut rng = SequenceRng::new([]);
     let seeded = seeded_by(ooze(), BattlerSide::Enemy);
-    let constructed = Battle::new(Dex::new(), seeded, mon(RATTATA, &[SPLASH]), false, &mut rng);
+    let constructed = Battle::new(
+        Dex::new(),
+        seeded,
+        mon(RATTATA, &[SPLASH]),
+        false,
+        None,
+        &mut rng,
+    );
     assert_eq!(constructed.err(), Some(refusal));
     assert_eq!(rng.draws(), 0);
 }

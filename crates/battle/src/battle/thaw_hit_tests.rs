@@ -48,7 +48,15 @@ fn battle(confusion: u8) -> Battle {
         vec![MoveId::TACKLE],
     )
     .unwrap();
-    Battle::new(dex, player, enemy, false, &mut ScriptedRng(vec![0], 0)).unwrap()
+    Battle::new(
+        dex,
+        player,
+        enemy,
+        false,
+        None,
+        &mut ScriptedRng(vec![0], 0),
+    )
+    .unwrap()
 }
 
 fn run(battle: &mut Battle, script: Vec<u16>) -> Vec<BattleEvent> {

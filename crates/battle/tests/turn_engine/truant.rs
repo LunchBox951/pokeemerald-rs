@@ -98,7 +98,7 @@ fn an_initial_holder_on_either_side_acts_loafs_then_acts() {
                 BattlerSide::Enemy
             };
             let mut rng = SequenceRng::new(script(&[&C, &W, &H, &W, &W, &H]));
-            let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+            let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
             let pp_of = |battle: &Battle| {
                 if holder_is_player {
                     battle.player().moves()[0].pp
@@ -156,7 +156,7 @@ fn sleeping_holder_battle(sleep_turns: u8, rng: &mut SequenceRng) -> Battle {
     let mut player = holder(&dex, SLAKOTH, 10);
     player.set_status1(Status1::Asleep { turns: sleep_turns });
     let enemy = sleeping_gastly(&dex, 1);
-    Battle::new(dex, player, enemy, false, rng).unwrap()
+    Battle::new(dex, player, enemy, false, None, rng).unwrap()
 }
 
 #[test]
@@ -241,7 +241,7 @@ fn loafing_consumes_no_confusion_paralysis_or_move_draw() {
     // paralysis remainder (non-zero: acts), then the hit draws.
     let acting_suffix: Vec<u16> = [&[1u16, 1][..], &H].concat();
     let mut rng = SequenceRng::new(script(&[&C, &W, &acting_suffix, &W, &W, &acting_suffix]));
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let starting_pp = battle.player().moves()[0].pp;
     let confused = BattleEvent::Confused { by_player: true };
 
@@ -297,7 +297,7 @@ fn a_loafing_action_records_its_cancelled_move_against_the_target() {
     let enemy = holder(&dex, SLAKING, 10);
     assert!(player.stats().speed > enemy.stats().speed);
     let mut rng = SequenceRng::new(script(&[&C, &W, &H, &W]));
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let splash = [
         used(true, SPLASH),
         BattleEvent::NothingHappened {
@@ -339,7 +339,7 @@ fn a_reserve_sent_out_after_the_residual_faint_loafs_on_its_first_action() {
     let enemy = sleeping_gastly(&dex, 10);
     let mut rng = SequenceRng::new(script(&[&C, &W, &H, &W, &W, &H]));
     let mut battle =
-        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, &mut rng)
+        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, None, &mut rng)
             .unwrap();
 
     let first = battle
@@ -396,7 +396,7 @@ fn a_reserve_sent_out_after_an_action_faint_acts_on_its_first_action() {
     let enemy = max_iv_mon(&dex, GASTLY, 10, vec![TACKLE]);
     let mut rng = SequenceRng::new(script(&[&C, &W, &H, &W, &H, &H]));
     let mut battle =
-        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, &mut rng)
+        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, None, &mut rng)
             .unwrap();
 
     let first = battle

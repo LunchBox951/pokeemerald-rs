@@ -69,7 +69,7 @@ fn ninjask_versus_faster_zigzagoon(ninjask_is_player: bool, rng: &mut SequenceRn
     } else {
         (other, ninjask)
     };
-    Battle::new(dex, player, enemy, false, rng).unwrap()
+    Battle::new(dex, player, enemy, false, None, rng).unwrap()
 }
 
 #[test]
@@ -121,7 +121,7 @@ fn both_speed_boost_holders_boost_in_the_residual_order() {
     assert!(player.stats().speed > enemy.stats().speed);
 
     let mut rng = SequenceRng::new([0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -187,7 +187,7 @@ fn a_holder_boosts_before_its_own_poison_tick() {
     let enemy = max_iv_mon(&dex, ZIGZAGOON, 30, vec![SPLASH]);
 
     let mut rng = SequenceRng::new([0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -215,7 +215,7 @@ fn a_holder_boosts_before_its_own_berry_heal() {
     let enemy = max_iv_mon(&dex, ZIGZAGOON, 30, vec![SPLASH]);
 
     let mut rng = SequenceRng::new([0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -244,7 +244,7 @@ fn a_failed_run_still_boosts_and_a_successful_run_does_not() {
     let enemy = max_iv_mon(&dex, ZIGZAGOON, 30, vec![SPLASH]);
     // Construction seed, turn-start draw, wild move pick, then the escape draw.
     let mut rng = SequenceRng::new([0, 0, 0, 255]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
     assert!(events.contains(&boosted(true, 1)), "{events:?}");
     assert_eq!(battle.outcome(), None);
@@ -254,7 +254,7 @@ fn a_failed_run_still_boosts_and_a_successful_run_does_not() {
     let player = max_iv_mon(&dex, NINJASK, 10, vec![SPLASH]);
     let enemy = max_iv_mon(&dex, ZIGZAGOON, 30, vec![SPLASH]);
     let mut rng = SequenceRng::new([0, 0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
     assert!(speed_boost_events(&events).is_empty(), "{events:?}");
     assert_eq!(battle.outcome(), Some(BattleOutcome::PlayerRan));
@@ -269,7 +269,7 @@ fn player_action_ko_battle(rng: &mut SequenceRng) -> Battle {
     let reserve = max_iv_mon(&dex, NINJASK, 10, vec![SPLASH]);
     let enemy = max_iv_mon(&dex, MEOWTH, 20, vec![TACKLE, SPLASH]);
     assert!(lead.stats().speed < enemy.stats().speed);
-    Battle::new_with_player_reserves(dex, lead, vec![reserve], enemy, false, rng).unwrap()
+    Battle::new_with_player_reserves(dex, lead, vec![reserve], enemy, false, None, rng).unwrap()
 }
 
 #[test]
@@ -311,7 +311,8 @@ fn a_player_replacement_sent_out_after_a_residual_ko_boosts_on_the_following_tur
 
     let mut rng = SequenceRng::new([0, 0, 0, 0, 0]);
     let mut battle =
-        Battle::new_with_player_reserves(dex, lead, vec![reserve], enemy, false, &mut rng).unwrap();
+        Battle::new_with_player_reserves(dex, lead, vec![reserve], enemy, false, None, &mut rng)
+            .unwrap();
     let first = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -342,7 +343,15 @@ fn trainer_ko_battle(rng: &mut SequenceRng, player_moves: Vec<MoveId>, level: u8
     let mut lead = max_iv_mon(&dex, ZIGZAGOON, 5, vec![SPLASH]);
     leave_one_hp(&mut lead);
     let bench = max_iv_mon(&dex, NINJASK, 10, vec![SPLASH]);
-    Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, vec![lead, bench], rng).unwrap()
+    Battle::new_trainer(
+        dex,
+        player,
+        MAY_ROUTE_103_MUDKIP,
+        vec![lead, bench],
+        None,
+        rng,
+    )
+    .unwrap()
 }
 
 #[test]
@@ -391,7 +400,15 @@ fn prompting_battle(rng: &mut SequenceRng, poisoned_lead: bool) -> Battle {
         lead.set_status1(Status1::Poisoned);
     }
     let bench = max_iv_mon(&dex, NINJASK, 10, vec![SPLASH]);
-    Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, vec![lead, bench], rng).unwrap()
+    Battle::new_trainer(
+        dex,
+        player,
+        MAY_ROUTE_103_MUDKIP,
+        vec![lead, bench],
+        None,
+        rng,
+    )
+    .unwrap()
 }
 
 #[test]

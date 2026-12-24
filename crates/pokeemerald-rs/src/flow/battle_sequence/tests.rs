@@ -129,6 +129,7 @@ fn the_sequencer_queues_a_replacement_send_out_print_with_no_hold() {
         vec![mon(290, 5)],
         mon(277, 50),
         false,
+        None,
         &mut crate::flow::wild_encounter::SharedRng::new(&mut rng),
     )
     .unwrap();
@@ -224,6 +225,7 @@ fn the_replacement_wording_follows_the_opponents_health_at_the_send_out() {
             vec![reserve],
             enemy,
             false,
+            None,
             &mut crate::flow::wild_encounter::SharedRng::new(&mut rng),
         )
         .unwrap();

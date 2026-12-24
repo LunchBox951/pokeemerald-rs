@@ -82,7 +82,7 @@ fn player_attacks_enemy_holder(
         player.speed_for_turn_order() > enemy.speed_for_turn_order(),
         "the script assumes the player moves first"
     );
-    let mut battle = Battle::new(Dex::new(), player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(Dex::new(), player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -118,7 +118,7 @@ fn a_zero_roll_burns_an_enemy_attacker_through_a_player_holder() {
     assert!(enemy.speed_for_turn_order() > player.speed_for_turn_order());
 
     let mut rng = script(&FASTER_HITS, FLAME_BODY_TRIGGERS, &SLOWER_HITS);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

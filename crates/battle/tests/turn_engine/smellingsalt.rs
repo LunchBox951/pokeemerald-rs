@@ -53,7 +53,7 @@ fn salt_turn(
         ..StatStages::default()
     };
     let mut rng = SequenceRng::new([SETUP.as_slice(), landing].concat());
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

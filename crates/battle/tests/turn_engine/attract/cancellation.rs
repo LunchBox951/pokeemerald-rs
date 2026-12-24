@@ -223,7 +223,7 @@ fn a_loafing_truant_holder_never_reaches_the_coin() {
         ]
         .concat(),
     );
-    let mut battle = Battle::new(Dex::new(), holder, opponent(), false, &mut rng).unwrap();
+    let mut battle = Battle::new(Dex::new(), holder, opponent(), false, None, &mut rng).unwrap();
     let first = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -384,7 +384,7 @@ mod rollout {
             ]
             .concat(),
         );
-        let mut battle = Battle::new(Dex::new(), player, wailord(), false, &mut rng).unwrap();
+        let mut battle = Battle::new(Dex::new(), player, wailord(), false, None, &mut rng).unwrap();
         battle
             .take_turn(PlayerAction::UseMove(0), &mut rng)
             .unwrap();

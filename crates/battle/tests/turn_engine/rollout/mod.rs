@@ -70,7 +70,7 @@ pub(super) fn wild_battle(
     enemy: BattlePokemon,
     rng: &mut SequenceRng,
 ) -> Battle {
-    Battle::new(Dex::new(), player, enemy, false, rng).unwrap()
+    Battle::new(Dex::new(), player, enemy, false, None, rng).unwrap()
 }
 
 pub(super) fn player_lock(battle: &Battle) -> (Option<MoveId>, Option<u8>) {

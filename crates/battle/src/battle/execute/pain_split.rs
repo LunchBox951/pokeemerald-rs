@@ -116,7 +116,7 @@ mod tests {
     }
 
     fn battle(player: BattlePokemon, enemy: BattlePokemon) -> Battle {
-        Battle::new(Dex::new(), player, enemy, false, &mut ZeroRng).unwrap()
+        Battle::new(Dex::new(), player, enemy, false, None, &mut ZeroRng).unwrap()
     }
 
     fn hp_event(

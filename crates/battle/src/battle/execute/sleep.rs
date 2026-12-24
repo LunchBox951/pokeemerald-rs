@@ -168,7 +168,15 @@ mod tests {
 
     fn battle(dex: &Dex, target: BattlePokemon) -> Battle {
         let player = mon(dex, SpeciesId::RATTATA, vec![MoveId::HYPNOSIS]);
-        Battle::new(dex.clone(), player, target, false, &mut Stream::new(&[0])).unwrap()
+        Battle::new(
+            dex.clone(),
+            player,
+            target,
+            false,
+            None,
+            &mut Stream::new(&[0]),
+        )
+        .unwrap()
     }
 
     fn set_lock(battle: &mut Battle, is_player: bool, attempts_left: u8) {

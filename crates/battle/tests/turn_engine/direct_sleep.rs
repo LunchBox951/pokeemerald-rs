@@ -90,7 +90,7 @@ fn run(
     };
     let script: Vec<u16> = OVERHEAD.iter().chain(draws).copied().collect();
     let mut rng = SequenceRng::new(script);
-    let mut battle = Battle::new(dex.clone(), player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex.clone(), player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

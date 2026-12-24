@@ -1993,7 +1993,7 @@ mod absorbing_ability_tests {
             .unwrap()
         };
         let mut rng = SequenceRng::new([0, 0, 0]);
-        let mut battle = Battle::new(Dex::new(), mon(19), mon(136), false, &mut rng).unwrap();
+        let mut battle = Battle::new(Dex::new(), mon(19), mon(136), false, None, &mut rng).unwrap();
         let mut events = Vec::new();
 
         for first_activation in [true, false] {
@@ -2048,7 +2048,7 @@ mod flinch_adapter_tests {
             .unwrap()
         };
         let mut rng = SequenceRng::new([0, 0]);
-        Battle::new(Dex::new(), mon(19), mon(288), false, &mut rng).unwrap()
+        Battle::new(Dex::new(), mon(19), mon(288), false, None, &mut rng).unwrap()
     }
 
     #[test]
@@ -2116,7 +2116,7 @@ mod flinch_adapter_tests {
             .unwrap()
         };
         let mut rng = SequenceRng::new([0, 0]);
-        let battle = Battle::new(Dex::new(), mon(19), mon(41), false, &mut rng).unwrap();
+        let battle = Battle::new(Dex::new(), mon(19), mon(41), false, None, &mut rng).unwrap();
         assert_eq!(battle.enemy.ability(), AbilityId::INNER_FOCUS);
         battle
     }

@@ -29,7 +29,7 @@ fn a_synchronize_attacker_passes_the_flame_body_burn_back_without_a_draw() {
     // then the player's landed Tackle and its Flame Body roll, then the
     // enemy's landed Tackle: no draw is spent on the reflection.
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     battle.enemy.trace_ability(AbilityId::FLAME_BODY);
 
     let events = battle
@@ -158,7 +158,7 @@ fn refresh_battle(
     player.set_status1(player_status);
     let enemy =
         BattlePokemon::new(&dex, enemy_species, 5, fixed_ivs(255), 0, vec![enemy_move]).unwrap();
-    Battle::new(dex, player, enemy, false, &mut SequenceRng::new([0]))
+    Battle::new(dex, player, enemy, false, None, &mut SequenceRng::new([0]))
 }
 
 #[test]

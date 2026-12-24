@@ -53,7 +53,7 @@ fn confused_koffing_turn(
     prepare(&mut enemy);
 
     let mut rng = SequenceRng::new([0, 0, selected_slot, FAILED_ESCAPE_ROLL, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
     KoffingSelfHit {
         events,

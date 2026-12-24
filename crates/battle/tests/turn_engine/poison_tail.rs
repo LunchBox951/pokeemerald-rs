@@ -43,7 +43,7 @@ fn a_landed_poison_tail_poisons_on_roll_nine_after_one_pp() {
     assert_eq!(player.moves()[0].pp, 25);
 
     let mut rng = SequenceRng::new(both_attack(9));
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -70,7 +70,7 @@ fn poison_tail_does_not_poison_on_roll_ten() {
     let enemy = max_iv_mon(&dex, ZIGZAGOON, 10, vec![TACKLE]);
 
     let mut rng = SequenceRng::new(both_attack(10));
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -95,7 +95,7 @@ fn poison_tail_crits_on_critical_draw_eight_and_still_poisons() {
     script[4] = 8;
 
     let mut rng = SequenceRng::new(script);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -128,7 +128,7 @@ fn poison_tail_never_poisons_a_poison_type_or_overwrites_a_status() {
     let player = max_iv_mon(&dex, RATTATA, 10, vec![POISON_TAIL]);
     let enemy = max_iv_mon(&dex, EKANS, 10, vec![TACKLE]).with_ability_slot(1);
     let mut rng = SequenceRng::new(both_attack(9));
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -146,7 +146,7 @@ fn poison_tail_never_poisons_a_poison_type_or_overwrites_a_status() {
     let mut enemy = max_iv_mon(&dex, ZIGZAGOON, 10, vec![TACKLE]);
     enemy.set_status1(Status1::Paralysed);
     let mut rng = SequenceRng::new(both_attack(9));
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let _ = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -165,7 +165,7 @@ fn a_knockout_with_poison_tail_poisons_nobody() {
     assert_eq!(enemy.ability(), AbilityId::SYNCHRONIZE);
 
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 9]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -199,7 +199,7 @@ fn a_poison_tail_user_is_poisoned_back_by_synchronize_without_a_draw() {
     let enemy = max_iv_mon(&dex, RALTS, 5, vec![TACKLE]);
 
     let mut rng = SequenceRng::new(both_attack(9));
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -233,7 +233,7 @@ fn a_serene_grace_poison_tail_user_is_refused_before_any_draw() {
     assert_eq!(enemy.ability(), AbilityId::SERENE_GRACE);
 
     let mut rng = SequenceRng::new([]);
-    let refused = Battle::new(dex, player, enemy, false, &mut rng).err();
+    let refused = Battle::new(dex, player, enemy, false, None, &mut rng).err();
 
     assert_eq!(
         refused,
@@ -260,7 +260,7 @@ fn a_serene_grace_poison_hit_is_refused_against_a_statused_target_that_knows_ref
         enemy.set_status1(Status1::Burned);
 
         let mut rng = SequenceRng::new([0]);
-        let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+        let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
         let draws = rng.draws();
         let refused = battle
             .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -288,7 +288,7 @@ fn a_serene_grace_enemy_poison_tail_is_refused_only_when_the_burned_player_knows
     player.set_status1(Status1::Burned);
     let mut rng = SequenceRng::new([]);
     assert_eq!(
-        Battle::new(dex, player, enemy, false, &mut rng).err(),
+        Battle::new(dex, player, enemy, false, None, &mut rng).err(),
         Some(BattleError::UnportedAbilityInteraction(
             AbilityId::SERENE_GRACE
         ))
@@ -300,5 +300,5 @@ fn a_serene_grace_enemy_poison_tail_is_refused_only_when_the_burned_player_knows
     let mut player = max_iv_mon(&dex, ZIGZAGOON, 10, vec![TACKLE]);
     player.set_status1(Status1::Burned);
     let mut rng = SequenceRng::new([0]);
-    assert!(Battle::new(dex, player, enemy, false, &mut rng).is_ok());
+    assert!(Battle::new(dex, player, enemy, false, None, &mut rng).is_ok());
 }

@@ -122,7 +122,7 @@ fn a_holder_switched_out_with_its_counter_set_re_enters_able_to_act() {
     ];
     let mut rng = script(&[&C, &U, &H, &U, &U, &U, &H]);
     let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap();
+        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, None, &mut rng).unwrap();
     let starting_pp = battle.enemy().moves()[0].pp;
 
     let first = turn_with(&mut battle, 0, EnemyAction::Move(0), &mut rng).unwrap();
@@ -184,7 +184,7 @@ fn a_replacement_after_an_action_faint_acts_on_its_first_turn() {
     let party = vec![lead, slaking(&dex, 10)];
     let mut rng = script(&[&C, &U, &H, &U, &H, &U]);
     let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap();
+        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, None, &mut rng).unwrap();
 
     let first = turn_with(&mut battle, 0, EnemyAction::Move(0), &mut rng).unwrap();
     assert_eq!(
@@ -225,7 +225,7 @@ fn a_replacement_after_a_residual_faint_loafs_on_its_first_turn() {
     let party = vec![lead, slaking(&dex, 10)];
     let mut rng = script(&[&C, &U, &U, &U, &H]);
     let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap();
+        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, None, &mut rng).unwrap();
 
     let first = turn_with(&mut battle, 0, EnemyAction::Move(0), &mut rng).unwrap();
     assert_eq!(
@@ -276,6 +276,7 @@ fn a_double_residual_faint_sends_the_player_out_first_and_both_holders_loaf() {
         vec![reserve],
         MAY_ROUTE_103_MUDKIP,
         party,
+        None,
         &mut rng,
     )
     .unwrap();

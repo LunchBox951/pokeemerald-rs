@@ -64,7 +64,7 @@ fn an_overkill_absorb_drains_half_the_hp_actually_removed() {
     // Absorb's 3 (accuracy, crit, damage roll); the enemy faints and never
     // gets to act.
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -112,7 +112,7 @@ fn a_full_hp_absorb_still_reports_the_drain_and_heals_nothing() {
     enemy.apply_damage(enemy_max_hp - 5);
 
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -144,7 +144,7 @@ fn liquid_ooze_turns_the_drain_into_damage_on_the_attacker() {
     assert_eq!(enemy_max_hp, 20, "Tentacool's level-5 maximum HP");
 
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -201,7 +201,7 @@ fn a_liquid_ooze_kill_faints_the_attacker_before_the_target() {
     enemy.volatiles_mut().set_charge();
 
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -265,7 +265,7 @@ fn a_liquid_ooze_kill_by_the_enemy_still_resolves_as_a_loss() {
     // script: the arithmetic depends on species, not which struct field
     // holds it.
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -323,7 +323,7 @@ fn overgrow_boosts_the_players_absorb_once_its_hp_is_low() {
         let enemy = max_iv_mon(&dex, SQUIRTLE, 5, vec![TACKLE]);
 
         let mut rng = SequenceRng::new(script);
-        let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+        let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
         let events = battle
             .take_turn(PlayerAction::UseMove(0), &mut rng)
             .unwrap();
@@ -405,7 +405,7 @@ fn sonic_boom_deals_a_flat_twenty_for_two_draws() {
     // Sonic Boom's 2 + the enemy's Tackle (4).
     let script = [0, 0, 0, 0, 0, 0, 1, 0, 0];
     let mut rng = SequenceRng::new(script);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -440,7 +440,7 @@ fn level_damage_reports_no_effectiveness_against_a_weak_type() {
     let enemy = max_iv_mon(&dex, RATTATA, 50, vec![TACKLE]);
 
     let mut rng = SequenceRng::new([0; 16]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -480,7 +480,7 @@ fn double_slap_reports_each_hit_then_the_hit_count() {
     // hit, one trailing effect chance; then the enemy's Tackle (4).
     let script = [0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0];
     let mut rng = SequenceRng::new(script);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -529,7 +529,7 @@ fn a_multi_hit_move_abandons_its_remaining_hits_without_spending_their_draws() {
     // absorb, and the trailing effect chance.
     let script = [0, 0, 0, 0, 3, 3, 1, 0, 1, 0, 0];
     let mut rng = SequenceRng::new(script);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -585,7 +585,7 @@ fn splash_reports_that_nothing_happened_and_draws_nothing() {
     // Splash's zero + the enemy's Tackle (4).
     let script = [0, 0, 0, 0, 1, 0, 0];
     let mut rng = SequenceRng::new(script);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -619,7 +619,7 @@ fn focus_energy_raises_the_next_moves_crit_chance() {
         let player = max_iv_mon(&dex, BULBASAUR, 5, vec![first_move, TACKLE]);
         let enemy = max_iv_mon(&dex, SQUIRTLE, 5, vec![TACKLE]);
         let mut rng = SequenceRng::new(script);
-        let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+        let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
         let first = battle
             .take_turn(PlayerAction::UseMove(0), &mut rng)
             .unwrap();
@@ -681,7 +681,7 @@ fn a_second_focus_energy_reports_that_it_failed() {
 
     let script = [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0];
     let mut rng = SequenceRng::new(script);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let first = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -725,7 +725,7 @@ fn charge_doubles_the_next_turns_electric_move_and_then_expires() {
         0, 0, 1, 0, 0, 0, 1, 0, 0, // turn 3
     ];
     let mut rng = SequenceRng::new(script);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
 
     let first = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -790,7 +790,7 @@ fn a_failed_run_still_ticks_the_charge_timer_down() {
         0, 0, 0, 1, 0, 0, 1, 0, 0, // turn 3
     ];
     let mut rng = SequenceRng::new(script);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
 
     let turn1 = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -845,7 +845,7 @@ fn defense_curl_sets_its_volatile_and_raises_defense_and_draws_nothing() {
     // Defense Curl's zero + the enemy's Tackle (4).
     let script = [0, 0, 0, 0, 1, 0, 0];
     let mut rng = SequenceRng::new(script);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -883,7 +883,7 @@ fn defense_curl_still_sets_its_volatile_when_defense_is_already_capped() {
 
     let script = [0, 0, 0, 0, 1, 0, 0];
     let mut rng = SequenceRng::new(script);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -919,7 +919,7 @@ fn above_max_saved_hp_absorb_does_not_underflow() {
     let enemy_max_hp = enemy.stats().max_hp;
     enemy.apply_damage(enemy_max_hp - 5);
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
 
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -946,7 +946,7 @@ fn psywave_applies_its_level_scaled_damage_and_spends_exactly_its_draws() {
     // accepted sample (7), effect chance; then the enemy's Tackle (4).
     let script = [0, 0, 0, 0, 13, 7, 0, 0, 1, 0, 0];
     let mut rng = SequenceRng::new(script);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -987,7 +987,7 @@ fn psywave_against_a_dark_target_reports_no_effect_after_spending_its_sample() {
     // sample, effect chance; then the enemy's Tackle (4).
     let script = [0, 0, 0, 0, 12, 4, 0, 0, 1, 0, 0];
     let mut rng = SequenceRng::new(script);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -1020,7 +1020,7 @@ fn a_psywave_miss_draws_no_sample() {
     // Battle start (3), Psywave's accuracy, then the enemy's Tackle (4).
     let script = [0, 0, 0, PSYWAVE_ACCURACY_ROLL_MISSES, 0, 1, 0, 0];
     let mut rng = SequenceRng::new(script);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -1054,7 +1054,7 @@ fn super_fang_halves_the_targets_current_hp_and_spends_exactly_its_draws() {
     // enemy's Tackle (4).
     let script = [0, 0, 0, 0, 0, 0, 1, 0, 0];
     let mut rng = SequenceRng::new(script);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -1095,7 +1095,7 @@ fn super_fang_against_a_ghost_target_reports_no_effect() {
     // enemy's Tackle (4).
     let script = [0, 0, 0, 0, 0, 0, 1, 0, 0];
     let mut rng = SequenceRng::new(script);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -1128,7 +1128,7 @@ fn a_super_fang_miss_deals_nothing() {
     // Battle start (3), Super Fang's accuracy, then the enemy's Tackle (4).
     let script = [0, 0, 0, SUPER_FANG_ACCURACY_ROLL_MISSES, 0, 1, 0, 0];
     let mut rng = SequenceRng::new(script);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

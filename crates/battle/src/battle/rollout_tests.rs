@@ -30,7 +30,7 @@ fn mon(species: SpeciesId, moves: &[MoveId]) -> BattlePokemon {
 }
 
 fn locked_battle(enemy: BattlePokemon, moves: &[MoveId], rng: &mut CountingRng) -> Battle {
-    let mut battle = Battle::new(Dex::new(), mon(RATTATA, moves), enemy, false, rng)
+    let mut battle = Battle::new(Dex::new(), mon(RATTATA, moves), enemy, false, None, rng)
         .expect("a valid wild battle");
     battle.battler_states[BattlerSide::Player.index()].set_move_lock(Some(MoveLock {
         move_id: moves[0],

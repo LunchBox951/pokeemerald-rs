@@ -36,7 +36,7 @@ fn take_turn_after_the_battle_ended_is_an_error() {
         MAX_ROLL,
         MAX_ROLL,
     ]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let _ = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -88,7 +88,7 @@ fn full_wild_battle_runs_to_a_faint_and_reports_victory() {
             .chain(FULL_TURN)
             .chain(FINAL_TURN),
     );
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
 
     let mut turns = 0;
     let mut won = false;
@@ -127,7 +127,7 @@ fn losing_the_battle_reports_defeat_and_awards_no_exp() {
         MAX_ROLL,
         MAX_ROLL,
     ]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -178,7 +178,7 @@ fn a_max_level_player_gains_no_exp_and_no_exp_event_on_victory() {
         MAX_ROLL,
         MAX_ROLL,
     ]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -218,6 +218,7 @@ fn a_fainted_battler_is_rejected_before_the_battle_start_draw() {
             fainted.clone(),
             healthy.clone(),
             false,
+            None,
             &mut rng
         )
         .unwrap_err(),
@@ -227,7 +228,7 @@ fn a_fainted_battler_is_rejected_before_the_battle_start_draw() {
 
     let mut rng = SequenceRng::new([]);
     assert_eq!(
-        Battle::new(dex, healthy, fainted, false, &mut rng).unwrap_err(),
+        Battle::new(dex, healthy, fainted, false, None, &mut rng).unwrap_err(),
         BattleError::FaintedBattler(false)
     );
     assert_eq!(rng.draws(), 0, "a rejected configuration draws nothing");
@@ -262,7 +263,7 @@ fn a_wild_knockouts_prompt_defers_the_battles_end_until_it_is_answered() {
     let enemy = max_iv_mon(&dex, RATTATA, 2, vec![TACKLE]);
 
     let mut rng = SequenceRng::new([MAX_ROLL; 7]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
 
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -319,7 +320,7 @@ fn an_active_faint_with_a_healthy_reserve_sends_it_out_instead_of_ending_the_bat
     // fixture; a stray draw after that panics the exhausted script.
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0]);
     let mut battle =
-        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, &mut rng)
+        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, None, &mut rng)
             .unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -382,7 +383,7 @@ fn identical_identity_members_report_in_their_original_party_order_after_a_repla
 
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0]);
     let mut battle =
-        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, &mut rng)
+        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, None, &mut rng)
             .unwrap();
     assert_eq!(
         battle.player_position(),
@@ -438,9 +439,16 @@ fn successive_replacements_keep_every_member_in_its_original_party_order() {
     // Turn 1: battle start, turn number, enemy pick, enemy hit. Turn 2:
     // turn number, enemy pick, enemy hit.
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0]);
-    let mut battle =
-        Battle::new_with_player_reserves(dex, player, vec![second, third], enemy, false, &mut rng)
-            .unwrap();
+    let mut battle = Battle::new_with_player_reserves(
+        dex,
+        player,
+        vec![second, third],
+        enemy,
+        false,
+        None,
+        &mut rng,
+    )
+    .unwrap();
     for turn in 1..=2 {
         let events = battle
             .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -482,7 +490,7 @@ fn a_fainted_player_with_no_usable_reserve_still_loses_and_reports_both_members(
 
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0]);
     let mut battle =
-        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, &mut rng)
+        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, None, &mut rng)
             .unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -555,7 +563,7 @@ fn a_struggle_recoil_faint_takes_the_same_reserve_or_exhaustion_decision() {
     // forced pick (`a_forced_struggle_follows_the_first_movers_hit_in_the_same_turn`).
     let mut rng = SequenceRng::new([0, 0, 0, crate::common::STRUGGLE_TARGET_ENEMY, 0, 1, 0]);
     let mut battle =
-        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, &mut rng)
+        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, None, &mut rng)
             .unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -634,7 +642,7 @@ fn a_simultaneous_double_faint_with_a_healthy_reserve_still_wins() {
     // crit / best roll / effect chance).
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0]);
     let mut battle =
-        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, &mut rng)
+        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, None, &mut rng)
             .unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -699,7 +707,7 @@ fn a_fainted_player_gains_no_exp_or_evs_from_a_simultaneous_double_faint() {
     let enemy = max_iv_mon_with_personality(&dex, TENTACOOL, 5, vec![MoveId::TACKLE], 1);
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0]);
     let mut battle =
-        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, &mut rng)
+        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, None, &mut rng)
             .unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -748,7 +756,7 @@ fn a_wild_knockouts_free_slot_learn_is_reported_as_an_event() {
     let enemy = max_iv_mon(&dex, RATTATA, 2, vec![TACKLE]);
 
     let mut rng = SequenceRng::new([MAX_ROLL; 7]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -809,7 +817,7 @@ fn a_wild_knockouts_free_slot_learns_precede_the_prompt_in_learnset_order() {
     let enemy = max_iv_mon(&dex, RATTATA, 2, vec![TACKLE]);
 
     let mut rng = SequenceRng::new([MAX_ROLL; 7]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

@@ -12,7 +12,7 @@
 //! (`src/battle_main.c:3140`, `:3852`-`:3861`, `:3923`, `:4013`).
 
 use assets::trainers::{AiFlags, TrainerId};
-use assets::{AbilityId, MoveEffect, MoveId, MoveTarget};
+use assets::{AbilityId, BattleEnvironment, MoveEffect, MoveId, MoveTarget};
 
 use crate::badge_boosts::BadgeBoosts;
 use crate::damage::{BattleRng, STRUGGLE};
@@ -129,6 +129,9 @@ pub struct Battle {
     random_turn_number: u16,
     outcome: Option<BattleOutcome>,
     kind: BattleKind,
+    /// `gBattleEnvironment`, read once as the battle opens
+    /// (`src/battle_main.c:672`-`:674`).
+    environment: Option<BattleEnvironment>,
     turn_counter: u8,
     turn_has_started: bool,
     pending_residual_selection: Option<ChosenMoves>,
@@ -318,6 +321,10 @@ impl Battle {
     /// refuses Run from Pokémon without Run Away, and uses its dedicated
     /// opponent AI.
     ///
+    /// Every constructor takes `environment` from its caller and holds it
+    /// unchanged. `None` says the caller has none to give; it stands for no
+    /// particular environment.
+    ///
     /// A depleted enemy slot needs only real move data, not an executable
     /// effect: `Battle::act` fails it as [`BattleEvent::FailedNoPp`] before
     /// running one, matching `Cmd_attackcanceler`'s no-PP jump
@@ -339,9 +346,18 @@ impl Battle {
         player: BattlePokemon,
         enemy: BattlePokemon,
         first_battle: bool,
+        environment: Option<BattleEnvironment>,
         rng: &mut impl BattleRng,
     ) -> Result<Self, BattleError> {
-        Self::new_with_player_reserves(dex, player, Vec::new(), enemy, first_battle, rng)
+        Self::new_with_player_reserves(
+            dex,
+            player,
+            Vec::new(),
+            enemy,
+            first_battle,
+            environment,
+            rng,
+        )
     }
 
     /// Starts an ordinary wild battle or the scripted first battle with a
@@ -383,6 +399,7 @@ impl Battle {
         mut player_reserves: Vec<BattlePokemon>,
         mut enemy: BattlePokemon,
         first_battle: bool,
+        environment: Option<BattleEnvironment>,
         rng: &mut impl BattleRng,
     ) -> Result<Self, BattleError> {
         refresh_carried_speed_forme_stats(&mut player, &mut player_reserves);
@@ -459,6 +476,7 @@ impl Battle {
             } else {
                 BattleKind::Wild
             },
+            environment,
             turn_counter: 0,
             turn_has_started: false,
             pending_residual_selection: None,
@@ -492,9 +510,18 @@ impl Battle {
         player: BattlePokemon,
         trainer: TrainerId,
         party: Vec<BattlePokemon>,
+        environment: Option<BattleEnvironment>,
         rng: &mut impl BattleRng,
     ) -> Result<Self, BattleError> {
-        Self::new_trainer_with_player_reserves(dex, player, Vec::new(), trainer, party, rng)
+        Self::new_trainer_with_player_reserves(
+            dex,
+            player,
+            Vec::new(),
+            trainer,
+            party,
+            environment,
+            rng,
+        )
     }
 
     /// Starts a trainer battle with `party[0]` active and the rest on the
@@ -522,6 +549,7 @@ impl Battle {
         mut player_reserves: Vec<BattlePokemon>,
         trainer: TrainerId,
         mut party: Vec<BattlePokemon>,
+        environment: Option<BattleEnvironment>,
         rng: &mut impl BattleRng,
     ) -> Result<Self, BattleError> {
         refresh_carried_speed_forme_stats(&mut player, &mut player_reserves);
@@ -620,6 +648,7 @@ impl Battle {
             random_turn_number,
             outcome: None,
             kind: BattleKind::Trainer(TrainerContext::new(trainer, data, party)),
+            environment,
             turn_counter: 0,
             turn_has_started: false,
             pending_residual_selection: None,
@@ -690,6 +719,12 @@ impl Battle {
 
     const fn is_first_battle(&self) -> bool {
         matches!(self.kind, BattleKind::FirstBattle)
+    }
+
+    /// The environment the battle was constructed with.
+    #[must_use]
+    pub const fn environment(&self) -> Option<BattleEnvironment> {
+        self.environment
     }
 
     /// Returns the zero-based battle-turn counter used by trainer AI.
@@ -2635,6 +2670,7 @@ mod tests {
             random_turn_number: 0,
             outcome: None,
             kind: BattleKind::Trainer(trainer),
+            environment: None,
             turn_counter: 0,
             turn_has_started: false,
             pending_residual_selection: None,

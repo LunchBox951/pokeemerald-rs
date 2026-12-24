@@ -79,7 +79,7 @@ fn turn(user: BattlePokemon, other: BattlePokemon, by_player: bool) -> (Battle, 
     } else {
         (other, user)
     };
-    let mut battle = Battle::new(Dex::new(), player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(Dex::new(), player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -213,7 +213,7 @@ fn a_surviving_user_drops_when_the_hit_knocks_the_target_out_whatever_its_abilit
         let mut enemy = plain(ZIGZAGOON, 5);
         enemy.apply_damage(enemy.stats().max_hp - 1);
         let mut rng = SequenceRng::new(SETUP.into_iter().chain(LANDING));
-        let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+        let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
         let events = battle
             .take_turn(PlayerAction::UseMove(0), &mut rng)
             .unwrap();
@@ -258,7 +258,7 @@ fn a_missed_hit_spends_one_draw_and_drops_nothing() {
             (plain(ZIGZAGOON, 10), user)
         };
         let mut rng = SequenceRng::new(SETUP.into_iter().chain([99]).chain(TACKLE_TURN));
-        let mut battle = Battle::new(Dex::new(), player, enemy, false, &mut rng).unwrap();
+        let mut battle = Battle::new(Dex::new(), player, enemy, false, None, &mut rng).unwrap();
         let events = battle
             .take_turn(PlayerAction::UseMove(0), &mut rng)
             .unwrap();
@@ -287,7 +287,7 @@ fn a_no_effect_hit_spends_the_discarded_chance_draw_and_drops_nothing() {
     let enemy = max_iv_mon(&dex, GASTLY, 20, vec![MoveId::SPLASH]);
     assert!(enemy.types().contains(&Type::Ghost));
     let mut rng = SequenceRng::new(SETUP.into_iter().chain(LANDING).chain([77]));
-    let mut battle = Battle::new(dex, user_at(0, 0), enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, user_at(0, 0), enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -311,7 +311,8 @@ fn a_serene_grace_user_is_admitted_and_still_drops_both() {
     let user = max_iv_mon(&Dex::new(), DUNSPARCE, 20, vec![SUPERPOWER]);
     assert_eq!(user.ability(), AbilityId::SERENE_GRACE);
     let mut rng = SequenceRng::new(SETUP.into_iter().chain(LANDING).chain(TACKLE_TURN));
-    let mut battle = Battle::new(Dex::new(), user, plain(ZIGZAGOON, 5), false, &mut rng).unwrap();
+    let mut battle =
+        Battle::new(Dex::new(), user, plain(ZIGZAGOON, 5), false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -331,7 +332,7 @@ fn against_rough_skin(attack: i8, defense: i8) -> (Battle, Vec<BattleEvent>) {
     let target = max_iv_mon(&dex, CARVANHA, 50, vec![MoveId::SPLASH]);
     assert_eq!(target.ability(), AbilityId::ROUGH_SKIN);
     let mut rng = SequenceRng::new(SETUP.into_iter().chain(LANDING));
-    let mut battle = Battle::new(dex, user, target, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, user, target, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

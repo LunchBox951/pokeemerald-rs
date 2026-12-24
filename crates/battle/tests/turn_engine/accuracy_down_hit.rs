@@ -58,7 +58,7 @@ fn mud_slap_turn(enemy: BattlePokemon, chance: u16) -> (Battle, Vec<BattleEvent>
     let dex = Dex::new();
     let player = max_iv_mon(&dex, RATTATA, 10, vec![MUD_SLAP]);
     let mut rng = mud_slap_script(chance);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -130,7 +130,7 @@ fn a_serene_grace_mud_slap_is_the_same_four_draw_landing() {
     let player = max_iv_mon(&dex, DUNSPARCE, 20, vec![MUD_SLAP]);
     assert_eq!(player.ability(), AbilityId::SERENE_GRACE);
     let mut rng = mud_slap_script(99);
-    let mut battle = Battle::new(dex, player, enemy_of(ZIGZAGOON), false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy_of(ZIGZAGOON), false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -148,7 +148,7 @@ fn a_missed_mud_slap_spends_exactly_one_draw_and_lowers_nothing() {
     let mut player = max_iv_mon(&dex, RATTATA, 10, vec![MUD_SLAP]);
     player.stages_mut().accuracy = StatStage::MIN;
     let mut rng = SequenceRng::new(SETUP.into_iter().chain([99]).chain(ENEMY_TACKLE));
-    let mut battle = Battle::new(dex, player, enemy_of(ZIGZAGOON), false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy_of(ZIGZAGOON), false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -213,7 +213,7 @@ fn a_target_already_at_minus_six_is_left_alone_without_a_message() {
     let dex = Dex::new();
     let player = max_iv_mon(&dex, RATTATA, 10, vec![MUD_SLAP]);
     let mut rng = SequenceRng::new(SETUP.into_iter().chain(LANDING).chain([0]).chain([99]));
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -234,7 +234,7 @@ fn a_lethal_mud_slap_spends_four_draws_but_never_lowers_a_fainted_target() {
     let mut enemy = enemy_of(ZIGZAGOON);
     enemy.apply_damage(enemy.stats().max_hp - 1);
     let mut rng = SequenceRng::new(SETUP.into_iter().chain(LANDING).chain([0]));
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -265,7 +265,7 @@ fn a_level_6_mudkip_chooses_mud_slap_and_the_drop_changes_the_next_accuracy_chec
     let new_battle = |rng: &mut SequenceRng| {
         let player = max_iv_mon(&dex, SpeciesId::MUDKIP.0, 6, moves.clone());
         let enemy = max_iv_mon(&dex, ZIGZAGOON, 2, vec![TACKLE]);
-        Battle::new(Dex::new(), player, enemy, false, rng).unwrap()
+        Battle::new(Dex::new(), player, enemy, false, None, rng).unwrap()
     };
 
     // Mud-Slap's drop makes the same roll of 81 fail Tackle's accuracy.

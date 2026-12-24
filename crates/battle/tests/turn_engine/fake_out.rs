@@ -73,7 +73,7 @@ fn start(
         (target, user)
     };
     let mut rng = SequenceRng::new(draws.iter().copied());
-    let battle = Battle::new(Dex::new(), player, enemy, false, &mut rng).unwrap();
+    let battle = Battle::new(Dex::new(), player, enemy, false, None, &mut rng).unwrap();
     (battle, rng)
 }
 
@@ -257,7 +257,8 @@ fn a_switched_in_replacement_may_use_it_on_its_first_turn_and_not_after() {
     // Turn three: the counter has run out.
     let mut rng = SequenceRng::new(script(&[&SETUP, &NEXT_TURN, &LANDS, &NEXT_TURN]));
     let mut battle =
-        Battle::new_with_player_reserves(dex, lead, vec![reserve], enemy, false, &mut rng).unwrap();
+        Battle::new_with_player_reserves(dex, lead, vec![reserve], enemy, false, None, &mut rng)
+            .unwrap();
 
     let first = turn(&mut battle, &mut rng);
     assert!(
@@ -664,7 +665,15 @@ fn the_first_battle_suppresses_the_critical_draw_but_not_the_flinch() {
     // Construction, turn start and the scripted opponent's selection draw
     // seven values here; the hit then draws accuracy and variance only.
     let mut rng = SequenceRng::new(script(&[&[0; 7], &[ACCURACY_HITS, 5]]));
-    let mut battle = Battle::new(dex, user, target(&Dex::new(), SQUIRTLE), true, &mut rng).unwrap();
+    let mut battle = Battle::new(
+        dex,
+        user,
+        target(&Dex::new(), SQUIRTLE),
+        true,
+        None,
+        &mut rng,
+    )
+    .unwrap();
 
     let events = turn(&mut battle, &mut rng);
 

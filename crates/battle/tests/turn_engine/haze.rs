@@ -43,7 +43,7 @@ fn start(player: BattlePokemon, enemy: BattlePokemon, rng: &mut SequenceRng) -> 
         player.stats().speed != enemy.stats().speed,
         "equal Speed would add tie draws this script does not budget"
     );
-    Battle::new(Dex::new(), player, enemy, false, rng).unwrap()
+    Battle::new(Dex::new(), player, enemy, false, None, rng).unwrap()
 }
 
 fn stage(offset: i8) -> StatStage {
