@@ -26,8 +26,8 @@
 //!    non-negative, otherwise the map's center.
 //!
 //! Not modelled: `EventScript_WhiteOut`'s Elite Four reset and Mr. Briney
-//! relocation (this port has neither), the "You blacked out!" message, the
-//! 120-frame fade, and `ResetInitialPlayerAvatarState`.
+//! relocation (this port has neither), the 120-frame fade, and
+//! `ResetInitialPlayerAvatarState`.
 //!
 //! # Callers
 //!
