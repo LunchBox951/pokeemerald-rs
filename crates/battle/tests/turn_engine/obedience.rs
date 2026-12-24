@@ -120,6 +120,10 @@ fn badge_two_raises_the_limit_past_the_pokemons_level() {
     let badged = PlayerObedience::new(PLAYER_ID, PLAYER_NAME, [true, false, false, false]);
     let traded = run(20, OTHER_ID, Some(badged), &[255, 255, 255]);
     assert_eq!(traded.draws, base.draws);
+    // Loafing draws as many times as obeying here, so the count alone cannot
+    // tell the two apart.
+    assert_eq!(traded.events, base.events);
+    assert_eq!(traded.player_pp(), base.player_pp());
 }
 
 #[test]
