@@ -53,7 +53,7 @@ fn battle_of(player: BattlePokemon, enemy: BattlePokemon, turns: usize) -> (Batt
         script.extend(SPLASH_TURN);
     }
     let mut rng = SequenceRng::new(script);
-    let battle = Battle::new(Dex::new(), player, enemy, false, &mut rng).unwrap();
+    let battle = Battle::new(Dex::new(), player, enemy, false, None, &mut rng).unwrap();
     (battle, rng)
 }
 
@@ -274,7 +274,15 @@ fn seviper(status: Status1) -> BattlePokemon {
 fn a_shed_skin_cure_clears_bad_poison_before_its_tick() {
     let toxic = Status1::BadPoisoned { counter: 5 };
     let mut rng = SequenceRng::new([0, 0, 0, 0]);
-    let mut battle = Battle::new(Dex::new(), seviper(toxic), zigzagoon(), false, &mut rng).unwrap();
+    let mut battle = Battle::new(
+        Dex::new(),
+        seviper(toxic),
+        zigzagoon(),
+        false,
+        None,
+        &mut rng,
+    )
+    .unwrap();
 
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -298,7 +306,15 @@ fn a_shed_skin_cure_clears_bad_poison_before_its_tick() {
 fn a_missed_shed_skin_draw_leaves_bad_poison_ticking() {
     let toxic = Status1::BadPoisoned { counter: 5 };
     let mut rng = SequenceRng::new([0, 0, 0, 1]);
-    let mut battle = Battle::new(Dex::new(), seviper(toxic), zigzagoon(), false, &mut rng).unwrap();
+    let mut battle = Battle::new(
+        Dex::new(),
+        seviper(toxic),
+        zigzagoon(),
+        false,
+        None,
+        &mut rng,
+    )
+    .unwrap();
 
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)

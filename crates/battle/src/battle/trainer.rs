@@ -897,6 +897,7 @@ mod tests {
             player,
             MAY_ROUTE_103_MUDKIP,
             vec![enemy],
+            None,
             &mut rng,
         )
         .expect_err("the battle refuses the same moveset");
@@ -938,6 +939,7 @@ mod tests {
                 lead(TREECKO),
                 MAY_ROUTE_103_MUDKIP,
                 vec![enemy],
+                None,
                 &mut rng,
             )
             .map(|_| ()),
@@ -999,6 +1001,7 @@ mod tests {
             voltorb,
             TrainerId::JANI,
             vec![lead(TREECKO)],
+            None,
             &mut rng,
         )
         .is_ok());
@@ -1034,6 +1037,7 @@ mod tests {
             lead(VOLTORB),
             TrainerId::JANI,
             vec![enemy],
+            None,
             &mut rng,
         )
         .is_ok());
@@ -1062,6 +1066,7 @@ mod tests {
                 voltorb,
                 MAY_ROUTE_103_MUDKIP,
                 vec![lead(TREECKO)],
+                None,
                 &mut rng,
             );
             assert!(matches!(
@@ -1094,6 +1099,7 @@ mod tests {
             lead(VOLTORB),
             MAY_ROUTE_103_MUDKIP,
             vec![spent(TREECKO), spent(TREECKO)],
+            None,
             &mut rng,
         );
         assert!(admitted.is_ok(), "{:?}", admitted.err());
@@ -1104,6 +1110,7 @@ mod tests {
             lead(VOLTORB),
             MAY_ROUTE_103_MUDKIP,
             vec![spent(TREECKO), lead(TREECKO)],
+            None,
             &mut rng,
         );
         assert!(matches!(
@@ -1157,6 +1164,7 @@ mod tests {
             dunsparce,
             TrainerId::JANI,
             vec![porygon2],
+            None,
             &mut rng,
         );
         assert_eq!(constructed.map(|_| ()), refusal);
@@ -1205,6 +1213,7 @@ mod tests {
                 kecleon,
                 MAY_ROUTE_103_MUDKIP,
                 vec![dunsparce()],
+                None,
                 &mut rng,
             );
             assert_eq!(constructed.map(|_| ()), refusal, "{temporary:?}");
@@ -1261,6 +1270,7 @@ mod tests {
                 porygon2,
                 TrainerId::JANI,
                 vec![wailmer()],
+                None,
                 &mut rng,
             );
             assert_eq!(constructed.map(|_| ()), verdict, "{status:?}");
@@ -1315,6 +1325,7 @@ mod tests {
             restored,
             TrainerId::JANI,
             vec![porygon2()],
+            None,
             &mut rng,
         );
         assert_eq!(constructed.map(|_| ()), Ok(()));

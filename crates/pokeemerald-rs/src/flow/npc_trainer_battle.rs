@@ -63,6 +63,7 @@ use super::first_usable_move::take_first_usable_move_turn;
 use super::lead_screen::ensure_lead_can_battle;
 use super::move_learn::settle_move_learn_prompts;
 use super::wild_encounter::SharedRng;
+use super::NO_BATTLE_ENVIRONMENT;
 
 /// Maximum wallet balance.
 pub const MAX_MONEY: u32 = 999_999;
@@ -420,6 +421,7 @@ fn build_party_battle(
         player_reserves,
         trainer,
         party,
+        NO_BATTLE_ENVIRONMENT,
         &mut SharedRng::new(rng),
     )?)
 }
@@ -694,7 +696,8 @@ mod tests {
                 .with_held_item(entry.held_item),
             );
         }
-        Battle::new_trainer(dex, lead.clone(), id, party, &mut SharedRng::new(rng)).map(|_| ())
+        Battle::new_trainer(dex, lead.clone(), id, party, None, &mut SharedRng::new(rng))
+            .map(|_| ())
     }
 
     /// For every trainer the port can start and a Trace lead under each

@@ -53,7 +53,7 @@ fn use_move(attacker: BattlePokemon, enemy_species: u16, draws: &[u16]) -> Turn 
     let dex = Dex::new();
     let enemy = max_iv_mon(&dex, enemy_species, LEVEL, vec![SPLASH]);
     let mut rng = SequenceRng::new([SETUP.as_slice(), draws].concat());
-    let mut battle = Battle::new(dex, attacker, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, attacker, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

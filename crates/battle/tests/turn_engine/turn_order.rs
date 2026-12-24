@@ -14,7 +14,7 @@ fn battle_start_draws_the_initial_turn_order_tie_on_equal_speeds() {
     let player = max_iv_mon(&dex, 19, 5, vec![MoveId::TACKLE]);
     let enemy = max_iv_mon(&dex, 19, 5, vec![MoveId::TACKLE]);
     let mut rng = SequenceRng::new([0x1234, 0]);
-    let _battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let _battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     assert_eq!(
         rng.draws(),
         2,
@@ -39,7 +39,7 @@ fn battle_start_and_every_turn_each_refresh_the_turn_number() {
         0x2222, 0, 0, 1, 0, 0, 0, 1, 0, 0, // turn 1: turn number, then its tail
         0x3333, 0, 0, 1, 0, 0, 0, 1, 0, 0, // turn 2: turn number, then its tail
     ]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     assert_eq!(
         battle.random_turn_number(),
         0x1111,
@@ -87,7 +87,7 @@ fn move_priority_beats_speed_for_either_side() {
     let player = max_iv_mon(&dex, 19, 5, vec![MoveId::QUICK_ATTACK]); // slow, +1 priority
     let enemy = max_iv_mon(&dex, 4, 10, vec![MoveId::TACKLE]); // fast, priority 0
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex.clone(), player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex.clone(), player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -125,7 +125,7 @@ fn move_priority_beats_speed_for_either_side() {
     let player = max_iv_mon(&dex, 4, 10, vec![MoveId::TACKLE]); // fast, priority 0
     let enemy = max_iv_mon(&dex, 19, 5, vec![MoveId::TACKLE, MoveId::QUICK_ATTACK]); // slow
     let mut rng = SequenceRng::new([0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -185,7 +185,7 @@ fn a_mid_turn_speed_tie_draws_once_between_selection_and_the_first_hit() {
         0, 1, 0, 0, // the enemy's Scratch
         1, // the rebuilt end-turn order's own tie draw (independent of the action tie)
     ]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     assert_eq!(
         rng.draws(),
         2,
@@ -246,7 +246,7 @@ fn an_always_hit_move_makes_a_full_turn_cost_ten_draws_not_eleven() {
         1, 0, 0, // the player's Swift: crit, damage roll, effect chance -- no accuracy draw
         0, 1, 0, 0, // the enemy's Tackle: accuracy, crit, damage roll, effect chance
     ]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

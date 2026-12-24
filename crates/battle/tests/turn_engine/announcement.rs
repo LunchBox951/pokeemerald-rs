@@ -27,7 +27,7 @@ fn each_mover_announces_its_move_before_that_move_s_result() {
     // Immune Tackle (4 draws) after the two setup draws and the enemy's pick,
     // then the enemy's own immune Tackle.
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -75,7 +75,7 @@ fn a_full_paralysis_cancellation_announces_nothing() {
     enemy.set_status1(Status1::Paralysed);
 
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -109,7 +109,7 @@ fn a_move_with_no_pp_left_is_announced_before_it_fails() {
     }
 
     let mut rng = SequenceRng::new([0, 0, 0, FAILED_ESCAPE_ROLL]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
 
     assert_eq!(
@@ -135,7 +135,7 @@ fn a_soundproof_block_is_announced_before_the_block() {
     let enemy = max_iv_mon(&dex, FAST_WILD_OPPONENT, 50, vec![HYPER_VOICE, TACKLE]);
 
     let mut rng = SequenceRng::new([0, 0, 0, FAILED_ESCAPE_ROLL]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
 
     assert_eq!(
@@ -164,7 +164,7 @@ fn a_not_very_effective_hit_is_followed_by_its_effectiveness_event() {
     let enemy = max_iv_mon(&dex, SQUIRTLE, 5, vec![TACKLE]);
 
     let mut rng = SequenceRng::new([0; 16]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

@@ -76,6 +76,7 @@ use super::battle_finalize::{finalize_party_battle_turn, PartyBattleEnd};
 use super::first_usable_move::take_first_usable_move_turn;
 use super::lead_screen::ensure_lead_can_battle;
 use super::move_learn::settle_move_learn_prompts;
+use super::NO_BATTLE_ENVIRONMENT;
 use crate::party::{first_repel_qualifying_level, slot_zero_level, LoadedLead};
 
 /// Marks `lead` traded when its OT id differs from the save owner's -- the
@@ -375,6 +376,7 @@ fn opening_trapper(lead: &BattlePokemon, opponent: BattlePokemon) -> Option<Batt
             lead.clone(),
             opponent,
             false,
+            NO_BATTLE_ENVIRONMENT,
             &mut SharedRng::new(&mut Rng::new(0)),
         )
         .ok()?
@@ -504,6 +506,7 @@ pub(super) fn start_wild_battle_with_lead_effects(
         player_reserves,
         wild_opponent,
         is_scripted_first_battle,
+        NO_BATTLE_ENVIRONMENT,
         &mut SharedRng::new(rng),
     )
 }
@@ -539,6 +542,7 @@ pub(super) fn ensure_wild_action_available(
             member.clone(),
             trapper.clone(),
             false,
+            NO_BATTLE_ENVIRONMENT,
             &mut SharedRng::new(&mut Rng::new(0)),
         ) else {
             // Another screen owns a battle the engine refuses outright.

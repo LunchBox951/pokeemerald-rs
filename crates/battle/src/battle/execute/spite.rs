@@ -156,7 +156,7 @@ mod tests {
         let dex = Dex::new();
         let player = mon(&dex, SpeciesId::RATTATA, &[MoveId::SPITE]);
         let enemy = mon(&dex, SpeciesId::ZIGZAGOON, enemy_moves);
-        Battle::new(dex, player, enemy, false, &mut scripted(&[0])).unwrap()
+        Battle::new(dex, player, enemy, false, None, &mut scripted(&[0])).unwrap()
     }
 
     fn set_chosen(battle: &mut Battle, side: BattlerSide, chosen: Option<MoveId>) {
@@ -223,7 +223,7 @@ mod tests {
         )
         .with_saved_pp(0, 1)
         .unwrap();
-        let mut battle = Battle::new(dex, player, enemy, false, &mut scripted(&[0])).unwrap();
+        let mut battle = Battle::new(dex, player, enemy, false, None, &mut scripted(&[0])).unwrap();
         set_chosen(&mut battle, BattlerSide::Enemy, Some(MoveId::SPLASH));
         let mut rng = scripted(&[0]);
         let mut events = Vec::new();

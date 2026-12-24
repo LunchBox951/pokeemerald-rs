@@ -26,7 +26,7 @@ fn a_duration_one_confusion_snaps_out_before_the_mover_s_own_hit() {
 
     // Setup draws, then the player's one-shot Tackle.
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -68,7 +68,7 @@ fn confusion_snaps_out_ahead_of_the_same_action_s_full_paralysis_draw() {
     // Setup draws, the enemy's immune Tackle, then the player's full-paralysis
     // draw (residue 0 -> cancelled).
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -110,7 +110,7 @@ fn each_battler_s_confusion_decrements_only_on_its_own_action() {
 
     // Setup draws, the player's Tackle, then the enemy's Tackle.
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -156,7 +156,7 @@ fn a_multi_turn_confusion_persists_without_an_expiry_event() {
 
     // Setup draws, the confusion coin (residue 1 -> continue), then Tackle.
     let mut rng = SequenceRng::new([0, 0, 0, 1, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -213,7 +213,7 @@ fn an_even_coin_cancels_the_chosen_move_for_a_self_hit_that_ignores_its_own_type
     // Setup draws, the confusion coin (residue 0 -> self-hit), the self-hit
     // damage roll (residue 0), then the enemy's Tackle.
     let mut rng = SequenceRng::new([0, 0, 0, 0, 0, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -274,7 +274,7 @@ fn a_self_hit_ignores_its_own_paralysis_and_draws_no_paralysis_bit() {
     // Setup draws, the enemy's Tackle (paralysis makes Gastly slower), then the
     // confusion coin (self-hit) and damage roll; no paralysis draw follows.
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -313,7 +313,7 @@ fn a_self_hit_can_faint_its_own_user_and_skip_the_opponent_s_queued_action() {
     // Setup draws, then the confusion coin (residue 0 -> self-hit) and the
     // self-hit damage roll. The player faints and the enemy's Tackle never runs.
     let mut rng = SequenceRng::new([0, 0, 0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -351,7 +351,7 @@ fn a_self_hit_rates_against_the_users_own_attack_and_defense_stages() {
 
     // Same draws as the neutral-stage self-hit; only the stages differ.
     let mut rng = SequenceRng::new([0, 0, 0, 0, 0, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -387,7 +387,7 @@ fn confuse_ray_inflicts_a_fresh_confusion_that_the_target_immediately_ticks_thro
     // Setup draws, Confuse Ray (accuracy, duration residue 0 -> 2), the
     // enemy's decrement (2 -> 1) and coin (residue 1 -> continue), then Tackle.
     let mut rng = SequenceRng::new([0, 0, 0, 0, 0, 1, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -445,7 +445,7 @@ fn an_own_tempo_target_blocks_confuse_ray_before_any_draw() {
     // Setup draws, then the enemy's Tackle: Own Tempo blocks the move before
     // any draw.
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -482,7 +482,7 @@ fn an_already_confused_target_refuses_confuse_ray_without_drawing() {
     // Setup draws, Confuse Ray into an already-confused target (no draw), the
     // terminal decrement (no draw, no coin), then the enemy's Tackle.
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -512,7 +512,7 @@ fn a_missed_sweet_kiss_reports_missed_and_confuses_nothing() {
     // Setup draws, then Sweet Kiss missing (roll 95 -> 96 of 100), then the
     // enemy's Tackle.
     let mut rng = SequenceRng::new([0, 0, 0, 95, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -543,7 +543,7 @@ fn psybeam_applies_confusion_after_its_own_hit_and_chance_draw() {
     // Setup draws, Psybeam's hit, the chance draw (residue 9), the duration
     // (residue 0 -> 2), the coin (residue 1 -> continue), then Tackle.
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 9, 0, 1, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -609,7 +609,7 @@ fn a_lethal_psybeam_never_draws_a_duration_or_inflicts_confusion() {
     // Setup draws, Psybeam accuracy/crit/damage, then a successful chance draw
     // (residue 9) that must draw no duration.
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 9]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -642,7 +642,7 @@ fn an_own_tempo_target_is_hit_by_psybeam_but_never_confused() {
     // Setup draws, Psybeam accuracy/crit/damage, a chance draw that clears
     // (residue 9) but is discarded by Own Tempo, then the enemy's Tackle.
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 9, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -685,7 +685,7 @@ fn a_serene_grace_dynamic_punch_is_constructed_and_confuses_with_its_usual_draws
     let enemy = max_iv_mon(&dex, SNORLAX, 10, vec![TACKLE]);
 
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 9, 0, 1, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng)
         .expect("a guaranteed confusion chance is unchanged by Serene Grace");
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)

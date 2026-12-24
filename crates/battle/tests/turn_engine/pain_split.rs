@@ -71,7 +71,7 @@ fn turn_with(
         (target, user)
     };
     let mut rng = SequenceRng::new(script(draws));
-    let mut battle = Battle::new(Dex::new(), player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(Dex::new(), player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -142,6 +142,7 @@ fn the_fixture_outspeeds_the_target_even_when_paralysed() {
         paralysed,
         target(ZIGZAGOON, 1, 1),
         false,
+        None,
         &mut rng,
     )
     .unwrap();
@@ -424,8 +425,15 @@ fn a_flinch_cancels_the_split_before_it_spends_pp() {
 fn substitute_stays_refused_so_pain_split_never_meets_one() {
     let mut rng = SequenceRng::new([0]);
     let player = max_iv_mon(&Dex::new(), RATTATA, 50, vec![MoveId::SUBSTITUTE]);
-    let mut battle =
-        Battle::new(Dex::new(), player, target(ZIGZAGOON, 5, 5), false, &mut rng).unwrap();
+    let mut battle = Battle::new(
+        Dex::new(),
+        player,
+        target(ZIGZAGOON, 5, 5),
+        false,
+        None,
+        &mut rng,
+    )
+    .unwrap();
 
     let result = battle.take_turn(PlayerAction::UseMove(0), &mut rng);
 

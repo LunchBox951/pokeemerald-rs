@@ -52,7 +52,7 @@ fn run(
     draws: Vec<u16>,
 ) -> (Battle, Vec<BattleEvent>, SequenceRng) {
     let mut rng = SequenceRng::new(draws);
-    let mut battle = Battle::new(Dex::new(), player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(Dex::new(), player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -273,7 +273,7 @@ fn a_frozen_defender_does_not_unlock_the_serene_grace_poison_screen() {
     assert_eq!(foe.ability(), AbilityId::SERENE_GRACE);
 
     let mut rng = SequenceRng::new([]);
-    let refusal = Battle::new(dex, player, foe, false, &mut rng).err();
+    let refusal = Battle::new(dex, player, foe, false, None, &mut rng).err();
 
     assert_eq!(
         refusal,

@@ -54,7 +54,7 @@ fn take_false_swipe(
 ) -> (Battle, Vec<BattleEvent>, usize) {
     let player = max_iv_mon(&dex, RATTATA, 10, vec![FALSE_SWIPE]);
     let mut rng = SequenceRng::new(draws);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

@@ -129,6 +129,7 @@ fn running_from_a_trainer_is_refused_before_any_draw_and_leaves_the_battle_usabl
         player,
         MAY_ROUTE_103_MUDKIP,
         rival_treecko(&Dex::new()),
+        None,
         &mut rng,
     )
     .unwrap();
@@ -168,6 +169,7 @@ fn the_route_103_rival_battle_exposes_its_trainer_context() {
         player,
         MAY_ROUTE_103_MUDKIP,
         rival_treecko(&Dex::new()),
+        None,
         &mut rng,
     )
     .unwrap();
@@ -190,7 +192,7 @@ fn a_wild_battle_has_no_trainer_context() {
     let player = max_iv_mon(&dex, MUDKIP, 5, vec![TACKLE]);
     let enemy = max_iv_mon(&dex, ZIGZAGOON, 2, vec![TACKLE, GROWL]);
     let mut rng = SequenceRng::new([0]);
-    let battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     assert!(battle.trainer().is_none());
 }
 
@@ -211,6 +213,7 @@ fn beating_the_last_party_mon_pays_boosted_exp_then_money_then_ends_the_battle()
         player,
         MAY_ROUTE_103_MUDKIP,
         rival_treecko(&Dex::new()),
+        None,
         &mut rng,
     )
     .unwrap();
@@ -265,7 +268,7 @@ fn the_same_knockout_in_a_wild_battle_pays_the_unboosted_award() {
         WILD_MOVE_SLOT_PICK, // battle_controller_opponent.c:1599 move-slot pick
         ACC_CRIT_VARIANCE_SECONDARY,
     ]));
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -308,7 +311,7 @@ fn an_odd_trainer_award_applies_the_bonus_after_the_division() {
     let party = vec![max_iv_mon(&dex, BULBASAUR, 5, vec![POUND, LEER])];
     let mut rng = SequenceRng::new(knockout_script());
     let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap();
+        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, None, &mut rng).unwrap();
     let experience_before = battle.player().experience();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -342,7 +345,7 @@ fn an_odd_trainer_award_applies_the_bonus_after_the_division() {
         WILD_MOVE_SLOT_PICK, // battle_controller_opponent.c:1599 move-slot pick
         ACC_CRIT_VARIANCE_SECONDARY,
     ]));
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let experience_before = battle.player().experience();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -390,7 +393,7 @@ fn a_fainted_trainer_mon_is_replaced_by_the_next_one_in_party_order() {
         ACC_CRIT_VARIANCE_SECONDARY,
     ]));
     let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap();
+        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, None, &mut rng).unwrap();
     assert_eq!(battle.trainer().unwrap().bench_len(), 2);
 
     let events = battle
@@ -471,7 +474,7 @@ fn a_fainted_trainer_mon_is_replaced_by_the_most_suitable_bench_member() {
         ACC_CRIT_VARIANCE_SECONDARY,
     ]));
     let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap();
+        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, None, &mut rng).unwrap();
 
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -516,7 +519,7 @@ fn a_fainted_trainer_mon_is_replaced_by_the_stab_boosted_bench_member_out_of_par
         ACC_CRIT_VARIANCE_SECONDARY,
     ]));
     let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap();
+        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, None, &mut rng).unwrap();
 
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -558,7 +561,7 @@ fn tied_move_types_send_out_the_earlier_bench_member_regardless_of_base_power() 
         ACC_CRIT_VARIANCE_SECONDARY,
     ]));
     let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap();
+        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, None, &mut rng).unwrap();
 
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -604,7 +607,7 @@ fn a_level_crossed_before_replacement_updates_the_next_turns_combat() {
         MAX_ACC_CRIT_VARIANCE_SECONDARY, // Pichu's Tackle
     ]));
     let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap();
+        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, None, &mut rng).unwrap();
     let old_stats = battle.player().stats();
 
     let first = battle
@@ -716,6 +719,7 @@ fn a_crossed_level_learns_an_unexecutable_move_that_selection_then_refuses() {
         player,
         MAY_ROUTE_103_MUDKIP,
         rival_treecko(&Dex::new()),
+        None,
         &mut rng,
     )
     .expect("construction never screens the player's moveset");
@@ -964,7 +968,7 @@ fn a_trainer_battles_exp_award_surfaces_the_replacement_prompt() {
         MAX_ACC_CRIT_VARIANCE_SECONDARY, // the player's Scratch
     ]));
     let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap();
+        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, None, &mut rng).unwrap();
 
     let mut events = Vec::new();
     for _ in 0..8 {
@@ -1080,7 +1084,7 @@ fn a_prompts_deferred_send_out_arrives_with_the_answer_and_the_battle_plays_on()
 
     let mut rng = SequenceRng::new([u16::MAX; 128]);
     let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap();
+        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, None, &mut rng).unwrap();
 
     let mut events = Vec::new();
     for _ in 0..8 {
@@ -1154,7 +1158,7 @@ fn a_multi_prompt_chain_resolves_fully_before_the_deferred_transition() {
 
     let mut rng = SequenceRng::new([u16::MAX; 128]);
     let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap();
+        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, None, &mut rng).unwrap();
 
     for _ in 0..8 {
         let _ = battle
@@ -1224,7 +1228,7 @@ fn each_knocked_out_party_member_pays_its_own_boosted_award() {
         ACC_CRIT_VARIANCE_SECONDARY,
     ]));
     let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap();
+        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, None, &mut rng).unwrap();
 
     let first = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -1268,7 +1272,7 @@ fn a_replacement_does_not_act_on_the_turn_it_is_sent_out() {
         ACC_CRIT_VARIANCE_SECONDARY,
     ]));
     let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap();
+        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, None, &mut rng).unwrap();
     let player_hp_before = battle.player().current_hp();
 
     let events = battle
@@ -1326,7 +1330,7 @@ fn both_route_103_ai_flag_shapes_construct_and_play() {
         let player = max_iv_mon(&dex, MEOWTH, 50, vec![SLASH]);
         let party = vec![max_iv_mon(&dex, TORCHIC, 5, vec![SCRATCH, GROWL])];
         let mut rng = SequenceRng::new(script_groups.iter().copied());
-        let mut battle = Battle::new_trainer(dex, player, trainer, party, &mut rng)
+        let mut battle = Battle::new_trainer(dex, player, trainer, party, None, &mut rng)
             .unwrap_or_else(|e| panic!("trainer {} must construct: {e}", trainer.0));
         let events = battle
             .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -1357,7 +1361,7 @@ fn losing_to_a_trainer_ends_in_the_ordinary_defeat_outcome_with_no_payout() {
         ACC_CRIT_VARIANCE_SECONDARY,
     ]));
     let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap();
+        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, None, &mut rng).unwrap();
     let mut events = Vec::new();
     for _ in 0..8 {
         if battle.outcome().is_some() {
@@ -1418,6 +1422,7 @@ fn a_healthy_player_reserve_survives_a_trainer_battle_lead_faint_and_is_itself_e
         vec![reserve],
         MAY_ROUTE_103_MUDKIP,
         party,
+        None,
         &mut rng,
     )
     .expect("a trainer battle admits an ordered player reserve list");
@@ -1487,7 +1492,7 @@ fn an_unscoreable_party_moveset_is_rejected_before_any_draw() {
 
     let mut rng = SequenceRng::new([]);
     let error =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap_err();
+        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, None, &mut rng).unwrap_err();
     assert_eq!(error, BattleError::UnscoreableMoveEffect(AMNESIA));
 }
 
@@ -1512,8 +1517,15 @@ fn a_check_bad_move_only_trainer_scores_slash_with_four_damage_draws_and_a_tie_b
         ACCURACY_ONLY,               // the faster player's Growl
         ACC_CRIT_VARIANCE_SECONDARY, // the enemy's Slash
     ]));
-    let mut battle =
-        Battle::new_trainer(dex, player, GRUNT_AQUA_HIDEOUT_1, vec![enemy], &mut rng).unwrap();
+    let mut battle = Battle::new_trainer(
+        dex,
+        player,
+        GRUNT_AQUA_HIDEOUT_1,
+        vec![enemy],
+        None,
+        &mut rng,
+    )
+    .unwrap();
 
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -1547,8 +1559,15 @@ fn a_check_bad_move_only_trainer_is_admitted_with_flail_and_picks_it() {
         ACCURACY_ONLY,               // the faster player's Growl
         ACC_CRIT_VARIANCE_SECONDARY, // the enemy's Flail
     ]));
-    let mut battle =
-        Battle::new_trainer(dex, player, GRUNT_AQUA_HIDEOUT_1, vec![enemy], &mut rng).unwrap();
+    let mut battle = Battle::new_trainer(
+        dex,
+        player,
+        GRUNT_AQUA_HIDEOUT_1,
+        vec![enemy],
+        None,
+        &mut rng,
+    )
+    .unwrap();
 
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -1588,8 +1607,15 @@ fn a_check_viability_trainer_is_admitted_with_reversal_and_a_wounded_user_picks_
         ACCURACY_ONLY,               // the faster player's Growl
         ACC_CRIT_VARIANCE_SECONDARY, // the enemy's Reversal
     ]));
-    let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, vec![enemy], &mut rng).unwrap();
+    let mut battle = Battle::new_trainer(
+        dex,
+        player,
+        MAY_ROUTE_103_MUDKIP,
+        vec![enemy],
+        None,
+        &mut rng,
+    )
+    .unwrap();
 
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -1623,8 +1649,15 @@ fn a_check_bad_move_only_trainer_is_admitted_with_super_fang_and_picks_it() {
         ACCURACY_ONLY,       // the faster player's Growl
         &[0, 0],             // the enemy's Super Fang: accuracy, effect chance
     ]));
-    let mut battle =
-        Battle::new_trainer(dex, player, GRUNT_AQUA_HIDEOUT_1, vec![enemy], &mut rng).unwrap();
+    let mut battle = Battle::new_trainer(
+        dex,
+        player,
+        GRUNT_AQUA_HIDEOUT_1,
+        vec![enemy],
+        None,
+        &mut rng,
+    )
+    .unwrap();
 
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -1662,8 +1695,15 @@ fn a_check_viability_trainer_is_admitted_with_super_fang_and_a_wounded_target_pi
         ACCURACY_ONLY, // the faster player's Growl
         ACC_CRIT_VARIANCE_SECONDARY, // the enemy's Scratch
     ]));
-    let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, vec![enemy], &mut rng).unwrap();
+    let mut battle = Battle::new_trainer(
+        dex,
+        player,
+        MAY_ROUTE_103_MUDKIP,
+        vec![enemy],
+        None,
+        &mut rng,
+    )
+    .unwrap();
 
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -1688,7 +1728,15 @@ fn a_leech_seed_party_is_admitted_for_a_check_viability_trainer() {
     let player = max_iv_mon(&dex, MEOWTH, 50, vec![GROWL]);
     let enemy = max_iv_mon(&dex, TORCHIC, 34, vec![SCRATCH, LEECH_SEED]);
     let mut rng = SequenceRng::new(script(&[MAX_CONSTRUCTION_SEED]));
-    Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, vec![enemy], &mut rng).unwrap();
+    Battle::new_trainer(
+        dex,
+        player,
+        MAY_ROUTE_103_MUDKIP,
+        vec![enemy],
+        None,
+        &mut rng,
+    )
+    .unwrap();
     assert_eq!(rng.draws(), 1);
 }
 
@@ -1699,7 +1747,15 @@ fn a_confusing_party_is_admitted_for_a_check_viability_trainer() {
     let player = max_iv_mon(&dex, MEOWTH, 50, vec![GROWL]);
     let enemy = max_iv_mon(&dex, TORCHIC, 34, vec![SCRATCH, SUPERSONIC]);
     let mut rng = SequenceRng::new(script(&[MAX_CONSTRUCTION_SEED]));
-    Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, vec![enemy], &mut rng).unwrap();
+    Battle::new_trainer(
+        dex,
+        player,
+        MAY_ROUTE_103_MUDKIP,
+        vec![enemy],
+        None,
+        &mut rng,
+    )
+    .unwrap();
     assert_eq!(rng.draws(), 1);
 }
 
@@ -1710,7 +1766,15 @@ fn a_high_critical_party_is_admitted_for_a_check_viability_trainer() {
     let player = max_iv_mon(&dex, MEOWTH, 50, vec![GROWL]);
     let enemy = max_iv_mon(&dex, TORCHIC, 34, vec![SCRATCH, SLASH]);
     let mut rng = SequenceRng::new(script(&[MAX_CONSTRUCTION_SEED]));
-    Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, vec![enemy], &mut rng).unwrap();
+    Battle::new_trainer(
+        dex,
+        player,
+        MAY_ROUTE_103_MUDKIP,
+        vec![enemy],
+        None,
+        &mut rng,
+    )
+    .unwrap();
     assert_eq!(rng.draws(), 1);
 }
 
@@ -1734,8 +1798,15 @@ fn an_exhausted_unscoreable_move_does_not_block_a_trainer_battle() {
         MAX_ACCURACY_ONLY,               // battle_script_commands.c:1176 the player's Growl
         MAX_ACC_CRIT_VARIANCE_SECONDARY, // the enemy's Scratch
     ]));
-    let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, vec![enemy], &mut rng).unwrap();
+    let mut battle = Battle::new_trainer(
+        dex,
+        player,
+        MAY_ROUTE_103_MUDKIP,
+        vec![enemy],
+        None,
+        &mut rng,
+    )
+    .unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -1773,8 +1844,15 @@ fn an_exhausted_ignored_effect_move_does_not_skew_the_power_comparison() {
         ACCURACY_ONLY,       // battle_script_commands.c:1176 Growl accuracy
         ACC_CRIT_VARIANCE_SECONDARY,
     ]));
-    let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, vec![enemy], &mut rng).unwrap();
+    let mut battle = Battle::new_trainer(
+        dex,
+        player,
+        MAY_ROUTE_103_MUDKIP,
+        vec![enemy],
+        None,
+        &mut rng,
+    )
+    .unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -1799,8 +1877,15 @@ fn a_trainer_with_an_unmodelled_ai_script_is_rejected_before_any_draw() {
     let dex = Dex::new();
     let player = max_iv_mon(&dex, MUDKIP, 5, vec![TACKLE]);
     let mut rng = SequenceRng::new([]);
-    let error = Battle::new_trainer(dex, player, WINONA_1, rival_treecko(&Dex::new()), &mut rng)
-        .unwrap_err();
+    let error = Battle::new_trainer(
+        dex,
+        player,
+        WINONA_1,
+        rival_treecko(&Dex::new()),
+        None,
+        &mut rng,
+    )
+    .unwrap_err();
     assert_eq!(
         error,
         BattleError::UnsupportedAiFlags(assets::trainers::AiFlags::RISKY),
@@ -1819,6 +1904,7 @@ fn an_empty_party_or_unknown_trainer_is_rejected_before_any_draw() {
             player.clone(),
             MAY_ROUTE_103_MUDKIP,
             Vec::new(),
+            None,
             &mut rng
         )
         .unwrap_err(),
@@ -1830,6 +1916,7 @@ fn an_empty_party_or_unknown_trainer_is_rejected_before_any_draw() {
             player,
             TrainerId(60_000),
             rival_treecko(&Dex::new()),
+            None,
             &mut rng
         )
         .unwrap_err(),
@@ -1871,7 +1958,7 @@ fn a_residual_poison_knockout_scores_replacements_with_no_move_resolving() {
 
     let mut rng = SequenceRng::new([NONCRITICAL_MIN_DAMAGE_DRAW; RNG_DRAW_BUDGET]);
     let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap();
+        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, None, &mut rng).unwrap();
 
     let events = battle
         .take_turn(PlayerAction::UseMove(MEGA_KICK_SLOT), &mut rng)
@@ -1940,6 +2027,7 @@ fn a_double_faint_sends_the_players_replacement_out_before_the_trainers() {
         vec![reserve],
         MAY_ROUTE_103_MUDKIP,
         party,
+        None,
         &mut rng,
     )
     .unwrap();

@@ -90,7 +90,7 @@ fn turn(user: BattlePokemon, other: BattlePokemon, by_player: bool) -> (Battle, 
     } else {
         (other, user)
     };
-    let mut battle = Battle::new(Dex::new(), player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(Dex::new(), player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -161,7 +161,7 @@ fn a_surviving_user_drops_when_the_hit_knocks_the_target_out_whatever_its_abilit
             let mut enemy = plain(ZIGZAGOON, 5);
             enemy.apply_damage(enemy.stats().max_hp - 1);
             let mut rng = SequenceRng::new(SETUP.into_iter().chain(LANDING));
-            let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+            let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
             let events = battle
                 .take_turn(PlayerAction::UseMove(0), &mut rng)
                 .unwrap();
@@ -195,7 +195,7 @@ fn a_missed_hit_spends_one_draw_and_does_not_drop_the_user() {
                 (plain(ZIGZAGOON, 10), user)
             };
             let mut rng = SequenceRng::new(SETUP.into_iter().chain([99]).chain(TACKLE_TURN));
-            let mut battle = Battle::new(Dex::new(), player, enemy, false, &mut rng).unwrap();
+            let mut battle = Battle::new(Dex::new(), player, enemy, false, None, &mut rng).unwrap();
             let events = battle
                 .take_turn(PlayerAction::UseMove(0), &mut rng)
                 .unwrap();
@@ -227,7 +227,7 @@ fn a_no_effect_hit_spends_the_discarded_chance_draw_and_does_not_drop_the_user()
     );
     let player = user_with(PSYCHO_BOOST);
     let enemy = plain(POOCHYENA, 10);
-    let mut battle = Battle::new(Dex::new(), player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(Dex::new(), player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -250,7 +250,15 @@ fn an_absorbed_overheat_does_not_drop_the_user() {
     let mut rng = SequenceRng::new(SETUP.into_iter().chain([0]).chain(TACKLE_TURN));
     let enemy = plain(FLAREON, 10);
     assert_eq!(enemy.ability(), AbilityId::FLASH_FIRE);
-    let mut battle = Battle::new(Dex::new(), user_with(OVERHEAT), enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(
+        Dex::new(),
+        user_with(OVERHEAT),
+        enemy,
+        false,
+        None,
+        &mut rng,
+    )
+    .unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -274,7 +282,8 @@ fn a_serene_grace_user_is_admitted_and_still_drops_by_two() {
     let user = max_iv_mon(&Dex::new(), DUNSPARCE, 20, vec![OVERHEAT]);
     assert_eq!(user.ability(), AbilityId::SERENE_GRACE);
     let mut rng = SequenceRng::new(SETUP.into_iter().chain(LANDING).chain(TACKLE_TURN));
-    let mut battle = Battle::new(Dex::new(), user, plain(ZIGZAGOON, 5), false, &mut rng).unwrap();
+    let mut battle =
+        Battle::new(Dex::new(), user, plain(ZIGZAGOON, 5), false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -299,7 +308,8 @@ fn a_floored_drop_leaves_a_frozen_target_frozen_but_an_unfloored_one_thaws_it() 
     floored.stages_mut().sp_attack = StatStage::MIN;
     // The frozen target's own freeze draw (residue 1) cancels its move.
     let mut rng = SequenceRng::new(SETUP.into_iter().chain(LANDING).chain([1]));
-    let mut battle = Battle::new(Dex::new(), floored, frozen_snorlax(), false, &mut rng).unwrap();
+    let mut battle =
+        Battle::new(Dex::new(), floored, frozen_snorlax(), false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -317,6 +327,7 @@ fn a_floored_drop_leaves_a_frozen_target_frozen_but_an_unfloored_one_thaws_it() 
         user_with(OVERHEAT),
         frozen_snorlax(),
         false,
+        None,
         &mut rng,
     )
     .unwrap();
@@ -422,7 +433,15 @@ fn overheat_last_in_turn(user: BattlePokemon, landing: &[u16]) -> Battle {
             .chain(TACKLE_TURN)
             .chain(landing.iter().copied()),
     );
-    let mut battle = Battle::new(Dex::new(), user, plain(ZIGZAGOON, 15), false, &mut rng).unwrap();
+    let mut battle = Battle::new(
+        Dex::new(),
+        user,
+        plain(ZIGZAGOON, 15),
+        false,
+        None,
+        &mut rng,
+    )
+    .unwrap();
     battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -463,7 +482,7 @@ fn an_absorbed_overheat_keeps_the_targets_landed_move_even_with_a_floored_user()
         let flareon = max_iv_mon(&dex, FLAREON, 30, vec![MoveId::SWORDS_DANCE]);
         assert_eq!(flareon.ability(), AbilityId::FLASH_FIRE);
         let mut rng = SequenceRng::new(SETUP.into_iter().chain([0]));
-        let mut battle = Battle::new(dex, user, flareon, false, &mut rng).unwrap();
+        let mut battle = Battle::new(dex, user, flareon, false, None, &mut rng).unwrap();
         let events = battle
             .take_turn(PlayerAction::UseMove(0), &mut rng)
             .unwrap();

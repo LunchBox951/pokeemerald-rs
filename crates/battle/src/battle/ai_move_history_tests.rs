@@ -57,6 +57,7 @@ fn battle_with_flags(flags: AiFlags) -> Battle {
         player,
         MAY_ROUTE_103_MUDKIP,
         vec![enemy],
+        None,
         &mut CountingRng { draws: 0 },
     )
     .expect("a valid battle");
@@ -268,6 +269,7 @@ fn an_enemy_switch_out_and_re_entry_clears_its_history_and_keeps_the_players() {
         player,
         MAY_ROUTE_103_MUDKIP,
         party,
+        None,
         &mut CountingRng { draws: 0 },
     )
     .expect("a valid battle");
@@ -309,6 +311,7 @@ fn a_faint_and_replacement_clears_only_the_fainted_battlers_history() {
         vec![reserve],
         MAY_ROUTE_103_MUDKIP,
         party,
+        None,
         &mut CountingRng { draws: 0 },
     )
     .expect("a valid battle");

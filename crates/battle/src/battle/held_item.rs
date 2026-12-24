@@ -196,6 +196,7 @@ mod tests {
             mon(SpeciesId::MUDKIP, ItemId::CLEANSE_TAG),
             mon(SpeciesId::TREECKO, ItemId::CLEANSE_TAG),
             false,
+            None,
             &mut rng,
         )
         .expect("a Cleanse Tag has no battle effect to drop");
@@ -272,6 +273,7 @@ mod tests {
             mon(SpeciesId::MUDKIP, ItemId::NONE),
             mon(SpeciesId::TREECKO, ItemId::SITRUS_BERRY),
             false,
+            None,
             &mut rng,
         );
         assert_eq!(
@@ -371,6 +373,7 @@ mod tests {
             mon(SpeciesId::MUDKIP, ItemId::NUGGET),
             mon(SpeciesId::TREECKO, ItemId::NUGGET),
             false,
+            None,
             &mut rng,
         );
         assert!(started.is_ok(), "{:?}", started.err());

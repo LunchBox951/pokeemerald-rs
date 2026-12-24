@@ -100,6 +100,7 @@ fn the_infatuation_cancels_the_attackers_next_action_like_attract() {
         rattata_attacker(MALE, &[TACKLE]),
         skitty_holder(FEMALE),
         false,
+        None,
         &mut rng,
     )
     .unwrap();
@@ -133,6 +134,7 @@ fn an_odd_love_coin_lets_the_charmed_attackers_move_continue() {
         rattata_attacker(MALE, &[TACKLE]),
         skitty_holder(FEMALE),
         false,
+        None,
         &mut rng,
     )
     .unwrap();

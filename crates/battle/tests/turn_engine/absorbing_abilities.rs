@@ -51,7 +51,7 @@ fn run_wild_turn(
             .chain(WILD_TURN_SETUP)
             .chain(move_draws.iter().copied()),
     );
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -234,8 +234,15 @@ fn a_trainer_whose_only_move_is_absorbed_deals_no_damage() {
             .chain([0]) // final move pick
             .chain([ACCURACY_HIT]),
     );
-    let mut battle =
-        Battle::new_trainer(dex, vaporeon, GRUNT_AQUA_HIDEOUT_1, vec![enemy], &mut rng).unwrap();
+    let mut battle = Battle::new_trainer(
+        dex,
+        vaporeon,
+        GRUNT_AQUA_HIDEOUT_1,
+        vec![enemy],
+        None,
+        &mut rng,
+    )
+    .unwrap();
 
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)

@@ -66,7 +66,7 @@ fn mist_ball_turn(enemy: BattlePokemon, chance: u16) -> (Battle, Vec<BattleEvent
     let dex = Dex::new();
     let player = max_iv_mon(&dex, RATTATA, 10, vec![MIST_BALL]);
     let mut rng = mist_ball_script(chance);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -180,6 +180,7 @@ fn a_serene_grace_mist_ball_is_refused_before_any_draw() {
             enemy_of(ZIGZAGOON),
             serene_grace_enemy,
             false,
+            None,
             &mut rng
         )
         .err(),
@@ -190,7 +191,15 @@ fn a_serene_grace_mist_ball_is_refused_before_any_draw() {
     let player = max_iv_mon(&dex, DUNSPARCE, 20, vec![MIST_BALL]);
     // Only the constructor's turn-number seed draw; the refused selection spends none.
     let mut rng = SequenceRng::new([0]);
-    let mut battle = Battle::new(Dex::new(), player, enemy_of(ZIGZAGOON), false, &mut rng).unwrap();
+    let mut battle = Battle::new(
+        Dex::new(),
+        player,
+        enemy_of(ZIGZAGOON),
+        false,
+        None,
+        &mut rng,
+    )
+    .unwrap();
     let turn_error = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap_err();
@@ -206,7 +215,7 @@ fn a_missed_mist_ball_spends_exactly_one_draw_and_lowers_nothing() {
     let mut player = max_iv_mon(&dex, RATTATA, 10, vec![MIST_BALL]);
     player.stages_mut().accuracy = StatStage::MIN;
     let mut rng = SequenceRng::new(SETUP.into_iter().chain([99]).chain(ENEMY_ATTACK));
-    let mut battle = Battle::new(dex, player, enemy_of(ZIGZAGOON), false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy_of(ZIGZAGOON), false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -311,7 +320,7 @@ fn a_lethal_mist_ball_spends_four_draws_but_never_lowers_a_fainted_target() {
     let mut enemy = enemy_of(ZIGZAGOON);
     enemy.apply_damage(enemy.stats().max_hp - 1);
     let mut rng = SequenceRng::new(SETUP.into_iter().chain(LANDING).chain([0]));
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

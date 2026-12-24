@@ -71,7 +71,7 @@ fn a_contact_hit_into_an_enemy_static_holder_paralyses_the_player_on_zero() {
     let enemy = pikachu(&dex, 5, vec![TACKLE]);
 
     let mut rng = script_with_roll(&BOTH_ACT, STATIC_TRIGGERS);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -96,7 +96,7 @@ fn a_contact_hit_into_a_player_static_holder_paralyses_the_enemy_on_zero() {
     let enemy = max_iv_mon(&dex, RATTATA, 5, vec![TACKLE]);
 
     let mut rng = script_with_roll(&BOTH_ACT, STATIC_TRIGGERS);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -121,7 +121,7 @@ fn a_failed_static_roll_consumes_its_draw_and_leaves_the_attacker_healthy() {
     let enemy = pikachu(&dex, 5, vec![TACKLE]);
 
     let mut rng = script_with_roll(&BOTH_ACT, STATIC_MISSES);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -138,7 +138,7 @@ fn a_non_contact_hit_into_a_static_holder_draws_no_roll() {
     let enemy = pikachu(&dex, 5, vec![TACKLE]);
 
     let mut rng = SequenceRng::new(BOTH_ACT);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -155,7 +155,7 @@ fn a_fainted_static_holder_still_rolls_and_paralyses_the_attacker() {
     let enemy = pikachu(&dex, 5, vec![TACKLE]);
 
     let mut rng = script_with_roll(&PLAYER_ACTS_ALONE, STATIC_TRIGGERS);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -193,7 +193,7 @@ fn a_multi_hit_contact_move_rolls_static_after_every_hit() {
         DAMAGE_ROLL,
         DISCARDED_SECONDARY_EFFECT,
     ]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -211,7 +211,7 @@ fn a_synchronize_attacker_reflects_static_paralysis_onto_the_surviving_holder() 
     let enemy = pikachu(&dex, 10, vec![TACKLE]);
 
     let mut rng = script_with_roll(&BOTH_ACT, STATIC_TRIGGERS);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

@@ -110,7 +110,7 @@ fn run(
         (burn_target, burn_user)
     };
     let mut rng = SequenceRng::new(script.iter().copied());
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -636,7 +636,7 @@ mod flash_fire {
             (tracer(dex, status), burn_user)
         };
         let mut rng = SequenceRng::new(script.iter().copied());
-        let battle = Battle::new(dex.clone(), player, enemy, false, &mut rng).unwrap();
+        let battle = Battle::new(dex.clone(), player, enemy, false, None, &mut rng).unwrap();
         (battle, rng)
     }
 

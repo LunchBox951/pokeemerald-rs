@@ -41,7 +41,7 @@ fn run_turn(
 ) -> (Battle, Vec<BattleEvent>) {
     let dex = Dex::new();
     let mut rng = SequenceRng::new(script.iter().copied());
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -307,7 +307,7 @@ fn an_enemy_recoil_faint_settles_before_the_player_it_knocked_out() {
         let enemy = with_hp(max_iv_mon(&dex, RATTATA, 50, vec![move_id]), 1);
         let script = [0, 0, 0, 0, 1, 0];
         let mut rng = SequenceRng::new(script);
-        let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+        let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
         let events = battle
             .take_turn(PlayerAction::UseMove(0), &mut rng)
             .unwrap();

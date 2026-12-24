@@ -30235,6 +30235,12 @@
         "VBlankCB_Battle": {
           "status": "pending"
         },
+        "gBattleEnvironment": {
+          "reason": "Modelled: each Battle constructor takes the BattleEnvironment from its caller, or None when the caller has none, and Battle::environment holds it unchanged for the battle, as CB2_InitBattleInternal sets it once (src/battle_main.c:672-674). Not modelled: choosing it from the map (BattleSetup_GetEnvironmentId, src/battle_setup.c:636), the recorded-battle Building override, and every reader of it. Every app flow supplies None. Camouflage's read is tracked in #4700.",
+          "rust_target": "crates/battle/src/battle.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
         "gRandomTurnNumber": {
           "reason": "battle_main.c:208 (the global) and its three assignment sites: BattleStartClearSetData :3140 (once per battle), TryDoEventsBeforeFirstTurn :3923 (once, ahead of turn 1's action selection), and BattleTurnPassed :4013 (once per later turn). All three draws are modelled for their RNG-stream position -- Battle::new takes :3140, and take_turn's top-of-turn draw takes :3923 or :4013 -- so turn 1 is preceded by two draws and each later turn by one, as upstream. The value is retained in Battle::random_turn_number but nothing reads it yet: its only upstream consumers are the two Quick Claw checks in GetWhoStrikesFirst (:4653, :4687), and held items are out of scope this slice.",
           "rust_target": "crates/battle/src/battle.rs",

@@ -67,7 +67,7 @@ fn full_paralysis_cancels_before_the_no_pp_abort_and_retains_pp() {
     // ignores PP), the player's immune Tackle (4 draws), the enemy's
     // full-paralysis draw (residue 0 -> cancelled).
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -111,7 +111,7 @@ fn a_fully_paralysed_mover_emits_no_move_event_and_keeps_its_pp() {
     // (only) selection, the enemy's immune Tackle into the Ghost player (4
     // draws), the player's full-paralysis draw (residue 0 -> cancelled).
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -157,7 +157,7 @@ fn paralysis_quarters_speed_and_removes_a_would_be_tie() {
     // full-paralysis draw (residue 1 -> proceeds normally), then the
     // player's own ordinary Tackle (4 more draws).
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -205,7 +205,7 @@ fn thunder_wave_inflicts_paralysis_which_then_gates_the_same_turns_later_mover()
     // full-paralysis draw against the status the player's move just wrote
     // (residue 0 -> cancelled).
     let mut rng = SequenceRng::new([0, 0, 0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -249,7 +249,7 @@ fn a_type_immune_thunder_wave_still_spends_pp_unlike_a_cancelled_move() {
     // selection, the player's immune Thunder Wave (0 draws: the type guard
     // precedes accuracy), the enemy's ordinary Tackle (4 draws).
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -303,7 +303,7 @@ fn a_paralysed_forced_struggle_enemy_is_cancelled_before_the_struggle_error() {
     // full-paralysis draw against its forced Struggle (residue 0 ->
     // cancelled).
     let mut rng = SequenceRng::new([0, 0, 0, 1, 0, 0, 2, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -359,7 +359,7 @@ fn a_paralysed_forced_struggle_player_redraws_get_move_target_until_it_selects_t
     // target loop (0 and 2 select itself and are redrawn, 1 selects the
     // enemy), then the player's full-paralysis draw (residue 0 -> cancelled).
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0, 0, 2, 1, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -394,7 +394,7 @@ fn a_type_immune_thunder_wave_reports_no_effect_not_a_plain_failure() {
     // selection, the player's immune Thunder Wave (0 draws: the type guard
     // precedes accuracy), the enemy's ordinary Tackle (4 draws).
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -424,7 +424,7 @@ fn a_faint_clears_the_corpse_primary_status() {
     enemy.set_status1(Status1::Paralysed);
 
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -466,7 +466,7 @@ fn a_double_faint_clears_both_corpses_primary_status() {
     // too, not only a defender), then Absorb's 3 draws (accuracy, crit,
     // damage roll -- drain has no trailing effect-chance draw).
     let mut rng = SequenceRng::new([0, 0, 0, 1, 0, 1, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -499,7 +499,7 @@ fn a_surviving_paralysed_winner_keeps_its_status_after_the_opponent_faints() {
     // selection, the player's full-paralysis draw (residue 1 -> proceeds),
     // the player's ordinary Tackle (4 draws) that one-shots the enemy.
     let mut rng = SequenceRng::new([0, 0, 0, 1, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -536,7 +536,7 @@ fn thunder_wave_against_a_synchronize_target_reflects_paralysis_at_move_end() {
     // against its own Tackle, now that the reflection paralysed it too
     // (residue 0 -> cancelled).
     let mut rng = SequenceRng::new([0, 0, 0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .expect("Synchronize is admitted: the reflection is modelled");
@@ -588,7 +588,7 @@ fn a_limber_original_attacker_blocks_its_own_reflected_paralysis() {
     // the reflection rather than the accuracy draw or typecalc, so the draw
     // count and positions are unchanged.
     let mut rng = SequenceRng::new([0, 0, 0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -638,7 +638,7 @@ fn synchronize_reflects_paralysis_onto_a_type_immune_original_attacker() {
     // `SetMoveEffect` without `typecalc`, so Onix's own Ground typing --
     // immune to the Electric move it just used -- does not block it.
     let mut rng = SequenceRng::new([0, 0, 0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -682,7 +682,7 @@ fn an_already_paralysed_synchronize_defender_spends_pp_and_reports_the_status() 
     let mut enemy = max_iv_mon(&dex, RALTS, 5, vec![TACKLE]);
     enemy.set_status1(Status1::Paralysed);
     let mut rng = SequenceRng::new([0; 16]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let pp_before = battle.player().moves()[0].pp;
 
     let events = battle
@@ -723,7 +723,7 @@ fn a_paralysed_attacker_reaches_the_canceller_against_a_synchronize_defender() {
         player.set_status1(Status1::Paralysed);
         let enemy = max_iv_mon(&dex, RALTS, 5, vec![TACKLE]);
         let mut rng = SequenceRng::new([0, 0, 0, paralysis_draw, 5, 5, 5, 5, 5, 5, 5, 5]);
-        let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+        let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
 
         let events = battle
             .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -786,7 +786,7 @@ fn a_shed_skin_defender_is_newly_paralysed_not_refused() {
     // wrote (residue 0 -> cancelled), then that same battler's end-turn
     // Shed Skin draw (residue 1 -> miss, the status survives the turn).
     let mut rng = SequenceRng::new([0, 0, 0, 0, 0, 1]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
 
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -831,7 +831,7 @@ fn a_shed_skin_attacker_is_paralysed_by_a_synchronize_reflection_not_refused() {
     // (residue 0 -> cancelled), then the player's own end-turn Shed Skin
     // draw against the status the reflection just wrote (residue 1 -> miss).
     let mut rng = SequenceRng::new([0, 0, 0, 0, 0, 1]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
 
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -887,7 +887,7 @@ fn a_depleted_enemy_paralyze_slot_does_not_block_a_synchronize_lead() {
     assert_eq!(enemy.moves()[0].pp, 0, "fixture sanity: slot 0 is spent");
 
     let mut rng = SequenceRng::new([0; 4]);
-    let battle = Battle::new(dex, player, enemy, false, &mut rng);
+    let battle = Battle::new(dex, player, enemy, false, None, &mut rng);
 
     assert!(
         battle.is_ok(),
@@ -923,7 +923,7 @@ fn thunder_wave_newly_paralyses_a_healthy_guts_defender() {
     // full-paralysis draw against the status the player's move just wrote
     // (residue 0 -> cancelled).
     let mut rng = SequenceRng::new([0, 0, 0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
 
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -958,7 +958,7 @@ fn thunder_wave_newly_paralyses_a_healthy_marvel_scale_defender() {
     // only its own accuracy draw -- never gets a same-turn full-paralysis
     // check to cancel, since Milotic already moved.
     let mut rng = SequenceRng::new([0, 0, 0, 0, 0, 0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
 
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
