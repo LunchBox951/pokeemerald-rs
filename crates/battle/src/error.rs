@@ -60,10 +60,17 @@ pub enum BattleError {
     /// preceding damage have occurred.
     UnportedSecondaryEffect(MoveId),
 
+    /// A move reads the battle environment and the battle was constructed
+    /// without one. Reported by the pre-turn and constructor screens before
+    /// any draw.
+    MissingBattleEnvironment(MoveId),
+
     /// A battler's ability rewrites the outcome in a way no pipeline models,
     /// reported by the pre-turn and constructor screens before any draw, or,
     /// for a disobedient battler's drawn alternate move, after the obedience
-    /// draws and before that move is announced or spends PP.
+    /// draws and before that move is announced or spends PP. An alternate
+    /// that a Camouflage makes unrunnable is refused before the turn's first
+    /// draw instead.
     UnportedAbilityInteraction(AbilityId),
 
     /// A participant holds an item whose in-battle effect no pipeline models,
@@ -139,6 +146,7 @@ pub enum BattleError {
 }
 
 impl fmt::Display for BattleError {
+    #[expect(clippy::too_many_lines, reason = "one arm per BattleError variant")]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::StatStageOutOfRange(offset) => {
@@ -169,6 +177,11 @@ impl fmt::Display for BattleError {
             Self::UnportedSecondaryEffect(id) => write!(
                 f,
                 "move `{}` produced an unsupported secondary effect",
+                id.0
+            ),
+            Self::MissingBattleEnvironment(id) => write!(
+                f,
+                "move `{}` needs a battle environment, and this battle has none",
                 id.0
             ),
             Self::UnportedAbilityInteraction(id) => write!(

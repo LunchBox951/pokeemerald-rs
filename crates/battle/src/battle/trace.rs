@@ -14,14 +14,13 @@
 //! (`ABILITYEFFECT_IMMUNITY`, `battle_util.c:2873`-`:2951`), which the engine
 //! does not model.
 
-use assets::AbilityId;
+use assets::{AbilityId, BattleEnvironment};
 
-use super::admission::ensure_participant_admissible;
+use super::admission::{self, ensure_participant_admissible};
 use super::{Battle, BattleEvent, BattlerSide, BattlerState};
 use crate::dex::Dex;
 use crate::error::BattleError;
 use crate::pokemon::BattlePokemon;
-use crate::secondary;
 
 /// The state of both battlers when the battle starts: each native Trace
 /// holder is queued.
@@ -130,6 +129,7 @@ pub(super) fn ensure_copies_admissible(
     enemy_side: &[&BattlePokemon],
     player: &BattlePokemon,
     player_reserves: &[BattlePokemon],
+    environment: Option<BattleEnvironment>,
 ) -> Result<(), BattleError> {
     let player_side: Vec<&BattlePokemon> = std::iter::once(player)
         .chain(player_reserves.iter().filter(|mon| !mon.is_fainted()))
@@ -154,11 +154,12 @@ pub(super) fn ensure_copies_admissible(
             for slot in traced_attacker.moves().iter().filter(|slot| slot.pp > 0) {
                 for defender in &player_side {
                     for traced_defender in with_each_copy(defender, &player_copies) {
-                        secondary::ensure_admissible(
+                        admission::ensure_move_admissible(
                             dex,
                             slot.move_id,
                             &traced_attacker,
                             &traced_defender,
+                            environment,
                         )?;
                     }
                 }

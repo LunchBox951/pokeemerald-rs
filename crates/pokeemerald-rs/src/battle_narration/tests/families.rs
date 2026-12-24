@@ -1413,6 +1413,33 @@ fn a_color_change_type_change_names_the_holder_its_ability_and_the_new_type() {
 }
 
 #[test]
+fn a_users_own_type_change_names_the_user_and_the_new_type() {
+    // `STRINGID_PKMNCHANGEDTYPE` (73) names the attacker, and no ability.
+    let fixture = Fixture::new(
+        &[(73, "{B_ATK_NAME_WITH_PREFIX} marker {B_BUFF1}")],
+        SPECIALS,
+    );
+    let cases = [
+        (BattleKind::Wild, true, "TORCHIC marker WATER"),
+        (BattleKind::Wild, false, "Wild RATTATA marker WATER"),
+        (BattleKind::Trainer, false, "Foe RATTATA marker WATER"),
+    ];
+    for (kind, by_player, expected) in cases {
+        let changed = BattleEvent::UserTypeChanged {
+            by_player,
+            move_id: MoveId::CAMOUFLAGE,
+            new_type: assets::Type::Water,
+        };
+        let lines: Vec<String> = narrate(&mut narrator(kind), &[changed])
+            .iter()
+            .map(|request| render(&expand(&fixture.table(), &AssetNames, request).unwrap()))
+            .collect();
+
+        assert_eq!(lines, [expected], "{kind:?}, by player: {by_player}");
+    }
+}
+
+#[test]
 fn an_unstaged_send_out_still_names_the_absorbing_ability() {
     let mut narrator = narrator(BattleKind::Trainer);
     let sent_out = BattleEvent::TrainerSentOut {

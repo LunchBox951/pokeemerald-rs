@@ -344,7 +344,7 @@ fn tickle_is_admitted_under_every_supported_flag_combination() {
         let flags = AiFlags(u32::from(bits));
         assert_eq!(ensure_scoreable(&dex, MoveId::TICKLE, flags), Ok(()));
         assert_eq!(
-            ensure_move_playable(&dex, MoveId::TICKLE, flags),
+            ensure_move_playable(&dex, MoveId::TICKLE, flags, None),
             Ok(()),
             "{flags:?}"
         );

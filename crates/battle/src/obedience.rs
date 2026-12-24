@@ -91,6 +91,29 @@ impl PlayerObedience {
         self.stat_badges
     }
 
+    /// The level `mon` obeys up to, or `None` when it obeys unconditionally.
+    ///
+    /// Only a fateful battler reaches the ownership and badge exemptions and
+    /// the badge limit (`battle_util.c:3934`-`:3955`). A Mew or Deoxys without
+    /// the bit skips them all and runs the draws with a limit of zero: `calc <
+    /// 0` can then never obey and never take the alternate-move branch, so it
+    /// always ends in the nap, self-hit or loaf of the third draw.
+    fn limit_for(&self, mon: &BattlePokemon) -> Option<u32> {
+        if !is_fateful_encounter(mon) {
+            return Some(0);
+        }
+        if !self.is_other_trainer(mon) {
+            return None;
+        }
+        self.limit.map(u32::from)
+    }
+
+    /// Whether the gate's draws can end in `mon` using another of its moves.
+    pub(crate) fn may_use_another_move(&self, mon: &BattlePokemon) -> bool {
+        self.limit_for(mon)
+            .is_some_and(|limit| limit > 0 && u32::from(mon.level()) > limit)
+    }
+
     /// `IsOtherTrainer` (`pokemon.c:6611`-`:6626`): the full id, then the
     /// name bytes up to the Pokémon's terminator.
     fn is_other_trainer(&self, mon: &BattlePokemon) -> bool {
@@ -213,21 +236,8 @@ pub(crate) fn check(
     chosen_slot: Option<usize>,
     rng: &mut impl BattleRng,
 ) -> Obedience {
-    // Only a fateful battler reaches the ownership and badge exemptions and
-    // the badge limit (`battle_util.c:3934`-`:3955`). A Mew or Deoxys without
-    // the bit skips them all and runs the draws with a limit of zero: `calc <
-    // 0` can then never obey and never take the alternate-move branch, so it
-    // always ends in the nap, self-hit or loaf of the third draw.
-    let limit = if is_fateful_encounter(mon) {
-        if !player.is_other_trainer(mon) {
-            return Obedience::Obeys;
-        }
-        let Some(limit) = player.limit else {
-            return Obedience::Obeys;
-        };
-        u32::from(limit)
-    } else {
-        0
+    let Some(limit) = player.limit_for(mon) else {
+        return Obedience::Obeys;
     };
     let level = u32::from(mon.level());
     if level <= limit {

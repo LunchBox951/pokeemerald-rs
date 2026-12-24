@@ -191,7 +191,7 @@ fn yawn_is_admitted_under_all_sixteen_flag_combinations() {
             "mask {mask:#06b}"
         );
         assert_eq!(
-            ensure_move_playable(&dex, MoveId::YAWN, flags),
+            ensure_move_playable(&dex, MoveId::YAWN, flags, None),
             Ok(()),
             "mask {mask:#06b}"
         );

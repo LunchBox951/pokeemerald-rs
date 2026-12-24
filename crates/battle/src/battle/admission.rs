@@ -1,11 +1,13 @@
 //! Participant admission ahead of constructor RNG, and again for an enemy
-//! Trace holder's return from the bench (`trace::ensure_trace_reentry_admissible`).
+//! Trace holder's return from the bench (`trace::ensure_trace_reentry_admissible`),
+//! and the per-move ability-interaction screen shared by construction and turns.
 
 use super::BattlePokemon;
 use crate::dex::Dex;
 use crate::error::BattleError;
+use crate::secondary;
 use crate::status1::Status1;
-use assets::{AbilityId, SpeciesId};
+use assets::{AbilityId, BattleEnvironment, MoveId, SpeciesId};
 
 /// Whether admission refuses `ability` whatever its holder's status or volatiles.
 const fn always_refused(ability: AbilityId) -> bool {
@@ -60,6 +62,57 @@ pub(super) fn ensure_participants_admissible<'a>(
     participants
         .into_iter()
         .try_for_each(ensure_participant_admissible)
+}
+
+/// Screens `attacker` using `move_id` on `defender` for the ability
+/// interactions the engine does not model. [`secondary::ensure_admissible`]
+/// reads the defender's typing, so it screens both the current one and the one
+/// the defender's own Camouflage would give it, before any draw.
+///
+/// A Forecast Castform's Camouflage is refused: Forecast would change its type
+/// back at the next weather check, which is unmodelled.
+///
+/// # Errors
+///
+/// Returns [`BattleError::UnportedAbilityInteraction`] for a refused
+/// interaction, or the move validation error of `move_id`.
+pub(super) fn ensure_move_admissible(
+    dex: &Dex,
+    move_id: MoveId,
+    attacker: &BattlePokemon,
+    defender: &BattlePokemon,
+    environment: Option<BattleEnvironment>,
+) -> Result<(), BattleError> {
+    if move_id == MoveId::CAMOUFLAGE
+        && attacker.species() == SpeciesId::CASTFORM
+        && attacker.ability() == AbilityId::FORECAST
+    {
+        return Err(BattleError::UnportedAbilityInteraction(AbilityId::FORECAST));
+    }
+    secondary::ensure_admissible(dex, move_id, attacker, defender)?;
+    match after_camouflage(defender, environment) {
+        Some(changed) => secondary::ensure_admissible(dex, move_id, attacker, &changed),
+        None => Ok(()),
+    }
+}
+
+/// `battler` as its own Camouflage would leave it, or `None` when it has no
+/// Camouflage that could succeed.
+fn after_camouflage(
+    battler: &BattlePokemon,
+    environment: Option<BattleEnvironment>,
+) -> Option<BattlePokemon> {
+    let new_type = environment?.camouflage_type();
+    let can_use = battler
+        .moves()
+        .iter()
+        .any(|slot| slot.move_id == MoveId::CAMOUFLAGE && slot.pp > 0);
+    if !can_use || battler.types().contains(&new_type) {
+        return None;
+    }
+    let mut changed = battler.clone();
+    changed.set_temporary_type(new_type);
+    Some(changed)
 }
 
 /// Refuses the ability `personality` selects for `species` when admission would refuse it

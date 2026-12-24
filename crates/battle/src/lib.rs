@@ -57,6 +57,10 @@
 //! | `battle::execute::snore` | `BattleScript_EffectSnore` |
 //! | `battle::execute::spite` | `BattleScript_EffectSpite` |
 //! | `battle::execute::sport` | `BattleScript_EffectMudSport` |
+//! | `battle::execute::camouflage` | `BattleScript_EffectCamouflage` |
+//!
+//! Camouflage also needs the battle environment: a battle constructed without
+//! one refuses it with [`BattleError::MissingBattleEnvironment`].
 //!
 //! The screen is guarded at a two-sided boundary. [`battle::Battle::new`]
 //! rejects a battle whose **opposing** mon knows anything else (its

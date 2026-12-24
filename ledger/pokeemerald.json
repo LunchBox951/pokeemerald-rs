@@ -164,6 +164,12 @@
           "spec": "S-6",
           "status": "stubbed"
         },
+        "BattleScript_EffectCamouflage": {
+          "reason": "data/battle_scripts_1.s:2798-2807. Modelled: the shared action cancellation, announcement and PP spending, the type change or BattleScript_ButItFailed, with no accuracy check and no randomness, and STRINGID_PKMNCHANGEDTYPE in the narration crate. Not modelled: the move animation and message waits, and Snatch redirection.",
+          "rust_target": "crates/battle/src/battle/execute/camouflage.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
         "BattleScript_EffectConfuse": {
           "reason": "data/battle_scripts_1.s:903-925. ppreduce (:905) spends PP before any guard, matching BattleScript_EffectParalyze's identical ordering. jumpifability BS_TARGET, ABILITY_OWN_TEMPO (:907) exits through the distinct BattleScript_OwnTempoPrevents script (:4152-4156) before the already-confused jump, so confuse::ConfuseOutcome::OwnTempoProtected is checked first and draws nothing; jumpifstatus2 BS_TARGET, STATUS2_CONFUSION (:909) is next (ConfuseOutcome::AlreadyConfused, BattleScript_AlreadyConfused :918-922), then accuracycheck BattleScript_ButItFailed, ACC_CURR_MOVE (:910) is the first and only draw before a landed hit's own duration roll. seteffectprimary's own MOVE_EFFECT_CONFUSION case (battle_script_commands.c:2531-2544, ledger src/battle_script_commands.c#SetMoveEffect) draws exactly one more bit -- confuse::draw_confusion_duration, (Random() % 4) + 2 -- once reached, since the script's own guards already excluded Own Tempo and an existing confusion volatile; crate::battle::execute::Battle::execute_confuse_move writes the result to Volatiles::set_confusion unconditionally on ConfuseOutcome::Applied. There is no typecalc: confusion is a status2 volatile, not gated by move type. NOT modelled: jumpifstatus2 BS_TARGET, STATUS2_SUBSTITUTE (:908, BattleScript_ButItFailed) and jumpifsideaffecting BS_TARGET, SIDE_STATUS_SAFEGUARD (:912, BattleScript_SafeguardProtected) -- no Substitute, no side conditions, matching paralyze.rs's identical boundary.",
           "rust_target": "crates/battle/src/confuse.rs",
@@ -30236,7 +30242,7 @@
           "status": "pending"
         },
         "gBattleEnvironment": {
-          "reason": "Modelled: each Battle constructor takes the BattleEnvironment from its caller, or None when the caller has none, and Battle::environment holds it unchanged for the battle, as CB2_InitBattleInternal sets it once (src/battle_main.c:672-674). Not modelled: choosing it from the map (BattleSetup_GetEnvironmentId, src/battle_setup.c:636), the recorded-battle Building override, and every reader of it. Every app flow supplies None. Camouflage's read is tracked in #4700.",
+          "reason": "Modelled: each Battle constructor takes the BattleEnvironment from its caller, or None when the caller has none, and Battle::environment holds it unchanged for the battle, as CB2_InitBattleInternal sets it once (src/battle_main.c:672-674). Camouflage reads it (src/battle_script_commands.c:9831-9843) and is refused without one. Not modelled: choosing it from the map (BattleSetup_GetEnvironmentId, src/battle_setup.c:636), the recorded-battle Building override, and every other reader, Nature Power's included. Every app flow supplies None, and the wild and trainer pre-flights take none.",
           "rust_target": "crates/battle/src/battle.rs",
           "spec": "S-6",
           "status": "stubbed"
@@ -30769,6 +30775,12 @@
           "spec": "S-6",
           "status": "stubbed"
         },
+        "Cmd_settypetoenvironment": {
+          "reason": "src/battle_script_commands.c:9831-9843. A user holding the environment's type in either slot fails; otherwise both slots take sEnvironmentToType[gBattleEnvironment] as a battle-only typing, and the type is carried to narration as the gBattleTextBuff1 operand. The environment is the one the Battle was constructed with; without one the move is refused before any draw. A Forecast Castform's use is refused at admission, because the reset Forecast would apply at the next weather check is unmodelled.",
+          "rust_target": "crates/battle/src/battle/execute/camouflage.rs",
+          "spec": "S-6",
+          "status": "rewritten"
+        },
         "Cmd_setyawn": {
           "reason": "battle_script_commands.c:9352-9364. Battle::execute_yawn_move refuses a target that already carries a primary status or Volatiles::yawn_turns with BattleEvent::ButItFailed (BattleScript_ButItFailed); otherwise it sets yawn_turns to 2 (STATUS3_YAWN_TURN(2)) with no Random() call and reports BattleEvent::MadeDrowsy. The script order around it (battle_scripts_1.s:2451-2473) is reproduced: the Insomnia and Vital Spirit checks run first (see src/battle_script_commands.c#Cmd_jumpifcantmakeasleep), and the accuracycheck takes the NO_ACC_CALC_CHECK_LOCK_ON branch (:1099-:1110), so the move spends no accuracy draw despite its move-data accuracy of 100. NOT modelled: the Substitute and Safeguard jumps (:2457-2458), and the Lock-On and semi-invulnerable arms of that accuracy branch.",
           "rust_target": "crates/battle/src/battle/execute/yawn.rs",
@@ -30887,7 +30899,7 @@
           "status": "ported"
         },
         "sEnvironmentToType": {
-          "reason": "src/battle_script_commands.c:826-838 sEnvironmentToType, transcribed as the type Camouflage gives the user in each of the ten BATTLE_ENVIRONMENT_* values (include/constants/battle.h:313-322), behind BattleEnvironment::camouflage_type over the checked BattleEnvironment::new, which refuses 10 and above instead of clamping to Plain. Returns the existing Type identity. Pinned for all ten environments by unit tests and an ignored test that re-parses src/battle_script_commands.c. Data only: its consumer Cmd_settypetoenvironment (:9831-9843), deciding gBattleEnvironment, the type change and its text buffer are NOT modelled.",
+          "reason": "src/battle_script_commands.c:826-838 sEnvironmentToType, transcribed as the type Camouflage gives the user in each of the ten BATTLE_ENVIRONMENT_* values (include/constants/battle.h:313-322), behind BattleEnvironment::camouflage_type over the checked BattleEnvironment::new, which refuses 10 and above instead of clamping to Plain. Returns the existing Type identity. Pinned for all ten environments by unit tests and an ignored test that re-parses src/battle_script_commands.c. Data only: its consumer Cmd_settypetoenvironment is tracked as src/battle_script_commands.c#Cmd_settypetoenvironment, and deciding gBattleEnvironment as src/battle_main.c#gBattleEnvironment.",
           "rust_target": "crates/assets/src/battle_environment_moves.rs",
           "spec": "S-4",
           "status": "ported"
