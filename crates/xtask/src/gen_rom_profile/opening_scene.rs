@@ -32,6 +32,8 @@ use super::Context;
 const IMAGE_PREFIX: &str = "opening-scene/image/";
 const PALETTE_PREFIX: &str = "opening-scene/palette/";
 const TILEMAP_PREFIX: &str = "opening-scene/raw/";
+/// The one tilemap length `assets` takes: a 32x20 screen of two-byte entries.
+const SCREEN_TILEMAP_BYTES: usize = 32 * 20 * 2;
 
 /// The only sheet linked uncompressed.
 const UNCOMPRESSED_IMAGE: &str = "opening-scene/image/birch";
@@ -96,6 +98,7 @@ pub fn locate(
             }
         })
         .collect();
+    validate_tilemap_lengths(ctx)?;
     let first = report.len();
     let plan = OpeningScenePlan {
         images: locate_images(ctx, &queries, report)?,
@@ -181,6 +184,23 @@ fn locate_encoded_palettes(
         }
     }
     Ok(plans)
+}
+
+/// Refuse a tilemap whose length the runtime rejects, before the ROM is
+/// searched: the blob search would plan whatever length the pack entry holds.
+fn validate_tilemap_lengths(ctx: &Context<'_>) -> Result<(), GenRomProfileError> {
+    for id in ids_under(TILEMAP_PREFIX) {
+        let len = ctx.pack.raw_payload(&id)?.len();
+        if len != SCREEN_TILEMAP_BYTES {
+            return Err(GenRomProfileError::EntryShape {
+                id,
+                reason: format!(
+                    "is {len} bytes: an opening-scene tilemap is {SCREEN_TILEMAP_BYTES}"
+                ),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Locate each `opening-scene/raw/*` tilemap as the LZ77 stream it is.

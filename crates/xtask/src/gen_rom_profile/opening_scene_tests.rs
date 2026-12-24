@@ -42,7 +42,10 @@ fn palette_colors(seed: u16, colors: u16) -> (Vec<u16>, Vec<u8>) {
 }
 
 fn tilemap(seed: u8) -> Vec<u8> {
-    (0..64u8)
+    // A 32x20 screen of two-byte entries, the only length the runtime takes.
+    (0..=u8::MAX)
+        .cycle()
+        .take(32 * 20 * 2)
         .map(|n| n.wrapping_mul(7).wrapping_add(seed))
         .collect()
 }
@@ -175,7 +178,7 @@ fn every_family_is_located_with_its_own_encoding() {
                     *id,
                     0x081D_0000 + 0x1_0000 * u32::try_from(n).unwrap(),
                     Encoding::Lz77,
-                    64,
+                    1280,
                 )
             })
             .collect();
@@ -226,6 +229,41 @@ fn a_tilemap_present_twice_is_ambiguous() {
         let err = locate(ctx, &mut Vec::new()).unwrap_err();
         assert!(matches!(err, GenRomProfileError::Ambiguous { .. }), "{err}");
     });
+}
+
+#[test]
+fn a_tilemap_the_runtime_rejects_is_refused_before_the_rom_is_searched() {
+    for (n, id) in TILEMAP_IDS.into_iter().enumerate() {
+        for len in [1278, 1282] {
+            // A blank ROM holds no root at all, so any search of it would
+            // report `NotFound`.
+            for blank in [false, true] {
+                let (mut rom, mut entries) = fixture();
+                let mut map = tilemap(u8::try_from(n).unwrap() * 11 + 3);
+                map.resize(len, 0);
+                if blank {
+                    rom = RomFixture::new().emerald_header().finish();
+                } else {
+                    // The ROM holds a stream of the very same bytes, so only
+                    // the length is wrong.
+                    let at = 0x1D_0000 + 0x1_0000 * n;
+                    let packed = lz77_literals(&map);
+                    rom[at..at + packed.len()].copy_from_slice(&packed);
+                }
+                entries.retain(|entry| entry.id != id);
+                entries.push(raw_entry(id.to_owned(), map));
+                with_context("scene-tilemap-length", &rom, entries, |ctx| {
+                    let mut report = Vec::new();
+                    let result = locate(ctx, &mut report).map(|plan| plan.tilemaps.len());
+                    assert!(
+                        matches!(&result, Err(GenRomProfileError::EntryShape { id: bad, .. }) if bad == id),
+                        "{id} at {len} bytes: {result:?}"
+                    );
+                    assert!(report.is_empty(), "{id} at {len} bytes");
+                });
+            }
+        }
+    }
 }
 
 #[test]
