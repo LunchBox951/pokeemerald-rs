@@ -425,8 +425,10 @@ fn a_sixth_sector_torn_after_its_erase_still_reads_error() {
     assert_eq!(store.scan_slot(1).integrity, SlotIntegrity::Error);
 }
 
-/// An erased tail sector spends the one-outlier budget exactly as a
-/// checksum-failing one does, wherever it falls in the tail.
+/// A rotation-zero write torn past its fifth sector, or torn over a
+/// rotation-12 predecessor, stays refused whichever one tail position is
+/// also erased. Only a blank at position 5 is itself held against the slot;
+/// a blank elsewhere is ignored and does not rescue the layout.
 #[test]
 fn a_torn_rotation_zero_write_stays_refused_with_one_erased_tail_sector() {
     for predecessor_rotation in 1..NUM_SECTORS_PER_SLOT {
@@ -555,16 +557,28 @@ fn a_legacy_head_over_a_partially_erased_incoherent_tail_reads_error() {
     assert_eq!(store.scan_slot(1).integrity, SlotIntegrity::Error);
 }
 
-/// A single blank beside a checksum-failing tail sector is two unusable
-/// positions, which spend more than the outlier budget.
+/// One checksum-failing tail sector is tolerated only beside eight valid
+/// ones. A blank away from position 5 is not counted as unusable, but it
+/// leaves seven valid sectors, so the two together read `Error` although
+/// each alone leaves the legacy head intact. This pins the existing tail
+/// budget; it holds before and after the position-5 rule.
 #[test]
 fn a_blank_beside_a_checksum_failure_in_the_tail_reads_error() {
-    let mut store = SaveStore::new();
-    write_full_slot_rotated(&mut store, 1, 0, 12);
-    tear_rotation_zero_write(&mut store, 1, 5, 14);
-    store.write_physical(1, 13, &Sector::from_bytes([0xFF; SECTOR_SIZE]));
-    store.corrupt_byte(1, 9, 0);
-    assert_eq!(store.scan_slot(1).integrity, SlotIntegrity::Error);
+    let scan = |blank: bool, failing: bool| {
+        let mut store = SaveStore::new();
+        write_full_slot_rotated(&mut store, 1, 0, 12);
+        tear_rotation_zero_write(&mut store, 1, 5, 14);
+        if blank {
+            store.write_physical(1, 13, &Sector::from_bytes([0xFF; SECTOR_SIZE]));
+        }
+        if failing {
+            store.corrupt_byte(1, 9, 0);
+        }
+        store.scan_slot(1).integrity
+    };
+    assert_eq!(scan(true, false), SlotIntegrity::Ok);
+    assert_eq!(scan(false, true), SlotIntegrity::Ok);
+    assert_eq!(scan(true, true), SlotIntegrity::Error);
 }
 
 /// A rotation-`rotation` generation at counter 12 whose tail already has a
