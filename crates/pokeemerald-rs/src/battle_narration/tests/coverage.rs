@@ -477,14 +477,15 @@ const fn variant(event: &BattleEvent) -> usize {
 fn every_event_variant_maps_to_at_least_the_requests_upstream_prints() {
     let mut narrator = narrator(BattleKind::Trainer);
 
-    // A landed `Hit` and the seeder's `LeechSeedHealed` print nothing upstream.
+    // A landed `Hit` prints nothing upstream, and a Leech Seed sap leaves its
+    // line to the event that settles the seeder's side.
     for event in every_event() {
         let requests = narrator.requests(&AssetNames, &event);
         assert!(
             requests.is_ok_and(|requests| !requests.is_empty()
                 || matches!(
                     event,
-                    BattleEvent::Hit { .. } | BattleEvent::LeechSeedHealed { .. }
+                    BattleEvent::Hit { .. } | BattleEvent::SappedByLeechSeed { .. }
                 )),
             "{event:?} has no narration"
         );
