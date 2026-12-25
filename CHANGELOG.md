@@ -4,6 +4,10 @@ Concise patch notes for development versions, carried from `dev` through the rel
 
 [`RELEASE.md` §Changelog](RELEASE.md#changelog) owns the update policy and entry format. Versions follow the repository's `FINAL.MAJOR.MINOR.PATCH` scheme.
 
+## [0.0.158.0] - 2026-12-25
+
+- The Oldale Pokémon Center escalators now lock your controls and play the ride with its fade-out and fade-in, then walk you off east on the other floor with the original game's timing. The escalator sound and the floor's music are not played yet.
+
 ## [0.0.157.0] - 2026-12-24
 
 - In loud parts of the music, the chiptune-style instruments now blend with the rest of the soundtrack as they do on mGBA, instead of standing out louder than the original.
@@ -698,7 +702,8 @@ Concise patch notes for development versions, carried from `dev` through the rel
 
 - Initial prerelease establishing the repository release path, with an early title screen, new-game introduction, and exploration of the opening area.
 
-[0.0.157.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/c238ed0b85cc0bcf53045ebd8a6713dc108e12be...dev
+[0.0.158.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/b5f59cc9ef11d55cfa8542353dcbc50060ed46c7...dev
+[0.0.157.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/c238ed0b85cc0bcf53045ebd8a6713dc108e12be...b5f59cc9ef11d55cfa8542353dcbc50060ed46c7
 [0.0.156.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/4037044347acf229d5f2b735a7447be99f985a66...c238ed0b85cc0bcf53045ebd8a6713dc108e12be
 [0.0.155.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/fec6c8aa4c187ba3bccd784ab311eb65c5dbf008...4037044347acf229d5f2b735a7447be99f985a66
 [0.0.154.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/b649960cb7514a0b20d0a57beaeaf7b18ec8f904...fec6c8aa4c187ba3bccd784ab311eb65c5dbf008
