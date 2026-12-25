@@ -1,5 +1,9 @@
 //! The quarantine a rollback makes: claiming it under an unguessable name, refusing
 //! one that is not ours, taking a level back through it, and removing it.
+//!
+//! The tests gated to targets with a no-replace rename need a recorded level to
+//! quarantine. A level made at its final name is not recorded, so none of these
+//! events occurs there; [`super::final_name_rollback`] holds what stays.
 
 #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 use super::*;

@@ -251,7 +251,7 @@ fn is_ignored_powerful_move_effect(effect: MoveEffect) -> bool {
 /// passes: none appears in its `if_effect` chain
 /// (`data/battle_ai_scripts.s:105-214`). `EFFECT_HIT` has its own variant. Any
 /// other effect is never an implicit no-op.
-const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 20] = [
+const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 21] = [
     MoveEffect::ABSORB,
     MoveEffect::POISON_HIT,
     MoveEffect::THAW_HIT,
@@ -272,6 +272,7 @@ const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 20] = [
     MoveEffect::ROLLOUT,
     MoveEffect::RECOIL,
     MoveEffect::SMELLINGSALT,
+    MoveEffect::YAWN,
 ];
 
 /// AI-only: effects `AI_CheckBadMove` routes to an `AI_CBM_*Up` / `*Down` label
@@ -361,8 +362,7 @@ enum ScoreableEffect {
     UnchangedAfterPrologue(MoveEffect),
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
     /// `AI_CheckViability` and `AI_SetupFirstTurn` branches are not ported,
-    /// except that Agility (`EFFECT_SPEED_UP_2`), Special Defense Down 2 and
-    /// Evasion Down have their `AI_SetupFirstTurn` roll ported, Defense Curl has no viability branch, Attack-up has
+    /// except the rolls in [`Self::rolls_first_turn_setup`], Defense Curl has no viability branch, Attack-up has
     /// `AI_CV_AttackUp`, Evasion-down has `AI_CV_EvasionDown`, Accuracy-down
     /// has `AI_CV_AccuracyDown`, the Evasion raises have `AI_CV_EvasionUp`, the Speed raises and drops have
     /// `AI_CV_SpeedUp` and `AI_CV_SpeedDown`, the Special Attack raises have
@@ -424,16 +424,13 @@ impl ScoreableEffect {
             || viability_branch && flags.contains(AiFlags::CHECK_VIABILITY))
     }
 
-    /// Whether `AI_SetupFirstTurn` takes its roll for this effect: the two
-    /// dedicated stat drops, Tickle (`:2700`), Focus Energy (`:2667`), Agility
-    /// (`EFFECT_SPEED_UP_2`, `data/battle_ai_scripts.s:2649`-`:2679`, `:2671`),
-    /// Special Defense Down 2 (`:2680`), Evasion Down (`:2663`), Confuse
-    /// (`:2668`) and Paralyze (`:2685`). Every other listed effect is refused
-    /// under `SETUP_FIRST_TURN` by [`Self::supported_by`].
+    /// Ported `AI_SetupFirstTurn` list membership (`data/battle_ai_scripts.s:2649`-`:2705`).
+    /// Other listed effects are refused under `SETUP_FIRST_TURN` by [`Self::supported_by`].
     fn rolls_first_turn_setup(self) -> bool {
         matches!(
             self,
             Self::AttackDown
+                | Self::UnchangedAfterPrologue(MoveEffect::YAWN)
                 | Self::DefenseDown
                 | Self::Tickle
                 | Self::Paralyze
@@ -442,7 +439,10 @@ impl ScoreableEffect {
                 | Self::StatLabel(
                     MoveEffect::SPEED_UP_2
                         | MoveEffect::SPECIAL_DEFENSE_DOWN_2
-                        | MoveEffect::EVASION_DOWN,
+                        | MoveEffect::EVASION_DOWN
+                        | MoveEffect::DEFENSE_UP
+                        | MoveEffect::DEFENSE_UP_2
+                        | MoveEffect::SPECIAL_DEFENSE_UP_2,
                     _
                 )
         )
@@ -3412,6 +3412,8 @@ mod confuse_viability_tests;
 #[cfg(test)]
 mod defense_up_viability_tests;
 #[cfg(test)]
+mod defensive_boost_setup_first_turn_tests;
+#[cfg(test)]
 mod drain_viability_tests;
 #[cfg(test)]
 mod evasion_down_viability_tests;
@@ -3463,3 +3465,5 @@ mod super_fang_viability_tests;
 mod tickle_tests;
 #[cfg(test)]
 mod vital_throw_viability_tests;
+#[cfg(test)]
+mod yawn_setup_first_turn_tests;
