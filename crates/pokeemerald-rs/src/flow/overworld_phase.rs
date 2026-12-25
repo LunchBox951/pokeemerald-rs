@@ -308,8 +308,8 @@ pub(crate) struct OverworldPhase {
     /// driver: a turn per frame, or the battle's text ([`Self::battle_sequence`]).
     pub(super) active_battle: Option<ActiveBattle>,
     /// The text sequencer of the battle in [`Self::active_battle`], when the
-    /// battle plays its text ([`live_battle_text`]): the Route 101 first battle
-    /// and wild battles. A battle without one resolves a whole turn per frame.
+    /// battle plays its text ([`live_battle_text`]), as every production battle
+    /// does. A test battle without one resolves a whole turn per frame.
     battle_sequence: Option<crate::flow::battle_sequence::BattleSequence>,
     /// Test-only: whether battles play their text; see [`live_battle_text::BattleText`].
     #[cfg(test)]
@@ -1124,12 +1124,12 @@ impl OverworldPhase {
                 battle,
                 trainer_id,
                 reserves,
-            } => self.advance_route103_rival_battle_frame(battle, trainer_id, reserves),
+            } => self.advance_route103_rival_battle_frame(battle, trainer_id, reserves, buttons),
             ActiveBattle::SightTrainer {
                 battle,
                 trainer_id,
                 reserves,
-            } => self.advance_sight_trainer_battle_frame(battle, trainer_id, reserves),
+            } => self.advance_sight_trainer_battle_frame(battle, trainer_id, reserves, buttons),
         };
         true
     }
@@ -1258,6 +1258,10 @@ mod lead_owner_tests;
 /// overtake the text before it.
 #[cfg(test)]
 mod live_first_battle_tests;
+/// The Route 103 trainer battles against the real battle text: the prize, the
+/// white-out, a replacement and the result wait on the text before them.
+#[cfg(test)]
+mod live_trainer_battle_tests;
 /// Random and party wild battles against the real battle text: their result
 /// and the party's return wait on the last message.
 #[cfg(test)]

@@ -222,7 +222,7 @@ fn each_turn_of_a_longer_fight_starts_only_after_the_previous_turns_text() {
 
 /// A level-15 Torchic with a full moveset, one experience point short of the
 /// level-16 move it will be asked to learn.
-fn torchic_one_point_from_a_move_prompt() -> BattlePokemon {
+pub(super) fn torchic_one_point_from_a_move_prompt() -> BattlePokemon {
     const TORCHIC: SpeciesId = SpeciesId(280);
     let dex = Dex::new();
     let mut mon = BattlePokemon::new(

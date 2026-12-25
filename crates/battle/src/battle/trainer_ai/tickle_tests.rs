@@ -428,6 +428,79 @@ fn the_chooser_runs_bad_move_viability_and_setup_in_order() {
     assert_eq!(action, EnemyAction::Move(0));
 }
 
+/// First-turn chooser under all four scripts; `rolls` follow the four
+/// simulated-damage draws, script by script and slot by slot, tie-break last.
+fn choose_with_all_scripts(
+    enemy: &BattlePokemon,
+    target: &BattlePokemon,
+    rolls: &[u16],
+) -> EnemyAction {
+    let flags = AiFlags::CHECK_BAD_MOVE
+        .union(AiFlags::TRY_TO_FAINT)
+        .union(AiFlags::CHECK_VIABILITY)
+        .union(AiFlags::SETUP_FIRST_TURN);
+    let mut rng = SequenceRng::new([0; MAX_MON_MOVES].into_iter().chain(rolls.iter().copied()));
+    let action = choose_trainer_action(
+        &Dex::new(),
+        enemy,
+        target,
+        flags,
+        FIRST_TURN,
+        crate::pokemon::MOVE_NONE,
+        &mut rng,
+    )
+    .unwrap();
+    rng.assert_exhausted();
+    action
+}
+
+#[test]
+fn the_chooser_runs_viability_before_first_turn_setup() {
+    let enemy = with_hp(
+        mon(MUDKIP, vec![MoveId::TICKLE, MoveId::TACKLE]),
+        MAX_HP,
+        69,
+    );
+    let target = target_at(0, MAX_HP);
+    // Tickle 100 - 2 + 2 ties Tackle at 100. With setup first, the rolls swap
+    // roles, Tickle drops to 98 and Tackle wins.
+    assert_eq!(
+        choose_with_all_scripts(&enemy, &target, &[AT_THRESHOLD, AT_SETUP, 0]),
+        EnemyAction::Move(0)
+    );
+}
+
+#[test]
+fn the_chooser_scores_a_capped_tickle_to_88() {
+    // Leer shares Tickle's viability route and setup entry.
+    let enemy = with_hp(mon(MUDKIP, vec![MoveId::TICKLE, MoveId::LEER]), MAX_HP, 69);
+    // Both floors: each is 100 - 10 - 2 (target HP), and only Tickle takes the
+    // viability roll of 50 (-2) and the setup roll of 80 (+2); Leer rolls 0 for
+    // both. Each tie-break draw reaching its own slot proves an 88/88 tie.
+    let both_floors = target_with(MUDKIP, -6, -6, 70);
+    for tie_break in [0, 1] {
+        assert_eq!(
+            choose_with_all_scripts(
+                &enemy,
+                &both_floors,
+                &[AT_THRESHOLD, 0, AT_SETUP, 0, tie_break]
+            ),
+            EnemyAction::Move(usize::from(tie_break))
+        );
+    }
+    // Attack floor only: Leer is not penalized and, on a viability roll of 50,
+    // scores 96. Without Tickle's bad-move penalty Tickle would score 98.
+    let attack_floor = target_with(MUDKIP, -6, 0, 70);
+    assert_eq!(
+        choose_with_all_scripts(
+            &enemy,
+            &attack_floor,
+            &[AT_THRESHOLD, AT_THRESHOLD, AT_SETUP, 0, 0]
+        ),
+        EnemyAction::Move(1)
+    );
+}
+
 #[test]
 fn hp_aware_scripts_stay_unsupported_for_tickle() {
     let enemy = mon(MUDKIP, vec![MoveId::TICKLE]);

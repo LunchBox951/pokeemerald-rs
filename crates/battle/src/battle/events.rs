@@ -1200,6 +1200,9 @@ pub enum BattleEvent {
     TrainerSentOut {
         /// The replacement's species.
         species: SpeciesId,
+        /// The replacement's original trainer-party slot, which names the
+        /// member where two share a species.
+        party_slot: usize,
         /// Non-fainted party members behind the replacement.
         bench_remaining: usize,
     },
