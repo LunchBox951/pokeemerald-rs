@@ -41,6 +41,8 @@ impl AssetPack {
                         | "field-message/table"
                         | "door-animation/table"
                         | "mom-fresh-save-message/table"
+                        | "trainer-class-name/table"
+                        | "trainer-defeat-speech/table"
                 )
             {
                 self.validate_payload(id, &mut groups)?;
@@ -85,7 +87,9 @@ impl AssetPack {
                     depth,
                     &format!("the {depth}-bit depth its consumer reads"),
                 )?,
-                Some(ConsumerConstraint::PlayableSong) => self.check_song_playable(&asset.id)?,
+                Some(ConsumerConstraint::PlayableSong { players }) => {
+                    self.check_song_playable(&asset.id, players)?;
+                }
             }
         }
         Ok(())
@@ -96,9 +100,18 @@ impl AssetPack {
     /// Indirections nested inside a child group resolve silent and are never
     /// converted, so their groups are not followed. The converter rejects
     /// reverse `DirectSound` playback, which would start the song without music.
-    fn check_song_playable(&self, id: &str) -> Result<(), PackProblem> {
+    fn check_song_playable(&self, id: &str, players: usize) -> Result<(), PackProblem> {
         let song = Song::decode(self.raw(id).map_err(|err| invalid(id, err))?)
             .map_err(|err| invalid(id, err))?;
+        if usize::from(song.player().0) >= players {
+            return Err(invalid(
+                id,
+                format!(
+                    "music player {} is not one of the {players} the game has",
+                    song.player().0
+                ),
+            ));
+        }
         let top_id = song.voicegroup().0.as_str();
         let top = self
             .voicegroup(song.voicegroup())
@@ -162,6 +175,11 @@ impl AssetPack {
             }
         } else if id == "mom-fresh-save-message/table" {
             self.mom_fresh_save_message()
+                .map_err(|err| invalid(id, err))?;
+        } else if id == "trainer-class-name/table" {
+            self.trainer_class_names().map_err(|err| invalid(id, err))?;
+        } else if id == "trainer-defeat-speech/table" {
+            self.trainer_defeat_speeches()
                 .map_err(|err| invalid(id, err))?;
         }
         Ok(())

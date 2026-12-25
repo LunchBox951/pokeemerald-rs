@@ -30,9 +30,13 @@ pub enum ConsumerConstraint {
     /// The consumer repacks image pixels at this bit depth, which may be
     /// narrower than the depth the pack declares, and rejects larger indices.
     ImagePixelDepth(u8),
-    /// The raw asset is a song the game starts as its music, so every voice it
-    /// converts must be playable.
-    PlayableSong,
+    /// The raw asset is a song the game starts as its music, so its player
+    /// index must name one of the consumer's `players` music players and
+    /// every voice it converts must be playable.
+    PlayableSong {
+        /// How many music players the consumer routes songs to.
+        players: usize,
+    },
 }
 
 impl AssetPack {

@@ -406,7 +406,7 @@ fn playable_song_requirement() -> RequiredAsset {
         id: "audio/song/title".into(),
         kind: EntryKind::Raw,
         byte_len: None,
-        consumer: Some(ConsumerConstraint::PlayableSong),
+        consumer: Some(ConsumerConstraint::PlayableSong { players: 4 }),
     }
 }
 

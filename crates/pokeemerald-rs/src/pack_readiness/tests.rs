@@ -89,6 +89,14 @@ fn raw_payload(id: &str, byte_len: Option<u64>) -> Vec<u8> {
         )
         .unwrap()
         .encode()
+    } else if id == "trainer-class-name/table" {
+        crate::battle_narration::synthetic::Tables::new()
+            .classes()
+            .encode()
+    } else if id == "trainer-defeat-speech/table" {
+        crate::battle_narration::synthetic::Tables::new()
+            .speeches()
+            .encode()
     } else if id == rom_import::DOOR_ANIMATION_PACK_ID {
         assets::DoorAnimationTable::new(vec![]).unwrap().encode()
     } else if id == rom_import::MOM_FRESH_SAVE_MESSAGE_PACK_ID {
@@ -371,4 +379,121 @@ fn later_loads_stay_on_the_pack_that_crossed_the_readiness_boundary() {
         || panic!("the save medium must not open"),
     )
     .is_err());
+}
+
+const TRAINER_TEXT_TABLES: [&str; 2] = ["trainer-class-name/table", "trainer-defeat-speech/table"];
+
+/// A ready pack holding both trainer text tables, except `omit`, with `corrupt` given a bad payload.
+fn pack_with_trainer_text(omit: Option<&str>, corrupt: Option<&str>) -> Vec<u8> {
+    let base = synthetic_pack(None);
+    let mut writer = PackWriter::new();
+    for entry in pack_format::parse_directory(&base).unwrap() {
+        if !TRAINER_TEXT_TABLES.contains(&entry.id.as_str()) {
+            writer.push(PackEntry {
+                payload: base[entry.offset..entry.offset + entry.length].to_vec(),
+                id: entry.id,
+                kind: entry.kind,
+            });
+        }
+    }
+    for id in TRAINER_TEXT_TABLES {
+        if omit != Some(id) {
+            writer.push(PackEntry {
+                id: id.into(),
+                kind: EntryKind::Raw,
+                payload: if corrupt == Some(id) {
+                    vec![0]
+                } else {
+                    raw_payload(id, None)
+                },
+            });
+        }
+    }
+    writer.finish().unwrap()
+}
+
+#[test]
+fn intact_trainer_text_tables_pass_readiness_and_build_a_trainer() {
+    let media = Media::new(&pack_with_trainer_text(None, None));
+    let pack = load_ready_pack(&media.pack()).unwrap();
+    assert!(trainer_from(&pack).is_ok());
+}
+
+fn trainer_from(
+    pack: &assets::AssetPack,
+) -> Result<crate::battle_narration::Trainer, crate::battle_narration::TrainerTextError> {
+    crate::battle_narration::Trainer::from_pack(
+        pack,
+        assets::TrainerClass::RIVAL,
+        "ZORBI",
+        assets::TrainerDefeatSpeechContext::Route103May,
+        "NOVA",
+        engine::save::PlayerGender::Male,
+    )
+}
+
+#[test]
+fn a_missing_trainer_text_table_blocks_readiness() {
+    for id in TRAINER_TEXT_TABLES {
+        let media = Media::new(&pack_with_trainer_text(Some(id), None));
+        match load_ready_pack(&media.pack()) {
+            Err(error) => assert_eq!(error.problem(), &PackProblem::MissingAsset(id.into())),
+            Ok(pack) => panic!(
+                "{id} missing: pack is ready, but a trainer battle gets {:?}",
+                trainer_from(&pack).err()
+            ),
+        }
+    }
+}
+
+#[test]
+fn a_malformed_trainer_text_table_blocks_readiness() {
+    for id in TRAINER_TEXT_TABLES {
+        let media = Media::new(&pack_with_trainer_text(None, Some(id)));
+        match load_ready_pack(&media.pack()) {
+            Err(error) => assert!(
+                matches!(error.problem(), PackProblem::InvalidAsset { id: bad, .. } if bad == id),
+                "{error}"
+            ),
+            Ok(pack) => panic!(
+                "{id} malformed: pack is ready, but a trainer battle gets {:?}",
+                trainer_from(&pack).err()
+            ),
+        }
+    }
+}
+
+#[test]
+fn a_title_song_on_a_player_the_game_lacks_is_blocked_before_the_silent_music_fallback() {
+    let title_on = |player| {
+        let song = Song::new(
+            VoiceGroupId("audio/voicegroup/title".into()),
+            assets::MusicPlayerId(player),
+            0,
+            None,
+            vec![],
+        )
+        .unwrap();
+        synthetic_pack_replacing(None, &[(super::TITLE_SONG_ID, song.encode())])
+    };
+    for player in 0..=4 {
+        let media = Media::new(&title_on(player));
+        let ready = load_ready_pack(&media.pack()).map(|_| ());
+        let pack = assets::AssetPack::load(&media.pack()).unwrap();
+        let routed = crate::music::load_cue_from_pack(&pack, "mus_title").is_ok();
+        assert_eq!(routed, player < 4, "player {player}");
+        match ready {
+            Ok(()) => assert!(routed, "player {player} is ready but has no route"),
+            Err(error) => {
+                assert!(!routed, "player {player}: {error}");
+                assert!(
+                    matches!(
+                        error.problem(),
+                        PackProblem::InvalidAsset { id, .. } if id == super::TITLE_SONG_ID
+                    ),
+                    "{error}"
+                );
+            }
+        }
+    }
 }

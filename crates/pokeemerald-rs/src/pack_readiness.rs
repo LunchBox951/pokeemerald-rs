@@ -133,9 +133,12 @@ impl Requirements {
             self.raw(song.id);
             if song.id == TITLE_SONG_ID {
                 // The title music is best-effort at runtime, so an
-                // unplayable voice would silently start the game without it.
+                // unroutable player or an unplayable voice would silently
+                // start the game without it.
                 if let Some(asset) = self.0.last_mut() {
-                    asset.consumer = Some(ConsumerConstraint::PlayableSong);
+                    asset.consumer = Some(ConsumerConstraint::PlayableSong {
+                        players: crate::music::SessionSlot::ALL.len(),
+                    });
                 }
             }
         }
@@ -154,6 +157,13 @@ impl Requirements {
         self.raw(rom_import::DOOR_ANIMATION_PACK_ID);
         if roots.mom_fresh_save_message.is_some() {
             self.raw(rom_import::MOM_FRESH_SAVE_MESSAGE_PACK_ID);
+        }
+        // Trainer battles read both tables when the opponent is introduced.
+        if roots.trainer_class_names.is_some() {
+            self.raw(rom_import::TRAINER_CLASS_NAME_PACK_ID);
+        }
+        if !roots.trainer_defeat_speeches.is_empty() {
+            self.raw(rom_import::TRAINER_DEFEAT_SPEECH_PACK_ID);
         }
     }
 
