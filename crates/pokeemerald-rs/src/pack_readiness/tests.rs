@@ -497,3 +497,50 @@ fn a_title_song_on_a_player_the_game_lacks_is_blocked_before_the_silent_music_fa
         }
     }
 }
+
+/// `FD 01 18 FF` is well-formed at token boundaries and holds `{PLAYER}`, but
+/// `0x18` is not a byte the runtime text codec can decode.
+#[test]
+fn mom_message_the_text_codec_cannot_decode_is_not_ready() {
+    let id = rom_import::MOM_FRESH_SAVE_MESSAGE_PACK_ID;
+    let record = assets::pack::MomFreshSaveMessage::from_stream(&[0xFD, 0x01, 0x18, 0xFF])
+        .unwrap()
+        .encode();
+    let media = Media::new(&synthetic_pack_replacing(None, &[(id, record)]));
+    match load_ready_pack(&media.pack()) {
+        Err(error) => assert!(
+            matches!(error.problem(), PackProblem::InvalidAsset { id: bad, .. } if bad == id)
+        ),
+        Ok(pack) => panic!(
+            "readiness accepted it; the runtime decode gives {:?}",
+            engine::text::decode(pack.mom_fresh_save_message().unwrap().tokens())
+        ),
+    }
+}
+
+/// No game screen reads the Pokédex graphics, so a valid entry of that family must not make the
+/// rest of it required.
+#[test]
+fn one_valid_unread_pokedex_graphic_does_not_require_its_family() {
+    let base = synthetic_pack(None);
+    let mut writer = PackWriter::new();
+    for entry in pack_format::parse_directory(&base).unwrap() {
+        writer.push(PackEntry {
+            payload: base[entry.offset..entry.offset + entry.length].to_vec(),
+            id: entry.id,
+            kind: entry.kind,
+        });
+    }
+    writer.push(PackEntry {
+        id: "pokedex-graphics/raw/cry_screen_bg".into(),
+        kind: EntryKind::Raw,
+        payload: vec![0; 32],
+    });
+    let media = Media::new(&writer.finish().unwrap());
+    assert_eq!(
+        load_ready_pack(&media.pack())
+            .err()
+            .map(|error| error.problem().clone()),
+        None
+    );
+}

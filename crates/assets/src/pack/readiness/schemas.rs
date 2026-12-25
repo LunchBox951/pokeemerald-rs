@@ -241,9 +241,6 @@ impl AssetPack {
         if has("starter-chooser/") {
             self.starter_chooser().map_err(problem)?;
         }
-        if has("pokedex-graphics/") {
-            self.pokedex_graphics().map_err(problem)?;
-        }
         if has("battle-interface/") {
             self.battle_interface().map_err(problem)?;
         }

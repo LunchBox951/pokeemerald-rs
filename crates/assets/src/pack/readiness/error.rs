@@ -47,6 +47,19 @@ impl PackReadinessError {
         }
     }
 
+    /// A rejection of asset `id` by a game consumer whose rule the pack
+    /// reader cannot check itself, such as the runtime text codec.
+    #[must_use]
+    pub fn invalid_asset(path: &Path, id: &str, reason: impl fmt::Display) -> Self {
+        Self::new(
+            path,
+            PackProblem::InvalidAsset {
+                id: id.to_owned(),
+                reason: reason.to_string(),
+            },
+        )
+    }
+
     /// The selected path; no fallback pack has been substituted.
     #[must_use]
     pub fn path(&self) -> &Path {

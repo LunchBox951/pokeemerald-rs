@@ -16,7 +16,21 @@ use rom_import::{BlobRoot, ImageRoot, PaletteRoot, Roots};
 /// Returns the first [`PackReadinessError`] with the pack path and extraction
 /// guidance. The pack and saved game remain untouched.
 pub fn load_ready_pack(path: &Path) -> Result<AssetPack, PackReadinessError> {
-    AssetPack::load_ready(path, &Requirements::for_game().0)
+    let pack = AssetPack::load_ready(path, &Requirements::for_game().0)?;
+    check_text_decodes(&pack)
+        .map_err(|(id, reason)| PackReadinessError::invalid_asset(path, id, reason))?;
+    Ok(pack)
+}
+
+/// Text the game decodes with the runtime text codec must hold only bytes that
+/// codec knows. The pack reader checks token boundaries alone, and the dialog
+/// that reads Mom's message drops it when the decode fails.
+fn check_text_decodes(pack: &AssetPack) -> Result<(), (&'static str, String)> {
+    let id = rom_import::MOM_FRESH_SAVE_MESSAGE_PACK_ID;
+    if let Ok(message) = pack.mom_fresh_save_message() {
+        engine::text::decode(message.tokens()).map_err(|err| (id, err.to_string()))?;
+    }
+    Ok(())
 }
 
 /// The entry ids [`load_ready_pack`] requires. A pack holding only these must
