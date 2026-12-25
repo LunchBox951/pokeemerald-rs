@@ -4,9 +4,21 @@ Concise patch notes for development versions, carried from `dev` through the rel
 
 [`RELEASE.md` §Changelog](RELEASE.md#changelog) owns the update policy and entry format. Versions follow the repository's `FINAL.MAJOR.MINOR.PATCH` scheme.
 
-## [0.0.156.0] - 2026-12-21
+## [0.0.159.0] - 2026-12-25
 
 - The game now checks your installed asset pack before it starts. If the pack is missing, incomplete, damaged or out of date, it tells you to import your ROM again instead of failing partway through a game.
+
+## [0.0.158.0] - 2026-12-25
+
+- When your Pokémon grows a level in a battle that shows its text, the game now tells you so and waits for you to press a button before it carries on. The level-up jingle and the box of stat changes are not shown yet.
+
+## [0.0.157.0] - 2026-12-24
+
+- In loud parts of the music, the chiptune-style instruments now blend with the rest of the soundtrack as they do on mGBA, instead of standing out louder than the original.
+
+## [0.0.156.0] - 2026-12-23
+
+- The rival battle on Route 103 and the battles with trainers who spot you there now show their battle text and wait for you to read it: each Pokémon sent out, the trainer's words on losing, your prize money, and the message when you are out of usable Pokémon. Level-up messages are not shown yet.
 
 ## [0.0.155.0] - 2026-12-20
 
@@ -694,8 +706,11 @@ Concise patch notes for development versions, carried from `dev` through the rel
 
 - Initial prerelease establishing the repository release path, with an early title screen, new-game introduction, and exploration of the opening area.
 
-[0.0.156.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/9729208cd7603fae58546ab34d3e86c8e300fd4a...dev
-[0.0.155.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/fec6c8aa4c187ba3bccd784ab311eb65c5dbf008...9729208cd7603fae58546ab34d3e86c8e300fd4a
+[0.0.159.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/5239afd963be8fe32fdf5b65b6f001b458d9b3c2...dev
+[0.0.158.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/4b314765a3fc081ca431c92339a9c7ee468ac20f...5239afd963be8fe32fdf5b65b6f001b458d9b3c2
+[0.0.157.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/c238ed0b85cc0bcf53045ebd8a6713dc108e12be...4b314765a3fc081ca431c92339a9c7ee468ac20f
+[0.0.156.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/4037044347acf229d5f2b735a7447be99f985a66...c238ed0b85cc0bcf53045ebd8a6713dc108e12be
+[0.0.155.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/fec6c8aa4c187ba3bccd784ab311eb65c5dbf008...4037044347acf229d5f2b735a7447be99f985a66
 [0.0.154.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/b649960cb7514a0b20d0a57beaeaf7b18ec8f904...fec6c8aa4c187ba3bccd784ab311eb65c5dbf008
 [0.0.153.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/afb471e434ac866bd9dfc0a5c91678755cefd34a...b649960cb7514a0b20d0a57beaeaf7b18ec8f904
 [0.0.152.0]: https://github.com/LunchBox951/pokeemerald-rs/compare/97cac160a512e1fea38eb9d6d025cd017cb27ea1...afb471e434ac866bd9dfc0a5c91678755cefd34a

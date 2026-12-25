@@ -1082,6 +1082,7 @@ fn a_replacement_is_named_after_the_faint_that_precedes_it() {
         BattleEvent::Fainted { by_player: false },
         BattleEvent::TrainerSentOut {
             species: ZIGZAGOON,
+            party_slot: 1,
             bench_remaining: 0,
         },
         BattleEvent::Missed {
@@ -1280,6 +1281,7 @@ fn a_request_keeps_the_names_it_was_made_with() {
         &mut narrator,
         &[BattleEvent::TrainerSentOut {
             species: ZIGZAGOON,
+            party_slot: 1,
             bench_remaining: 0,
         }],
     );
@@ -1415,6 +1417,7 @@ fn an_unstaged_send_out_still_names_the_absorbing_ability() {
     let mut narrator = narrator(BattleKind::Trainer);
     let sent_out = BattleEvent::TrainerSentOut {
         species: ZIGZAGOON,
+        party_slot: 1,
         bench_remaining: 0,
     };
     let absorbed = [
@@ -1510,6 +1513,32 @@ fn a_boosted_award_reads_gained_a_boosted() {
         [
             "TORCHIC gained\n69 EXP. Points!{CLEAR}",
             "TORCHIC gained a boosted\n69 EXP. Points!{CLEAR}",
+        ]
+    );
+}
+
+/// `Cmd_getexp` buffers the recipient's nickname and the new level as a
+/// left-aligned number of up to three digits
+/// (`src/battle_script_commands.c:3450`-`:3463`).
+#[test]
+fn a_level_up_names_the_recipient_and_its_new_level() {
+    let mut narrator = narrator(BattleKind::Trainer);
+    let level = |new_level| BattleEvent::LevelGained {
+        party_slot: 0,
+        new_level,
+    };
+
+    let requests = narrate(&mut narrator, &[level(6), level(16), level(100)]);
+
+    // `STRINGID_PKMNGREWTOLV` = 14.
+    let templates: Vec<TemplateId> = requests.iter().map(|r| r.template).collect();
+    assert_eq!(templates, [TemplateId::Table(14); 3]);
+    assert_eq!(
+        lines(&requests),
+        [
+            "TORCHIC rank\n6 now{CLEAR}",
+            "TORCHIC rank\n16 now{CLEAR}",
+            "TORCHIC rank\n100 now{CLEAR}",
         ]
     );
 }

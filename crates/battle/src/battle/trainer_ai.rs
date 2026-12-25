@@ -150,6 +150,14 @@ const ALWAYS_HIT_ACCURACY_RANDOM_STAGE: i8 = -2;
 const ALWAYS_HIT_BONUS_THRESHOLD: u16 = 100;
 const HIGH_CRITICAL_ROLL_THRESHOLD: u16 = 128;
 
+/// `AI_CV_Flail` cutoffs (`data/battle_ai_scripts.s:1817`-`:1838`).
+const FLAIL_FASTER_TARGET_PENALTY_HP: u32 = 60;
+const FLAIL_FASTER_TARGET_NEUTRAL_HP: u32 = 40;
+const FLAIL_PENALTY_HP: u32 = 33;
+const FLAIL_NEUTRAL_HP: u32 = 20;
+const FLAIL_NEAR_FAINT_HP: u32 = 8;
+const FLAIL_BONUS_ROLL_THRESHOLD: u16 = 100;
+
 /// `AI_CV_SuperFang` spares a target above this HP percentage
 /// (`data/battle_ai_scripts.s:1431`).
 const SUPER_FANG_HEALTHY_TARGET_HP: u32 = 50;
@@ -243,7 +251,7 @@ fn is_ignored_powerful_move_effect(effect: MoveEffect) -> bool {
 /// passes: none appears in its `if_effect` chain
 /// (`data/battle_ai_scripts.s:105-214`). `EFFECT_HIT` has its own variant. Any
 /// other effect is never an implicit no-op.
-const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 20] = [
+const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 21] = [
     MoveEffect::ABSORB,
     MoveEffect::POISON_HIT,
     MoveEffect::THAW_HIT,
@@ -264,6 +272,7 @@ const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 20] = [
     MoveEffect::ROLLOUT,
     MoveEffect::RECOIL,
     MoveEffect::SMELLINGSALT,
+    MoveEffect::YAWN,
 ];
 
 /// AI-only: effects `AI_CheckBadMove` routes to an `AI_CBM_*Up` / `*Down` label
@@ -337,6 +346,12 @@ enum ScoreableEffect {
     /// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom
     /// (`data/battle_ai_scripts.s:177,368-376`).
     HighRiskForDamage,
+    /// `EFFECT_FLAIL` (Flail, Reversal): `AI_CheckBadMove` routes it to
+    /// `AI_CBM_HighRiskForDamage` (`data/battle_ai_scripts.s:160`) and
+    /// `AI_CheckViability` to `AI_CV_Flail` (`:720`, `:1817`-`:1838`). Its power
+    /// of 1 keeps it out of every simulated-damage read, and it is absent
+    /// from the first-turn setup list.
+    Flail,
     /// `EFFECT_SUPER_FANG`: `AI_CheckBadMove` routes it to
     /// `AI_CBM_HighRiskForDamage` (`data/battle_ai_scripts.s:129`) and
     /// `AI_CheckViability` to `AI_CV_SuperFang` (`:684`, `:1430`-`:1433`). Its
@@ -347,8 +362,7 @@ enum ScoreableEffect {
     UnchangedAfterPrologue(MoveEffect),
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
     /// `AI_CheckViability` and `AI_SetupFirstTurn` branches are not ported,
-    /// except that Agility (`EFFECT_SPEED_UP_2`) has its `AI_SetupFirstTurn`
-    /// roll ported, Defense Curl has no viability branch, Attack-up has
+    /// except the rolls in [`Self::rolls_first_turn_setup`], Defense Curl has no viability branch, Attack-up has
     /// `AI_CV_AttackUp`, Evasion-down has `AI_CV_EvasionDown`, Accuracy-down
     /// has `AI_CV_AccuracyDown`, the Evasion raises have `AI_CV_EvasionUp`, the Speed raises and drops have
     /// `AI_CV_SpeedUp` and `AI_CV_SpeedDown`, the Special Attack raises have
@@ -382,6 +396,8 @@ impl ScoreableEffect {
             Some(Self::Refresh)
         } else if effect == MoveEffect::SONICBOOM {
             Some(Self::HighRiskForDamage)
+        } else if effect == MoveEffect::FLAIL {
+            Some(Self::Flail)
         } else if effect == MoveEffect::SUPER_FANG {
             Some(Self::SuperFang)
         } else if let Some(label) = ai_stat_label(effect) {
@@ -396,31 +412,39 @@ impl ScoreableEffect {
     /// None of the four still has an unported `AI_CheckViability` branch:
     /// Confuse's (`data/battle_ai_scripts.s:687`), Paralyze's (`:704`) and Leech
     /// Seed's (`:711`) are ported and Focus Energy has none. `AI_SetupFirstTurn`
-    /// rolls for Paralyze, Confuse and Leech Seed (`:2668,2685,2687`), none of
-    /// them ported; Focus Energy's setup roll (`:2667`) is ported.
+    /// rolls for all four (`:2667,2668,2685,2687`); only Leech Seed's roll is
+    /// not ported.
     const fn supported_with_status_handler(self, flags: AiFlags) -> bool {
         let viability_branch = !matches!(
             self,
             Self::FocusEnergy | Self::Confuse | Self::Paralyze | Self::LeechSeed
         );
-        let setup_roll = !matches!(self, Self::FocusEnergy);
-        !(flags.contains(AiFlags::SETUP_FIRST_TURN) && setup_roll
+        let unported_setup_roll = matches!(self, Self::LeechSeed);
+        !(flags.contains(AiFlags::SETUP_FIRST_TURN) && unported_setup_roll
             || viability_branch && flags.contains(AiFlags::CHECK_VIABILITY))
     }
 
-    /// Whether `AI_SetupFirstTurn` takes its roll for this effect: the two
-    /// dedicated stat drops, Tickle (`:2700`), Focus Energy (`:2667`) and Agility
-    /// (`EFFECT_SPEED_UP_2`, `data/battle_ai_scripts.s:2649`-`:2679`, `:2671`).
-    /// Every other listed effect is refused under `SETUP_FIRST_TURN` by
-    /// [`Self::supported_by`].
+    /// Ported `AI_SetupFirstTurn` list membership (`data/battle_ai_scripts.s:2649`-`:2705`).
+    /// Other listed effects are refused under `SETUP_FIRST_TURN` by [`Self::supported_by`].
     fn rolls_first_turn_setup(self) -> bool {
         matches!(
             self,
             Self::AttackDown
+                | Self::UnchangedAfterPrologue(MoveEffect::YAWN)
                 | Self::DefenseDown
                 | Self::Tickle
+                | Self::Paralyze
+                | Self::Confuse
                 | Self::FocusEnergy
-                | Self::StatLabel(MoveEffect::SPEED_UP_2, _)
+                | Self::StatLabel(
+                    MoveEffect::SPEED_UP_2
+                        | MoveEffect::SPECIAL_DEFENSE_DOWN_2
+                        | MoveEffect::EVASION_DOWN
+                        | MoveEffect::DEFENSE_UP
+                        | MoveEffect::DEFENSE_UP_2
+                        | MoveEffect::SPECIAL_DEFENSE_UP_2,
+                    _
+                )
         )
     }
 
@@ -430,8 +454,9 @@ impl ScoreableEffect {
             Self::Paralyze | Self::Confuse | Self::FocusEnergy | Self::LeechSeed => {
                 self.supported_with_status_handler(flags)
             }
-            Self::StatLabel(effect, _) => {
-                (!flags.contains(AiFlags::SETUP_FIRST_TURN) || effect == MoveEffect::SPEED_UP_2)
+            Self::StatLabel(effect, label) => {
+                (!flags.contains(AiFlags::SETUP_FIRST_TURN)
+                    || Self::StatLabel(effect, label).rolls_first_turn_setup())
                     && (matches!(
                         effect,
                         MoveEffect::DEFENSE_CURL
@@ -462,6 +487,7 @@ impl ScoreableEffect {
             | Self::Tickle
             | Self::Attract
             | Self::SuperFang
+            | Self::Flail
             | Self::Refresh => true,
         }
     }
@@ -1138,9 +1164,9 @@ fn score_bad_move(
         ScoreableEffect::LeechSeed => leech_seed_penalty(target),
         ScoreableEffect::Attract => attract_penalty(user, target)?,
         ScoreableEffect::Refresh => refresh_penalty(user),
-        ScoreableEffect::HighRiskForDamage | ScoreableEffect::SuperFang => {
-            high_risk_for_damage_penalty(dex, move_id, user, target)?
-        }
+        ScoreableEffect::HighRiskForDamage
+        | ScoreableEffect::SuperFang
+        | ScoreableEffect::Flail => high_risk_for_damage_penalty(dex, move_id, user, target)?,
     };
     if let Some(penalty) = penalty {
         scores.adjust(slot, penalty);
@@ -1214,8 +1240,8 @@ fn paralyze_penalty(
     }
 }
 
-/// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom and Super Fang
-/// (`data/battle_ai_scripts.s:129,177`): a chart-immune target or a Wonder
+/// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom, Super Fang and Flail
+/// (`data/battle_ai_scripts.s:129,160,177`): a chart-immune target or a Wonder
 /// Guard target the move does not hit for exactly double damage ends at `-10`
 /// (`:368-376`). Unlike the prologue, it runs for
 /// power-1 moves too, and it draws nothing.
@@ -1349,6 +1375,7 @@ fn score_viability(
         ScoreableEffect::UnchangedAfterPrologue(MoveEffect::VITAL_THROW) => {
             score_vital_throw_viability(scores, slot, user, target, rng);
         }
+        ScoreableEffect::Flail => score_flail_viability(scores, slot, user, target, rng),
         ScoreableEffect::SuperFang => score_super_fang_viability(scores, slot, target),
         // `AI_CV_SmellingSalt` (`data/battle_ai_scripts.s:2313`-`:2319`): one
         // point for a paralysed target, with no draw and no HP or Speed test.
@@ -1773,6 +1800,40 @@ fn score_drain_viability(
         scores.adjust(slot, RESISTED_DRAIN_PENALTY);
     }
     Ok(())
+}
+
+/// `AI_CV_Flail` (`data/battle_ai_scripts.s:720`, `:1817`-`:1838`). The speed
+/// query runs first, so a tie's draw is spent before any HP check.
+fn score_flail_viability(
+    scores: &mut MoveScores,
+    slot: usize,
+    user: &BattlePokemon,
+    target: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) {
+    let target_faster = target_is_faster(user, target, rng);
+    let (penalty_above, neutral_above) = if target_faster {
+        (
+            FLAIL_FASTER_TARGET_PENALTY_HP,
+            FLAIL_FASTER_TARGET_NEUTRAL_HP,
+        )
+    } else {
+        (FLAIL_PENALTY_HP, FLAIL_NEUTRAL_HP)
+    };
+    let user_hp = current_hp_percent(user);
+    if user_hp > penalty_above {
+        scores.adjust(slot, SLIGHTLY_DISCOURAGE);
+        return;
+    }
+    if user_hp > neutral_above {
+        return;
+    }
+    if !target_faster && user_hp < FLAIL_NEAR_FAINT_HP {
+        scores.adjust(slot, SLIGHTLY_ENCOURAGE);
+    }
+    if random_roll_is_at_least(rng, FLAIL_BONUS_ROLL_THRESHOLD) {
+        scores.adjust(slot, SLIGHTLY_ENCOURAGE);
+    }
 }
 
 /// `AI_CV_SuperFang` (`data/battle_ai_scripts.s:684`, `:1430`-`:1433`): a
@@ -3351,11 +3412,15 @@ mod confuse_viability_tests;
 #[cfg(test)]
 mod defense_up_viability_tests;
 #[cfg(test)]
+mod defensive_boost_setup_first_turn_tests;
+#[cfg(test)]
 mod drain_viability_tests;
 #[cfg(test)]
 mod evasion_down_viability_tests;
 #[cfg(test)]
 mod evasion_up_viability_tests;
+#[cfg(test)]
+mod flail_viability_tests;
 #[cfg(test)]
 mod focus_energy_setup_tests;
 #[cfg(test)]
@@ -3389,10 +3454,16 @@ mod speed_drop_viability_tests;
 #[cfg(test)]
 mod speed_raise_viability_tests;
 #[cfg(test)]
+mod stat_drop_setup_first_turn_tests;
+#[cfg(test)]
 mod stat_stage_tests;
+#[cfg(test)]
+mod status_setup_first_turn_tests;
 #[cfg(test)]
 mod super_fang_viability_tests;
 #[cfg(test)]
 mod tickle_tests;
 #[cfg(test)]
 mod vital_throw_viability_tests;
+#[cfg(test)]
+mod yawn_setup_first_turn_tests;
