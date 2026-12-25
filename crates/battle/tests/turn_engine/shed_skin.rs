@@ -288,6 +288,7 @@ fn resolve_move_learn_threads_rng_into_the_deferred_shed_skin_cure_draw() {
             },
             BattleEvent::TrainerSentOut {
                 species: SpeciesId(TREECKO),
+                party_slot: 1,
                 bench_remaining: 0,
             },
             BattleEvent::ShedSkinCured {
@@ -320,6 +321,7 @@ fn a_missed_deferred_shed_skin_cure_draw_keeps_the_poison_and_takes_its_tick() {
             },
             BattleEvent::TrainerSentOut {
                 species: SpeciesId(TREECKO),
+                party_slot: 1,
                 bench_remaining: 0,
             },
             BattleEvent::HurtByPoison {

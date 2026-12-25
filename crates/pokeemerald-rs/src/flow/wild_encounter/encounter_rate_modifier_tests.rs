@@ -6,7 +6,9 @@
 //! same order.
 
 use super::test_support::{
-    held, player_mon, route_101_phase, walk_east_and_land, ENCOUNTER_SEED, FRAMES_PER_STEP,
+    held, player_mon, quiet_field_frames, route_101_phase, seed_before_frames,
+    state_after_the_landing_roll, walk_east_and_land, walk_east_and_land_calls, ENCOUNTER_SEED,
+    FRAMES_PER_STEP, FRAME_DRAWS,
 };
 use crate::flow::overworld_phase::{ActiveBattle, OverworldPhase, WildBattle};
 use assets::items::ItemId;
@@ -105,9 +107,16 @@ fn lead_from_slot_one(phase: &mut OverworldPhase, slot_zero: engine::save::Pokem
     );
 }
 
-/// Walks onto the grass and through its landing roll from `seed`.
+/// Walks onto the grass and through its landing roll, which draws from `seed` whatever
+/// [`FRAME_DRAWS`] is: the stream starts where the field frames before the roll leave it at
+/// `seed`.
 fn roll_on_grass(mut phase: OverworldPhase, seed: u32) -> OverworldPhase {
-    phase.rng = Rng::new(seed);
+    let frames_before_the_roll = walk_east_and_land_calls(4) + FRAMES_PER_STEP;
+    phase.rng = Rng::new(seed_before_frames(
+        seed,
+        FRAME_DRAWS,
+        &quiet_field_frames(frames_before_the_roll),
+    ));
     walk_east_and_land(&mut phase, 4);
     for _ in 0..FRAMES_PER_STEP {
         phase.step(held(Buttons::RIGHT));
@@ -116,21 +125,13 @@ fn roll_on_grass(mut phase: OverworldPhase, seed: u32) -> OverworldPhase {
     phase
 }
 
-fn rng_after(seed: u32, draws: usize) -> u32 {
-    let mut rng = Rng::new(seed);
-    for _ in 0..draws {
-        rng.next_u16();
-    }
-    rng.state()
-}
-
 /// The shared stream after a rolled step that did not encounter: the new-metatile draw and
-/// the rate draw, nothing else.
+/// the rate draw, then the landing frame's own draw, nothing else.
 fn assert_no_encounter(phase: &OverworldPhase, seed: u32, label: &str) {
     assert!(!phase.is_wild_battle_active(), "{label}: no encounter");
     assert_eq!(
         phase.rng.state(),
-        rng_after(seed, 2),
+        state_after_the_landing_roll(seed, 2),
         "{label}: a rejected rate roll spends exactly two draws"
     );
 }
@@ -353,7 +354,11 @@ fn another_battle_item_still_disables_the_roll_for_a_lead() {
     assert!(!phase.wild_lead_admissible());
     let phase = roll_on_grass(phase, seed);
     assert!(!phase.is_wild_battle_active());
-    assert_eq!(phase.rng.state(), Rng::new(seed).state(), "no draw at all");
+    assert_eq!(
+        phase.rng.state(),
+        state_after_the_landing_roll(seed, 0),
+        "no draw but the frame's"
+    );
 }
 
 const GRIMER: u16 = 88;

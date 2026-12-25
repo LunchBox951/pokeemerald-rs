@@ -138,6 +138,7 @@ fn a_holder_switched_out_with_its_counter_set_re_enters_able_to_act() {
         vec![
             BattleEvent::TrainerSentOut {
                 species: SpeciesId::GASTLY,
+                party_slot: 1,
                 bench_remaining: 1,
             },
             fast_asleep(true),
@@ -154,6 +155,7 @@ fn a_holder_switched_out_with_its_counter_set_re_enters_able_to_act() {
         vec![
             BattleEvent::TrainerSentOut {
                 species: SpeciesId::SLAKING,
+                party_slot: 0,
                 bench_remaining: 1,
             },
             fast_asleep(true),
@@ -198,6 +200,7 @@ fn a_replacement_after_an_action_faint_acts_on_its_first_turn() {
             BattleEvent::Fainted { by_player: false },
             BattleEvent::TrainerSentOut {
                 species: SpeciesId::SLAKING,
+                party_slot: 1,
                 bench_remaining: 0,
             },
         ]
@@ -238,6 +241,7 @@ fn a_replacement_after_a_residual_faint_loafs_on_its_first_turn() {
                 BattleEvent::Fainted { by_player: false },
                 BattleEvent::TrainerSentOut {
                     species: SpeciesId::SLAKING,
+                    party_slot: 1,
                     bench_remaining: 0,
                 },
             ],
@@ -299,6 +303,7 @@ fn a_double_residual_faint_sends_the_player_out_first_and_both_holders_loaf() {
                 },
                 BattleEvent::TrainerSentOut {
                     species: SpeciesId::SLAKING,
+                    party_slot: 1,
                     bench_remaining: 0,
                 },
             ],
