@@ -585,3 +585,34 @@ fn trainer_text_the_text_codec_cannot_decode_is_not_ready() {
         }
     }
 }
+
+/// A battle string and a special template holding `18 FF`: well-formed, but
+/// the battle that prints either cannot start.
+#[test]
+fn a_battle_message_the_text_codec_cannot_decode_is_not_ready() {
+    let (eos, bad): (&[u8], &[u8]) = (&[0xFF], &[0x18, 0xFF]);
+    let specials = u16::try_from(BATTLE_MESSAGE_SPECIAL_COUNT).unwrap();
+    let table = |bad_slot: Option<u16>, bad_special: Option<u16>| {
+        let pick = |bad_id: Option<u16>, id| (id, if bad_id == Some(id) { bad } else { eos });
+        BattleMessageTable::from_entries(
+            (BATTLE_MESSAGE_TABLE_START..BATTLE_MESSAGE_TABLE_END).map(|id| pick(bad_slot, id)),
+            (0..specials).map(|id| pick(bad_special, id)),
+        )
+        .unwrap()
+        .encode()
+    };
+    let id = rom_import::BATTLE_MESSAGE_PACK_ID;
+    for record in [
+        table(Some(BATTLE_MESSAGE_TABLE_END - 1), None),
+        table(None, Some(specials - 1)),
+    ] {
+        let media = Media::new(&synthetic_pack_replacing(None, &[(id, record)]));
+        match load_ready_pack(&media.pack()) {
+            Err(error) => assert!(
+                matches!(error.problem(), PackProblem::InvalidAsset { id: bad, .. } if bad == id),
+                "{error}"
+            ),
+            Ok(_) => panic!("readiness accepted an undecodable battle message"),
+        }
+    }
+}

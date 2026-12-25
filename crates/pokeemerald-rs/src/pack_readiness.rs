@@ -24,8 +24,8 @@ pub fn load_ready_pack(path: &Path) -> Result<AssetPack, PackReadinessError> {
 
 /// Text the game decodes with the runtime text codec must hold only bytes that
 /// codec knows. The pack reader checks token boundaries alone. The dialog that
-/// reads Mom's message drops it when the decode fails, and a trainer battle
-/// does not start when its class name or defeat speech fails.
+/// reads Mom's message drops it when the decode fails, and a battle does not
+/// start when a battle string, a trainer class name or a defeat speech fails.
 fn check_text_decodes(pack: &AssetPack) -> Result<(), (&'static str, String)> {
     let decodes = |id, stream: &[u8]| {
         engine::text::decode(stream)
@@ -34,6 +34,12 @@ fn check_text_decodes(pack: &AssetPack) -> Result<(), (&'static str, String)> {
     };
     if let Ok(message) = pack.mom_fresh_save_message() {
         decodes(rom_import::MOM_FRESH_SAVE_MESSAGE_PACK_ID, message.tokens())?;
+    }
+    if let Ok(table) = pack.battle_messages() {
+        let special = (0..).map_while(|index| table.special(index));
+        for stream in table.strings().map(|(_, stream)| stream).chain(special) {
+            decodes(rom_import::BATTLE_MESSAGE_PACK_ID, stream)?;
+        }
     }
     if let Ok(classes) = pack.trainer_class_names() {
         for class in 0..=u8::MAX {
