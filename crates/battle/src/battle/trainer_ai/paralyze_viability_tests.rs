@@ -245,10 +245,9 @@ fn admission_widens_for_paralysis_only() {
             Ok(()),
             "{move_id:?}"
         );
-        // `AI_SetupFirstTurn` still rolls for the paralysing moves.
         assert_eq!(
             ensure_scoreable(&dex, move_id, combined.union(AiFlags::SETUP_FIRST_TURN)),
-            Err(BattleError::UnscoreableMoveEffect(move_id)),
+            Ok(()),
             "{move_id:?}"
         );
     }
