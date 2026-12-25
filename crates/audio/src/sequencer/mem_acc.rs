@@ -15,25 +15,37 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::MemAccArea;
 
+/// The shared cells and how many track steps have changed them.
+#[derive(Debug, Default)]
+pub(super) struct SharedCells {
+    pub(super) area: MemAccArea,
+    /// Bumped by every track step that leaves `area` changed. A track whose
+    /// cycle snapshot was taken under another count compared against cells
+    /// some other track or player has since rewritten.
+    pub(super) writes: u64,
+}
+
 /// A handle to one engine's [`MemAccArea`], shared by its players.
 #[derive(Clone, Debug, Default)]
-pub(super) struct SharedMemAcc(Arc<Mutex<MemAccArea>>);
+pub(super) struct SharedMemAcc(Arc<Mutex<SharedCells>>);
 
 impl SharedMemAcc {
     /// Locks the area for one track step. Never held across user code or
     /// another lock, so it cannot contend or deadlock; a poisoned lock means
     /// a track step panicked mid-write, and the engine cannot carry on.
-    pub(super) fn lock(&self) -> MutexGuard<'_, MemAccArea> {
+    pub(super) fn lock(&self) -> MutexGuard<'_, SharedCells> {
         self.0.lock().expect("MEMACC area poisoned by a panic")
     }
 
     #[cfg(test)]
     pub(super) fn read(&self, address: u8) -> Option<u8> {
-        self.lock().read(address)
+        self.lock().area.read(address)
     }
 
     #[cfg(test)]
     pub(super) fn write(&self, address: u8, value: u8) {
-        self.lock().write(address, value);
+        let mut cells = self.lock();
+        cells.area.write(address, value);
+        cells.writes += 1;
     }
 }

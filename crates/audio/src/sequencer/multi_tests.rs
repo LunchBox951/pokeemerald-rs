@@ -624,3 +624,88 @@ fn engines_stay_send_and_sync() {
     assert_send_sync::<Sequencer>();
     assert_send_sync::<MultiSequencer>();
 }
+
+/// Yields right after its `ADD` takes cell 0 from 0 to 1, then counts the
+/// cell up to 255, sounds a tied note and waits: a finite zero-wait run.
+fn yielding_counter() -> Vec<Event> {
+    let memacc = |op, value, target| Event::MemAcc {
+        op,
+        addr: 0,
+        value,
+        target,
+    };
+    let add = TRACK_COMMANDS_PER_TICK as usize - 1;
+    let mut track = vec![Event::Wait(0); add];
+    track[0] = Event::Volume(127);
+    track.extend([
+        memacc(1, 1, None),
+        memacc(6, 255, Some(add + 3)),
+        Event::Goto(add),
+        tied_note(FIRST_KEY),
+        Event::Wait(96),
+        Event::Fine,
+    ]);
+    track[1] = Event::Voice(QUIET_PCM);
+    track
+}
+
+fn clear_cell() -> Vec<Event> {
+    vec![
+        Event::MemAcc {
+            op: 0,
+            addr: 0,
+            value: 0,
+            target: None,
+        },
+        Event::Fine,
+    ]
+}
+
+fn assert_counter_finished(group: &MultiSequencer, owner: TrackOwner) {
+    assert_eq!(
+        group.mem_acc.read(0),
+        Some(255),
+        "the counter was cut short"
+    );
+    assert!(group.is_playing(owner));
+    assert_eq!(direct_sound_keys(group), vec![FIRST_KEY]);
+}
+
+#[test]
+fn a_yielded_counter_reaches_its_wait() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, song(yielding_counter()));
+    render(&mut group, 1);
+    assert_eq!(group.mem_acc.read(0), Some(1));
+    group.stop(FIRST);
+    render(&mut group, 1);
+    group.resume(FIRST);
+    render(&mut group, 1);
+    assert_counter_finished(&group, FIRST);
+}
+
+#[test]
+fn another_players_write_invalidates_a_stopped_players_cycle_snapshot() {
+    let mut group = MultiSequencer::new();
+    group.start(FIRST, song(yielding_counter()));
+    group.start(SECOND, song(clear_cell()));
+    render(&mut group, 1);
+    assert_eq!(group.mem_acc.read(0), Some(1));
+    group.stop(FIRST);
+    render(&mut group, 1);
+    assert_eq!(group.mem_acc.read(0), Some(0));
+    group.resume(FIRST);
+    render(&mut group, 1);
+    assert_counter_finished(&group, FIRST);
+}
+
+#[test]
+fn an_earlier_player_started_mid_tick_invalidates_the_cycle_snapshot() {
+    let mut group = MultiSequencer::new();
+    group.start(SECOND, song(yielding_counter()));
+    render(&mut group, 1);
+    assert_eq!(group.mem_acc.read(0), Some(1));
+    group.start(FIRST, song(clear_cell()));
+    render(&mut group, 1);
+    assert_counter_finished(&group, SECOND);
+}

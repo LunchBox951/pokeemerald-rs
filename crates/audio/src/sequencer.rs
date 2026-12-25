@@ -103,6 +103,8 @@ struct BurstProbe {
     /// apart from `steps`, which the schedule restart can leave at zero on
     /// the very command that yields.
     yielded: bool,
+    /// The shared accumulator's write count when this track last stepped.
+    seen_writes: u64,
 }
 
 impl BurstProbe {
@@ -112,6 +114,7 @@ impl BurstProbe {
             steps: 0,
             next_snapshot: Some(1),
             yielded: false,
+            seen_writes: 0,
         }
     }
 }

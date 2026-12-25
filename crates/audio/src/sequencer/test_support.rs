@@ -49,7 +49,7 @@ pub(super) fn apply_test_event(seq: &mut Sequencer, track_id: usize, event: &Eve
         mixer,
         TrackKey::from(track_id),
         tempo,
-        &mut mem_acc.lock(),
+        &mut mem_acc.lock().area,
         event,
     );
 }

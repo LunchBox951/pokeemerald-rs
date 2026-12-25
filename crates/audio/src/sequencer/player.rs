@@ -534,27 +534,30 @@ impl Player {
         if tick_gates && !tracks[track_id].ended {
             mixer.tick_gates(key);
         }
-        let mut mem_acc = mem_acc.lock();
-        let before = mem_acc.clone();
+        let mut cells = mem_acc.lock();
+        // The accumulator is shared by every track of every player on the
+        // engine. A snapshot taken before another track's write compared
+        // against older contents, so it is retaken on this track's next
+        // command.
+        let probe = &mut bursts[track_id];
+        if probe.seen_writes != cells.writes && probe.snapshot.is_some() {
+            probe.snapshot = None;
+            probe.next_snapshot = Some(probe.steps.saturating_add(1));
+        }
+        let before = cells.area.clone();
         Sequencer::process_track(
             song,
             &mut tracks[track_id],
-            &mut bursts[track_id],
+            probe,
             mixer,
             key,
             tempo,
-            &mut mem_acc,
+            &mut cells.area,
         );
-        // The accumulator is shared: a write here invalidates every other
-        // track's yielded snapshot, which compared against older contents.
-        if *mem_acc != before {
-            for (other, probe) in bursts.iter_mut().enumerate() {
-                if other != track_id && probe.snapshot.is_some() {
-                    probe.snapshot = None;
-                    probe.next_snapshot = Some(probe.steps.saturating_add(1));
-                }
-            }
+        if cells.area != before {
+            cells.writes += 1;
         }
+        probe.seen_writes = cells.writes;
     }
 
     /// The deferred recompute behind `MPT_FLG_VOLCHG`/`MPT_FLG_PITCHG`:

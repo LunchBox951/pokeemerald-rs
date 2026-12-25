@@ -35382,7 +35382,7 @@
           "status": "stubbed"
         },
         "ply_memacc": {
-          "reason": "ply_memacc's complete 0..=17 mutation and conditional-jump table executes as Sequencer::exec_memacc, dispatched from handle_event (S-3, issue #394). One zero-initialized MEMACC area (SharedMemAcc, sequencer/mem_acc.rs) is owned by each MultiSequencer and shared by all its players as upstream's single gMPlayMemAccArea is (m4a.c:20, :83-89); starting or replacing a song keeps its cells, as MPlayStart neither replaces the pointer nor clears them (m4a.c:611-666). Separate MultiSequencer values and standalone Sequencer values each keep their own area. memacc_cells_are_private_to_each_sequencer and memacc_cells_are_private_to_each_multi_sequencer pin the isolation between engines.",
+          "reason": "ply_memacc's complete 0..=17 mutation and conditional-jump table executes as Sequencer::exec_memacc, dispatched from handle_event (S-3). One zero-initialized MEMACC area (SharedMemAcc, sequencer/mem_acc.rs) is owned by each MultiSequencer and shared by all its players as upstream's single gMPlayMemAccArea is (m4a.c:20, :83-89); starting or replacing a song keeps its cells, as MPlayStart neither replaces the pointer nor clears them (m4a.c:611-666). Separate MultiSequencer values and standalone Sequencer values each keep their own area. memacc_cells_are_private_to_each_sequencer and memacc_cells_are_private_to_each_multi_sequencer pin the isolation between engines.",
           "rust_target": "crates/audio/src/sequencer.rs",
           "spec": "S-3",
           "status": "rewritten"
