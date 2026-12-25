@@ -544,3 +544,44 @@ fn one_valid_unread_pokedex_graphic_does_not_require_its_family() {
         None
     );
 }
+
+/// `18 FF` is one well-formed string, but `0x18` is not a byte the runtime
+/// text codec can decode, so the trainer it names can never be introduced.
+#[test]
+fn trainer_text_the_text_codec_cannot_decode_is_not_ready() {
+    let bad: &[u8] = &[0x18, 0xFF];
+    let tables = crate::battle_narration::synthetic::Tables::new();
+    let good_classes = tables.classes();
+    let good_speeches = tables.speeches();
+    let rival = assets::TrainerClass::RIVAL;
+    let classes = assets::TrainerClassNameTable::from_entries((0..=u8::MAX).filter_map(|class| {
+        let name = good_classes.name(assets::TrainerClass(class))?;
+        Some((u16::from(class), if class == rival.0 { bad } else { name }))
+    }))
+    .unwrap()
+    .encode();
+    let speeches = assets::TrainerDefeatSpeechTable::from_entries(
+        assets::TrainerDefeatSpeechContext::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(index, context)| {
+                let speech = good_speeches.speech(context);
+                (context.id(), if index == 0 { bad } else { speech })
+            }),
+    )
+    .unwrap()
+    .encode();
+    for (id, record) in [
+        (rom_import::TRAINER_CLASS_NAME_PACK_ID, classes),
+        (rom_import::TRAINER_DEFEAT_SPEECH_PACK_ID, speeches),
+    ] {
+        let media = Media::new(&synthetic_pack_replacing(None, &[(id, record)]));
+        match load_ready_pack(&media.pack()) {
+            Err(error) => assert!(
+                matches!(error.problem(), PackProblem::InvalidAsset { id: bad, .. } if bad == id),
+                "{error}"
+            ),
+            Ok(_) => panic!("readiness accepted an undecodable {id}"),
+        }
+    }
+}
