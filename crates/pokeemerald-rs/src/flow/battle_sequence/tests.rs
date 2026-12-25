@@ -28,7 +28,7 @@ fn a_hold_counts_its_frames_from_the_frame_after_the_print_completes() {
 }
 
 #[test]
-fn the_move_announcement_faint_and_experience_prints_carry_no_hold() {
+fn the_move_announcement_faint_experience_and_level_prints_carry_no_hold() {
     let move_id = MoveId::POUND;
     for event in [
         BattleEvent::UsedMove {
@@ -39,6 +39,10 @@ fn the_move_announcement_faint_and_experience_prints_carry_no_hold() {
         BattleEvent::ExpGained {
             amount: 17,
             boosted: false,
+        },
+        BattleEvent::LevelGained {
+            party_slot: 0,
+            new_level: 6,
         },
         BattleEvent::MoveLearnDeclined { move_id },
     ] {

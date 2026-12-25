@@ -565,6 +565,10 @@ fn a_multi_hit_move_abandons_its_remaining_hits_without_spending_their_draws() {
                 amount: 47,
                 boosted: false,
             },
+            BattleEvent::LevelGained {
+                party_slot: 0,
+                new_level: 6,
+            },
             BattleEvent::Ended(BattleOutcome::PlayerWon)
         ],
         "{events:?}"
