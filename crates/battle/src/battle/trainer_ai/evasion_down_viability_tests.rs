@@ -72,6 +72,7 @@ fn score_pair(user: &BattlePokemon, target: &BattlePokemon, rolls: &[u16]) -> i8
         MoveId::SWEET_SCENT,
         user,
         target,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     )
     .unwrap();
@@ -216,7 +217,7 @@ fn only_the_targets_evasion_stage_is_read() {
 }
 
 #[test]
-fn check_viability_admits_sweet_scent_but_not_first_turn_setup_or_other_stat_effects() {
+fn check_viability_admits_sweet_scent_and_refuses_other_stat_effects() {
     let dex = Dex::new();
     let viability = AiFlags::CHECK_BAD_MOVE.union(AiFlags::CHECK_VIABILITY);
     assert_eq!(
@@ -233,23 +234,16 @@ fn check_viability_admits_sweet_scent_but_not_first_turn_setup_or_other_stat_eff
     ] {
         assert_eq!(
             ensure_scoreable(&dex, MoveId::SWEET_SCENT, setup),
-            Err(BattleError::UnscoreableMoveEffect(MoveId::SWEET_SCENT)),
+            Ok(()),
             "{setup:?}"
         );
     }
-    for move_id in [
-        MoveId::SCREECH,
-        MoveId::DOUBLE_TEAM,
-        MoveId::MINIMIZE,
-        MoveId::HARDEN,
-        MoveId::CHARM,
-    ] {
-        assert_eq!(
-            ensure_scoreable(&dex, move_id, viability),
-            Err(BattleError::UnscoreableMoveEffect(move_id)),
-            "{move_id:?}"
-        );
-    }
+    let move_id = MoveId::MINIMIZE;
+    assert_eq!(
+        ensure_scoreable(&dex, move_id, viability),
+        Err(BattleError::UnscoreableMoveEffect(move_id)),
+        "{move_id:?}"
+    );
 }
 
 #[test]
@@ -258,8 +252,16 @@ fn the_two_stage_evasion_drop_row_shares_the_branch_admission() {
     for effect in [MoveEffect::EVASION_DOWN, MoveEffect::EVASION_DOWN_2] {
         let scoreable = ScoreableEffect::from_raw(effect).unwrap();
         assert!(scoreable.supported_by(flags), "{effect:?}");
-        assert!(
-            !scoreable.supported_by(flags.union(AiFlags::SETUP_FIRST_TURN)),
+    }
+    // Only the one-stage row has its `AI_SetupFirstTurn` roll ported.
+    for (effect, admitted) in [
+        (MoveEffect::EVASION_DOWN, true),
+        (MoveEffect::EVASION_DOWN_2, false),
+    ] {
+        let scoreable = ScoreableEffect::from_raw(effect).unwrap();
+        assert_eq!(
+            scoreable.supported_by(flags.union(AiFlags::SETUP_FIRST_TURN)),
+            admitted,
             "{effect:?}"
         );
     }
@@ -280,6 +282,7 @@ fn the_chooser_spends_the_roll_before_the_tie_break() {
             &target,
             AiFlags::CHECK_VIABILITY,
             FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
             &mut rng,
         )
         .unwrap();

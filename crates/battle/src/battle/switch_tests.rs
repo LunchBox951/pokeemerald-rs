@@ -236,6 +236,7 @@ fn bench_counts_only_healthy_members_but_the_party_keeps_its_fainted_ones() {
         events,
         [BattleEvent::TrainerSentOut {
             species: MUDKIP,
+            party_slot: 2,
             bench_remaining: 0,
         }]
     );
@@ -269,12 +270,45 @@ fn a_forced_replacement_after_a_voluntary_switch_can_name_the_original_lead() {
         .settle_fainted_enemy(&mut events)
         .expect("a replacement exists");
 
+    assert_eq!(
+        events,
+        [BattleEvent::TrainerSentOut {
+            species: TREECKO,
+            party_slot: 0,
+            bench_remaining: 0,
+        }]
+    );
     assert_eq!(battle.trainer().unwrap().active_slot(), 0);
     assert_eq!(battle.enemy().species(), TREECKO);
     assert_eq!(
         candidate_slots(&battle),
         [(1, TORCHIC), (2, MUDKIP)],
         "the active slot is excluded and the fainted Mudkip keeps its own"
+    );
+}
+
+#[test]
+fn a_send_out_names_its_party_slot_where_two_members_share_a_species() {
+    let dex = Dex::new();
+    let player = mon(&dex, MEOWTH, 5, &[MoveId::TACKLE]);
+    let party = vec![
+        mon(&dex, TORCHIC, 50, &[MoveId::TACKLE]),
+        mon(&dex, MUDKIP, 50, &[MoveId::TACKLE]),
+        mon(&dex, TORCHIC, 50, &[MoveId::TACKLE]),
+    ];
+    let mut battle = battle_with_party(party, player);
+    let mut rng = ScriptedRng::new(&[]);
+
+    let events = turn_with(&mut battle, 0, EnemyAction::Switch(2), &mut rng)
+        .expect("a healthy non-active slot");
+
+    assert_eq!(
+        events.first(),
+        Some(&BattleEvent::TrainerSentOut {
+            species: TORCHIC,
+            party_slot: 2,
+            bench_remaining: 2,
+        })
     );
 }
 
@@ -298,6 +332,7 @@ fn a_switch_acts_before_a_faster_players_move() {
         [
             BattleEvent::TrainerSentOut {
                 species: TORCHIC,
+                party_slot: 1,
                 ..
             },
             BattleEvent::UsedMove {
@@ -373,6 +408,8 @@ fn a_switch_resets_the_outgoing_battlers_scratch_and_history_only() {
     battle.enemy.volatiles_mut().set_confusion(3);
     battle.enemy.volatiles_mut().activate_flash_fire();
     battle.enemy.volatiles_mut().set_yawn();
+    battle.enemy.volatiles_mut().activate_mud_sport();
+    battle.player.volatiles_mut().activate_mud_sport();
     battle.last_move_used = MoveId::TACKLE;
     let enemy = BattlerSide::Enemy.index();
     let player = BattlerSide::Player.index();
@@ -406,6 +443,10 @@ fn a_switch_resets_the_outgoing_battlers_scratch_and_history_only() {
         crate::volatile::Volatiles::default()
     );
     assert_eq!(battle.battler_states[enemy], super::BattlerState::default());
+    assert!(
+        battle.player().volatiles().mud_sport,
+        "the other battler keeps its Mud Sport flag"
+    );
     assert_eq!(battle.last_move_used, MOVE_NONE);
     assert_eq!(
         battle.battler_state(BattlerSide::Player).last_landed_move(),

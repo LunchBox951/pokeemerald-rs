@@ -16,9 +16,9 @@ use super::super::{
 };
 use super::shared::RING_CAPACITY_SAMPLES;
 
-const FRAME: usize = MultiSequencer::FRAME_SAMPLES;
+pub(super) const FRAME: usize = MultiSequencer::FRAME_SAMPLES;
 
-fn pcm(sample: i8) -> Instrument {
+pub(super) fn pcm(sample: i8) -> Instrument {
     Instrument::DirectSound(ToneData::new(
         Arc::new(WaveData::looping(1 << 20, 0, vec![sample; 16])),
         Adsr::flat(),
@@ -26,7 +26,7 @@ fn pcm(sample: i8) -> Instrument {
 }
 
 /// A tied note of `sample` held for `ticks` frames, then `Fine`.
-fn held(sample: i8, key: u8, ticks: usize) -> Song {
+pub(super) fn held(sample: i8, key: u8, ticks: usize) -> Song {
     let mut track = vec![
         Event::Voice(0),
         Event::Volume(127),
@@ -42,15 +42,15 @@ fn held(sample: i8, key: u8, ticks: usize) -> Song {
 }
 
 /// `Fine` on the first tick: complete one tick later.
-fn instant(sample: i8) -> Song {
+pub(super) fn instant(sample: i8) -> Song {
     Song::new(vec![pcm(sample)], vec![vec![Event::Fine]], 150)
 }
 
-fn cue(slot: SessionSlot, song: Song) -> ResolvedCue {
+pub(super) fn cue(slot: SessionSlot, song: Song) -> ResolvedCue {
     ResolvedCue::new(slot, song)
 }
 
-fn session(bgm: Song) -> (MusicSession, MusicContext) {
+pub(super) fn session(bgm: Song) -> (MusicSession, MusicContext) {
     let mut context = MusicContext::new();
     let output = AudioOutput::null(super::super::RING_CAPACITY_FRAMES);
     let session =
@@ -59,21 +59,21 @@ fn session(bgm: Song) -> (MusicSession, MusicContext) {
     (session, context)
 }
 
-fn advance(session: &mut MusicSession, frames: usize) {
+pub(super) fn advance(session: &mut MusicSession, frames: usize) {
     for _ in 0..frames {
         session.advance_frame();
     }
 }
 
 /// Drains the whole ring and returns what it held.
-fn take_ring(session: &mut MusicSession) -> Vec<f32> {
+pub(super) fn take_ring(session: &mut MusicSession) -> Vec<f32> {
     let queued = RING_CAPACITY_SAMPLES - session.ring_free_for_test();
     let mut out = vec![0.0; queued];
     session.drain_null_for_test(&mut out);
     out
 }
 
-fn prefill_frames() -> usize {
+pub(super) fn prefill_frames() -> usize {
     (RING_CAPACITY_SAMPLES / 2) / FRAME
 }
 
@@ -661,5 +661,59 @@ fn a_trackless_cue_awaiting_its_first_tick_is_not_paused() {
     assert!(
         live.is_se_playing(),
         "upstream IsSEPlaying returns TRUE here"
+    );
+}
+
+/// Polls `drained` with the ring empty until it answers `true`.
+fn drain_to_true(session: &mut MusicSession) {
+    take_ring(session);
+    for _ in 0..=super::super::DEVICE_TAIL_FLOOR_FRAMES {
+        if session.drained() {
+            return;
+        }
+    }
+    panic!("an empty null ring drains within the device tail");
+}
+
+/// A fade-in resumes a suspended song, so the audio it queues needs the
+/// device tail again: an earlier drain does not cover it.
+#[test]
+fn a_fade_in_restarts_the_drain_wait() {
+    // Note A, then note B at tick 60, after the temporary fade stopped A.
+    let tied = |key| Event::Note {
+        key,
+        velocity: 127,
+        gate: 0,
+    };
+    let track = vec![
+        Event::Voice(0),
+        Event::Volume(127),
+        tied(60),
+        Event::Wait(60),
+        Event::EndOfTie { key: Some(60) },
+        tied(64),
+        Event::Wait(200),
+        Event::Fine,
+    ];
+    let (mut session, _context) = session(Song::new(vec![pcm(30)], vec![track], 150));
+    session.fade_out_bgm_temporarily(1);
+    advance(&mut session, 40);
+    assert!(session.bgm_fade_finished());
+    drain_to_true(&mut session);
+
+    session.fade_in_bgm(1);
+    // The callback takes each frame as it is pushed, so the ring is empty
+    // at every later poll.
+    let mut audible = false;
+    for _ in 0..60 {
+        session.advance_frame();
+        audible |= take_ring(&mut session).iter().any(|&s| s != 0.0);
+    }
+    assert!(session.is_busy());
+    assert!(audible, "the resumed song is audible");
+    session.fade_out_bgm_temporarily(1);
+    assert!(
+        !session.drained(),
+        "the samples just taken still need the device tail to sound"
     );
 }

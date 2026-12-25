@@ -34,7 +34,8 @@ mod tests;
 
 pub use evs::{Evs, MAX_PER_STAT_EVS, MAX_TOTAL_EVS};
 pub use learn::{
-    ExperienceAward, LearnedMove, MoveLearnDecision, MoveLearnResolution, PendingMoveLearn,
+    ExperienceAward, ExperienceStep, LearnedMove, MoveLearnDecision, MoveLearnResolution,
+    PendingMoveLearn,
 };
 pub use pp_bonuses::{calculate_pp_with_bonus, PpBonuses, MAX_PP_UPS};
 
@@ -1102,7 +1103,10 @@ impl BattlePokemon {
     /// crate cannot execute yet is still learned, exactly like upstream. A full moveset pauses the
     /// award and returns a [`PendingMoveLearn`]; the caller must pass its
     /// decision to [`BattlePokemon::resolve_move_learn`] before applying more
-    /// experience. [`BattlePokemon::evs`] is not changed here —
+    /// experience. A level-up that leaves the mon at 0 HP ends the award after
+    /// that level's own learnset, dropping the remainder as `Cmd_getexp` does
+    /// (`src/battle_script_commands.c:3431`, `:3499-3501`).
+    /// [`BattlePokemon::evs`] is not changed here —
     /// [`BattlePokemon::gain_evs`] already folds a KO's award in before this
     /// runs; friendship is still not part of this battle model
     /// and does not change.
@@ -1125,15 +1129,15 @@ impl BattlePokemon {
     }
 
     /// Applies an award exactly like [`BattlePokemon::apply_experience`] and
-    /// also reports the moves a free slot took without asking, in learning
-    /// order, so the caller can announce each one before any prompt.
+    /// also reports the levels reached and the moves a free slot took without
+    /// asking, in order, so the caller can announce each one before any prompt.
     ///
     /// # Errors
     ///
     /// Returns [`BattleError::MoveLearnPending`] without mutation when a move
     /// decision is already pending.
-    #[must_use = "the report carries the open move prompt and the moves \
-                  learned without asking"]
+    #[must_use = "the report carries the open move prompt, the levels reached \
+                  and the moves learned without asking"]
     pub fn apply_experience_reporting(
         &mut self,
         dex: &Dex,
@@ -1142,11 +1146,11 @@ impl BattlePokemon {
         if let Some(pending) = self.pending_move_learn {
             return Err(BattleError::MoveLearnPending(pending.move_id()));
         }
-        let mut learned = Vec::new();
-        self.pending_move_learn = self.advance_experience(dex, amount, &mut learned);
+        let mut steps = Vec::new();
+        self.pending_move_learn = self.advance_experience(dex, amount, &mut steps);
         Ok(ExperienceAward {
             pending: self.pending_move_learn,
-            learned,
+            steps,
         })
     }
 

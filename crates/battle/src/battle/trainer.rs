@@ -503,7 +503,7 @@ mod tests {
     const UNKNOWN_TRAINER: TrainerId = TrainerId(60_000);
     const TREECKO: SpeciesId = SpeciesId(277);
     const POUND: MoveId = MoveId::POUND;
-    const HARDEN: MoveId = MoveId::HARDEN;
+    const MINIMIZE: MoveId = MoveId::MINIMIZE;
     const ROUTE_103_RIVAL_LEVEL: u8 = 5;
     const INVALID_LEVEL: u8 = 0;
     const NON_SHINY_OT_ID: u32 = 0x0000_00FF;
@@ -852,7 +852,7 @@ mod tests {
     #[test]
     fn the_pre_flight_reports_what_the_real_handoff_would_but_without_the_draws() {
         let dex = Dex::new();
-        let moves = [HARDEN];
+        let moves = [MINIMIZE];
         let screened = ensure_trainer_party_startable(
             &dex,
             &lead(TREECKO),
@@ -865,7 +865,7 @@ mod tests {
                 held_item: ItemId::NONE,
             }],
         )
-        .expect_err("Harden is not executable by this turn engine");
+        .expect_err("Minimize is not scoreable by this trainer AI");
 
         let mut rng = SequenceRng::new(random32_draws(NON_SHINY_OT_ID));
         let enemy = build_trainer_pokemon(
@@ -877,7 +877,7 @@ mod tests {
             moves.to_vec(),
             &mut rng,
         )
-        .expect("Treecko/Harden is a valid pairing -- only the turn engine refuses it");
+        .expect("Treecko/Minimize is a valid pairing -- only the trainer AI refuses it");
         assert_eq!(
             rng.draws(),
             2,
@@ -1161,6 +1161,55 @@ mod tests {
         );
         assert_eq!(constructed.map(|_| ()), refusal);
         assert_eq!(rng.draws(), 0);
+    }
+
+    /// The pre-flight screens a lead as it enters battle, native types restored.
+    #[test]
+    fn the_pre_flight_screens_a_temporary_typed_lead_as_it_enters_battle() {
+        let dex = Dex::new();
+        let moves = [MoveId::POISON_STING];
+        let party = [TrainerPartyMon {
+            species: SpeciesId::DUNSPARCE,
+            level: ROUTE_103_RIVAL_LEVEL,
+            moves: &moves,
+            personality: SLOT_0,
+            held_item: ItemId::NONE,
+        }];
+        let dunsparce = || {
+            crate::pokemon::BattlePokemon::new(
+                &Dex::new(),
+                SpeciesId::DUNSPARCE,
+                ROUTE_103_RIVAL_LEVEL,
+                fixed_ivs(0),
+                SLOT_0,
+                moves.to_vec(),
+            )
+            .expect("a valid party member")
+        };
+        let refusal = Err(crate::error::BattleError::UnportedAbilityInteraction(
+            assets::AbilityId::SERENE_GRACE,
+        ));
+        for temporary in [None, Some(assets::Type::Poison)] {
+            let mut kecleon = lead(SpeciesId::KECLEON);
+            if let Some(temporary) = temporary {
+                kecleon.set_temporary_type(temporary);
+            }
+            assert_eq!(
+                ensure_trainer_party_startable(&dex, &kecleon, MAY_ROUTE_103_MUDKIP, &party),
+                refusal,
+                "{temporary:?}"
+            );
+            let mut rng = SequenceRng::new([0; 16]);
+            let constructed = crate::battle::Battle::new_trainer(
+                Dex::new(),
+                kecleon,
+                MAY_ROUTE_103_MUDKIP,
+                vec![dunsparce()],
+                &mut rng,
+            );
+            assert_eq!(constructed.map(|_| ()), refusal, "{temporary:?}");
+            assert_eq!(rng.draws(), 0, "{temporary:?}");
+        }
     }
 
     /// A Trace lead copies the member's Water Veil only when burned, and the

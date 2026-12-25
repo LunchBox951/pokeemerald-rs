@@ -15,8 +15,10 @@ fn every_event() -> Vec<BattleEvent> {
     let mut events = move_events();
     events.extend(stat_change_events());
     events.extend(ability_and_status_events());
+    events.extend(burn_move_events());
     events.extend(party_events());
     events.extend(sleep_events());
+    events.extend(identified_events());
     events.extend(disobedience_events());
     events
 }
@@ -102,6 +104,7 @@ fn move_events() -> Vec<BattleEvent> {
         BattleEvent::GettingPumped { by_player, move_id },
         BattleEvent::ButItFailed { by_player, move_id },
         BattleEvent::ChargingPower { by_player, move_id },
+        BattleEvent::ElectricityWeakened { by_player, move_id },
         BattleEvent::WildFled,
     ]
 }
@@ -148,6 +151,18 @@ fn stat_change_events() -> Vec<BattleEvent> {
             move_id,
             stat,
         },
+        BattleEvent::StatChangesEliminated { by_player, move_id },
+    ]
+}
+
+fn burn_move_events() -> Vec<BattleEvent> {
+    let (by_player, move_id) = (BY_PLAYER, MOVE);
+    vec![
+        BattleEvent::AlreadyBurned { by_player, move_id },
+        BattleEvent::WaterVeilProtected { by_player, move_id },
+        BattleEvent::BurnedBySynchronize { by_player, move_id },
+        BattleEvent::SynchronizeWaterVeilProtected { by_player, move_id },
+        BattleEvent::SynchronizeFireTypeProtected { by_player, move_id },
     ]
 }
 
@@ -267,6 +282,13 @@ fn sleep_events() -> Vec<BattleEvent> {
     ]
 }
 
+fn identified_events() -> Vec<BattleEvent> {
+    vec![BattleEvent::Identified {
+        by_player: BY_PLAYER,
+        move_id: MOVE,
+    }]
+}
+
 fn party_events() -> Vec<BattleEvent> {
     let (by_player, move_id) = (BY_PLAYER, MOVE);
     vec![
@@ -276,6 +298,7 @@ fn party_events() -> Vec<BattleEvent> {
         },
         BattleEvent::TrainerSentOut {
             species: RATTATA,
+            party_slot: 1,
             bench_remaining: 1,
         },
         BattleEvent::PlayerSentOut {
@@ -289,6 +312,10 @@ fn party_events() -> Vec<BattleEvent> {
         BattleEvent::ExpGained {
             amount: 10,
             boosted: false,
+        },
+        BattleEvent::LevelGained {
+            party_slot: 0,
+            new_level: 6,
         },
         BattleEvent::MoveLearned { move_id },
         BattleEvent::MoveLearnPrompt { move_id },
@@ -319,7 +346,7 @@ fn party_events() -> Vec<BattleEvent> {
 }
 
 /// How many variants `BattleEvent` has.
-const VARIANTS: usize = 112;
+const VARIANTS: usize = 121;
 
 /// A variant's position in `BattleEvent`. The match has no wildcard, so a new
 /// variant stops this file compiling until it is listed here and in the
@@ -439,6 +466,15 @@ const fn variant(event: &BattleEvent) -> usize {
         BattleEvent::SleepInflicted { .. } => 109,
         BattleEvent::AlreadyAsleep { .. } => 110,
         BattleEvent::SleepAbilityProtected { .. } => 111,
+        BattleEvent::AlreadyBurned { .. } => 112,
+        BattleEvent::WaterVeilProtected { .. } => 113,
+        BattleEvent::BurnedBySynchronize { .. } => 114,
+        BattleEvent::SynchronizeWaterVeilProtected { .. } => 115,
+        BattleEvent::SynchronizeFireTypeProtected { .. } => 116,
+        BattleEvent::ElectricityWeakened { .. } => 117,
+        BattleEvent::Identified { .. } => 118,
+        BattleEvent::StatChangesEliminated { .. } => 119,
+        BattleEvent::LevelGained { .. } => 120,
     }
 }
 
@@ -535,6 +571,26 @@ fn restore_hp_outcomes_print_the_regained_and_full_hp_strings() {
     assert_eq!(regained[0].template, TemplateId::Table(75));
     assert_eq!(full.len(), 1);
     assert_eq!(full[0].template, TemplateId::Table(76));
+}
+
+/// Haze prints `STRINGID_STATCHANGESGONE` once, with no battler or buffer
+/// substitution (`BattleScript_EffectHaze`, `data/battle_scripts_1.s:562`-`:571`).
+#[test]
+fn haze_prints_the_stat_changes_gone_string_once() {
+    for by_player in [true, false] {
+        let requests = narrator(BattleKind::Wild)
+            .requests(
+                &AssetNames,
+                &BattleEvent::StatChangesEliminated {
+                    by_player,
+                    move_id: MoveId::HAZE,
+                },
+            )
+            .unwrap();
+
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].template, TemplateId::Table(249));
+    }
 }
 
 /// Refresh's cure prints `STRINGID_PKMNSTATUSNORMAL` naming the user, and its

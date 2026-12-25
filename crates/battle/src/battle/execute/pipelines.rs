@@ -3,13 +3,15 @@
 
 use assets::{Effectiveness, MoveId};
 
-use crate::damage::{aggregate_type_effectiveness, apply_damage_roll, BattleRng, STRUGGLE};
+use crate::damage::{aggregate_type_effectiveness_for, apply_damage_roll, BattleRng, STRUGGLE};
 use crate::defense_curl::{resolve_defense_curl_move, DefenseCurlOutcome};
-use crate::drain::{resolve_drain, resolve_drain_move};
+use crate::drain::{resolve_drain, resolve_drain_move_at_power};
 use crate::error::BattleError;
-use crate::fixed_damage::{resolve_endeavor_move, resolve_fixed_damage_move, EndeavorOutcome};
+use crate::fixed_damage::{
+    resolve_endeavor_move_carrying, resolve_fixed_damage_move_carrying, EndeavorOutcome,
+};
 use crate::flag_move::{resolve_flag_move, FlagMoveOutcome};
-use crate::hit::{damage_before_roll, HitOutcome};
+use crate::hit::{damage_before_roll_with_power, HitOutcome, ScriptedDamage};
 use crate::multi_hit::{resolve_multi_hit, spend_multi_hit_effect_chance_draw, MultiHitAdmission};
 use crate::stat_change::set_stage;
 
@@ -59,11 +61,16 @@ impl Battle {
         rng: &mut impl BattleRng,
         events: &mut Vec<BattleEvent>,
     ) -> Result<(), BattleError> {
+        let power = self.script_base_power(move_id)?;
         let outcome = {
             let (attacker, defender) = self.battlers(attacker_is_player);
-            resolve_drain_move(
+            resolve_drain_move_at_power(
                 &self.dex,
                 move_id,
+                ScriptedDamage {
+                    power,
+                    multiplier: self.script_carry.multiplier,
+                },
                 attacker,
                 defender,
                 self.is_first_battle(),
@@ -169,7 +176,14 @@ impl Battle {
     ) -> Result<(), BattleError> {
         let outcome = {
             let (attacker, defender) = self.battlers(attacker_is_player);
-            resolve_fixed_damage_move(&self.dex, move_id, attacker, defender, rng)?
+            resolve_fixed_damage_move_carrying(
+                &self.dex,
+                move_id,
+                self.script_carry.certain_paralysis_cure,
+                attacker,
+                defender,
+                rng,
+            )?
         };
 
         self.apply_fixed_damage_outcome(attacker_is_player, move_id, outcome, events);
@@ -189,7 +203,14 @@ impl Battle {
     ) -> Result<(), BattleError> {
         let outcome = {
             let (attacker, defender) = self.battlers(attacker_is_player);
-            resolve_endeavor_move(&self.dex, move_id, attacker, defender, rng)?
+            resolve_endeavor_move_carrying(
+                &self.dex,
+                move_id,
+                self.script_carry.certain_paralysis_cure,
+                attacker,
+                defender,
+                rng,
+            )?
         };
         match outcome {
             EndeavorOutcome::FailedHpCheck => events.push(BattleEvent::ButItFailed {
@@ -229,6 +250,11 @@ impl Battle {
         // Upstream clears both effectiveness flags after `typecalc` for
         // fixed-damage moves (`data/battle_scripts_1.s:825`, `:1201`, `:1726`),
         // so no matchup line follows this hit.
+        // The certain cure a replaced SmellingSalt left behind applies from
+        // the same `seteffectwithchance` step, ahead of `tryfaintmon`.
+        if self.script_carry.certain_paralysis_cure {
+            self.cure_surviving_target(attacker_is_player, move_id, events);
+        }
         self.settle_faint(!attacker_is_player, events);
     }
 
@@ -251,8 +277,12 @@ impl Battle {
         else {
             return;
         };
-        let effectiveness =
-            aggregate_type_effectiveness(move_type, self.battlers(attacker_is_player).1.types());
+        let defender = self.battlers(attacker_is_player).1;
+        let effectiveness = aggregate_type_effectiveness_for(
+            move_type,
+            defender.types(),
+            defender.volatiles().foresight,
+        );
         if matches!(
             effectiveness,
             Effectiveness::SuperEffective | Effectiveness::NotVeryEffective
@@ -310,10 +340,11 @@ impl Battle {
             });
         }
 
-        let defender = self.battlers(attacker_is_player).1;
+        let (attacker, defender) = self.battlers(attacker_is_player);
         let secondary_effect = spend_multi_hit_effect_chance_draw(
             &self.dex,
             move_id,
+            attacker.ability(),
             result.conclusion.permits_secondary_effect(),
             defender,
             rng,
@@ -321,7 +352,7 @@ impl Battle {
         // `seteffectwithchance` runs after the hit-count string and before
         // `tryfaintmon` (`data/battle_scripts_1.s:643`-`:655`);
         // `SetMoveEffect` refuses a target already at zero HP.
-        let poisoned_synchronize_holder = self.apply_hit_secondary_effect(
+        let synchronize_reflection = self.apply_hit_secondary_effect(
             attacker_is_player,
             move_id,
             secondary_effect,
@@ -329,9 +360,12 @@ impl Battle {
             events,
         );
         self.settle_faint(!attacker_is_player, events);
-        if poisoned_synchronize_holder {
-            self.reflect_synchronize_poison(attacker_is_player, move_id, events);
-        }
+        self.settle_synchronize_reflection(
+            synchronize_reflection,
+            attacker_is_player,
+            move_id,
+            events,
+        );
         Ok(())
     }
 
@@ -343,6 +377,8 @@ impl Battle {
         rng: &mut impl BattleRng,
         events: &mut Vec<BattleEvent>,
     ) -> Result<MultiHitResult, BattleError> {
+        // Every strike's `damagecalc` reads the same `gDynamicBasePower`.
+        let power = self.script_base_power(move_id)?;
         let mut hits_landed = 0;
         for _ in 0..hit_limit {
             let (attacker, defender) = self.battlers(attacker_is_player);
@@ -367,9 +403,10 @@ impl Battle {
                     conclusion: MultiHitConclusion::AttackerAsleepReportHitCount,
                 });
             }
-            let raw_damage = damage_before_roll(
+            let raw_damage = damage_before_roll_with_power(
                 &self.dex,
                 move_id,
+                power,
                 attacker,
                 defender,
                 self.is_first_battle(),

@@ -1,6 +1,6 @@
 //! Fixtures shared by the sight-trainer test modules (module docs on
 //! [`super`]): the Route 103 phase, the stand-in battle seeds, and the
-//! approach seed. Kept here, not in `test_support`, so the generic helpers
+//! approach seed (which carries no battle: the handoff builds it). Kept here, not in `test_support`, so the generic helpers
 //! stay free of sight-trainer specifics.
 
 use assets::MapId;
@@ -217,8 +217,9 @@ pub(super) fn rhetts_object_event() -> &'static assets::ObjectEvent {
 
 /// Seed `phase` with the approach `begin_sight_trainer_approach_if_seen`
 /// would start for Rhett against a player `walk_tiles + 1` tiles away
-/// (`InitTrainerApproachTask`'s own `approachDistance - 1`), carrying a real
-/// stand-in battle (section docs).
+/// (`InitTrainerApproachTask`'s own `approachDistance - 1`). No battle is
+/// built: the handoff builds Rhett's own party from the stream as it stands
+/// then.
 pub(super) fn seed_approach(phase: &mut OverworldPhase, walk_tiles: u8) {
     seed_approach_for(phase, rhetts_object_event().local_id, None, walk_tiles);
 }
@@ -232,21 +233,14 @@ pub(super) fn seed_approach_for(
     walk_tiles: u8,
 ) {
     phase.rng = engine::rng::Rng::new(7);
-    let battle = crate::flow::npc_trainer_battle::start_npc_trainer_battle(
-        overwhelming_lead(),
-        assets::trainers::TrainerId(STAND_IN_TRAINER),
-        &mut phase.rng,
-    )
-    .expect("the stand-in Route 103 rival must always construct");
     phase.set_fresh_lead_for_test(overwhelming_lead());
     phase.sight_approach = Some(SightApproach::new(
         local_id,
         carried_from,
         walk_tiles,
         "Whoa!\nHow'd you get into a space this small?",
-        battle,
         assets::trainers::TrainerId(TRAINER_RHETT),
-        PartyReserves::default(),
+        assets::TrainerDefeatSpeechContext::Route103Rhett,
     ));
 }
 
