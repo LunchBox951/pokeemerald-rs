@@ -22,8 +22,11 @@ use crate::eruption::{eruption_power, is_eruption_effect};
 use crate::escape::{ensure_admissible, try_run_from_battle};
 use crate::exp::{trainer_faint_exp, wild_faint_exp};
 use crate::flail::{flail_power, is_flail_effect};
+use crate::hit::{smellingsalt_carry, ScriptCarry};
 use crate::leech_seed::leech_seed_residual_damage;
-use crate::pokemon::{BattlePokemon, MoveLearnDecision, PendingMoveLearn, MAX_LEVEL, MOVE_NONE};
+use crate::pokemon::{
+    BattlePokemon, ExperienceStep, MoveLearnDecision, PendingMoveLearn, MAX_LEVEL, MOVE_NONE,
+};
 use crate::secondary;
 use crate::stat_change::{self, ChangedStat};
 use crate::stat_stage::StatStage;
@@ -145,6 +148,13 @@ pub struct Battle {
     /// battler's `jumptocalledmove` (`battle_script_commands.c:5743`) and
     /// cleared when the action ends (`battle_util.c:678`).
     dynamic_base_power: Option<u32>,
+    /// `sDMG_MULTIPLIER` and the certain `MOVE_EFFECT_REMOVE_PARALYSIS` byte
+    /// that `BattleScript_EffectSmellingsalt` leaves before `attackcanceler`.
+    /// `jumptocalledmove` clears neither, so a disobedient battler's
+    /// replacement move inherits both until its own script overwrites them
+    /// (`battle_script_commands.c:5743`-`:5751`, `:3621`-`:3630`); the next
+    /// action resets them (`battle_util.c:92`).
+    script_carry: ScriptCarry,
     /// Move history, Perish Song, Truant and multi-turn lock state per
     /// battler, `[player, enemy]`, reset whenever a battler leaves or enters
     /// the field.
@@ -457,6 +467,7 @@ impl Battle {
             retained_slots: [0; 2],
             last_move_used: MOVE_NONE,
             dynamic_base_power: None,
+            script_carry: ScriptCarry::default(),
             battler_states,
             acted_this_turn: [false; 2],
             pending_entry_events: Vec::new(),
@@ -617,6 +628,7 @@ impl Battle {
             retained_slots: [0; 2],
             last_move_used: MOVE_NONE,
             dynamic_base_power: None,
+            script_carry: ScriptCarry::default(),
             battler_states,
             acted_this_turn: [false; 2],
             pending_entry_events: Vec::new(),
@@ -804,6 +816,12 @@ impl Battle {
                 move_id: asked_move,
             }),
         }
+        events.extend(
+            resolution
+                .steps
+                .into_iter()
+                .map(|step| staged.experience_event(step)),
+        );
         if let Some(next) = resolution.next {
             events.push(BattleEvent::MoveLearnPrompt {
                 move_id: next.move_id(),
@@ -1136,6 +1154,7 @@ impl Battle {
                     &self.player,
                     context.ai_flags(),
                     self.turn_counter,
+                    self.battler_states[BattlerSide::Player.index()].last_move_for_ai(),
                     rng,
                 )
             }
@@ -1774,15 +1793,15 @@ impl Battle {
             amount: exp,
             boosted,
         });
-        // `BattleScript_LearnedNewMove` prints each free-slot learn as the
-        // walk reaches it (`data/battle_scripts_1.s:3182`-`:3188`), ahead of
-        // the question the first full-moveset entry opens
-        // (`:3164`-`:3171`).
+        // `BattleScript_LevelUp` prints each level, then each free-slot learn
+        // as the walk reaches it (`data/battle_scripts_1.s:3155`-`:3160`,
+        // `:3182`-`:3188`), ahead of the question the first full-moveset entry
+        // opens (`:3164`-`:3171`).
         events.extend(
             award
-                .learned
+                .steps
                 .into_iter()
-                .map(|move_id| BattleEvent::MoveLearned { move_id }),
+                .map(|step| self.experience_event(step)),
         );
         if let Some(prompt) = award.pending {
             events.push(BattleEvent::MoveLearnPrompt {
@@ -1790,6 +1809,17 @@ impl Battle {
             });
         }
         Ok(())
+    }
+
+    /// The event reporting one step of the active player Pokémon's award.
+    const fn experience_event(&self, step: ExperienceStep) -> BattleEvent {
+        match step {
+            ExperienceStep::LevelGained(new_level) => BattleEvent::LevelGained {
+                party_slot: self.player_slot,
+                new_level,
+            },
+            ExperienceStep::MoveLearned(move_id) => BattleEvent::MoveLearned { move_id },
+        }
     }
 
     fn settle_fainted_enemy(&mut self, events: &mut Vec<BattleEvent>) -> Result<(), BattleError> {
@@ -1866,6 +1896,7 @@ impl Battle {
         self.last_move_used = MOVE_NONE;
         events.push(BattleEvent::TrainerSentOut {
             species: self.enemy.species(),
+            party_slot: slot,
             bench_remaining: context.bench_len(),
         });
         Ok(())
@@ -1886,6 +1917,7 @@ impl Battle {
         let move_id = self.queued_move_after_lock_end(player_is_attacker, move_id, slot)?;
         let result = self.run_action(player_is_attacker, move_id, slot, rng, events);
         self.dynamic_base_power = None;
+        self.script_carry = ScriptCarry::default();
         self.battler_states[BattlerSide::from_is_player(player_is_attacker).index()]
             .clear_last_landed_move();
         result
@@ -1961,6 +1993,7 @@ impl Battle {
         // begins (`BattleScript_EffectFlail`, `data/battle_scripts_1.s:1345`;
         // `BattleScript_EffectEruption`, `:2493`).
         self.dynamic_base_power = None;
+        self.script_carry = ScriptCarry::default();
         self.prepare_move_script(player_is_attacker, move_id)?;
         if self.tick_attacker_sleep(player_is_attacker, move_id, events)? {
             return Ok(());
@@ -2033,21 +2066,31 @@ impl Battle {
         self.admit_and_execute(player_is_attacker, move_id, slot, false, rng, events)
     }
 
-    /// A move script's commands that run ahead of `attackcanceler` and leave
-    /// `gDynamicBasePower` behind, each reading the attacker's HP as it
-    /// stands now: Flail and Reversal's `remaininghptopower`
-    /// (`data/battle_scripts_1.s:1345`-`:1347`), which always stores its
-    /// power, and Eruption and Water Spout's `scaledamagebyhealthratio`
-    /// (`:2493`-`:2495`), which stores one only while none is set
-    /// (`battle_script_commands.c:9379`-`:9389`), so a disobedient battler's
-    /// replacement Eruption keeps the selected Flail's power. Every other
-    /// supported script leaves the power untouched.
+    /// A move script's commands that run ahead of `attackcanceler`. Three
+    /// leave state behind for the rest of the action. Flail and Reversal's
+    /// `remaininghptopower` (`data/battle_scripts_1.s:1345`-`:1347`) reads the
+    /// attacker's HP as it stands now and always stores `gDynamicBasePower`.
+    /// Eruption and Water Spout's `scaledamagebyhealthratio`
+    /// (`:2493`-`:2495`) reads the same HP and stores a power only while none
+    /// is set (`battle_script_commands.c:9379`-`:9389`), so a disobedient
+    /// battler's replacement Eruption keeps the selected Flail's power.
+    /// `SmellingSalt` carries its certain paralysis cure and, against a
+    /// paralysed target, `sDMG_MULTIPLIER` of two (`:2268`-`:2275`). Every
+    /// other supported script leaves both untouched.
     fn prepare_move_script(
         &mut self,
         player_is_attacker: bool,
         move_id: MoveId,
     ) -> Result<(), BattleError> {
         let data = self.dex.move_data(move_id)?;
+        if data.effect == MoveEffect::SMELLINGSALT {
+            let target = if player_is_attacker {
+                &self.enemy
+            } else {
+                &self.player
+            };
+            self.script_carry = smellingsalt_carry(target);
+        }
         let attacker = if player_is_attacker {
             &self.player
         } else {
@@ -2617,6 +2660,7 @@ mod tests {
             retained_slots: [0; 2],
             last_move_used: MOVE_NONE,
             dynamic_base_power: None,
+            script_carry: ScriptCarry::default(),
             battler_states: [BattlerState::initial_lead(); 2],
             acted_this_turn: [false; 2],
             pending_entry_events: Vec::new(),
@@ -2702,6 +2746,7 @@ mod tests {
         assert!(
             events.contains(&BattleEvent::TrainerSentOut {
                 species: SQUIRTLE,
+                party_slot: 1,
                 bench_remaining: 0,
             }),
             "the replacement should enter after the turn: {events:?}"

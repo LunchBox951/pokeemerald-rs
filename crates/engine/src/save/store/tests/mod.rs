@@ -3,11 +3,14 @@
 
 use super::*;
 use crate::save::block::{Coords16, PlayerGender, WarpData, TRAINER_ID_LENGTH};
+use crate::save::npc_objects::{SavedNpcObject, SavedNpcObjects};
 use crate::save::sector::SECTOR_SIGNATURE;
 use crate::save::{BoxPokemon, ItemSlot, Pokemon, PokemonSubstructures};
 
 mod corruption_tests;
 mod legacy_migration_tests;
+mod lone_slot_tests;
+mod mixed_slot_tests;
 mod round_trip_tests;
 mod storage_donor_tests;
 mod storage_model_tests;
@@ -110,6 +113,37 @@ fn sample_pokemon(index: usize) -> Pokemon {
         special_attack: 90 + u16::from(byte),
         special_defense: 100 + u16::from(byte),
     }
+}
+
+fn sample_npc_snapshot() -> SavedNpcObjects {
+    let tile = Coords16 { x: 16, y: 8 };
+    SavedNpcObjects::new(
+        0,
+        16,
+        vec![SavedNpcObject {
+            object_slot: 2,
+            map_group: 0,
+            map_num: 16,
+            local_id: 1,
+            movement_type: 1,
+            facing_direction: 3,
+            current_elevation: 0,
+            previous_elevation: 4,
+            initial: tile,
+            current: tile,
+            previous: tile,
+            direction_sequence_index: 1,
+        }],
+    )
+    .unwrap()
+}
+
+/// Flips `mask` in the footer counter of the sector at `position`; the
+/// checksum does not cover the counter, so the sector stays valid.
+fn flip_footer_counter_bits(store: &mut SaveStore, slot: usize, position: usize, mask: u8) {
+    let mut bytes = *store.read_physical(slot, position).as_bytes();
+    bytes[SECTOR_SIZE - size_of::<u32>()] ^= mask;
+    store.write_physical(slot, position, &Sector::from_bytes(bytes));
 }
 
 /// Builds a slot exactly as the five-sector writer did: ids 0-4

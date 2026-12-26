@@ -17,9 +17,10 @@
 //! `pokeemerald/src/battle_script_commands.c:3534-3564`) and always ends in the white-out.
 
 use assets::trainers::TrainerId;
-use battle::{BattleOutcome, BattlePokemon, Dex};
+use battle::{Battle, BattleOutcome, BattlePokemon, Dex};
+use platform::ButtonState;
 
-use crate::flow::battle_finalize::PartyBattleEnd;
+use crate::flow::battle_finalize::{finalize_party_battle_turn, PartyBattleEnd};
 use crate::flow::npc_trainer_battle::{self, NpcTrainerBattleError};
 use crate::party::LoadedLead;
 
@@ -35,6 +36,13 @@ pub(in crate::flow) struct PartyReserves {
     owners: Vec<LoadedLead>,
 }
 
+impl PartyReserves {
+    /// The owners of the player's members after the lead, in the battle's order.
+    pub(super) fn owners(&self) -> &[LoadedLead] {
+        &self.owners
+    }
+}
+
 /// A finished trainer battle's party once filed into the save.
 #[derive(Debug)]
 pub(super) struct FiledParty {
@@ -43,6 +51,25 @@ pub(super) struct FiledParty {
 }
 
 impl OverworldPhase {
+    /// One frame of a trainer battle: its text, when the battle plays it, or a
+    /// whole headless turn. Returns the party once the battle is over, which a
+    /// narrated battle reaches only after its last print and hold.
+    pub(super) fn advance_trainer_battle(
+        &mut self,
+        battle_slot: &mut Option<Battle>,
+        buttons: ButtonState,
+    ) -> Option<PartyBattleEnd> {
+        if self.battle_sequence.is_none() {
+            return npc_trainer_battle::advance_npc_trainer_party_battle(
+                battle_slot,
+                &mut self.save1.money,
+                &mut self.rng,
+            );
+        }
+        let turn_failed = self.tick_battle_text(battle_slot.as_mut()?, buttons)?;
+        finalize_party_battle_turn(battle_slot, turn_failed)
+    }
+
     /// Every healthy saved member other than the lead, as the reserves of a fight with
     /// `trainer`, with the battlers lent for the battle in the same order. Draws nothing
     /// and logs nothing.

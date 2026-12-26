@@ -76,6 +76,7 @@ fn viability(move_id: MoveId, user_hp: u32, target_hp: u32, target_stage: i8, ro
         move_id,
         &user,
         &target,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     )
     .unwrap();
@@ -257,6 +258,7 @@ fn only_the_special_defense_stage_gates_the_draw() {
             move_id,
             &user,
             &target,
+            crate::pokemon::MOVE_NONE,
             &mut rng,
         )
         .unwrap();
@@ -271,22 +273,21 @@ fn check_viability_admits_these_moves_and_refuses_unported_effects() {
     let viability_flags = AiFlags::CHECK_BAD_MOVE.union(AiFlags::CHECK_VIABILITY);
     for move_id in MOVES {
         assert_eq!(ensure_scoreable(&dex, move_id, viability_flags), Ok(()));
-        // `AI_SetupFirstTurn` has no port for this label.
+        // `AI_SetupFirstTurn` rolls for this label (`stat_drop_setup_first_turn_tests`).
         assert_eq!(
             ensure_scoreable(
                 &dex,
                 move_id,
                 AiFlags::CHECK_BAD_MOVE.union(AiFlags::SETUP_FIRST_TURN)
             ),
-            Err(BattleError::UnscoreableMoveEffect(move_id))
+            Ok(())
         );
     }
     // Stat labels with no ported `AI_CheckViability` branch stay refused.
-    for move_id in [MoveId::HARDEN, MoveId::MINIMIZE] {
-        assert_eq!(
-            ensure_scoreable(&dex, move_id, viability_flags),
-            Err(BattleError::UnscoreableMoveEffect(move_id)),
-            "{move_id:?}"
-        );
-    }
+    let move_id = MoveId::MINIMIZE;
+    assert_eq!(
+        ensure_scoreable(&dex, move_id, viability_flags),
+        Err(BattleError::UnscoreableMoveEffect(move_id)),
+        "{move_id:?}"
+    );
 }

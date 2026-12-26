@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use rom_import::ImportError;
 
+use super::super::created_dirs::RECORDS_LEVELS;
 #[cfg(unix)]
 use super::super::dest::Dest;
 use super::super::{import_to_with, ImportRomError};
@@ -95,9 +96,15 @@ fn a_failed_import_removes_the_directory_it_created() {
 
     assert!(matches!(err, ImportRomError::Import { .. }));
     // A failed import leaves no trace: not even an empty data directory
-    // that would look like a half-installed game.
-    assert!(!created.exists());
-    assert!(file_names(&dir.path).is_empty());
+    // that would look like a half-installed game. Where a level is made at
+    // its final name it is never claimed, so it is left standing, empty.
+    if RECORDS_LEVELS {
+        assert!(!created.exists());
+        assert!(file_names(&dir.path).is_empty());
+    } else {
+        assert!(file_names(&created).is_empty());
+        assert_eq!(file_names(&dir.path), ["pokeemerald-rs"]);
+    }
 }
 
 #[cfg(unix)]
@@ -151,11 +158,20 @@ fn a_failed_import_removes_every_level_it_created() {
     .unwrap_err();
 
     assert!(matches!(err, ImportRomError::Import { .. }));
-    assert!(
-        !outer.exists(),
-        "every created level goes, not just the leaf"
-    );
-    assert!(file_names(&dir.path).is_empty());
+    if RECORDS_LEVELS {
+        assert!(
+            !outer.exists(),
+            "every created level goes, not just the leaf"
+        );
+        assert!(file_names(&dir.path).is_empty());
+    } else {
+        // Made at their final names, no level is claimed, so none goes.
+        assert!(
+            outer.join("data").is_dir(),
+            "an unclaimed level was removed"
+        );
+        assert!(file_names(&outer.join("data")).is_empty());
+    }
 }
 
 #[test]
@@ -176,7 +192,11 @@ fn a_failed_import_keeps_the_levels_it_did_not_create() {
     .unwrap_err();
 
     assert!(matches!(err, ImportRomError::Import { .. }));
-    assert!(!created.exists(), "the level the import made goes");
+    if RECORDS_LEVELS {
+        assert!(!created.exists(), "the level the import made goes");
+    } else {
+        assert!(created.is_dir(), "an unclaimed level was removed");
+    }
     assert!(kept.is_dir(), "the level that was already there stays");
 }
 
@@ -197,8 +217,14 @@ fn a_failed_directory_creation_removes_the_levels_it_created() {
     .unwrap_err();
 
     assert!(matches!(err, ImportRomError::CreateDirFailed { .. }));
-    assert!(!outer.exists(), "the level the failed creation made goes");
-    assert!(file_names(&dir.path).is_empty());
+    if RECORDS_LEVELS {
+        assert!(!outer.exists(), "the level the failed creation made goes");
+        assert!(file_names(&dir.path).is_empty());
+    } else {
+        // Made at its final name, the prefix is never claimed, so it stays.
+        assert!(outer.is_dir(), "an unclaimed level was removed");
+        assert!(file_names(&outer).is_empty());
+    }
 }
 
 #[test]

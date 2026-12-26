@@ -1200,6 +1200,9 @@ pub enum BattleEvent {
     TrainerSentOut {
         /// The replacement's species.
         species: SpeciesId,
+        /// The replacement's original trainer-party slot, which names the
+        /// member where two share a species.
+        party_slot: usize,
         /// Non-fainted party members behind the replacement.
         bench_remaining: usize,
     },
@@ -1240,19 +1243,33 @@ pub enum BattleEvent {
         /// second buffer (`src/battle_script_commands.c:3381`-`:3397`).
         boosted: bool,
     },
+    /// The experience award raised a player-side Pokémon by one level.
+    ///
+    /// One event per level, in the order the level-up walk reached them, ahead
+    /// of that level's [`BattleEvent::MoveLearned`] and
+    /// [`BattleEvent::MoveLearnPrompt`] events
+    /// (`data/battle_scripts_1.s:3155`-`:3160`). An award resumed after a
+    /// move-learning answer reports only the levels it newly reaches.
+    LevelGained {
+        /// The recipient's [`super::Battle::player_position`] at the award: its
+        /// position in [`super::Battle::player_members`].
+        party_slot: usize,
+        /// The level reached.
+        new_level: u8,
+    },
     /// A level-up move took a free slot without asking the player.
     ///
     /// One event per learned move, in the order the level-up walk reached
-    /// them. They follow [`BattleEvent::ExpGained`] and precede any
-    /// [`BattleEvent::MoveLearnPrompt`] the same award opens.
+    /// them. Each follows its level's [`BattleEvent::LevelGained`] and
+    /// precedes any [`BattleEvent::MoveLearnPrompt`] the same award opens.
     MoveLearned {
         /// The newly learned move.
         move_id: MoveId,
     },
     /// Move learning paused experience application and faint resolution.
     ///
-    /// This follows [`BattleEvent::ExpGained`], a [`BattleEvent::MoveLearned`],
-    /// or a previous move-learning answer
+    /// This follows the prompting level's [`BattleEvent::LevelGained`], a
+    /// [`BattleEvent::MoveLearned`], or a previous move-learning answer
     /// and blocks further turns until the player answers it.
     MoveLearnPrompt {
         /// The move offered to the player.

@@ -1,6 +1,7 @@
 //! Typed save blocks, flash sectors, rotating storage, and file persistence.
 
 pub mod bag;
+pub mod berry_tree;
 pub mod block;
 pub mod checksum;
 pub mod coins;
@@ -16,6 +17,7 @@ pub mod storage;
 pub mod store;
 
 pub use bag::{Bag, ItemSlot};
+pub use berry_tree::BerryTree;
 pub use block::{
     BattleStyle, ButtonMode, Coords16, PlayTime, PlayerGender, SaveBlock1, SaveBlock2, SaveError,
     SavedObjectEvent, SoundMode, WarpData,
