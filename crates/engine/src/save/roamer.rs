@@ -57,33 +57,21 @@ const FILLER_LEN: usize = 8;
 /// One roaming Pokémon record, every byte kept as stored.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Roamer {
-    /// The packed individual-values word, kept whole at `0x00`.
     pub ivs: u32,
-    /// The personality value at `0x04`, kept whole.
     pub personality: u32,
-    /// The species index at `0x08`, whatever its value.
     pub species: u16,
-    /// The hit points at `0x0A`; upstream sets the maximum at creation and the
-    /// battle's remaining value afterwards.
+    /// Upstream sets the maximum at creation and the battle's remaining value
+    /// afterwards.
     pub hp: u16,
-    /// The level byte at `0x0C`.
     pub level: u8,
-    /// The status byte at `0x0D`, stored as given with no masking.
     pub status: u8,
-    /// The cool contest condition at `0x0E`.
     pub cool: u8,
-    /// The beauty contest condition at `0x0F`.
     pub beauty: u8,
-    /// The cute contest condition at `0x10`.
     pub cute: u8,
-    /// The smart contest condition at `0x11`.
     pub smart: u8,
-    /// The tough contest condition at `0x12`.
     pub tough: u8,
-    /// The `bool8` at `0x13`, kept as the stored byte so a value other than 0
-    /// or 1 survives a round trip.
+    /// Upstream's `bool8`; see [`Self::is_active`].
     pub active: u8,
-    /// The eight bytes at `0x14`-`0x1B`, kept as stored.
     pub filler: [u8; FILLER_LEN],
 }
 
