@@ -3,6 +3,18 @@
 
 use super::*;
 
+/// `dir` as a restoration warning spells it. Linux and Android read the path
+/// from the held descriptor, which resolves a symlinked `TMPDIR`; elsewhere
+/// the warning keeps the recorded spelling.
+#[cfg(unix)]
+fn warned_dir(dir: &TempDir) -> std::path::PathBuf {
+    if cfg!(any(target_os = "linux", target_os = "android")) {
+        fs::canonicalize(&dir.path).unwrap()
+    } else {
+        dir.path.clone()
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn restore_capture_puts_contents_beside_a_retaken_name() {
@@ -44,13 +56,14 @@ fn restore_capture_puts_contents_beside_a_retaken_name() {
         &created[0],
     );
 
+    let warned = warned_dir(&dir);
     assert_eq!(
         warning.as_deref(),
         Some(
             format!(
                 "warning: {} was recreated during cleanup; its contents are in {}",
-                dir.join("new").display(),
-                dir.join("new.restored-0").display()
+                warned.join("new").display(),
+                warned.join("new.restored-0").display()
             )
             .as_str()
         )
@@ -99,13 +112,17 @@ fn a_capture_no_name_takes_back_is_reported_at_its_exact_quarantine_path() {
     );
 
     assert!(capture.join("keep").is_file(), "the capture stays put");
+    let warned = warned_dir(&dir);
     assert_eq!(
         warning.as_deref(),
         Some(
             format!(
                 "warning: could not put {} back; its contents remain in {}",
-                dir.join("new").display(),
-                capture.display()
+                warned.join("new").display(),
+                warned
+                    .join(".undo-held")
+                    .join(super::take_back::QUARANTINE_ENTRY)
+                    .display()
             )
             .as_str()
         )
@@ -345,13 +362,14 @@ fn restore_capture_puts_back_beside_a_retaken_name_max_length_name() {
     );
     assert!(aside.starts_with(&"n".repeat(244)), "{aside}");
     assert!(dir.join(aside).join("keep").is_file());
+    let warned = warned_dir(&dir);
     assert_eq!(
         warning.as_deref(),
         Some(
             format!(
                 "warning: {} was recreated during cleanup; its contents are in {}",
-                dir.join(&long).display(),
-                dir.join(aside).display()
+                warned.join(&long).display(),
+                warned.join(aside).display()
             )
             .as_str()
         )
@@ -413,4 +431,36 @@ fn a_shortened_restored_name_stays_unique_among_taken_names() {
     assert!(!capture.exists(), "{warning:?}");
     assert!(dir.join(&second).is_dir());
     assert_eq!(fs::read(dir.join(&taken)).unwrap(), b"theirs");
+}
+
+/// Reruns the tests above that compare a whole warning against a fixture
+/// path, with `TMPDIR` reached through a symlink.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[test]
+fn restoration_warnings_name_resolved_paths_under_a_symlinked_tmpdir() {
+    let dir = TempDir::new("restore-symlinked-tmpdir");
+    fs::create_dir(dir.join("real")).unwrap();
+    let link = dir.join("link");
+    std::os::unix::fs::symlink("real", &link).unwrap();
+    let module = module_path!().split_once("::").unwrap().1;
+    let tests = [
+        "restore_capture_puts_contents_beside_a_retaken_name",
+        "a_capture_no_name_takes_back_is_reported_at_its_exact_quarantine_path",
+        "restore_capture_puts_back_beside_a_retaken_name_max_length_name",
+    ];
+
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(tests.map(|test| format!("{module}::{test}")))
+        .arg("--exact")
+        .env("TMPDIR", &link)
+        .output()
+        .unwrap();
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("test result: ok. 3 passed;"),
+        "child status {:?}\nstdout:\n{stdout}\nstderr:\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
