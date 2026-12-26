@@ -3,14 +3,6 @@
 
 use super::*;
 
-/// Flips `mask` in the footer counter of the sector at `position`; the
-/// checksum does not cover the counter, so the sector stays valid.
-fn flip_footer_counter_bits(store: &mut SaveStore, slot: usize, position: usize, mask: u8) {
-    let mut bytes = *store.read_physical(slot, position).as_bytes();
-    bytes[SECTOR_SIZE - size_of::<u32>()] ^= mask;
-    store.write_physical(slot, position, &Sector::from_bytes(bytes));
-}
-
 fn distinct_progress() -> (SaveBlock1, SaveBlock1) {
     (
         SaveBlock1 {
