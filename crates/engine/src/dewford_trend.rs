@@ -26,14 +26,8 @@ pub struct TrendSeed {
     pub random_word: u16,
 }
 
-/// Draws the numeric state of a new trend.
-///
-/// A candidate draw is reduced modulo 98. It is replaced by a second one if it
-/// is above 50, and the second by a third if that is above 80; the third stands
-/// whatever it is. The maximum is 30 plus the kept candidate, the starting
-/// trendiness is 30 plus a further draw reduced to `0..=candidate`, and the
-/// random word is one last draw, unreduced. In all, 3, 4 or 5 draws are
-/// consumed.
+/// Draws the numeric state of a new trend, consuming 3, 4 or 5 draws from
+/// `rng`.
 #[must_use]
 pub fn seed_trend_rng(rng: &mut impl RandomSource) -> TrendSeed {
     let mut candidate = rng.next_u16() % CANDIDATE_COUNT;
