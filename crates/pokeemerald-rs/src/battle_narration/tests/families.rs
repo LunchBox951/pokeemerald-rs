@@ -1517,6 +1517,32 @@ fn a_boosted_award_reads_gained_a_boosted() {
     );
 }
 
+/// `Cmd_getexp` buffers the recipient's nickname and the new level as a
+/// left-aligned number of up to three digits
+/// (`src/battle_script_commands.c:3450`-`:3463`).
+#[test]
+fn a_level_up_names_the_recipient_and_its_new_level() {
+    let mut narrator = narrator(BattleKind::Trainer);
+    let level = |new_level| BattleEvent::LevelGained {
+        party_slot: 0,
+        new_level,
+    };
+
+    let requests = narrate(&mut narrator, &[level(6), level(16), level(100)]);
+
+    // `STRINGID_PKMNGREWTOLV` = 14.
+    let templates: Vec<TemplateId> = requests.iter().map(|r| r.template).collect();
+    assert_eq!(templates, [TemplateId::Table(14); 3]);
+    assert_eq!(
+        lines(&requests),
+        [
+            "TORCHIC rank\n6 now{CLEAR}",
+            "TORCHIC rank\n16 now{CLEAR}",
+            "TORCHIC rank\n100 now{CLEAR}",
+        ]
+    );
+}
+
 #[test]
 fn a_trace_copy_names_the_holder_the_source_and_the_copied_ability() {
     for (kind, player_line, opponent_line) in [
