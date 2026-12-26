@@ -37,7 +37,8 @@
 //! lists (see [`trainer_hill_prizes`]), the slot-machine reel strips and
 //! starting positions (see [`slot_machine_reels`]), the slot-machine match
 //! payouts (see [`slot_machine_payouts`]), the Reel Time number
-//! strip (see [`slot_machine_reel_time`]), the region-map section
+//! strip (see [`slot_machine_reel_time`]), the slot-machine reel stop-shake
+//! magnitudes (see [`slot_machine_stop_shocks`]), the region-map section
 //! grid (see [`region_map_layout`]), the Battle Palace per-nature
 //! move-group, target and flavor tables (see [`battle_palace`]), the Easy Chat
 //! Events word group (see [`easy_chat_events`]), the facility-class portrait
@@ -179,6 +180,7 @@ pub mod secret_base_entrances;
 pub mod slot_machine_payouts;
 pub mod slot_machine_reel_time;
 pub mod slot_machine_reels;
+pub mod slot_machine_stop_shocks;
 pub mod species;
 pub mod species_names;
 pub mod tmhm_learnsets;
@@ -435,6 +437,7 @@ pub use slot_machine_reels::{
     initial_position, reel_strip, symbol_at, Reel, ReelSymbol, SlotMachineError, StartKind,
     REEL_COUNT, SYMBOLS_PER_REEL, SYMBOL_COUNT,
 };
+pub use slot_machine_stop_shocks::{reel_stop_shock, ReelStopShockError, REEL_STOP_SHOCK_COUNT};
 pub use species::{
     AbilityId, BaseStats, BodyColor, EggGroup, EvYield, GenderRatio, GrowthRate, ItemId, SpeciesId,
     SpeciesTable,
