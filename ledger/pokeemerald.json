@@ -30173,10 +30173,10 @@
     "src/battle_interface.c": {
       "artifacts": {
         "GetScaledExpFraction": {
-          "reason": "src/battle_interface.c:2497-2515. exp_bar::exp_bar_pixel_distance reimplements it for the 64-pixel EXP bar, the scale its only caller passes (src/battle_interface.c:2252-2254): the signed received value subtracted from the old value, clamped to zero through the maximum, each end scaled to pixels with truncation, and the absolute difference returned, zero included. A zero maximum or an old value above it lies outside the caller's domain and returns zero. The caller's substitution of one for a zero result (src/battle_interface.c:2255-2256) belongs to MoveBattleBar, not to this helper.",
+          "reason": "src/battle_interface.c:2497-2515. exp_bar::exp_bar_pixel_distance models the function at the scale its only caller passes (8, the 64-pixel EXP bar; src/battle_interface.c:2252-2254): the signed received value subtracted from the old value, clamped to zero through the maximum, each end scaled to pixels with truncation, and the absolute difference returned, zero included. A zero maximum or an old value above it lies outside the caller's domain and returns zero. NOT modelled: the scale argument, so every other scale the upstream signature accepts, and the 8-bit narrowing of the scaled ends and the result, which cannot occur at 64 pixels within the caller's domain. The caller's substitution of one for a zero result (src/battle_interface.c:2255-2256) belongs to MoveBattleBar, not to this helper.",
           "rust_target": "crates/battle/src/exp_bar.rs",
           "spec": "S-6",
-          "status": "rewritten"
+          "status": "stubbed"
         },
         "GetScaledHPFraction": {
           "reason": "src/battle_interface.c:2517-2525. flail::scaled_hp_fraction models the formula at the scale Cmd_remaininghptopower passes (48): hp * scale / maxhp truncated, raised to 1 when it truncates to 0 with HP remaining. NOT modelled: the health-bar callers that pass other scales, and the u8 truncation of the result, which cannot occur while HP is at most maximum HP.",
