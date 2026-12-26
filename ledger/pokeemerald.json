@@ -22938,7 +22938,7 @@
     "include/global.berry.h": {
       "artifacts": {
         "BerryTreeStruct": {
-          "reason": "struct BerryTree (global.berry.h:63-75) as engine::save::BerryTree, a byte-preserving codec for the 8-byte record: berry 0x00, stage (bits 0-6) and stopGrowth (bit 7) at 0x01, little-endian minutesUntilNextStage at 0x02, berryYield 0x04, regrowthCount (bits 0-3) and watered1-watered4 (bits 4-7) at 0x05, and the two alignment padding bytes at 0x06-0x07 kept as stored (berryTrees runs 128 records from 0x169C to secretBases at 0x1A9C, global.h:1023-1024). Record layout only, and no caller: SaveBlock1::berryTrees is not modelled and the codec is not wired into the save block. The rest of the file (Berry, Berry2, EnigmaBerry, BattleEnigmaBerry) is not covered, nor is any berry.c growth, watering, planting or yield function.",
+          "reason": "struct BerryTree (global.berry.h:63-75) as engine::save::BerryTree, a byte-preserving codec for the 8-byte record: berry 0x00, stage (bits 0-6) and stopGrowth (bit 7) at 0x01, little-endian minutesUntilNextStage at 0x02, berryYield 0x04, regrowthCount (bits 0-3) and watered1-watered4 (bits 4-7) at 0x05, and the two alignment padding bytes at 0x06-0x07 kept as stored (berryTrees runs 128 records from 0x169C to secretBases at 0x1A9C, global.h:1023-1024). Gameplay over the record is not covered by this row (the watering transition is under src/berry.c#ObjectEventInteractionWaterBerryTree), SaveBlock1::berryTrees is not modelled and the codec is not wired into the save block. The rest of the file (Berry, Berry2, EnigmaBerry, BattleEnigmaBerry) is not covered.",
           "rust_target": "crates/engine/src/save/berry_tree.rs",
           "spec": "S-5",
           "status": "stubbed"
@@ -31157,8 +31157,14 @@
           "spec": "S-4",
           "status": "stubbed"
         },
+        "ObjectEventInteractionWaterBerryTree": {
+          "reason": "engine::save::BerryTree::water_current_stage models the record transition of src/berry.c:1003-1020: stages 1-4 (include/constants/berry.h:21-24) set watered1-watered4 respectively and report success, including on repeated watering; every other stage reports failure and leaves the record unchanged; stopGrowth does not gate watering and no RNG is drawn. Not modelled: the lookup of the selected object event's tree (src/berry.c:1001) and the script special binding.",
+          "rust_target": "crates/engine/src/save/berry_tree.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
         "gBerries": {
-          "reason": "All 43 canonical gBerries rows (src/berry.c:115-890) with the 86 description strings (:28-113) transcribed to assets::berries::BerryTable, indexed by item (ITEM_CHERI_BERRY..ITEM_ENIGMA_BERRY) with the canonical ENIGMA row; the save-provided Enigma Berry override is not modelled. The rest of src/berry.c (growth, planting, watering, tree state, Enigma checksum) stays pending.",
+          "reason": "All 43 canonical gBerries rows (src/berry.c:115-890) with the 86 description strings (:28-113) transcribed to assets::berries::BerryTable, indexed by item (ITEM_CHERI_BERRY..ITEM_ENIGMA_BERRY) with the canonical ENIGMA row; the save-provided Enigma Berry override is not modelled. This row covers the canonical descriptors only; the rest of src/berry.c is not covered by it.",
           "rust_target": "crates/assets/src/berries.rs",
           "spec": "S-4",
           "status": "ported"
