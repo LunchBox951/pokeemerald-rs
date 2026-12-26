@@ -24,9 +24,15 @@ fn sheet(id: &str, tiles: &[u8]) -> PackEntry {
     image_entry_from_tiles(id.to_owned(), tiles, 4, 16, 16, None).expect("sheet entry")
 }
 
-fn tilemap(seed: u8) -> Vec<u8> {
+/// `birch_bag.bin` holds 32x20 two-byte entries and `birch_grass.bin` 32x32.
+const BAG_MAP_BYTES: usize = 1280;
+const GRASS_MAP_BYTES: usize = 2048;
+
+fn tilemap(seed: u8, len: usize) -> Vec<u8> {
     (0..64u8)
         .map(|n| n.wrapping_mul(7).wrapping_add(seed))
+        .cycle()
+        .take(len)
         .collect()
 }
 
@@ -50,6 +56,12 @@ fn sheet_record(data: u32, size: u16, tag: u16) -> Vec<u8> {
 /// A ROM and pack holding all eight chooser roots, one distinct copy each,
 /// and the records upstream names the two sprite sheets by.
 fn fixture() -> (Vec<u8>, Vec<PackEntry>) {
+    fixture_with_tilemap_lengths(BAG_MAP_BYTES, GRASS_MAP_BYTES)
+}
+
+/// [`fixture`] with tilemaps of the given lengths, in the ROM and the pack
+/// alike.
+fn fixture_with_tilemap_lengths(bag_len: usize, grass_len: usize) -> (Vec<u8>, Vec<PackEntry>) {
     let tiles = [
         distinctive_tiles(4),
         distinctive_tiles(4).iter().map(|b| b ^ 0x11).collect(),
@@ -61,7 +73,7 @@ fn fixture() -> (Vec<u8>, Vec<PackEntry>) {
     let (tiles_colors, tiles_bytes) = palette_bytes(0x1111, 32);
     let (ball_colors, ball_bytes) = palette_bytes(0x2222, 16);
     let (circle_colors, circle_bytes) = palette_bytes(0x3333, 16);
-    let (bag_map, grass_map) = (tilemap(3), tilemap(9));
+    let (bag_map, grass_map) = (tilemap(3, bag_len), tilemap(9, grass_len));
     let rom = RomFixture::new()
         .emerald_header()
         .write(0x10_0000, &lz77_literals(&tiles[0]))
@@ -197,13 +209,13 @@ fn every_chooser_family_is_located_with_its_own_encoding() {
                     "starter-chooser/raw/birch_bag",
                     0x0816_0000,
                     Encoding::Lz77,
-                    64
+                    1280
                 ),
                 (
                     "starter-chooser/raw/birch_grass",
                     0x0817_0000,
                     Encoding::Lz77,
-                    64
+                    2048
                 ),
             ]
         );
@@ -233,12 +245,47 @@ fn a_compressed_palette_is_not_a_raw_chooser_palette() {
 fn a_tilemap_present_twice_is_ambiguous() {
     let (rom, entries) = fixture();
     let mut rom = rom;
-    let packed = lz77_literals(&tilemap(3));
+    let packed = lz77_literals(&tilemap(3, BAG_MAP_BYTES));
     rom[0x18_0000..0x18_0000 + packed.len()].copy_from_slice(&packed);
     with_context("chooser-tilemap-twice", &rom, entries, |ctx| {
         let err = locate(ctx, &mut Vec::new()).unwrap_err();
         assert!(matches!(err, GenRomProfileError::Ambiguous { .. }), "{err}");
     });
+}
+
+#[test]
+fn a_tilemap_of_a_length_the_runtime_rejects_is_refused_before_any_report_line() {
+    const BAG: &str = "starter-chooser/raw/birch_bag";
+    const GRASS: &str = "starter-chooser/raw/birch_grass";
+    let mut not_refused = Vec::new();
+    for (bad, bag_len, grass_len) in [
+        (BAG, 0, GRASS_MAP_BYTES),
+        (BAG, 64, GRASS_MAP_BYTES),
+        (BAG, 1278, GRASS_MAP_BYTES),
+        (BAG, 1279, GRASS_MAP_BYTES),
+        (BAG, 1281, GRASS_MAP_BYTES),
+        (BAG, GRASS_MAP_BYTES, GRASS_MAP_BYTES),
+        (GRASS, BAG_MAP_BYTES, 0),
+        (GRASS, BAG_MAP_BYTES, 64),
+        (GRASS, BAG_MAP_BYTES, BAG_MAP_BYTES),
+        (GRASS, BAG_MAP_BYTES, 2047),
+        (GRASS, BAG_MAP_BYTES, 2049),
+        (GRASS, BAG_MAP_BYTES, 2050),
+    ] {
+        let (rom, entries) = fixture_with_tilemap_lengths(bag_len, grass_len);
+        with_context("chooser-tilemap-length", &rom, entries, |ctx| {
+            let mut report = Vec::new();
+            let result = locate(ctx, &mut report);
+            let refused = matches!(
+                &result,
+                Err(GenRomProfileError::EntryShape { id, .. }) if id == bad
+            );
+            if !refused || !report.is_empty() {
+                not_refused.push((bad, bag_len, grass_len));
+            }
+        });
+    }
+    assert!(not_refused.is_empty(), "not refused: {not_refused:?}");
 }
 
 #[test]

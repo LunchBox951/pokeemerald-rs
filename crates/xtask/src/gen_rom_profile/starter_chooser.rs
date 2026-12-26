@@ -36,6 +36,13 @@ const IMAGE_PREFIX: &str = "starter-chooser/image/";
 const PALETTE_PREFIX: &str = "starter-chooser/palette/";
 const TILEMAP_PREFIX: &str = "starter-chooser/raw/";
 
+/// Each tilemap and the only length the runtime loads it at: two bytes per
+/// entry, 32x20 for the bag and 32x32 for the grass.
+const TILEMAP_BYTES: [(&str, usize); 2] = [
+    ("starter-chooser/raw/birch_bag", 32 * 20 * 2),
+    ("starter-chooser/raw/birch_grass", 32 * 32 * 2),
+];
+
 /// A `CompressedSpriteSheet` is `{data: u32, size: u16, tag: u16}`.
 const SHEET_SIZE_FIELD: u32 = 4;
 const SHEET_TAG_FIELD: u32 = 6;
@@ -142,6 +149,7 @@ pub fn locate(
     report: &mut Vec<ReportLine>,
 ) -> Result<StarterChooserPlan, GenRomProfileError> {
     super::inventory::require_starter_chooser(ctx.pack)?;
+    validate_tilemap_lengths(ctx)?;
     let first = report.len();
     let plan = StarterChooserPlan {
         images: locate_sheets(ctx, report)?,
@@ -150,6 +158,21 @@ pub fn locate(
     };
     super::mark_local_roots(&mut report[first..], &local_symbol);
     Ok(plan)
+}
+
+/// Refuse a tilemap of any other length before any report line is written:
+/// its bytes could still be located, but the runtime would reject them.
+fn validate_tilemap_lengths(ctx: &Context<'_>) -> Result<(), GenRomProfileError> {
+    for (id, expected) in TILEMAP_BYTES {
+        let len = ctx.pack.raw_payload(id)?.len();
+        if len != expected {
+            return Err(GenRomProfileError::EntryShape {
+                id: id.to_owned(),
+                reason: format!("is {len} bytes: expected {expected}"),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Locate each palette as the raw `.gbapal` run it is.
