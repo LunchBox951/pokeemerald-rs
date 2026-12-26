@@ -195,6 +195,7 @@ fn a_suspended_song_carries_on_at_its_saved_position() {
     {
         frame(&mut straight, None);
         straight_tick += 1;
+        assert!(straight_tick < 60, "note B never sounds");
     }
     assert_eq!(straight_tick, tick_of_b, "the pause cost no song ticks");
 }
