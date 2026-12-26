@@ -7,8 +7,9 @@
 //! as an argument. [`Sequencer`] pairs one player with its own mixer;
 //! [`MultiSequencer`](super::MultiSequencer) pairs several with one.
 
+use super::mem_acc::SharedMemAcc;
 use super::{
-    BurstProbe, FadeStep, MemAccArea, Mixer, Sequencer, Song, TempoControl, TrackState, TEMPO_UNIT,
+    BurstProbe, FadeStep, Mixer, Sequencer, Song, TempoControl, TrackState, TEMPO_UNIT,
     TRACK_VOLUME_SCALE,
 };
 use crate::mixer::{TrackKey, TrackOwner};
@@ -47,7 +48,10 @@ pub struct Player {
     /// The tick accumulator (`tempoC`). It is wider than upstream's 16 bits
     /// so a frame's addition of any 16-bit effective tempo cannot overflow.
     pub(super) tempo_c: u32,
-    pub(super) mem_acc: MemAccArea,
+    /// The engine's `MEMACC` area: shared with every other player of a
+    /// [`MultiSequencer`](super::MultiSequencer), private to a lone
+    /// [`Sequencer`].
+    pub(super) mem_acc: SharedMemAcc,
     pub(super) paused: bool,
     /// The pause bit a tick that found no live track stores
     /// (`m4a_1.s:1345`..`:1349`): `MPlayMain` returns on it before
@@ -98,6 +102,12 @@ pub struct Player {
 
 impl Player {
     pub(super) fn new(song: Song, owner: TrackOwner) -> Self {
+        Self::with_mem_acc(song, owner, SharedMemAcc::default())
+    }
+
+    /// A player that reads and writes `mem_acc`, the area of the engine it
+    /// joins.
+    pub(super) fn with_mem_acc(song: Song, owner: TrackOwner, mem_acc: SharedMemAcc) -> Self {
         let tracks = (0..song.track_count()).map(|_| TrackState::new()).collect();
         let bursts = (0..song.track_count()).map(|_| BurstProbe::new()).collect();
         let tempo = TempoControl::new(song.initial_tempo());
@@ -109,7 +119,7 @@ impl Player {
             bursts,
             tempo,
             tempo_c: 0,
-            mem_acc: MemAccArea::default(),
+            mem_acc,
             paused: false,
             no_tracks_left: false,
             suspended_tick: None,
@@ -524,26 +534,30 @@ impl Player {
         if tick_gates && !tracks[track_id].ended {
             mixer.tick_gates(key);
         }
-        let before = mem_acc.clone();
+        let mut cells = mem_acc.lock();
+        // The accumulator is shared by every track of every player on the
+        // engine. A snapshot taken before another track's write compared
+        // against older contents, so it is retaken on this track's next
+        // command.
+        let probe = &mut bursts[track_id];
+        if probe.seen_writes != cells.writes && probe.snapshot.is_some() {
+            probe.snapshot = None;
+            probe.next_snapshot = Some(probe.steps.saturating_add(1));
+        }
+        let before = cells.area.clone();
         Sequencer::process_track(
             song,
             &mut tracks[track_id],
-            &mut bursts[track_id],
+            probe,
             mixer,
             key,
             tempo,
-            mem_acc,
+            &mut cells.area,
         );
-        // The accumulator is shared: a write here invalidates every other
-        // track's yielded snapshot, which compared against older contents.
-        if *mem_acc != before {
-            for (other, probe) in bursts.iter_mut().enumerate() {
-                if other != track_id && probe.snapshot.is_some() {
-                    probe.snapshot = None;
-                    probe.next_snapshot = Some(probe.steps.saturating_add(1));
-                }
-            }
+        if cells.area != before {
+            cells.writes += 1;
         }
+        probe.seen_writes = cells.writes;
     }
 
     /// The deferred recompute behind `MPT_FLG_VOLCHG`/`MPT_FLG_PITCHG`:
