@@ -57,21 +57,33 @@ const FILLER_LEN: usize = 8;
 /// One roaming Pokémon record, every byte kept as stored.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Roamer {
+    /// The packed IV word of the Pokémon generated when the roamer was
+    /// created.
     pub ivs: u32,
+    /// The personality of the Pokémon generated when the roamer was created.
     pub personality: u32,
+    /// Upstream stores Latias or Latios; any value decodes.
     pub species: u16,
     /// Upstream sets the maximum at creation and the battle's remaining value
     /// afterwards.
     pub hp: u16,
+    /// Upstream creates the roamer at level 40 and never changes it.
     pub level: u8,
+    /// The status condition the last battle left, cleared at creation.
     pub status: u8,
+    /// Contest condition of the Pokémon generated at creation.
     pub cool: u8,
+    /// Contest condition of the Pokémon generated at creation.
     pub beauty: u8,
+    /// Contest condition of the Pokémon generated at creation.
     pub cute: u8,
+    /// Contest condition of the Pokémon generated at creation.
     pub smart: u8,
+    /// Contest condition of the Pokémon generated at creation.
     pub tough: u8,
     /// Upstream's `bool8`; see [`Self::is_active`].
     pub active: u8,
+    /// Bytes upstream never reads, kept so a save round-trips.
     pub filler: [u8; FILLER_LEN],
 }
 
