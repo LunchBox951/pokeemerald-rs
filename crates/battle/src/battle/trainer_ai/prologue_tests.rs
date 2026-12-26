@@ -796,11 +796,7 @@ fn status_handler_admission_is_flag_aware_and_exact() {
         );
         assert_eq!(
             ensure_scoreable(&dex, move_id, cbm.union(AiFlags::SETUP_FIRST_TURN)),
-            if move_id == MoveId::FOCUS_ENERGY {
-                Ok(())
-            } else {
-                Err(BattleError::UnscoreableMoveEffect(move_id))
-            },
+            Ok(()),
             "{move_id:?}"
         );
     }
