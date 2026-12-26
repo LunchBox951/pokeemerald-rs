@@ -25,7 +25,7 @@ pack-format = { path = "../pack-format" }
 # boundary are recorded in the dependency ledger (`README.md`).
 [target.'cfg(windows)'.dependencies]
 win-fs = { path = "../win-fs" }
-windows-sys = { version = "=0.61.2", default-features = false, features = [
+windows-sys = { version = "=0.101.0", default-features = false, features = [
     "Win32_Foundation",
     "Win32_Storage_FileSystem",
 ] }
@@ -46,7 +46,7 @@ assets = { path = "../assets", features = ["test-support"] }
 # file. Same crate, same pinned version; never part of the shipped library.
 # Recorded in `README.md`.
 [target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "=0.61.2", default-features = false, features = [
+windows-sys = { version = "=0.101.0", default-features = false, features = [
     "Wdk_Storage_FileSystem",
     "Win32_Foundation",
     "Win32_Storage_CloudFilters",
