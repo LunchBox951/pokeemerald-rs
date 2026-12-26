@@ -265,41 +265,27 @@ fn rom_size_u64() -> u64 {
     u64::try_from(ROM_SIZE).unwrap_or(u64::MAX)
 }
 
-/// Fill `buf` from the start of `rom`, leaving its cursor untouched.
+/// Fill `buf` from the start of `rom`.
 ///
-/// A peer sharing this `Sync` handle may seek it concurrently; naming this
-/// read's own offset, not the shared cursor, keeps it correct regardless.
-#[cfg(unix)]
+/// A peer sharing this `Sync` handle may seek it concurrently; every read
+/// here names its own offset through [`read_at`], never the shared cursor,
+/// so what `buf` receives stays correct regardless. On unix the cursor is
+/// also left untouched; on Windows it is not (see [`read_at`]).
 fn read_whole(rom: &fs::File, buf: &mut [u8]) -> io::Result<()> {
-    use std::os::unix::fs::FileExt as _;
-    rom.read_exact_at(buf, 0)
+    fill_from_start(buf, |chunk, offset| read_at(rom, chunk, offset))
 }
 
-/// [`read_whole`] for Windows.
-///
-/// `seek_read` is offset-safe — each call names its own position, so a
-/// peer's concurrent seek can never change what this read returns — but on a
-/// synchronous handle it is not cursor-safe: Windows moves the shared cursor
-/// to the offset each call just read from. A read that restored the cursor
-/// afterward would first have to ask the cursor where it was, and a peer's
-/// seek landing on that same question between the ask and the restore is
-/// indistinguishable from this read's own movement; there is no way to make
-/// that check-then-act atomic on a handle shared with a peer. So this
-/// function does not try: it leaves the cursor exactly where its last
-/// `seek_read` put it (the end of the read, on success) and never restores
-/// it. Callers that share a Windows handle must not rely on this read
-/// preserving the cursor.
-#[cfg(windows)]
-fn read_whole(rom: &fs::File, buf: &mut [u8]) -> io::Result<()> {
-    use std::os::windows::fs::FileExt as _;
-
-    let mut remaining = &mut buf[..];
+/// Fill `buf` from offset 0 through `read_at`, a positional read that may
+/// return fewer bytes than asked. Each call names the offset just past the
+/// bytes already filled, so nothing between calls can shift what follows.
+fn fill_from_start(
+    buf: &mut [u8],
+    mut read_at: impl FnMut(&mut [u8], u64) -> io::Result<usize>,
+) -> io::Result<()> {
+    let mut remaining = buf;
     let mut offset = 0u64;
-    loop {
-        if remaining.is_empty() {
-            return Ok(());
-        }
-        match rom.seek_read(remaining, offset) {
+    while !remaining.is_empty() {
+        match read_at(remaining, offset) {
             Ok(0) => {
                 return Err(io::Error::new(
                     io::ErrorKind::UnexpectedEof,
@@ -314,11 +300,40 @@ fn read_whole(rom: &fs::File, buf: &mut [u8]) -> io::Result<()> {
             Err(error) => return Err(error),
         }
     }
+    Ok(())
+}
+
+/// Read from `offset` in `rom` into `chunk` with `pread`, which neither
+/// consults nor moves the shared cursor.
+#[cfg(unix)]
+fn read_at(rom: &fs::File, chunk: &mut [u8], offset: u64) -> io::Result<usize> {
+    use std::os::unix::fs::FileExt as _;
+    rom.read_at(chunk, offset)
+}
+
+/// Read from `offset` in `rom` into `chunk` with `seek_read`.
+///
+/// `seek_read` is offset-safe — each call names its own position, so a
+/// peer's concurrent seek can never change what this read returns — but on a
+/// synchronous handle it is not cursor-safe: Windows moves the shared cursor
+/// to the offset each call just read from. A read that restored the cursor
+/// afterward would first have to ask the cursor where it was, and a peer's
+/// seek landing on that same question between the ask and the restore is
+/// indistinguishable from this read's own movement; there is no way to make
+/// that check-then-act atomic on a handle shared with a peer. So
+/// [`read_whole`] does not try: it leaves the cursor exactly where its last
+/// `seek_read` put it (the end of the read, on success) and never restores
+/// it. Callers that share a Windows handle must not rely on this read
+/// preserving the cursor.
+#[cfg(windows)]
+fn read_at(rom: &fs::File, chunk: &mut [u8], offset: u64) -> io::Result<usize> {
+    use std::os::windows::fs::FileExt as _;
+    rom.seek_read(chunk, offset)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{checksum, read_whole, GbaHeader, Rom, ROM_SIZE};
+    use super::{checksum, fill_from_start, read_at, read_whole, GbaHeader, Rom, ROM_SIZE};
     use crate::error::{HeaderFault, ImportError};
     use crate::fixture::{shared_emerald_rom, RomFixture};
 
@@ -531,7 +546,7 @@ mod tests {
 
     /// On Windows, `seek_read` moves a synchronous handle's shared cursor to
     /// wherever its own last positional read landed, and `read_from` does
-    /// not restore it (see [`read_whole`]'s windows doc). With no peer
+    /// not restore it (see [`read_at`]'s windows doc). With no peer
     /// touching the handle for the duration of the call, that landing spot
     /// is deterministic: a successful read's own last `seek_read` always
     /// ends at [`ROM_SIZE`], whatever the cursor held beforehand. That
@@ -575,6 +590,20 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// 4 KiB whose 256-byte blocks all differ, so a read that started at
+    /// the peer's 2048 instead of 0 cannot pass for the file's own bytes.
+    fn distinguishable_halves() -> Vec<u8> {
+        let contents: Vec<u8> = (0u16..4096)
+            .map(|i| (i ^ (i >> 8)).to_le_bytes()[0])
+            .collect();
+        assert_ne!(
+            contents[..2048],
+            contents[2048..],
+            "the halves must differ, or a read from 2048 would look correct"
+        );
+        contents
+    }
+
     #[test]
     fn read_whole_reads_from_the_start_while_a_peer_moves_the_shared_cursor() {
         // A peer holding the same shared handle can seek it mid-read; the
@@ -589,7 +618,7 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).expect("a temporary directory");
         let path = dir.join("rom.bin");
-        let contents: Vec<u8> = (0..=u8::MAX).cycle().take(4096).collect();
+        let contents = distinguishable_halves();
         std::fs::write(&path, &contents).expect("the file writes");
 
         let handle = std::fs::File::open(&path).expect("the file opens");
@@ -624,6 +653,42 @@ mod tests {
         outcome.expect("a peer's seek must not change what the whole file reads as");
     }
 
+    #[test]
+    fn read_whole_continues_from_its_own_offset_when_a_peer_seeks_between_partial_reads() {
+        // The race above only lands a seek between two partial reads when
+        // the scheduler happens to; this forces one after every chunk.
+        use std::io::{Seek as _, SeekFrom};
+
+        let dir = std::env::temp_dir().join(format!(
+            "rom-import-partial-reads-{}-{}",
+            std::process::id(),
+            line!()
+        ));
+        std::fs::create_dir_all(&dir).expect("a temporary directory");
+        let path = dir.join("rom.bin");
+        let contents = distinguishable_halves();
+        std::fs::write(&path, &contents).expect("the file writes");
+
+        let handle = std::fs::File::open(&path).expect("the file opens");
+        let mut offsets = Vec::new();
+        let mut buf = vec![0u8; contents.len()];
+        let filled = fill_from_start(&mut buf, |chunk, offset| {
+            offsets.push(offset);
+            let short = chunk.len().min(1000);
+            let got = read_at(&handle, &mut chunk[..short], offset)?;
+            (&handle).seek(SeekFrom::Start(2048))?;
+            Ok(got)
+        });
+
+        let _ = std::fs::remove_dir_all(&dir);
+        filled.expect("the whole file must read");
+        assert_eq!(offsets, [0, 1000, 2000, 3000, 4000]);
+        assert_eq!(
+            buf, contents,
+            "each partial read must continue where the last one ended"
+        );
+    }
+
     /// The test above proves a peer's seek can't corrupt what this read
     /// returns; this one pins the other half — that a peer's cursor
     /// survives the read too. `pread` never touches the shared cursor, so
@@ -642,7 +707,7 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).expect("a temporary directory");
         let path = dir.join("rom.bin");
-        let contents: Vec<u8> = (0..=u8::MAX).cycle().take(4096).collect();
+        let contents = distinguishable_halves();
         std::fs::write(&path, &contents).expect("the file writes");
 
         let mut handle = std::fs::File::open(&path).expect("the file opens");
