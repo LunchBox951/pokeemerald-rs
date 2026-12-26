@@ -45,7 +45,7 @@ mod trainer_text;
 pub use context::{
     BattleBuffer, BattleKind, Battler, BufferOp, NarrationContext, Side, StatusName, Trainer,
 };
-pub use expand::expand;
+pub use expand::{expand, unexpandable_template};
 pub use names::{AssetNames, NarrationNames};
 pub use narrator::{Narrator, Scene};
 pub use presenter::{BattleMessageLayer, LayerStatus, NarrationTick, PresentationError};

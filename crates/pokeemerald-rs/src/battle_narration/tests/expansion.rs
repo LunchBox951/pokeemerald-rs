@@ -326,3 +326,40 @@ fn controls_and_the_terminator_survive_expansion() {
         ]
     );
 }
+
+/// Readiness and the expander must agree on every selector, or a pack passes
+/// readiness and then fails in battle.
+#[test]
+fn readiness_refuses_exactly_the_selectors_expansion_refuses() {
+    use crate::battle_narration::unexpandable_template;
+    use assets::pack::{
+        BattleMessageTable, BATTLE_MESSAGE_SPECIAL_COUNT, BATTLE_MESSAGE_TABLE_END,
+        BATTLE_MESSAGE_TABLE_START,
+    };
+
+    // `STRINGID_ATTACKMISSED`, a template the game prints.
+    const PRINTED: u16 = 23;
+    let eos: &[u8] = &[0xFF];
+    for selector in 0..=u8::MAX {
+        let template = [0xFD, selector, 0xFF];
+        let table = BattleMessageTable::from_entries(
+            (BATTLE_MESSAGE_TABLE_START..BATTLE_MESSAGE_TABLE_END)
+                .map(|id| (id, if id == PRINTED { &template[..] } else { eos })),
+            (0..u16::try_from(BATTLE_MESSAGE_SPECIAL_COUNT).unwrap()).map(|id| (id, eos)),
+        )
+        .unwrap();
+        let refused = matches!(
+            expand(
+                &table,
+                &AssetNames,
+                &request(TemplateId::Table(PRINTED), bare_context(BattleKind::Wild)),
+            ),
+            Err(NarrationError::UnsupportedPlaceholder(_))
+        );
+        assert_eq!(
+            unexpandable_template(&table).is_some(),
+            refused,
+            "selector {selector:#04X}"
+        );
+    }
+}

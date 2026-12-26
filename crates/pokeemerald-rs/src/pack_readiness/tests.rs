@@ -616,3 +616,54 @@ fn a_battle_message_the_text_codec_cannot_decode_is_not_ready() {
         }
     }
 }
+
+/// `FD FE FF` decodes, but battle text cannot expand selector `0xFE`. A
+/// template the game prints must not hold it; one no battle prints may.
+#[test]
+fn a_printed_battle_template_with_an_unexpandable_placeholder_is_not_ready() {
+    let (eos, bad): (&[u8], &[u8]) = (&[0xFF], &[0xFD, 0xFE, 0xFF]);
+    let special = |symbol: &str| {
+        let index = assets::pack::BATTLE_MESSAGE_SPECIAL_TEMPLATES
+            .iter()
+            .position(|template| template.symbol == symbol)
+            .unwrap();
+        u16::try_from(index).unwrap()
+    };
+    let specials = u16::try_from(BATTLE_MESSAGE_SPECIAL_COUNT).unwrap();
+    let table = |bad_slot: Option<u16>, bad_special: Option<u16>| {
+        let pick = |bad_id: Option<u16>, id| (id, if bad_id == Some(id) { bad } else { eos });
+        BattleMessageTable::from_entries(
+            (BATTLE_MESSAGE_TABLE_START..BATTLE_MESSAGE_TABLE_END).map(|id| pick(bad_slot, id)),
+            (0..specials).map(|id| pick(bad_special, id)),
+        )
+        .unwrap()
+        .encode()
+    };
+    let id = rom_import::BATTLE_MESSAGE_PACK_ID;
+    let ready = |record| {
+        let media = Media::new(&synthetic_pack_replacing(None, &[(id, record)]));
+        load_ready_pack(&media.pack()).map(|_| ())
+    };
+    // `STRINGID_ATTACKMISSED` and the wild-battle opening are both printed.
+    for record in [
+        table(Some(23), None),
+        table(None, Some(special("sText_WildPkmnAppeared"))),
+    ] {
+        match ready(record) {
+            Err(error) => assert!(
+                matches!(error.problem(), PackProblem::InvalidAsset { id: bad, .. } if bad == id),
+                "{error}"
+            ),
+            Ok(()) => panic!("readiness accepted a printed template battle text cannot expand"),
+        }
+    }
+    // Link battles alone print `sText_LinkTrainerWantsToBattle`.
+    for record in [
+        table(Some(BATTLE_MESSAGE_TABLE_END - 1), None),
+        table(None, Some(special("sText_LinkTrainerWantsToBattle"))),
+    ] {
+        if let Err(error) = ready(record) {
+            panic!("readiness refused a template no battle prints: {error}");
+        }
+    }
+}

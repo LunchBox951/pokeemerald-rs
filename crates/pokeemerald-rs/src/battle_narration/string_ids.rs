@@ -1,142 +1,179 @@
 //! `STRINGID_*` values for the messages this layer selects
 //! (`include/constants/battle_string_ids.h`).
 
-pub(super) const PKMNGAINEDEXP: u16 = 13;
-pub(super) const PKMNGREWTOLV: u16 = 14;
-pub(super) const PKMNLEARNEDMOVE: u16 = 15;
-pub(super) const TRYTOLEARNMOVE1: u16 = 16;
-pub(super) const TRYTOLEARNMOVE2: u16 = 17;
-pub(super) const TRYTOLEARNMOVE3: u16 = 18;
-pub(super) const PKMNFORGOTMOVE: u16 = 19;
-pub(super) const STOPLEARNINGMOVE: u16 = 20;
-pub(super) const DIDNOTLEARNMOVE: u16 = 21;
-pub(super) const ATTACKMISSED: u16 = 23;
-pub(super) const AVOIDEDDAMAGE: u16 = 26;
-pub(super) const ITDOESNTAFFECT: u16 = 27;
-pub(super) const TARGETFAINTED: u16 = 29;
-pub(super) const PLAYERGOTMONEY: u16 = 30;
-pub(super) const PLAYERWHITEOUT: u16 = 31;
-pub(super) const PLAYERWHITEOUT2: u16 = 32;
-pub(super) const HITXTIMES: u16 = 34;
-pub(super) const PKMNFELLASLEEP: u16 = 35;
-pub(super) const PKMNMADESLEEP: u16 = 36;
-pub(super) const PKMNALREADYASLEEP: u16 = 37;
-pub(super) const PKMNWASPOISONED: u16 = 40;
-pub(super) const PKMNPOISONEDBY: u16 = 41;
-pub(super) const PKMNHURTBYPOISON: u16 = 42;
-pub(super) const PKMNALREADYPOISONED: u16 = 43;
-pub(super) const PKMNENERGYDRAINED: u16 = 45;
-pub(super) const PKMNREGAINEDHEALTH: u16 = 75;
-pub(super) const PKMNHPFULL: u16 = 76;
-pub(super) const PKMNWASBURNED: u16 = 46;
-pub(super) const PKMNBURNEDBY: u16 = 47;
-pub(super) const PKMNHURTBYBURN: u16 = 48;
-/// `STRINGID_PKMNSXPREVENTSBURNS` (`include/constants/battle_string_ids.h:305`).
-pub(super) const PKMNSXPREVENTSBURNS: u16 = 305;
-/// `STRINGID_PKMNALREADYHASBURN` (`include/constants/battle_string_ids.h:348`).
-pub(super) const PKMNALREADYHASBURN: u16 = 348;
-pub(super) const PKMNISFROZEN: u16 = 51;
-pub(super) const PKMNWASDEFROSTED: u16 = 52;
-pub(super) const PKMNWASDEFROSTED2: u16 = 53;
-pub(super) const PKMNWASDEFROSTEDBY: u16 = 54;
-pub(super) const PKMNWASPARALYZED: u16 = 55;
-pub(super) const PKMNWASPARALYZEDBY: u16 = 56;
-pub(super) const PKMNISPARALYZED: u16 = 57;
-pub(super) const PKMNISALREADYPARALYZED: u16 = 58;
-/// `STRINGID_PKMNHEALEDPARALYSIS`, which names the defender
-/// (`src/battle_message.c:108`).
-pub(super) const PKMNHEALEDPARALYSIS: u16 = 59;
-pub(super) const STATSWONTINCREASE: u16 = 61;
-pub(super) const STATSWONTDECREASE: u16 = 62;
-/// `STRINGID_STATSWONTDECREASE2`: the defender's stats cannot fall further, the
-/// line `BattleScript_CantLowerMultipleStats` prints for Tickle
-/// (`src/battle_message.c:310`, `:856`).
-pub(super) const STATSWONTDECREASE2: u16 = 349;
-pub(super) const PKMNISCONFUSED: u16 = 65;
-pub(super) const PKMNHEALEDCONFUSION: u16 = 66;
-pub(super) const PKMNWASCONFUSED: u16 = 67;
-pub(super) const PKMNALREADYCONFUSED: u16 = 68;
-pub(super) const PKMNFLINCHED: u16 = 74;
-pub(super) const PKMNGETTINGPUMPED: u16 = 99;
-pub(super) const PKMNHITWITHRECOIL: u16 = 100;
-pub(super) const PKMNSEEDED: u16 = 104;
-pub(super) const PKMNFELLINLOVE: u16 = 69;
-pub(super) const PKMNINLOVE: u16 = 70;
-pub(super) const PKMNIMMOBILIZEDBYLOVE: u16 = 71;
-pub(super) const PKMNEVADEDATTACK: u16 = 105;
-pub(super) const PKMNSAPPEDBYLEECHSEED: u16 = 106;
-pub(super) const PKMNFASTASLEEP: u16 = 107;
-pub(super) const PKMNWOKEUP: u16 = 108;
-pub(super) const PKMNRAISEDSPEED: u16 = 194;
-pub(super) const PKMNWASMADEDROWSY: u16 = 182;
-pub(super) const PKMNRESTOREDHPUSING: u16 = 197;
-pub(super) const PKMNPREVENTSROMANCEWITH: u16 = 200;
-pub(super) const PKMNPREVENTSPARALYSISWITH: u16 = 199;
-pub(super) const PKMNCHANGEDTYPEWITH: u16 = 198;
-pub(super) const PKMNPREVENTSPOISONINGWITH: u16 = 201;
-pub(super) const PKMNPREVENTSCONFUSIONWITH: u16 = 202;
-pub(super) const PKMNRAISEDFIREPOWERWITH: u16 = 203;
-pub(super) const PKMNPREVENTSSTATLOSSWITH: u16 = 206;
-pub(super) const PKMNHURTSWITH: u16 = 207;
-pub(super) const PKMNTRACED: u16 = 208;
-pub(super) const STATSHARPLY: u16 = 209;
-pub(super) const STATROSE: u16 = 210;
-pub(super) const STATHARSHLY: u16 = 211;
-pub(super) const STATFELL: u16 = 212;
-pub(super) const ATTACKERSSTATROSE: u16 = 213;
-pub(super) const ATTACKERSSTATFELL: u16 = 215;
-pub(super) const DEFENDERSSTATFELL: u16 = 216;
-pub(super) const CRITICALHIT: u16 = 217;
-pub(super) const NOTVERYEFFECTIVE: u16 = 221;
-pub(super) const SUPEREFFECTIVE: u16 = 222;
-pub(super) const PKMNCHARGINGPOWER: u16 = 165;
-/// `STRINGID_PKMNCOPIEDSTATCHANGES`: the user copied the target's stat
-/// changes (`include/constants/battle_string_ids.h:156`).
-pub(super) const PKMNCOPIEDSTATCHANGES: u16 = 156;
-/// `STRINGID_PKMNREDUCEDPP`: the target's move lost PP
-/// (`include/constants/battle_string_ids.h:141`).
-pub(super) const PKMNREDUCEDPP: u16 = 141;
-pub(super) const PKMNIDENTIFIED: u16 = 150;
-/// `STRINGID_PKMNSTATUSNORMAL`: the user's status returned to normal.
-pub(super) const PKMNSTATUSNORMAL: u16 = 167;
-/// `STRINGID_SHAREDPAIN`: Pain Split's closing line, with no placeholder
-/// (`include/constants/battle_string_ids.h:252`).
-pub(super) const SHAREDPAIN: u16 = 252;
-pub(super) const POOF123: u16 = 219;
-pub(super) const ANDELLIPSIS: u16 = 220;
-pub(super) const GOTAWAYSAFELY: u16 = 223;
-pub(super) const STATCHANGESGONE: u16 = 249;
-pub(super) const WILDPKMNFLED: u16 = 224;
-pub(super) const CANTESCAPE: u16 = 226;
-pub(super) const BUTNOTHINGHAPPENED: u16 = 228;
-pub(super) const BUTITFAILED: u16 = 229;
-pub(super) const ITHURTCONFUSION: u16 = 230;
-pub(super) const BUTNOPPLEFT: u16 = 256;
-pub(super) const PKMNIGNORESASLEEP: u16 = 275;
-pub(super) const PKMNIGNOREDORDERS: u16 = 276;
-pub(super) const PKMNBEGANTONAP: u16 = 277;
-pub(super) const PKMNLOAFING: u16 = 278;
-pub(super) const PKMNWONTOBEY: u16 = 279;
-pub(super) const PKMNTURNEDAWAY: u16 = 280;
-pub(super) const PKMNPRETENDNOTNOTICE: u16 = 281;
-pub(super) const PKMNSITEMRESTOREDHEALTH: u16 = 298;
-pub(super) const PKMNSXBLOCKSY: u16 = 306;
-pub(super) const PKMNSXPREVENTSYLOSS: u16 = 309;
-pub(super) const PKMNSTAYEDAWAKEUSING: u16 = 119;
-pub(super) const PKMNSXMADEYINEFFECTIVE: u16 = 311;
-pub(super) const PKMNSXCUREDYPROBLEM: u16 = 312;
-pub(super) const ITSUCKEDLIQUIDOOZE: u16 = 313;
-pub(super) const ELECTRICITYWEAKENED: u16 = 315;
-pub(super) const PLAYERDEFEATEDTRAINER1: u16 = 321;
-pub(super) const PKMNSXINFATUATEDY: u16 = 310;
-pub(super) const PKMNSXMADEYUSELESS: u16 = 327;
-pub(super) const EMPTYSTRING4: u16 = 329;
-pub(super) const ABOOSTED: u16 = 330;
-pub(super) const PKMNMAKESGROUNDMISS: u16 = 332;
-pub(super) const PKMNFLEDUSING: u16 = 339;
-pub(super) const PKMNSXMADEITINEFFECTIVE: u16 = 346;
-pub(super) const PKMNSXPREVENTSFLINCHING: u16 = 347;
-pub(super) const PKMNSXPREVENTSYSZ: u16 = 355;
-pub(super) const PKMNSXHADNOEFFECTONY: u16 = 362;
-/// `STRINGID_TRAINER1LOSETEXT`, the first table slot.
-pub(super) const TRAINER1LOSETEXT: u16 = 12;
+/// Declares each ID and lists them all in [`ALL`], so readiness checks every
+/// table template this layer can select.
+macro_rules! string_ids {
+    ($($(#[$doc:meta])* $name:ident = $value:literal;)*) => {
+        $($(#[$doc])* pub(super) const $name: u16 = $value;)*
+        /// Every table template this layer selects.
+        pub(super) const ALL: &[u16] = &[$($name),*];
+    };
+}
+
+string_ids! {
+    PKMNGAINEDEXP = 13;
+    PKMNGREWTOLV = 14;
+    PKMNLEARNEDMOVE = 15;
+    TRYTOLEARNMOVE1 = 16;
+    TRYTOLEARNMOVE2 = 17;
+    TRYTOLEARNMOVE3 = 18;
+    PKMNFORGOTMOVE = 19;
+    STOPLEARNINGMOVE = 20;
+    DIDNOTLEARNMOVE = 21;
+    ATTACKMISSED = 23;
+    AVOIDEDDAMAGE = 26;
+    ITDOESNTAFFECT = 27;
+    TARGETFAINTED = 29;
+    PLAYERGOTMONEY = 30;
+    PLAYERWHITEOUT = 31;
+    PLAYERWHITEOUT2 = 32;
+    HITXTIMES = 34;
+    PKMNFELLASLEEP = 35;
+    PKMNMADESLEEP = 36;
+    PKMNALREADYASLEEP = 37;
+    PKMNWASPOISONED = 40;
+    PKMNPOISONEDBY = 41;
+    PKMNHURTBYPOISON = 42;
+    PKMNALREADYPOISONED = 43;
+    PKMNENERGYDRAINED = 45;
+    PKMNREGAINEDHEALTH = 75;
+    PKMNHPFULL = 76;
+    PKMNWASBURNED = 46;
+    PKMNBURNEDBY = 47;
+    PKMNHURTBYBURN = 48;
+    /// `STRINGID_PKMNSXPREVENTSBURNS` (`include/constants/battle_string_ids.h:305`).
+    PKMNSXPREVENTSBURNS = 305;
+    /// `STRINGID_PKMNALREADYHASBURN` (`include/constants/battle_string_ids.h:348`).
+    PKMNALREADYHASBURN = 348;
+    PKMNISFROZEN = 51;
+    PKMNWASDEFROSTED = 52;
+    PKMNWASDEFROSTED2 = 53;
+    PKMNWASDEFROSTEDBY = 54;
+    PKMNWASPARALYZED = 55;
+    PKMNWASPARALYZEDBY = 56;
+    PKMNISPARALYZED = 57;
+    PKMNISALREADYPARALYZED = 58;
+    /// `STRINGID_PKMNHEALEDPARALYSIS`, which names the defender
+    /// (`src/battle_message.c:108`).
+    PKMNHEALEDPARALYSIS = 59;
+    STATSWONTINCREASE = 61;
+    STATSWONTDECREASE = 62;
+    /// `STRINGID_STATSWONTDECREASE2`: the defender's stats cannot fall further, the
+    /// line `BattleScript_CantLowerMultipleStats` prints for Tickle
+    /// (`src/battle_message.c:310`, `:856`).
+    STATSWONTDECREASE2 = 349;
+    PKMNISCONFUSED = 65;
+    PKMNHEALEDCONFUSION = 66;
+    PKMNWASCONFUSED = 67;
+    PKMNALREADYCONFUSED = 68;
+    PKMNFLINCHED = 74;
+    PKMNGETTINGPUMPED = 99;
+    PKMNHITWITHRECOIL = 100;
+    PKMNSEEDED = 104;
+    PKMNFELLINLOVE = 69;
+    PKMNINLOVE = 70;
+    PKMNIMMOBILIZEDBYLOVE = 71;
+    PKMNEVADEDATTACK = 105;
+    PKMNSAPPEDBYLEECHSEED = 106;
+    PKMNFASTASLEEP = 107;
+    PKMNWOKEUP = 108;
+    PKMNRAISEDSPEED = 194;
+    PKMNWASMADEDROWSY = 182;
+    PKMNRESTOREDHPUSING = 197;
+    PKMNPREVENTSROMANCEWITH = 200;
+    PKMNPREVENTSPARALYSISWITH = 199;
+    PKMNCHANGEDTYPEWITH = 198;
+    PKMNPREVENTSPOISONINGWITH = 201;
+    PKMNPREVENTSCONFUSIONWITH = 202;
+    PKMNRAISEDFIREPOWERWITH = 203;
+    PKMNPREVENTSSTATLOSSWITH = 206;
+    PKMNHURTSWITH = 207;
+    PKMNTRACED = 208;
+    STATSHARPLY = 209;
+    STATROSE = 210;
+    STATHARSHLY = 211;
+    STATFELL = 212;
+    ATTACKERSSTATROSE = 213;
+    ATTACKERSSTATFELL = 215;
+    DEFENDERSSTATFELL = 216;
+    CRITICALHIT = 217;
+    NOTVERYEFFECTIVE = 221;
+    SUPEREFFECTIVE = 222;
+    PKMNCHARGINGPOWER = 165;
+    /// `STRINGID_PKMNCOPIEDSTATCHANGES`: the user copied the target's stat
+    /// changes (`include/constants/battle_string_ids.h:156`).
+    PKMNCOPIEDSTATCHANGES = 156;
+    /// `STRINGID_PKMNREDUCEDPP`: the target's move lost PP
+    /// (`include/constants/battle_string_ids.h:141`).
+    PKMNREDUCEDPP = 141;
+    PKMNIDENTIFIED = 150;
+    /// `STRINGID_PKMNSTATUSNORMAL`: the user's status returned to normal.
+    PKMNSTATUSNORMAL = 167;
+    /// `STRINGID_SHAREDPAIN`: Pain Split's closing line, with no placeholder
+    /// (`include/constants/battle_string_ids.h:252`).
+    SHAREDPAIN = 252;
+    POOF123 = 219;
+    ANDELLIPSIS = 220;
+    GOTAWAYSAFELY = 223;
+    STATCHANGESGONE = 249;
+    WILDPKMNFLED = 224;
+    CANTESCAPE = 226;
+    BUTNOTHINGHAPPENED = 228;
+    BUTITFAILED = 229;
+    ITHURTCONFUSION = 230;
+    BUTNOPPLEFT = 256;
+    PKMNIGNORESASLEEP = 275;
+    PKMNIGNOREDORDERS = 276;
+    PKMNBEGANTONAP = 277;
+    PKMNLOAFING = 278;
+    PKMNWONTOBEY = 279;
+    PKMNTURNEDAWAY = 280;
+    PKMNPRETENDNOTNOTICE = 281;
+    PKMNSITEMRESTOREDHEALTH = 298;
+    PKMNSXBLOCKSY = 306;
+    PKMNSXPREVENTSYLOSS = 309;
+    PKMNSTAYEDAWAKEUSING = 119;
+    PKMNSXMADEYINEFFECTIVE = 311;
+    PKMNSXCUREDYPROBLEM = 312;
+    ITSUCKEDLIQUIDOOZE = 313;
+    ELECTRICITYWEAKENED = 315;
+    PLAYERDEFEATEDTRAINER1 = 321;
+    PKMNSXINFATUATEDY = 310;
+    PKMNSXMADEYUSELESS = 327;
+    EMPTYSTRING4 = 329;
+    ABOOSTED = 330;
+    PKMNMAKESGROUNDMISS = 332;
+    PKMNFLEDUSING = 339;
+    PKMNSXMADEITINEFFECTIVE = 346;
+    PKMNSXPREVENTSFLINCHING = 347;
+    PKMNSXPREVENTSYSZ = 355;
+    PKMNSXHADNOEFFECTONY = 362;
+    /// `STRINGID_TRAINER1LOSETEXT`, the first table slot.
+    TRAINER1LOSETEXT = 12;
+}
+
+/// `BufferStringBattle` payloads this layer prints as whole templates, by
+/// upstream symbol (`src/battle_message.c:1985`-`:2107`).
+pub(super) mod special {
+    macro_rules! special_templates {
+        ($($name:ident = $symbol:literal;)*) => {
+            $(pub(in super::super) const $name: &str = $symbol;)*
+            /// Every special template this layer prints.
+            pub(in super::super) const ALL: &[&str] = &[$($name),*];
+        };
+    }
+
+    special_templates! {
+        TRAINER1_WANTS_TO_BATTLE = "sText_Trainer1WantsToBattle";
+        WILD_PKMN_APPEARED = "sText_WildPkmnAppeared";
+        GO_PKMN = "sText_GoPkmn";
+        TRAINER1_SENT_OUT_PKMN = "sText_Trainer1SentOutPkmn";
+        TRAINER1_SENT_OUT_PKMN2 = "sText_Trainer1SentOutPkmn2";
+        GO_PKMN2 = "sText_GoPkmn2";
+        DO_IT_PKMN = "sText_DoItPkmn";
+        GO_FOR_IT_PKMN = "sText_GoForItPkmn";
+        YOUR_FOES_WEAK_GET_EM_PKMN = "sText_YourFoesWeakGetEmPkmn";
+        ATTACKER_USED_X = "sText_AttackerUsedX";
+    }
+}

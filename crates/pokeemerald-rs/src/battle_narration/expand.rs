@@ -7,6 +7,7 @@ use engine::text::{self, Token, EXT_CTRL_CODE_PAUSE_UNTIL_PRESS};
 
 use super::context::{BattleBuffer, BufferOp, NarrationContext, Side, StatusName};
 use super::names::{flavor_name, stat_name, type_name, NarrationNames};
+use super::string_ids;
 use super::{NarrationError, NarrationRequest, TemplateId};
 
 /// `B_TXT_*` selectors this layer resolves (`include/battle_message.h:11`-`:64`).
@@ -42,6 +43,56 @@ mod selector {
     pub(super) const ATK_PREFIX3: u8 = 0x2C;
     pub(super) const DEF_PREFIX3: u8 = 0x2D;
     pub(super) const BUFF3: u8 = 0x34;
+}
+
+/// Whether [`Expander::placeholder`] resolves `selector`.
+const fn resolves(selector: u8) -> bool {
+    matches!(
+        selector,
+        selector::BUFF1
+            | selector::BUFF2
+            | selector::COPY_VAR_1..=selector::COPY_VAR_3
+            | selector::PLAYER_MON1_NAME
+            | selector::OPPONENT_MON1_NAME
+            | selector::ATK_NAME_WITH_PREFIX_MON1
+            | selector::ATK_NAME_WITH_PREFIX..=selector::TRAINER1_NAME
+            | selector::PLAYER_NAME
+            | selector::TRAINER1_LOSE_TEXT
+            | selector::ATK_PREFIX1..=selector::DEF_PREFIX3
+            | selector::BUFF3
+    )
+}
+
+/// The first template the game prints that [`expand`] cannot expand, as a
+/// reason for the player. The message box fails on such a template, so the
+/// battle that prints it does not continue.
+#[must_use]
+pub fn unexpandable_template(table: &BattleMessageTable<'_>) -> Option<String> {
+    let table_templates = string_ids::ALL
+        .iter()
+        .map(|&id| (format!("battle string {id}"), table.string(id).ok()));
+    let special_templates = string_ids::special::ALL
+        .iter()
+        .map(|&symbol| (symbol.to_owned(), table.special_by_symbol(symbol)));
+    for (name, template) in table_templates.chain(special_templates) {
+        let Some(template) = template else {
+            return Some(format!("{name} is missing"));
+        };
+        let tokens = match text::decode(template) {
+            Ok(tokens) => tokens,
+            Err(err) => return Some(format!("{name}: {err}")),
+        };
+        for token in tokens {
+            if let Token::Placeholder(selector) = token {
+                if !resolves(selector) {
+                    return Some(format!(
+                        "{name} reads placeholder {selector:#04X}, which battle text cannot expand"
+                    ));
+                }
+            }
+        }
+    }
+    None
 }
 
 /// `sATypeMove_Table` symbols in `gTypeNames` order.

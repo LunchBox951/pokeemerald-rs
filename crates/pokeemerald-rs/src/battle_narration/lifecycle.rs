@@ -7,7 +7,7 @@ use battle::{BattleEvent, BattleOutcome};
 use super::context::{BattleBuffer, Battler, BufferOp, Side};
 use super::names::NarrationNames;
 use super::narrator::{side_index, Narrator};
-use super::string_ids as id;
+use super::string_ids::{self as id, special};
 use super::{NarrationError, NarrationRequest, TemplateId};
 
 fn table(template: u16, context: super::NarrationContext) -> NarrationRequest {
@@ -25,10 +25,10 @@ fn mon_nick(name: &str) -> BattleBuffer {
 /// (`STRINGID_SWITCHINMON`, `src/battle_message.c:2095`-`:2107`).
 const fn player_switch_in(hp_scale: u8) -> &'static str {
     match hp_scale {
-        0 => "sText_GoPkmn2",
-        1 => "sText_DoItPkmn",
-        2 => "sText_GoForItPkmn",
-        _ => "sText_YourFoesWeakGetEmPkmn",
+        0 => special::GO_PKMN2,
+        1 => special::DO_IT_PKMN,
+        2 => special::GO_FOR_IT_PKMN,
+        _ => special::YOUR_FOES_WEAK_GET_EM_PKMN,
     }
 }
 
@@ -198,7 +198,7 @@ fn party(
             let mut context = narrator.context().with_buffer(0, mon_nick(&name));
             context.scripting = Some(Side::Opponent);
             Ok(vec![NarrationRequest {
-                template: TemplateId::Special("sText_Trainer1SentOutPkmn2"),
+                template: TemplateId::Special(special::TRAINER1_SENT_OUT_PKMN2),
                 context,
             }])
         }

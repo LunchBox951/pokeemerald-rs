@@ -5,6 +5,7 @@ use battle::BattleEvent;
 use super::context::{BattleKind, Battler, NarrationContext, Side, Trainer};
 use super::events;
 use super::names::NarrationNames;
+use super::string_ids::special;
 use super::{NarrationError, NarrationRequest, TemplateId};
 
 /// What the narrator knows about the battle between events.
@@ -113,8 +114,8 @@ impl Narrator {
     #[must_use]
     pub fn introduction(&self) -> NarrationRequest {
         let symbol = match self.scene.kind {
-            BattleKind::Trainer => "sText_Trainer1WantsToBattle",
-            BattleKind::Wild => "sText_WildPkmnAppeared",
+            BattleKind::Trainer => special::TRAINER1_WANTS_TO_BATTLE,
+            BattleKind::Wild => special::WILD_PKMN_APPEARED,
         };
         NarrationRequest {
             template: TemplateId::Special(symbol),
@@ -127,8 +128,8 @@ impl Narrator {
     #[must_use]
     pub fn initial_send_out(&self, side: Side) -> Option<NarrationRequest> {
         let symbol = match (side, self.scene.kind) {
-            (Side::Player, _) => "sText_GoPkmn",
-            (Side::Opponent, BattleKind::Trainer) => "sText_Trainer1SentOutPkmn",
+            (Side::Player, _) => special::GO_PKMN,
+            (Side::Opponent, BattleKind::Trainer) => special::TRAINER1_SENT_OUT_PKMN,
             (Side::Opponent, BattleKind::Wild) => return None,
         };
         Some(NarrationRequest {

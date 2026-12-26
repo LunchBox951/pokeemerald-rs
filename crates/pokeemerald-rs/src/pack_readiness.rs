@@ -26,6 +26,8 @@ pub fn load_ready_pack(path: &Path) -> Result<AssetPack, PackReadinessError> {
 /// codec knows. The pack reader checks token boundaries alone. The dialog that
 /// reads Mom's message drops it when the decode fails, and a battle does not
 /// start when a battle string, a trainer class name or a defeat speech fails.
+/// A battle template the game prints must also hold only placeholders the
+/// battle text expander resolves, or the message that prints it fails.
 fn check_text_decodes(pack: &AssetPack) -> Result<(), (&'static str, String)> {
     let decodes = |id, stream: &[u8]| {
         engine::text::decode(stream)
@@ -39,6 +41,9 @@ fn check_text_decodes(pack: &AssetPack) -> Result<(), (&'static str, String)> {
         let special = (0..).map_while(|index| table.special(index));
         for stream in table.strings().map(|(_, stream)| stream).chain(special) {
             decodes(rom_import::BATTLE_MESSAGE_PACK_ID, stream)?;
+        }
+        if let Some(reason) = crate::battle_narration::unexpandable_template(&table) {
+            return Err((rom_import::BATTLE_MESSAGE_PACK_ID, reason));
         }
     }
     if let Ok(classes) = pack.trainer_class_names() {
