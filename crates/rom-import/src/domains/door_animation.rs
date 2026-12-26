@@ -18,7 +18,8 @@ use crate::error::ImportError;
 use crate::rom::Rom;
 use crate::roots::{DoorAnimationRoots, DoorAnimationRow, Roots};
 
-const TABLE_ID: &str = "door-animation/table";
+/// The raw entry holding the door table.
+pub const PACK_ID: &str = "door-animation/table";
 const IMAGE_PREFIX: &str = "door-animation/image/";
 /// A `DoorGraphics` row: `{u16 metatileNum, u8 sound, u8 size, tiles,
 /// palettes}`.
@@ -64,14 +65,14 @@ pub(crate) fn write(rom: &Rom, roots: &Roots, writer: &mut PackWriter) -> Result
         });
     }
     let table = DoorAnimationTable::new(records).map_err(|_| ImportError::StructMismatch {
-        root: TABLE_ID,
+        root: PACK_ID,
         field: "DoorGraphics.metatileNum",
     })?;
     let mut entries = Vec::with_capacity(family.images.len() + 1);
     for root in family.images {
         entries.push(image(&reader, root)?);
     }
-    entries.push(raw_entry(TABLE_ID.to_owned(), table.encode()));
+    entries.push(raw_entry(PACK_ID.to_owned(), table.encode()));
     for entry in entries {
         writer.push(entry);
     }
@@ -156,7 +157,7 @@ fn corroborate_terminator(
     )?;
     if row.iter().any(|&byte| byte != 0) {
         return Err(ImportError::StructMismatch {
-            root: TABLE_ID,
+            root: PACK_ID,
             field: "DoorGraphics terminator",
         });
     }

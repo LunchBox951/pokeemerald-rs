@@ -17,7 +17,7 @@ use super::context::{BattleBuffer, BufferOp, NarrationContext, Side, StatusName}
 use super::lifecycle;
 use super::names::NarrationNames;
 use super::narrator::Narrator;
-use super::string_ids as id;
+use super::string_ids::{self as id, special};
 use super::{NarrationError, NarrationRequest, TemplateId};
 
 pub(super) fn table(template: u16, context: NarrationContext) -> NarrationRequest {
@@ -296,7 +296,7 @@ fn announcements(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narrati
                     ]),
                 );
             NarrationRequest {
-                template: TemplateId::Special("sText_AttackerUsedX"),
+                template: TemplateId::Special(special::ATTACKER_USED_X),
                 context,
             }
         }

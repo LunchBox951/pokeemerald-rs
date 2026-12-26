@@ -26,6 +26,7 @@ mod party_menu;
 mod pc_wallpaper;
 mod poke_ball;
 mod pokedex_graphics;
+mod readiness;
 mod sight_trainer_intro_speech;
 mod start_menu_message;
 mod starter_chooser;
@@ -79,6 +80,7 @@ pub use party_menu::{PartyMenuBackground, PartyMenuButton, PartyMenuHandle, Part
 pub use pc_wallpaper::{PcWallpaperHandle, PcWallpaperId, PcWallpaperTile};
 pub use poke_ball::PokeBallHandle;
 pub use pokedex_graphics::PokedexGraphicsHandle;
+pub use readiness::{ConsumerConstraint, PackProblem, PackReadinessError, RequiredAsset};
 pub use sight_trainer_intro_speech::{
     SightTrainerIntroSpeechError, SightTrainerIntroSpeechTable, SIGHT_TRAINER_INTRO_COUNT,
     SIGHT_TRAINER_INTRO_SCRIPTS,
