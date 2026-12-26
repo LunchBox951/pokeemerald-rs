@@ -2,7 +2,10 @@
 //! the sibling test modules extend, and the textbox sheet, palette and
 //! tilemap coverage.
 
-use pack_format::{image_entry, image_entry_from_tiles, palette_entry, raw_entry, PackEntry};
+use assets::pack::{AssetPack, PackError};
+use pack_format::{
+    image_entry, image_entry_from_tiles, palette_entry, raw_entry, PackEntry, PackWriter,
+};
 use rom_import::fixture::RomFixture;
 
 use super::frame_tests::{
@@ -13,7 +16,7 @@ use super::healthbox_tests::{battle_bar, element_bytes, element_table, BAR_AT, E
 use super::locate;
 use crate::extract::scope::{battle_interface_ids, healthbox_battle_bar_id, healthbox_table_ids};
 use crate::gen_rom_profile::error::GenRomProfileError;
-use crate::gen_rom_profile::tests::{distinctive_tiles, lz77_literals, with_context};
+use crate::gen_rom_profile::tests::{distinctive_tiles, lz77_literals, scratch, with_context};
 
 const SHEET_AT: usize = 0x10_0000;
 const TEXTBOX_PALETTE_AT: usize = 0x11_0000;
@@ -287,6 +290,72 @@ fn each_image_declared_at_another_depth_is_refused() {
                 "{id} at 8bpp: {:?}",
                 result.map(|plan| plan.images.len())
             );
+        });
+    }
+}
+
+/// Load `entries` as the runtime's pack, so a case can be held against
+/// `AssetPack::battle_interface` itself.
+fn runtime_pack(name: &str, entries: Vec<PackEntry>) -> AssetPack {
+    let dir = scratch(name);
+    let path = dir.join("runtime.pack");
+    let mut writer = PackWriter::new();
+    for entry in entries {
+        writer.push(entry);
+    }
+    std::fs::write(&path, writer.finish().expect("pack")).expect("write pack");
+    let pack = AssetPack::load(&path).expect("load pack");
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_dir(&dir);
+    pack
+}
+
+#[test]
+fn a_textbox_tilemap_of_another_length_is_refused() {
+    let control = runtime_pack("battle-interface-runtime-control", fixture().1);
+    control
+        .battle_interface()
+        .expect("the full-size interface loads");
+
+    for len in [32, 4094, 4098] {
+        let map: Vec<u8> = tilemap()
+            .into_iter()
+            .map(|b| b ^ 0x55)
+            .cycle()
+            .take(len)
+            .collect();
+        let interface = || {
+            let (rom, mut entries) = fixture();
+            let rom = with_spare_copy(rom, &lz77_literals(&map));
+            entries.retain(|entry| entry.id != TILEMAP_ID);
+            entries.push(raw_entry(TILEMAP_ID.to_owned(), map.clone()));
+            (rom, entries)
+        };
+
+        let pack = runtime_pack("battle-interface-runtime-length", interface().1);
+        let result = pack.battle_interface();
+        assert!(
+            matches!(&result, Err(PackError::MalformedBattleInterfaceAsset { id, .. }) if id == TILEMAP_ID),
+            "{TILEMAP_ID} at {len} bytes: {result:?}"
+        );
+
+        let (rom, entries) = interface();
+        with_context("battle-interface-tilemap-length", &rom, entries, |ctx| {
+            // The ROM does hold the payload, exactly once.
+            let hits = ctx.lz77.find_all(std::slice::from_ref(&map));
+            assert_eq!(
+                hits[0],
+                [u32::try_from(SPARE_AT).expect("in ROM")],
+                "{TILEMAP_ID} at {len} bytes"
+            );
+
+            let mut report = Vec::new();
+            let result = locate(ctx, &mut report).map(|plan| plan.tilemaps);
+            assert!(
+                matches!(&result, Err(GenRomProfileError::EntryShape { id: named, .. }) if named == TILEMAP_ID),
+                "{TILEMAP_ID} at {len} bytes: {result:?}"
+            );
+            assert!(report.is_empty());
         });
     }
 }

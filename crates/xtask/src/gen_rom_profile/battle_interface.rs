@@ -53,6 +53,10 @@ const RAW_PALETTES: [&str; 3] = [
     "battle-interface/palette/ball_display",
 ];
 const TILEMAP_SYMBOL: &str = "gBattleTextboxTilemap";
+
+/// The one length the runtime takes the textbox tilemap at: a 32x64 map of
+/// two-byte entries (`crates/assets/src/pack/battle_interface.rs`).
+const TILEMAP_BYTES: usize = 32 * 64 * 2;
 const ELEMENT_TABLE_SYMBOL: &str = "gHealthboxElementsGfxTable";
 const BATTLE_BAR_SYMBOL: &str = "gBattleInterfaceGfx_BattleBar";
 
@@ -97,6 +101,22 @@ fn check_image_shapes(ctx: &Context<'_>) -> Result<(), GenRomProfileError> {
     Ok(())
 }
 
+/// Refuse a pack tilemap whose length the runtime rejects, before anything is
+/// located: the search would otherwise plan the entry's own length for a ROM
+/// that holds that stream.
+fn check_tilemap_lengths(ctx: &Context<'_>) -> Result<(), GenRomProfileError> {
+    for id in ids_under(TILEMAP_PREFIX) {
+        let len = ctx.pack.raw_payload(&id)?.len();
+        if len != TILEMAP_BYTES {
+            return Err(GenRomProfileError::EntryShape {
+                id,
+                reason: format!("is {len} bytes: the runtime takes {TILEMAP_BYTES}"),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// The fixed textbox and singles-frame ids under `prefix`, in id order.
 fn ids_under(prefix: &str) -> Vec<String> {
     let mut ids: Vec<String> = crate::extract::scope::battle_interface_ids()
@@ -135,16 +155,18 @@ fn palette_symbol(id: &str) -> SymbolExpectation {
 /// [`GenRomProfileError::MissingPackEntry`] for an expected entry the pack
 /// lacks, [`GenRomProfileError::StructMismatch`] for a surplus
 /// `battle-interface/` pack entry, [`GenRomProfileError::WrongPackEntryKind`]
-/// or [`GenRomProfileError::EntryShape`] for a malformed entry or an image whose
-/// dimensions or depth the runtime rejects, and
-/// [`GenRomProfileError::NotFound`] or [`GenRomProfileError::Ambiguous`]
-/// for a root the ROM does not hold as expected.
+/// or [`GenRomProfileError::EntryShape`] for a malformed entry, an image whose
+/// dimensions or depth the runtime rejects, or a tilemap whose length it
+/// rejects, and [`GenRomProfileError::NotFound`] or
+/// [`GenRomProfileError::Ambiguous`] for a root the ROM does not hold as
+/// expected.
 pub fn locate(
     ctx: &Context<'_>,
     report: &mut Vec<ReportLine>,
 ) -> Result<BattleInterfacePlan, GenRomProfileError> {
     super::inventory::require_battle_interface(ctx.pack)?;
     check_image_shapes(ctx)?;
+    check_tilemap_lengths(ctx)?;
     let queries: Vec<ImageQuery> = ids_under(IMAGE_PREFIX)
         .into_iter()
         .map(ImageQuery::lz77)

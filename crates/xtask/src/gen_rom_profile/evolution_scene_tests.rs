@@ -1,6 +1,7 @@
 //! Evolution-scene locator tests over a synthetic ROM and pack.
 
-use pack_format::{image_entry_from_tiles, palette_entry, raw_entry, PackEntry};
+use assets::pack::{AssetPack, PackError};
+use pack_format::{image_entry_from_tiles, palette_entry, raw_entry, PackEntry, PackWriter};
 use rom_import::fixture::RomFixture;
 use rom_import::Encoding;
 
@@ -8,7 +9,7 @@ use super::locate;
 use crate::extract::scope::evolution_scene_ids;
 use crate::gen_rom_profile::error::GenRomProfileError;
 use crate::gen_rom_profile::plan::{Resolution, SymbolExpectation};
-use crate::gen_rom_profile::tests::{distinctive_tiles, lz77_literals, with_context};
+use crate::gen_rom_profile::tests::{distinctive_tiles, lz77_literals, scratch, with_context};
 
 const BACKGROUND_TILES: usize = 128 / 8 * (112 / 8);
 const TILEMAP_BYTES: usize = 32 * 32 * 2;
@@ -321,4 +322,67 @@ fn a_wrong_kind_scene_entry_is_refused() {
             "{err}"
         );
     });
+}
+
+/// Load `entries` as the runtime's pack, so a case can be held against
+/// `AssetPack::evolution_scene` itself.
+fn runtime_pack(name: &str, entries: Vec<PackEntry>) -> AssetPack {
+    let dir = scratch(name);
+    let path = dir.join("runtime.pack");
+    let mut writer = PackWriter::new();
+    for entry in entries {
+        writer.push(entry);
+    }
+    std::fs::write(&path, writer.finish().expect("pack")).expect("write pack");
+    let pack = AssetPack::load(&path).expect("load pack");
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_dir(&dir);
+    pack
+}
+
+#[test]
+fn a_tilemap_of_another_length_is_refused() {
+    let control = runtime_pack("evolution-runtime-control", fixture().1);
+    control
+        .evolution_scene()
+        .expect("the full-size scene loads");
+
+    for id in [
+        "evolution-scene/raw/bg_inner",
+        "evolution-scene/raw/bg_outer",
+    ] {
+        for len in [32, TILEMAP_BYTES - 2, TILEMAP_BYTES + 2] {
+            let map: Vec<u8> = tilemap(5).into_iter().cycle().take(len).collect();
+            let scene = || {
+                let (mut rom, mut entries) = fixture();
+                let packed = lz77_literals(&map);
+                rom[0x18_0000..0x18_0000 + packed.len()].copy_from_slice(&packed);
+                entries.retain(|entry| entry.id != id);
+                entries.push(raw_entry(id.into(), map.clone()));
+                (rom, entries)
+            };
+
+            let pack = runtime_pack("evolution-runtime-length", scene().1);
+            let result = pack.evolution_scene();
+            assert!(
+                matches!(&result, Err(PackError::MalformedEvolutionSceneAsset { id: named, .. }) if named == id),
+                "{id} at {len} bytes: {result:?}"
+            );
+
+            let (rom, entries) = scene();
+            with_context("evolution-tilemap-length", &rom, entries, |ctx| {
+                // The ROM does hold the payload, exactly once.
+                let hits = ctx.lz77.find_all(std::slice::from_ref(&map));
+                assert_eq!(hits[0], [0x18_0000], "{id} at {len} bytes");
+
+                let mut report = Vec::new();
+                let result = locate(ctx, &mut report).map(|plan| plan.tilemaps);
+                assert!(
+                    matches!(&result, Err(GenRomProfileError::EntryShape { id: named, .. }) if named == id),
+                    "{id} at {len} bytes: {result:?}"
+                );
+                assert!(report.is_empty());
+            });
+        }
+    }
 }

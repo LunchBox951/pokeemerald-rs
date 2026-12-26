@@ -26,6 +26,10 @@ const IMAGE_PREFIX: &str = "evolution-scene/image/";
 const PALETTE_PREFIX: &str = "evolution-scene/palette/";
 const TILEMAP_PREFIX: &str = "evolution-scene/raw/";
 
+/// The one length the runtime takes each background tilemap at: a 32x32 map
+/// of two-byte entries (`crates/assets/src/pack/evolution_scene.rs`).
+const TILEMAP_BYTES: usize = 32 * 32 * 2;
+
 /// The fixed ids under `prefix`, in id order.
 fn ids_under(prefix: &str) -> Vec<String> {
     let mut ids: Vec<String> = crate::extract::scope::evolution_scene_ids()
@@ -48,6 +52,22 @@ fn local_symbol(id: &str) -> Option<&'static str> {
     }
 }
 
+/// Refuse a pack tilemap whose length the runtime rejects, before anything is
+/// located: the search would otherwise plan the entry's own length for a ROM
+/// that holds that stream.
+fn check_tilemap_lengths(ctx: &Context<'_>) -> Result<(), GenRomProfileError> {
+    for id in ids_under(TILEMAP_PREFIX) {
+        let len = ctx.pack.raw_payload(&id)?.len();
+        if len != TILEMAP_BYTES {
+            return Err(GenRomProfileError::EntryShape {
+                id,
+                reason: format!("is {len} bytes: the runtime takes {TILEMAP_BYTES}"),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Locate every evolution-scene root the checkout expects.
 ///
 /// # Errors
@@ -55,7 +75,8 @@ fn local_symbol(id: &str) -> Option<&'static str> {
 /// [`GenRomProfileError::MissingPackEntry`] for an expected entry the pack
 /// lacks, [`GenRomProfileError::StructMismatch`] for a surplus
 /// `evolution-scene/` pack entry, [`GenRomProfileError::WrongPackEntryKind`]
-/// or [`GenRomProfileError::EntryShape`] for a malformed entry, and
+/// or [`GenRomProfileError::EntryShape`] for a malformed entry or a tilemap
+/// whose length the runtime rejects, and
 /// [`GenRomProfileError::NotFound`] or [`GenRomProfileError::Ambiguous`]
 /// for a root the ROM does not hold as expected.
 pub fn locate(
@@ -63,6 +84,7 @@ pub fn locate(
     report: &mut Vec<ReportLine>,
 ) -> Result<EvolutionScenePlan, GenRomProfileError> {
     super::inventory::require_evolution_scene(ctx.pack)?;
+    check_tilemap_lengths(ctx)?;
     let queries: Vec<ImageQuery> = ids_under(IMAGE_PREFIX)
         .into_iter()
         .map(ImageQuery::lz77)
