@@ -460,10 +460,22 @@ pub(super) fn resolve(slot0: &SlotScan, slot1: &SlotScan) -> Resolution {
         (Empty, Empty) => (SaveStatus::Empty, 0, None, false),
         (Error | Empty, Error) | (Error, Empty) => (SaveStatus::Corrupt, 0, None, false),
     };
+    // `load` copies the counter's parity slot. Only an intact full generation
+    // there lends its majority; a legacy head's stale tail can outvote it.
+    let copied = if physical_slot_for_counter(counter) == 0 {
+        slot0
+    } else {
+        slot1
+    };
+    let payload_generation = if copied.integrity == Ok && !copied.legacy {
+        copied.majority_counter.unwrap_or(counter)
+    } else {
+        counter
+    };
     Resolution {
         status,
         counter,
-        payload_generation: counter,
+        payload_generation,
         storage_from_slot,
         legacy,
         copy_from_slot: None,
