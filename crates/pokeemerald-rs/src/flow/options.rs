@@ -101,8 +101,8 @@ fn return_to_main_menu(state: OptionsState, pack_source: &PackSource) -> (AppSce
     ) {
         Ok(scene) => main.scene = scene,
         Err(err) => eprintln!(
-            "{} -- keeping the previous menu",
-            super::main_menu_load_failure_message(&err)
+            "{err} -- keeping the previous main menu; to repair the pack, {}",
+            super::PACK_REBUILD_HINT
         ),
     }
     while main.scene.selected() != MainMenuItem::Option && main.scene.can_move_down() {

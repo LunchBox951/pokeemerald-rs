@@ -581,24 +581,25 @@ fn log_game_continued(phase: &OverworldPhase) {
     );
 }
 
+/// Names both routes that build a pack: a player has no decomp checkout to
+/// extract from.
+const PACK_REBUILD_HINT: &str = "players rebuild it with `pokeemerald-rs \
+    --import-rom <path to your Pokemon Emerald (US) ROM>`, developers with \
+    `cargo xtask extract`";
+
 /// Format the recovery log line the `Title` -> `MainMenu` transition emits
 /// for `err`, without re-adding [`MainMenuSceneError`]'s own `main menu: `
 /// prefix (its `Display` impl, `main_menu.rs`, already writes it).
 ///
-/// Kept pure (no I/O) so it is unit-testable; [`title_to_main_menu`]'s error
-/// arm is the only caller. The hint covers both failure shapes operators
-/// actually hit: no pack built at all (`PackError::NotFound`), and -- easy
-/// to mistake for a code bug -- a pack built before this screen existed,
-/// whose directory has no `interface/palette/main_menu_bg` entry
-/// (`PackError::UnknownAsset`). Both are fixed by rebuilding the pack by
-/// whichever route built it in the first place -- a player has no decomp
-/// checkout to extract from; neither changes what the error *is*.
+/// Kept pure (no I/O) so it is unit-testable. The explanation covers both
+/// failure shapes operators actually hit: no pack built at all
+/// (`PackError::NotFound`), and -- easy to mistake for a code bug -- a pack
+/// built before this screen existed, whose directory has no
+/// `interface/palette/main_menu_bg` entry (`PackError::UnknownAsset`).
 fn main_menu_load_failure_message(err: &MainMenuSceneError) -> String {
     format!(
         "{err} -- staying on the title screen; a pack built before this \
-         screen existed is missing its entries: players rebuild it with \
-         `pokeemerald-rs --import-rom <path to your Pokemon Emerald (US) \
-         ROM>`, developers with `cargo xtask extract`"
+         screen existed is missing its entries: {PACK_REBUILD_HINT}"
     )
 }
 
