@@ -5,6 +5,7 @@
 //! dialogue presentation ([`text`]), bag-menu selection state ([`bag_menu`]), field-special classifiers
 //! ([`field_specials`]), Day Care parent compatibility
 //! ([`daycare_compatibility`]), save data and file persistence ([`save`]),
+//! a Dewford trend's numbers ([`dewford_trend`]),
 //! overworld rules ([`overworld`]), the Battle Frontier's daily rotations
 //! ([`frontier_daily`]), Pokéblock nature preference
 //! ([`pokeblock_gain`]), and the roaming Pokémon's map movement ([`roamer`]).
@@ -16,6 +17,7 @@
 
 pub mod bag_menu;
 pub mod daycare_compatibility;
+pub mod dewford_trend;
 pub mod event_data;
 pub mod field_specials;
 pub mod frontier_daily;
