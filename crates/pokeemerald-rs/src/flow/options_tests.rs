@@ -324,6 +324,58 @@ fn a_pack_failure_opening_the_screen_returns_to_the_main_menu() {
     );
 }
 
+const RETURN_FAILURE_CHILD: &str = "POKEEMERALD_RS_4735_OPTIONS_RETURN_FAILURE_CHILD";
+
+/// Re-executes this test binary, because only a subprocess can read back
+/// what the return path's `eprintln!` wrote.
+#[test]
+fn a_pack_failure_on_return_logs_that_the_main_menu_is_kept() {
+    if std::env::var_os(RETURN_FAILURE_CHILD).is_some() {
+        let mut f = Fixture::new("options-return-failure");
+        let mut buttons = ButtonState::new();
+        let saved = f.slot.load();
+        let scene = f.main_menu_on_option(saved);
+        let scene = f.open_options(scene, &mut buttons);
+        std::fs::remove_file(&f.pack_path).expect("the pack exists");
+        let scene = f.step(scene, &mut buttons, Buttons::B);
+        let scene = f.until(scene, &mut buttons, |s| matches!(s, AppScene::MainMenu(_)));
+        assert_eq!(
+            main_menu_state(&scene).scene.selected(),
+            MainMenuItem::Option
+        );
+        return;
+    }
+
+    let output = std::process::Command::new(std::env::current_exe().expect("test binary path"))
+        .args([
+            "--exact",
+            "--nocapture",
+            "flow::options_tests::a_pack_failure_on_return_logs_that_the_main_menu_is_kept",
+        ])
+        .env(RETURN_FAILURE_CHILD, "1")
+        .output()
+        .expect("re-running this test binary must succeed");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "child failed:\n{stderr}");
+    assert_eq!(
+        stderr.matches("main menu:").count(),
+        1,
+        "the child must log the reload failure once:\n{stderr}"
+    );
+    assert!(
+        !stderr.contains("title screen"),
+        "recovery returns to the main menu, not the title:\n{stderr}"
+    );
+    assert!(
+        stderr.contains(
+            " -- keeping the previous main menu; to repair the pack, players rebuild it with \
+             `pokeemerald-rs --import-rom <path to your Pokemon Emerald (US) ROM>`, developers \
+             with `cargo xtask extract`\n"
+        ),
+        "the failure must name the kept menu and how to rebuild the pack:\n{stderr}"
+    );
+}
+
 #[test]
 fn returning_fades_in_over_empty_windows_and_draws_the_menu_after() {
     // `InitMainMenu(TRUE)` clears VRAM and fades in with no windows drawn;
