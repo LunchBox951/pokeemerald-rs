@@ -100,6 +100,37 @@ fn an_unknown_template_keeps_the_real_layer_closed() {
     assert!(layer.has_outstanding_text());
 }
 
+#[test]
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn the_real_level_up_string_names_the_recipient_and_waits_on_a_prompt() {
+    let pack = AssetPack::load_repo().expect(NEEDS_PACK);
+    let table = pack.battle_messages().unwrap();
+    let gained = battle::BattleEvent::LevelGained {
+        party_slot: 0,
+        new_level: 16,
+    };
+    let requests = narrator(BattleKind::Wild)
+        .requests(&AssetNames, &gained)
+        .unwrap();
+
+    let tokens = expand(&table, &AssetNames, &requests[0]).unwrap();
+
+    let printed: String = tokens
+        .iter()
+        .filter_map(|token| match token {
+            Token::Char(glyph) => Some(*glyph),
+            _ => None,
+        })
+        .collect();
+    assert!(printed.contains("TORCHIC"), "the recipient is named");
+    assert!(printed.contains("16"), "the new level is printed");
+    assert_eq!(
+        tokens[tokens.len() - 2..],
+        [Token::PromptClear, Token::End],
+        "the line waits on its page prompt"
+    );
+}
+
 /// A trainer-battle narrator whose opponent's class is `class` from the pack's
 /// class-name table, as `gTrainerClassNames` extracted it.
 fn narrator_of_class(pack: &AssetPack, class: TrainerClass) -> Narrator {

@@ -313,6 +313,10 @@ fn party_events() -> Vec<BattleEvent> {
             amount: 10,
             boosted: false,
         },
+        BattleEvent::LevelGained {
+            party_slot: 0,
+            new_level: 6,
+        },
         BattleEvent::MoveLearned { move_id },
         BattleEvent::MoveLearnPrompt { move_id },
         BattleEvent::MoveReplaced {
@@ -342,7 +346,7 @@ fn party_events() -> Vec<BattleEvent> {
 }
 
 /// How many variants `BattleEvent` has.
-const VARIANTS: usize = 120;
+const VARIANTS: usize = 121;
 
 /// A variant's position in `BattleEvent`. The match has no wildcard, so a new
 /// variant stops this file compiling until it is listed here and in the
@@ -470,6 +474,7 @@ const fn variant(event: &BattleEvent) -> usize {
         BattleEvent::ElectricityWeakened { .. } => 117,
         BattleEvent::Identified { .. } => 118,
         BattleEvent::StatChangesEliminated { .. } => 119,
+        BattleEvent::LevelGained { .. } => 120,
     }
 }
 

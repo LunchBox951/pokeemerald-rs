@@ -118,6 +118,9 @@ pub(super) struct SlotSurvey {
     tail_signature_seen: bool,
     tail_unusable_count: usize,
     tail_unusable_at_first_tail_position: bool,
+    /// Whether the first tail position holds no `SECTOR_SIGNATURE` (erased
+    /// or never written); see [`Self::first_tail_position_is_unusable`].
+    tail_blank_at_first_tail_position: bool,
     /// The footer counter of each checksum-valid tail sector, in position
     /// order; only the first `tail_valid_count` entries are meaningful.
     tail_counters: [u32; PKMN_STORAGE_CHUNKS],
@@ -156,6 +159,7 @@ impl SlotSurvey {
             tail_signature_seen: false,
             tail_unusable_count: 0,
             tail_unusable_at_first_tail_position: false,
+            tail_blank_at_first_tail_position: false,
             tail_counters: [0; PKMN_STORAGE_CHUNKS],
             tail_valid_count: 0,
             tail_rotations: [0; PKMN_STORAGE_CHUNKS],
@@ -175,6 +179,8 @@ impl SlotSurvey {
     /// Folds the sector at physical position `i` into the survey.
     pub(super) fn observe(&mut self, i: usize, sector: &Sector) {
         if sector.signature() != SECTOR_SIGNATURE {
+            self.tail_blank_at_first_tail_position |=
+                i == usize::from(SECTOR_ID_PKMN_STORAGE_START);
             return;
         }
         let in_tail = i >= usize::from(SECTOR_ID_PKMN_STORAGE_START);
@@ -299,6 +305,30 @@ impl SlotSurvey {
             .fold(0u32, |ids, (_, &id)| ids | 1 << id)
     }
 
+    /// Whether the first tail position (5) is unusable, blank or failing.
+    ///
+    /// Upstream writes ids 0-13 in order at `(id + rotation) % 14`
+    /// (`pokeemerald/src/save.c:138-173,176-184`), so a rotation-zero write
+    /// that has laid the five head sectors reaches position 5 next. A blank
+    /// there is classified as that write's sixth sector, torn after its
+    /// erase, whatever else the older tail holds. The bytes do not prove
+    /// that history: a completed five-sector write over a tail whose
+    /// position 5 was already blank leaves the same flash, and it is refused
+    /// too, because upstream reads those bytes as an error
+    /// (`pokeemerald/src/save.c:529-546`).
+    ///
+    /// Blanks elsewhere lie in the older tail's
+    /// own rotation, which the head's write never reached, so they are not
+    /// held against the slot; a write torn further leaves the head's
+    /// generation in the tail, which [`Self::tail_generation`] refuses. A
+    /// nonidentity head is no rotation-zero write
+    /// (`pokeemerald/src/save.c:176-184`), so a blank at 5 is not its sixth
+    /// sector and only a failing signed sector there is held against it.
+    fn first_tail_position_is_unusable(&self) -> bool {
+        (self.head_is_identity && self.tail_blank_at_first_tail_position)
+            || (self.tail_unusable_count == 1 && self.tail_unusable_at_first_tail_position)
+    }
+
     /// The rotation and counter of the stale tail behind a legacy head, if one
     /// is identifiable; upstream has no such tail (`pokeemerald/src/save.c:514-585`).
     fn tail_generation(&self) -> Option<(usize, u32)> {
@@ -317,10 +347,7 @@ impl SlotSurvey {
         // the head's, over a predecessor it rotated away from. A rotated tail
         // behind that damage is refused by layout; a rotation-0 tail there
         // was never that write's predecessor and can only be a legacy head's.
-        if self.tail_unusable_count == 1
-            && self.tail_unusable_at_first_tail_position
-            && rotation != 0
-        {
+        if self.first_tail_position_is_unusable() && rotation != 0 {
             return None;
         }
         let mut outliers = rotations
