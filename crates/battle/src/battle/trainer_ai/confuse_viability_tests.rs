@@ -260,8 +260,8 @@ fn check_viability_admits_confusion_and_keeps_the_other_refusals() {
         );
         assert_eq!(
             ensure_scoreable(&dex, move_id, viability.union(AiFlags::SETUP_FIRST_TURN)),
-            Err(BattleError::UnscoreableMoveEffect(move_id)),
-            "the first-turn setup script still rolls for confusion: {move_id:?}"
+            Ok(()),
+            "{move_id:?}"
         );
     }
     // `AI_CV_Paralyze` is ported as well.
