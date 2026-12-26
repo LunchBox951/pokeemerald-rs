@@ -37589,6 +37589,12 @@
           "spec": "S-4",
           "status": "ported"
         },
+        "sReelStopShocks": {
+          "reason": "src/slot_machine.c:889 sReelStopShocks: the five initial stop-shake magnitudes, indexed by the extra-turn count saved for the reel (src/slot_machine.c:2319-2345). A checked reel_stop_shock lookup refuses counts outside 0 to 4; every entry is pinned by a literal test and an ignored upstream-source parity test. Data only: stopping decisions, spinning, the shake task, timing, graphics, odds, payouts and coins are not modelled, and the parent file stays pending.",
+          "rust_target": "crates/assets/src/slot_machine_stop_shocks.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
         "sReelSymbols": {
           "reason": "src/slot_machine.c:5225-5296 sReelSymbols, transcribed as the three 21-symbol strips (left, middle, right) of the seven SYMBOL_* values (src/slot_machine.c:76-84), behind reel_strip/symbol_at, which refuse an out-of-range position, and Reel::new/ReelSymbol::new, which refuse an unknown reel or symbol. Pinned symbol by symbol (63 values) by unit tests and an ignored test that re-parses src/slot_machine.c. Data only: the odds, stop logic, payouts, graphics and coin changes are NOT modelled; sReelTimeSymbols has its own row.",
           "rust_target": "crates/assets/src/slot_machine_reels.rs",
