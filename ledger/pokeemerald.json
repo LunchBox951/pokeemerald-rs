@@ -33191,6 +33191,14 @@
       "status": "pending"
     },
     "src/dewford_trend.c": {
+      "artifacts": {
+        "SeedTrendRng": {
+          "reason": "src/dewford_trend.c:369-383, called at :71-87 and :173-177. seed_trend_rng draws from a RandomSource and returns only the maximum trendiness, the trendiness and the saved random word: candidates reduce modulo 98, reroll strictly above 50 and then strictly above 80, the third standing, so 3, 4 or 5 draws are consumed. Phrase words and the gaining flag are neither inputs nor outputs. Unit tests pin both boundaries, the reduction, the draw counts, both trendiness formulas and the unreduced random word. Phrase selection, initial generation, sorting, daily updates, save decoding, scripts, TV and record mixing are not modelled; the parent file remains pending.",
+          "rust_target": "crates/engine/src/dewford_trend.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
