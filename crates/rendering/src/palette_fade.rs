@@ -371,16 +371,7 @@ mod tests {
     #[test]
     fn updates_after_begin_are_21_active_calls_then_done() {
         let mut fade = NormalPaletteFade::begin(PaletteFadeTarget::Black);
-        let mut statuses = Vec::new();
-        loop {
-            let status = fade.update();
-            let done = status == PaletteFadeStatus::Done;
-            statuses.push(status);
-            if done {
-                break;
-            }
-        }
-        assert_eq!(statuses.len(), 22);
+        let statuses: Vec<_> = (0..22).map(|_| fade.update()).collect();
         assert!(statuses[..21]
             .iter()
             .all(|&s| s == PaletteFadeStatus::Active));
@@ -391,9 +382,11 @@ mod tests {
     #[test]
     fn four_finishing_updates_are_active_then_done_with_both_halves_at_target() {
         let mut fade = NormalPaletteFade::begin(PaletteFadeTarget::White);
-        while !fade.finishing {
+        for _ in 0..17 {
+            assert!(!fade.finishing);
             fade.update();
         }
+        assert!(fade.finishing);
         assert_eq!(bg_obj_coefficients(&fade), (16, 16));
         for _ in 0..4 {
             assert_eq!(fade.update(), PaletteFadeStatus::Active);
@@ -406,7 +399,10 @@ mod tests {
     #[test]
     fn updates_after_done_stay_done() {
         let mut fade = NormalPaletteFade::begin(PaletteFadeTarget::White);
-        while fade.update() != PaletteFadeStatus::Done {}
+        for _ in 0..21 {
+            assert_eq!(fade.update(), PaletteFadeStatus::Active);
+        }
+        assert_eq!(fade.update(), PaletteFadeStatus::Done);
         assert_eq!(fade.update(), PaletteFadeStatus::Done);
         assert_eq!(fade.update(), PaletteFadeStatus::Done);
         assert_eq!(bg_obj_coefficients(&fade), (16, 16));
@@ -426,7 +422,10 @@ mod tests {
             (PaletteFadeTarget::Black, Rgb888 { r: 0, g: 0, b: 0 }),
         ] {
             let mut fade = NormalPaletteFade::begin(target);
-            while fade.update() != PaletteFadeStatus::Done {}
+            for _ in 0..21 {
+                assert_eq!(fade.update(), PaletteFadeStatus::Active);
+            }
+            assert_eq!(fade.update(), PaletteFadeStatus::Done);
             for color in [pixel5(1, 4, 0), pixel5(31, 0, 17), Rgb888::BLACK] {
                 assert_eq!(fade.bg_blend().transform(color), expected);
                 assert_eq!(fade.obj_blend().transform(color), expected);
@@ -666,19 +665,20 @@ mod tests {
         let mut fade = NormalPaletteFade::begin_in(PaletteFadeTarget::Black);
         assert_eq!(bg_obj_coefficients(&fade), (16, 16));
         let mut seen = vec![fade.coefficient];
-        while !fade.finishing {
+        for _ in 0..17 {
+            assert!(!fade.finishing);
             fade.update();
             if seen.last() != Some(&fade.coefficient) {
                 seen.push(fade.coefficient);
             }
         }
+        assert!(fade.finishing);
         assert_eq!(seen, [16, 14, 12, 10, 8, 6, 4, 2, 0]);
         assert_eq!(bg_obj_coefficients(&fade), (0, 0));
-        let mut polls = 0;
-        while !fade.is_done() {
+        for _ in 0..5 {
+            assert!(!fade.is_done());
             fade.update();
-            polls += 1;
         }
-        assert_eq!(polls, 5);
+        assert!(fade.is_done());
     }
 }
