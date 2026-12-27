@@ -224,17 +224,19 @@
 //! move, which is refused the way `IsHMMove2` refuses it
 //! ([`error::BattleError::HmMoveCantBeForgotten`]). What this crate still
 //! does not own is the *asking* — there is no message layer or summary
-//! screen here, and there is deliberately no default answer baked in. A move
-//! a free slot takes without asking is reported too:
-//! [`pokemon::BattlePokemon::apply_experience_reporting`] lists it and
-//! [`battle::BattleEvent::MoveLearned`] announces it, in learning order.
+//! screen here, and there is deliberately no default answer baked in. Each
+//! level an award reaches and each move a free slot takes without asking are
+//! reported too: [`pokemon::BattlePokemon::apply_experience_reporting`] lists
+//! them in order, and [`battle::BattleEvent::LevelGained`] and
+//! [`battle::BattleEvent::MoveLearned`] announce them.
 //!
 //! Out of scope (see each module's own docs for exactly what is/isn't
 //! modelled): the *general* trainer AI beyond the four scripts above and
 //! mid-battle switching AI (`I-5`) — the *first* screen some Route 103
 //! sight-trainer parties hit, at `battle::trainer_ai::ensure_scoreable` —
 //! battle
-//! UI/animations, overworld transition, every ability but Overgrow, Liquid
+//! UI/animations (bar arithmetic such as [`exp_bar`] aside), overworld
+//! transition, every ability but Overgrow, Liquid
 //! Ooze, Battle Armor, Shell Armor, Huge Power, Pure Power, Guts, Marvel
 //! Scale, Compound Eyes, Hustle, and Shed Skin (all eleven above), Rock Head (the
 //! recoil gate of Take Down and Submission in `Battle::execute_hit_move`), Speed Boost
@@ -319,6 +321,7 @@ pub mod error;
 pub mod eruption;
 pub mod escape;
 pub mod exp;
+pub mod exp_bar;
 pub mod factory_style;
 pub mod fixed_damage;
 pub mod flag_move;
@@ -372,6 +375,7 @@ pub use drain::{drain_amount, is_drain_effect, resolve_drain, DrainOutcome};
 pub use error::BattleError;
 pub use eruption::{eruption_power, is_eruption_effect, EFFECT_ERUPTION};
 pub use exp::{trainer_faint_exp, wild_faint_exp};
+pub use exp_bar::exp_bar_pixel_distance;
 pub use factory_style::{
     classify_move, classify_opponent_team, FactoryTeamMoves, OpponentStyle, FACTORY_MOVE_SLOTS,
     FACTORY_TEAM_SIZE,
@@ -391,10 +395,10 @@ pub use obedience::{LoafMessage, PlayerObedience};
 pub use paralyze::{is_paralyze_effect, resolve_paralyze_move, ParalyzeOutcome};
 pub use poison_move::{is_poison_effect, resolve_poison_move, PoisonMoveOutcome, EFFECT_POISON};
 pub use pokemon::{
-    calculate_pp_with_bonus, compute_stats_with_evs, BattlePokemon, Evs, ExperienceAward, Ivs,
-    LearnedMove, MoveLearnDecision, MoveLearnResolution, MoveSlot, PendingMoveLearn, PpBonuses,
-    StatStages, Stats, MAX_IV, MAX_LEVEL, MAX_MON_MOVES, MAX_PP_UPS, MIN_LEVEL, MOVE_NONE,
-    SPECIES_NONE, SPECIES_SHEDINJA,
+    calculate_pp_with_bonus, compute_stats_with_evs, BattlePokemon, Evs, ExperienceAward,
+    ExperienceStep, Ivs, LearnedMove, MoveLearnDecision, MoveLearnResolution, MoveSlot,
+    PendingMoveLearn, PpBonuses, StatStages, Stats, MAX_IV, MAX_LEVEL, MAX_MON_MOVES, MAX_PP_UPS,
+    MIN_LEVEL, MOVE_NONE, SPECIES_NONE, SPECIES_SHEDINJA,
 };
 pub use rollout::{
     is_rollout_effect, next_attempt, RolloutAttempt, EFFECT_ROLLOUT, SERIES_ATTEMPTS,

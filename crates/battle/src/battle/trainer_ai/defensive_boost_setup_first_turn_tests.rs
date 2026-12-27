@@ -242,8 +242,9 @@ fn admission_and_playability_follow_the_enabled_scripts() {
     }
 }
 
-/// Defense Curl, evasion, one-stage Special Defense and the paired boosts are
-/// listed upstream but their setup rolls are not ported.
+/// Defense Curl, Minimize, the two-stage evasion raise, one-stage Special
+/// Defense and the paired boosts are listed upstream but their setup rolls are
+/// not ported.
 #[test]
 fn neighbouring_boosts_stay_refused_under_setup_first_turn() {
     let dex = Dex::new();
@@ -253,7 +254,6 @@ fn neighbouring_boosts_stay_refused_under_setup_first_turn() {
     ] {
         for move_id in [
             MoveId::DEFENSE_CURL,
-            MoveId::DOUBLE_TEAM,
             MoveId::MINIMIZE,
             MoveId::COSMIC_POWER,
             MoveId::BULK_UP,

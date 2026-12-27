@@ -1,5 +1,5 @@
 //! One planted-berry record: a fixed-layout codec for upstream's `struct BerryTree`
-//! (`pokeemerald/include/global.berry.h:63-75`).
+//! (`pokeemerald/include/global.berry.h:63-75`), and the watering of its current growth stage.
 //!
 //! `SaveBlock1::berryTrees` holds 128 of them (`BERRY_TREES_COUNT`,
 //! `pokeemerald/include/constants/berry.h:130`), starting at offset `0x169C`; the next member,
@@ -55,6 +55,12 @@ const REGROWTH_MASK: u8 = 0x0F;
 const WATERED_SHIFT: usize = 4;
 
 const PADDING_LEN: usize = 2;
+
+// The growth stages that can be watered (`pokeemerald/include/constants/berry.h:21-24`).
+const STAGE_PLANTED: u8 = 1;
+const STAGE_SPROUTED: u8 = 2;
+const STAGE_TALLER: u8 = 3;
+const STAGE_FLOWERING: u8 = 4;
 
 /// One berry tree record, every bit kept as stored.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -131,6 +137,25 @@ impl BerryTree {
         out[COUNT_BYTE_OFFSET] = (self.regrowth_count & REGROWTH_MASK) | watered_bits;
         out[PADDING_OFFSET..].copy_from_slice(&self.padding);
         out
+    }
+
+    /// Records watering for the current growth stage, as upstream's
+    /// `ObjectEventInteractionWaterBerryTree` does once it has found the tree
+    /// (`pokeemerald/src/berry.c:999-1021`).
+    ///
+    /// Planted, sprouted, taller and flowering trees set their own [`Self::watered`] flag and
+    /// return `true`, also when the flag is already set or [`Self::stop_growth`] is. Every
+    /// other stage returns `false` and leaves the record unchanged.
+    pub fn water_current_stage(&mut self) -> bool {
+        let flag = match self.stage {
+            STAGE_PLANTED => 0,
+            STAGE_SPROUTED => 1,
+            STAGE_TALLER => 2,
+            STAGE_FLOWERING => 3,
+            _ => return false,
+        };
+        self.watered[flag] = true;
+        true
     }
 }
 
@@ -333,6 +358,76 @@ mod tests {
         assert_eq!(
             BerryTree::from_bytes(&[0; BerryTree::LEN]).unwrap(),
             BerryTree::default()
+        );
+    }
+
+    /// The bit of byte `0x05` that watering sets at each stage, `None` where watering is
+    /// refused, written out from `pokeemerald/src/berry.c:1003-1020`.
+    fn bit_set_by_watering(stage: u8) -> Option<u8> {
+        match stage {
+            1 => Some(0x10),
+            2 => Some(0x20),
+            3 => Some(0x40),
+            4 => Some(0x80),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn watering_sets_only_the_current_stages_flag_however_often_it_is_repeated() {
+        for stage in 0..=0x7F {
+            for stop_growth_bit in [0x00, 0x80] {
+                for watered_bits in (0x00..=0xF0).step_by(0x10) {
+                    let mut bytes = fixture();
+                    bytes[0x01] = stage | stop_growth_bit;
+                    bytes[0x05] = 0x03 | watered_bits;
+                    let bit = bit_set_by_watering(stage);
+                    let mut expected = bytes;
+                    expected[0x05] |= bit.unwrap_or(0);
+
+                    let mut tree = BerryTree::from_bytes(&bytes).unwrap();
+                    for attempt in 1..=2 {
+                        assert_eq!(
+                            tree.water_current_stage(),
+                            bit.is_some(),
+                            "attempt {attempt} on {bytes:02X?}"
+                        );
+                        assert_eq!(
+                            tree,
+                            BerryTree::from_bytes(&expected).unwrap(),
+                            "attempt {attempt} on {bytes:02X?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn watering_refuses_a_stage_too_wide_to_store_without_masking_it() {
+        for stage in 0x80..=u8::MAX {
+            let mut tree = BerryTree::from_bytes(&fixture()).unwrap();
+            tree.stage = stage;
+            let before = tree;
+            assert!(!tree.water_current_stage(), "stage {stage}");
+            assert_eq!(tree, before, "stage {stage}");
+        }
+    }
+
+    #[test]
+    fn watering_does_not_depend_on_the_berry() {
+        let planted = BerryTree {
+            stage: 1,
+            ..BerryTree::default()
+        };
+        let mut tree = planted;
+        assert!(tree.water_current_stage());
+        assert_eq!(
+            tree,
+            BerryTree {
+                watered: [true, false, false, false],
+                ..planted
+            }
         );
     }
 }
