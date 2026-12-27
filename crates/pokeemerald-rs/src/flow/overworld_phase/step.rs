@@ -47,9 +47,7 @@ const TILESET_ANIM_WRAP_PERIOD: u32 = 256;
 
 /// `gSaveBlock2Ptr->optionsTextSpeed` values above this are invalid; upstream
 /// treats them exactly like `OPTIONS_TEXT_SPEED_MID`
-/// (`pokeemerald/include/constants/global.h:127-129`). Duplicated from
-/// `super::start_menu`'s own private copy: same upstream constant, two
-/// independent field-message call sites (this module and the SAVE prompt).
+/// (`pokeemerald/include/constants/global.h:127-129`).
 const OPTIONS_TEXT_SPEED_FAST: u8 = 2;
 
 /// The saved value `GetPlayerTextSpeedDelay` repairs an out-of-range
@@ -881,15 +879,20 @@ impl OverworldPhase {
         self.commit_start_menu(start_menu);
     }
 
-    /// The saved `optionsTextSpeed`, repaired and read exactly as upstream's
-    /// `GetPlayerTextSpeedDelay` (`pokeemerald/src/menu.c:481-488`) --
-    /// mirroring `start_menu`'s `player_text_speed` write-back for the SAVE
-    /// prompt. Shared with [`super::sight_trainer_approach`]'s intro speech,
-    /// which prints through the same field message box.
-    pub(super) fn field_dialog_text_speed(&mut self) -> TextSpeed {
+    /// Writes MID over an out-of-range saved `optionsTextSpeed`, the write
+    /// upstream's `GetPlayerTextSpeedDelay` makes on a message print
+    /// (`pokeemerald/src/menu.c:481-488`).
+    pub(super) fn repair_saved_text_speed(&mut self) {
         if self.save2.options_text_speed > OPTIONS_TEXT_SPEED_FAST {
             self.save2.options_text_speed = OPTIONS_TEXT_SPEED_MID;
         }
+    }
+
+    /// The saved text speed a field message paces at, repaired first. Shared
+    /// with the SAVE prompt and [`super::sight_trainer_approach`]'s intro
+    /// speech.
+    pub(super) fn field_dialog_text_speed(&mut self) -> TextSpeed {
+        self.repair_saved_text_speed();
         TextSpeed::from_raw_option(self.save2.options_text_speed)
     }
 }
