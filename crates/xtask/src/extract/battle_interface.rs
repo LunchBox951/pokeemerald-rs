@@ -35,8 +35,8 @@ const TEXTBOX_SIZE: u32 = 128;
 const TEXTBOX_BIT_DEPTH: u8 = 4;
 /// Colours in one 4bpp bank, the size of every source palette.
 const BANK_COLORS: usize = 16;
-/// `textbox_map.bin`: a 64x32 tilemap of 2-byte entries.
-const TEXTBOX_TILEMAP_BYTES: usize = 64 * 32 * 2;
+/// `textbox_map.bin`: a 32x64 tilemap of 2-byte entries.
+const TEXTBOX_TILEMAP_BYTES: usize = 32 * 64 * 2;
 
 /// A pack palette built by concatenating JASC files in order.
 #[derive(Clone, Copy, Debug)]
