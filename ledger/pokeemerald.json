@@ -33215,6 +33215,20 @@
       "status": "pending"
     },
     "src/dewford_trend.c": {
+      "artifacts": {
+        "CompareTrendsNormal": {
+          "reason": "Normal mode of CompareTrends only (src/dewford_trend.c:332-338, :364-367): the higher trendiness ranks first, then the higher maximum; equal keys consume one draw and an odd draw favors the first operand. The max-first and full modes are not modelled.",
+          "rust_target": "crates/engine/src/dewford_trend_order.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "SortTrendsNormal": {
+          "reason": "Normal mode of SortTrends only (src/dewford_trend.c:209-224, called at :87 and :143): returns an index permutation using upstream pairwise compare-and-swap traversal and tie draws. Other modes, initialization, daily changes, insertion and persistence are not modelled.",
+          "rust_target": "crates/engine/src/dewford_trend_order.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
