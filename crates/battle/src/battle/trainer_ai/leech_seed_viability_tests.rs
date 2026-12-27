@@ -335,26 +335,18 @@ fn one_penalty_and_the_bonus_net_to_minus_one() {
 }
 
 #[test]
-fn viability_admits_leech_seed_but_still_refuses_first_turn_setup_and_toxic() {
+fn viability_admits_leech_seed_beside_first_turn_setup_but_still_refuses_toxic() {
     let dex = Dex::new();
     for flags in [
         AiFlags::CHECK_VIABILITY,
         AiFlags::CHECK_BAD_MOVE | AiFlags::CHECK_VIABILITY,
         AiFlags::CHECK_BAD_MOVE | AiFlags::TRY_TO_FAINT | AiFlags::CHECK_VIABILITY,
-    ] {
-        assert_eq!(
-            ensure_scoreable(&dex, MoveId::LEECH_SEED, flags),
-            Ok(()),
-            "{flags:?}"
-        );
-    }
-    for flags in [
         AiFlags::SETUP_FIRST_TURN,
         AiFlags::CHECK_VIABILITY | AiFlags::SETUP_FIRST_TURN,
     ] {
         assert_eq!(
             ensure_scoreable(&dex, MoveId::LEECH_SEED, flags),
-            Err(BattleError::UnscoreableMoveEffect(MoveId::LEECH_SEED)),
+            Ok(()),
             "{flags:?}"
         );
     }
