@@ -235,7 +235,8 @@
 //! mid-battle switching AI (`I-5`) — the *first* screen some Route 103
 //! sight-trainer parties hit, at `battle::trainer_ai::ensure_scoreable` —
 //! battle
-//! UI/animations, overworld transition, every ability but Overgrow, Liquid
+//! UI/animations (bar arithmetic such as [`exp_bar`] aside), overworld
+//! transition, every ability but Overgrow, Liquid
 //! Ooze, Battle Armor, Shell Armor, Huge Power, Pure Power, Guts, Marvel
 //! Scale, Compound Eyes, Hustle, and Shed Skin (all eleven above), Rock Head (the
 //! recoil gate of Take Down and Submission in `Battle::execute_hit_move`), Speed Boost
@@ -320,6 +321,7 @@ pub mod error;
 pub mod eruption;
 pub mod escape;
 pub mod exp;
+pub mod exp_bar;
 pub mod factory_style;
 pub mod fixed_damage;
 pub mod flag_move;
@@ -373,6 +375,7 @@ pub use drain::{drain_amount, is_drain_effect, resolve_drain, DrainOutcome};
 pub use error::BattleError;
 pub use eruption::{eruption_power, is_eruption_effect, EFFECT_ERUPTION};
 pub use exp::{trainer_faint_exp, wild_faint_exp};
+pub use exp_bar::exp_bar_pixel_distance;
 pub use factory_style::{
     classify_move, classify_opponent_team, FactoryTeamMoves, OpponentStyle, FACTORY_MOVE_SLOTS,
     FACTORY_TEAM_SIZE,

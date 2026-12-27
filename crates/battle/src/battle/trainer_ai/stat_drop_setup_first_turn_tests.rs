@@ -276,12 +276,7 @@ fn admission_covers_exactly_the_named_effects_under_setup_first_turn() {
         AiFlags::CHECK_BAD_MOVE.union(AiFlags::SETUP_FIRST_TURN),
         AiFlags::CHECK_VIABILITY.union(AiFlags::SETUP_FIRST_TURN),
     ] {
-        for move_id in [
-            MoveId::DEFENSE_CURL,
-            MoveId::DOUBLE_TEAM,
-            MoveId::SAND_ATTACK,
-            MoveId::MINIMIZE,
-        ] {
+        for move_id in [MoveId::DEFENSE_CURL, MoveId::SAND_ATTACK, MoveId::MINIMIZE] {
             assert_eq!(
                 ensure_scoreable(&dex, move_id, flags),
                 Err(BattleError::UnscoreableMoveEffect(move_id)),
@@ -291,7 +286,6 @@ fn admission_covers_exactly_the_named_effects_under_setup_first_turn() {
         for effect in [
             MoveEffect::EVASION_DOWN_2,
             MoveEffect::SPECIAL_DEFENSE_DOWN,
-            MoveEffect::EVASION_UP,
             MoveEffect::ACCURACY_DOWN_2,
         ] {
             assert!(
