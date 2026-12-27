@@ -396,6 +396,20 @@ fn only_a_b_start_and_select_skip_and_only_a_and_start_confirm() {
     assert_eq!(kind, Kind::FadeWait);
 }
 
+/// B and Select each skip the opening phases: a fresh Start on S37, the
+/// earliest frame Phase 3 can run, already leaves the title.
+#[test]
+fn b_and_select_skip_the_opening_phases_so_start_confirms_on_s37() {
+    for button in [Buttons::B, Buttons::SELECT] {
+        let (mut session, _) = Session::new("skip-then-start", Entry::Boot, ButtonMode::Normal);
+        session.play(&nothing(FIRST_INPUT_FRAME));
+        session.step(button);
+        session.step(Buttons::NONE);
+        let (kind, _) = session.step(Buttons::START);
+        assert_eq!(kind, Kind::FadeWait, "{button:?} skipped to Phase 3");
+    }
+}
+
 /// With no input at all Phase 1 counts 256 calls and hands to Phase 2 on the
 /// 257th (S291), Phase 2 counts 144 and hands to Phase 3 on its 145th (S436),
 /// and Phase 3 first runs on S437.
