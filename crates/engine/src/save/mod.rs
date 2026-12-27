@@ -5,6 +5,7 @@ pub mod berry_tree;
 pub mod block;
 pub mod checksum;
 pub mod coins;
+pub mod contest_winner;
 pub mod dewford_trend;
 pub mod file;
 pub mod game_stats;
@@ -24,6 +25,7 @@ pub use block::{
     SavedObjectEvent, SoundMode, WarpData,
 };
 pub use coins::{Coins, MAX_COINS};
+pub use contest_winner::ContestWinner;
 pub use dewford_trend::DewfordTrend;
 pub use file::{
     default_save_path, SaveFile, SaveFileError, SaveFileGuard, LOCK_FILE_NAME, SAVE_PATH_ENV,

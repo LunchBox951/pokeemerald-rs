@@ -17,6 +17,7 @@ use super::test_support::*;
 use super::{ActiveBattle, OverworldPhase};
 use crate::battle_narration::{NarrationError, TemplateId};
 use crate::pack_source::PackSource;
+use crate::pack_test_support::ScratchPack;
 use crate::party;
 use assets::{MapId, MoveId, SpeciesId};
 use battle::{BattleOutcome, BattlePokemon, Dex, Ivs, MAX_IV};
@@ -326,6 +327,7 @@ fn a_rejected_wild_battle_text_setup_restores_the_lead_and_drops_the_encounter()
     let lead = frail_shuckle();
     let records = [saved(&lead), saved(&spent_treecko())];
     let mut phase = phase_before_the_grass(PackSource::Test(missing), &records, lead);
+    phase.save2.options_text_speed = 5;
 
     walk_into_the_grass(&mut phase);
 
@@ -336,6 +338,7 @@ fn a_rejected_wild_battle_text_setup_restores_the_lead_and_drops_the_encounter()
     assert_eq!(phase.save1.player_party[..2], records);
     assert_eq!(phase.save1.player_party_count, 2);
     assert_eq!(phase.save1.money, 2001);
+    assert_eq!(phase.save2.options_text_speed, 5, "no text opened");
 
     // A later encounter lends the lead again.
     phase.begin_wild_battle(Some(WildEncounter {
@@ -476,6 +479,59 @@ fn a_lost_wild_battle_whites_out_only_after_its_last_prompt_and_hold() {
         lead.moves()[0].pp,
         Dex::new().move_data(MoveId::POUND).unwrap().pp
     );
+}
+
+/// The saved text speed once a wild battle's text has opened over `saved`.
+fn text_speed_after_a_wild_battle_opens(saved: u8) -> u8 {
+    let mut phase = phase_before_the_grass(PackSource::Repo, &[], treecko(50, vec![MoveId::POUND]));
+    phase.save2.options_text_speed = saved;
+    walk_into_the_grass(&mut phase);
+    assert!(phase.is_wild_battle_active(), "{NEEDS_PACK}");
+    assert!(phase.battle_sequence.is_some(), "the battle plays its text");
+    phase.save2.options_text_speed
+}
+
+/// `BattlePutTextOnWindow` paces an ordinary battle message by
+/// `GetPlayerTextSpeedDelay` (`pokeemerald/src/battle_message.c:3014`), which
+/// writes MID over an `optionsTextSpeed` above FAST
+/// (`pokeemerald/src/menu.c:481-488`).
+#[test]
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn a_wild_battles_text_repairs_an_out_of_range_saved_text_speed() {
+    for saved in 3..=7 {
+        assert_eq!(
+            text_speed_after_a_wild_battle_opens(saved),
+            1,
+            "saved {saved}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn a_wild_battles_text_leaves_a_valid_saved_text_speed_untouched() {
+    for saved in 0..=2 {
+        assert_eq!(text_speed_after_a_wild_battle_opens(saved), saved);
+    }
+}
+
+/// A pack that loads but lacks the battle interface fails inside the text's
+/// own setup, which has not opened, so the save is left as it was.
+#[test]
+fn a_wild_battle_text_setup_that_fails_after_loading_leaves_the_saved_text_speed() {
+    let pack = ScratchPack::new("no-battle-interface", Vec::new());
+    let lead = frail_shuckle();
+    let records = [saved(&lead), saved(&spent_treecko())];
+    let mut phase = phase_before_the_grass(pack.source(), &records, lead);
+    phase.save2.options_text_speed = 5;
+
+    walk_into_the_grass(&mut phase);
+
+    assert!(!phase.is_wild_battle_active(), "setup failed, so no battle");
+    assert!(phase.battle_sequence.is_none());
+    phase.assert_lead_at_slot_for_test(0);
+    assert_eq!(phase.save1.player_party[..2], records);
+    assert_eq!(phase.save2.options_text_speed, 5);
 }
 
 /// A saved nickname that does not decode is reported, never replaced by the

@@ -512,16 +512,20 @@ fn advance_of(glyphs: &[RevealedGlyph]) -> i32 {
         .sum()
 }
 
+/// Render calls an instant print may spend on one string (`AddTextPrinter`,
+/// `pokeemerald/src/text.c:300-307`). A control can cost calls that draw
+/// nothing, and a saved name may carry any control.
+const INSTANT_PRINT_RENDER_CALLS: usize = 0x400;
+
 fn render_tokens(
     mut tokens: Vec<Token>,
     sources: &GlyphSources<FontGlyphSheet<'_>>,
 ) -> Vec<RevealedGlyph> {
     tokens.push(Token::End);
-    let tick_limit = tokens.len();
+    let mut glyphs = Vec::with_capacity(tokens.len());
 
     let mut printer = label_printer(tokens, sources);
-    let mut glyphs = Vec::with_capacity(tick_limit);
-    for _ in 0..tick_limit {
+    for _ in 0..INSTANT_PRINT_RENDER_CALLS {
         match printer.tick(PrinterInput::none()) {
             TickEvent::Glyph(g) => glyphs.push(*g),
             TickEvent::Finished => break,
