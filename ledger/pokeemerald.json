@@ -22963,6 +22963,12 @@
     },
     "include/global.h": {
       "artifacts": {
+        "ContestWinnerStruct": {
+          "reason": "struct ContestWinner (include/global.h:752-762) as engine::save::ContestWinner, a lossless 0x20-byte little-endian record codec. The 13-entry array at 0x2E90 ends at 0x3030 (include/global.h:1058-1059; include/constants/global.h:62), giving the stride and the trailing padding byte; the raw name buffers keep 11 and 8 bytes (include/constants/global.h:95-97). Unknown species, category and rank values, unterminated names, name tails, padding and all-zero input are preserved; short input is refused. Layout only: SaveBlock1 fields and accessors, winner selection and shifting, paintings, default winner data, text decoding and contests are not modelled.",
+          "rust_target": "crates/engine/src/save/contest_winner.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "GcnLinkFlags": {
           "reason": "Persists the full u32 gcnLinkFlags at SaveBlock2 offset 0xA8",
           "rust_target": "crates/engine/src/save/block.rs",
@@ -33209,6 +33215,20 @@
       "status": "pending"
     },
     "src/dewford_trend.c": {
+      "artifacts": {
+        "CompareTrendsNormal": {
+          "reason": "Normal mode of CompareTrends only (src/dewford_trend.c:332-338, :364-367): the higher trendiness ranks first, then the higher maximum; equal keys consume one draw and an odd draw favors the first operand. The max-first and full modes are not modelled.",
+          "rust_target": "crates/engine/src/dewford_trend_order.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "SortTrendsNormal": {
+          "reason": "Normal mode of SortTrends only (src/dewford_trend.c:209-224, called at :87 and :143): returns an index permutation using upstream pairwise compare-and-swap traversal and tie draws. Other modes, initialization, daily changes, insertion and persistence are not modelled.",
+          "rust_target": "crates/engine/src/dewford_trend_order.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
@@ -37604,6 +37624,12 @@
         "sInitialReelPositions": {
           "reason": "src/slot_machine.c:5304-5308 sInitialReelPositions, transcribed as the normal (0, 0, 0) and lucky (6, 10, 2) starting position of each reel, behind initial_position over the typed Reel and StartKind. Pinned for all six positions by unit tests and an ignored test that re-parses src/slot_machine.c. Data only: choosing a normal or lucky game and spinning from the position are NOT modelled.",
           "rust_target": "crates/assets/src/slot_machine_reels.rs",
+          "spec": "S-4",
+          "status": "ported"
+        },
+        "sReelStopShocks": {
+          "reason": "src/slot_machine.c:889 sReelStopShocks: the five initial stop-shake magnitudes, indexed by the extra-turn count saved for the reel (src/slot_machine.c:2319-2345). A checked reel_stop_shock lookup refuses counts outside 0 to 4; every entry is pinned by a literal test and an ignored upstream-source parity test. Data only: stopping decisions, spinning, the shake task, timing, graphics, odds, payouts and coins are not modelled, and the parent file stays pending.",
+          "rust_target": "crates/assets/src/slot_machine_stop_shocks.rs",
           "spec": "S-4",
           "status": "ported"
         },
