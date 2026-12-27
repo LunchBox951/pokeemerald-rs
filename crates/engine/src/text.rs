@@ -55,6 +55,10 @@ pub const EXT_CTRL_CODE_PAUSE: u8 = 0x08;
 /// (`pokeemerald/src/text.c:1013-1022,1167-1170`).
 pub const EXT_CTRL_CODE_PAUSE_UNTIL_PRESS: u8 = 0x09;
 
+/// Extended-control subcode that holds printing until no sound effect is
+/// playing (`pokeemerald/src/text.c:1023-1025,1211-1214`).
+pub const EXT_CTRL_CODE_WAIT_SE: u8 = 0x0A;
+
 /// Extended-control subcode that selects the Japanese font.
 pub const EXT_CTRL_CODE_JPN: u8 = 0x15;
 
@@ -834,6 +838,7 @@ mod tests {
         assert_eq!(EXT_CTRL_CODE_RESET_FONT, 0x07);
         assert_eq!(EXT_CTRL_CODE_PAUSE, 0x08);
         assert_eq!(EXT_CTRL_CODE_PAUSE_UNTIL_PRESS, 0x09);
+        assert_eq!(EXT_CTRL_CODE_WAIT_SE, 0x0A);
         assert_eq!(EXT_CTRL_CODE_PLAY_BGM, 0x0B);
         assert_eq!(EXT_CTRL_CODE_ESCAPE, 0x0C);
         assert_eq!(EXT_CTRL_CODE_SHIFT_RIGHT, 0x0D);
@@ -903,6 +908,7 @@ mod tests {
         assert_eq!(ext_ctrl_code_len(EXT_CTRL_CODE_PLAY_SE), 3);
         assert_eq!(ext_ctrl_code_len(EXT_CTRL_CODE_JPN), 1);
         assert_eq!(ext_ctrl_code_len(EXT_CTRL_CODE_PAUSE_UNTIL_PRESS), 1);
+        assert_eq!(ext_ctrl_code_len(EXT_CTRL_CODE_WAIT_SE), 1);
         // FILL_WINDOW (`0x0F`) is zero-argument: `charmap.txt:427` maps it as
         // `FC 0F` and `string_util.c:676` gives it length 1.
         assert_eq!(ext_ctrl_code_len(EXT_CTRL_CODE_FILL_WINDOW), 1);
