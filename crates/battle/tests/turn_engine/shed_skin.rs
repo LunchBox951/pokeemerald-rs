@@ -164,6 +164,7 @@ fn both_battlers_shed_skin_cures_resolve_in_the_turns_own_order() {
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
+    rng.assert_exhausted();
 
     let player_cure_index = events
         .iter()
@@ -191,6 +192,65 @@ fn both_battlers_shed_skin_cures_resolve_in_the_turns_own_order() {
     );
     assert_eq!(battle.player().status1(), Status1::Healthy);
     assert_eq!(battle.enemy().status1(), Status1::Healthy);
+}
+
+/// Each statused holder rolls its own `Random() % 3`
+/// (`src/battle_util.c:2620`-`:2621`), the faster Seviper first.
+#[test]
+fn each_shed_skin_holder_resolves_its_own_cure_draw() {
+    for (player_draw, enemy_draw) in [
+        (CURE_HIT_DRAW, CURE_MISS_DRAW),
+        (CURE_MISS_DRAW, CURE_HIT_DRAW),
+    ] {
+        let dex = Dex::new();
+        let mut player = max_iv_mon(&dex, SEVIPER, 10, vec![TACKLE]);
+        player.set_status1(Status1::Poisoned);
+        let mut enemy = max_iv_mon(&dex, DRATINI, 10, vec![TACKLE]);
+        enemy.set_status1(Status1::Poisoned);
+
+        let mut rng = SequenceRng::new(
+            BOTH_BATTLERS_TACKLE
+                .into_iter()
+                .chain([player_draw, enemy_draw])
+                .collect::<Vec<_>>(),
+        );
+        let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+        let events = battle
+            .take_turn(PlayerAction::UseMove(0), &mut rng)
+            .unwrap();
+        rng.assert_exhausted();
+
+        let residuals: Vec<_> = events
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event,
+                    BattleEvent::ShedSkinCured { .. } | BattleEvent::HurtByPoison { .. }
+                )
+            })
+            .copied()
+            .collect();
+        let expected = [
+            (true, player_draw, battle.player()),
+            (false, enemy_draw, battle.enemy()),
+        ]
+        .map(|(by_player, draw, holder)| {
+            if draw == CURE_HIT_DRAW {
+                assert_eq!(holder.status1(), Status1::Healthy, "{events:?}");
+                BattleEvent::ShedSkinCured {
+                    by_player,
+                    status: Status1::Poisoned,
+                }
+            } else {
+                assert_eq!(holder.status1(), Status1::Poisoned, "{events:?}");
+                BattleEvent::HurtByPoison {
+                    by_player,
+                    damage: poison_residual_damage(holder.stats().max_hp),
+                }
+            }
+        });
+        assert_eq!(residuals, expected, "{events:?}");
+    }
 }
 
 /// A won battle takes `HandleEndTurn_BattleWon`, skipping
