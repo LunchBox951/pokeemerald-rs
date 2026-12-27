@@ -6,13 +6,8 @@
 
 use crate::rng::RandomSource;
 
-/// How many values a candidate draw is reduced to.
 const CANDIDATE_COUNT: u16 = 98;
-
-/// The limit of each redraw in turn: a candidate above it is replaced.
 const REROLL_LIMITS: [u16; 2] = [50, 80];
-
-/// The least trendiness a trend can have.
 const TRENDINESS_FLOOR: u16 = 30;
 
 /// The values upstream's `SeedTrendRng` stores in a trend.
@@ -45,7 +40,6 @@ pub fn seed_trend_rng(rng: &mut impl RandomSource) -> TrendSeed {
     }
 }
 
-/// Raises a residue below [`CANDIDATE_COUNT`] to the trendiness scale.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "the sum is at most 127 for a residue below 98"
@@ -77,8 +71,6 @@ mod tests {
         }
     }
 
-    /// Seeds from `draws` and checks that every one of them, and nothing after
-    /// them, was consumed.
     fn seed_consuming(draws: &[u16]) -> TrendSeed {
         let mut script = draws.to_vec();
         script.push(SENTINEL);
@@ -124,7 +116,6 @@ mod tests {
             seed_consuming(&[149, 179, 195, 196, 0xFEDC]),
             seed(127, 30, 0xFEDC)
         );
-        // 65535 % 98 is 71, so it rerolls; the second residue is 0.
         assert_eq!(
             seed_consuming(&[65535, 98, 65535, 0x8000]),
             seed(30, 30, 0x8000)
