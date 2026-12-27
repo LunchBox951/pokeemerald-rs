@@ -5,6 +5,7 @@ pub mod berry_tree;
 pub mod block;
 pub mod checksum;
 pub mod coins;
+pub mod dewford_trend;
 pub mod file;
 pub mod game_stats;
 pub mod mail;
@@ -23,6 +24,7 @@ pub use block::{
     SavedObjectEvent, SoundMode, WarpData,
 };
 pub use coins::{Coins, MAX_COINS};
+pub use dewford_trend::DewfordTrend;
 pub use file::{
     default_save_path, SaveFile, SaveFileError, SaveFileGuard, LOCK_FILE_NAME, SAVE_PATH_ENV,
 };
