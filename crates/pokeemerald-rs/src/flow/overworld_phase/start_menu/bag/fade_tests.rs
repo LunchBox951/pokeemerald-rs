@@ -23,7 +23,8 @@ use platform::Buttons;
 use rendering::{NormalPaletteFade, PaletteFadeTarget, PaletteStage};
 
 use super::test_support::{
-    fade_in_after, fade_out_after, faded, is_black, packed, pixel, Session, FADE_CALLS,
+    fade_in_after, fade_out_after, faded, four_stacks, frames_the_list_moved, is_black, packed,
+    pixel, Session, FADE_CALLS,
 };
 use super::{BagTrip, OverworldPhase};
 use crate::bag_menu::host_fixture;
@@ -453,55 +454,6 @@ fn the_return_black_grows_with_the_menu_it_rebuilds() {
     assert_eq!(frames(3), frames(4));
     assert_eq!(frames(5), frames(4) + 1);
     assert_eq!(frames(8), frames(4) + 2);
-}
-
-/// Four stacks, so the bag's list has rows for a held DOWN to move through.
-fn four_stacks() -> engine::save::bag::Bag {
-    let mut bag = engine::save::bag::Bag::default();
-    for (slot, quantity) in bag.items.iter_mut().zip([10u16, 20, 30, 40]) {
-        *slot = engine::save::bag::ItemSlot {
-            item_id: assets::items::ItemId::POTION.0,
-            quantity,
-        };
-    }
-    bag
-}
-
-/// The bag list's cursor row in the pocket the trip shows, while the bag
-/// screen exists.
-fn list_cursor(s: &Session) -> Option<u16> {
-    match s.phase().field_bag.trip.as_ref()? {
-        super::BagTrip::BagSetup(screen)
-        | super::BagTrip::BagIn { screen, .. }
-        | super::BagTrip::Browsing(screen) => {
-            let positions = screen.positions();
-            Some(positions.cursor[0] + positions.scroll[0])
-        }
-        _ => None,
-    }
-}
-
-/// Runs the trip from the frame after the choice to `last`, holding `held`
-/// with `extra` added on the frames it names, and returns the frames on
-/// which the bag list's cursor moved.
-fn frames_the_list_moved(
-    s: &mut Session,
-    held: Buttons,
-    extra: impl Fn(usize) -> Buttons,
-    last: usize,
-) -> Vec<usize> {
-    let mut moved = Vec::new();
-    let mut row = None;
-    for frame in 1..=last {
-        s.frame(held | extra(frame));
-        assert_eq!(s.clock, frame + 1);
-        let now = list_cursor(s);
-        if row.is_some() && now != row {
-            moved.push(frame);
-        }
-        row = now.or(row);
-    }
-    moved
 }
 
 fn bag_session(label: &str) -> Session {
