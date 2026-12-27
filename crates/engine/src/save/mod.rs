@@ -11,6 +11,7 @@ pub mod mail;
 pub mod npc_objects;
 pub mod play_time;
 pub mod pokemon;
+pub mod roamer;
 pub mod sector;
 pub mod storage;
 pub mod store;
@@ -33,6 +34,7 @@ pub use pokemon::{
     BoxPokemon, Pokemon, PokemonError, PokemonSubstructures, BOX_NICKNAME_LEN, BOX_OT_NAME_LEN,
     SUBSTRUCTURE_LEN,
 };
+pub use roamer::Roamer;
 pub use sector::{Sector, SECTOR_DATA_SIZE, SECTOR_SIGNATURE, SECTOR_SIZE};
 pub use storage::{BoxSlot, PokemonStorage, StorageError};
 pub use store::{BaseSnapshot, LoadOutcome, SaveStatus, SaveStore, StorageSource, FLASH_IMAGE_LEN};
