@@ -21,6 +21,10 @@ pub(super) const INPUT_BUTTONS: [Buttons; 4] = [Buttons::A, Buttons::UP, Buttons
 /// no highlight yet), F+3 (highlight), and F+4 onwards (ordinary input).
 pub(super) const SETUP_PHASES: [&str; 5] = ["fade-in", "fade-in", "highlight", "menu", "menu"];
 
+/// Updates a fade-in takes to report done after its first frame:
+/// `rendering::palette_fade`'s 22-call trace.
+pub(super) const FADE_IN_UPDATES: usize = 22;
+
 struct Return {
     backdrop: Box<Frame>,
     phases: Vec<&'static str>,
@@ -53,10 +57,17 @@ fn return_from_options(f: &mut Fixture, held: &[Buttons]) -> Return {
     // The first fade-in step begins the fade; each later one advances it.
     scene = f.step(scene, &mut buttons, NONE);
     let mut oracle = NormalPaletteFade::begin_in(PaletteFadeTarget::Black);
-    while !oracle.is_done() {
+    for _ in 0..FADE_IN_UPDATES {
+        if oracle.is_done() {
+            break;
+        }
         oracle.update();
         scene = f.step(scene, &mut buttons, NONE);
     }
+    assert!(
+        oracle.is_done(),
+        "the fade-in did not finish within {FADE_IN_UPDATES} updates"
+    );
     let (mut phases, mut frames) = (Vec::new(), Vec::new());
     for &press in held {
         buttons.update(press);

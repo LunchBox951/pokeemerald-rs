@@ -7,7 +7,7 @@
 //! Options screen.
 
 use super::options_return_tests::{
-    phase, press_on, FIRST_INPUT_FRAME, INPUT_BUTTONS, NONE, SETUP_PHASES,
+    phase, press_on, FADE_IN_UPDATES, FIRST_INPUT_FRAME, INPUT_BUTTONS, NONE, SETUP_PHASES,
 };
 use super::options_tests::Fixture;
 use super::{advance_scene, title_to_main_menu, AnimatedTitle, AppScene};
@@ -19,10 +19,6 @@ use rendering::{NormalPaletteFade, PaletteFadeTarget};
 
 /// Fully faded to `RGB_WHITEALPHA`: every channel at 31/31.
 const WHITE: u32 = 0x00FF_FFFF;
-
-/// Updates the white fade-in takes to report done after its first frame:
-/// `rendering::palette_fade`'s 22-call trace.
-const FADE_IN_UPDATES: usize = 22;
 
 /// The title as the boot load leaves it, with `slot`'s save.
 fn boot_title(slot: &mut SaveSlot) -> Box<AnimatedTitle> {
@@ -48,11 +44,15 @@ fn boot_menu(f: &mut Fixture, held: &[Buttons]) -> Boot {
     assert_eq!(phase(&scene), "fade-in");
     let mut oracle = NormalPaletteFade::begin_in(PaletteFadeTarget::White);
     let mut fade_updates = 0;
-    while !oracle.is_done() {
+    while !oracle.is_done() && fade_updates < FADE_IN_UPDATES {
         oracle.update();
         fade_updates += 1;
         scene = f.step(scene, &mut buttons, NONE);
     }
+    assert!(
+        oracle.is_done(),
+        "the fade-in did not finish within {FADE_IN_UPDATES} updates"
+    );
     assert_eq!(
         fade_updates, FADE_IN_UPDATES,
         "the xtask `boot_to_first_fight` script counts these frames"
