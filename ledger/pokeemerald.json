@@ -22963,6 +22963,12 @@
     },
     "include/global.h": {
       "artifacts": {
+        "ContestWinnerStruct": {
+          "reason": "struct ContestWinner (include/global.h:752-762) as engine::save::ContestWinner, a lossless 0x20-byte little-endian record codec. The 13-entry array at 0x2E90 ends at 0x3030 (include/global.h:1058-1059; include/constants/global.h:62), giving the stride and the trailing padding byte; the raw name buffers keep 11 and 8 bytes (include/constants/global.h:95-97). Unknown species, category and rank values, unterminated names, name tails, padding and all-zero input are preserved; short input is refused. Layout only: SaveBlock1 fields and accessors, winner selection and shifting, paintings, default winner data, text decoding and contests are not modelled.",
+          "rust_target": "crates/engine/src/save/contest_winner.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "GcnLinkFlags": {
           "reason": "Persists the full u32 gcnLinkFlags at SaveBlock2 offset 0xA8",
           "rust_target": "crates/engine/src/save/block.rs",
