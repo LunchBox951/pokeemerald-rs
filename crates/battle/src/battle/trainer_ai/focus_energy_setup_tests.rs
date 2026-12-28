@@ -196,7 +196,7 @@ fn focus_energy_is_admitted_under_every_flag_combination() {
 }
 
 #[test]
-fn only_leech_seed_among_the_status_handlers_is_refused_under_the_setup_script() {
+fn the_other_status_handlers_are_admitted_under_every_flag_combination() {
     let dex = Dex::new();
     for move_id in [
         MoveId::THUNDER_WAVE,
@@ -205,16 +205,9 @@ fn only_leech_seed_among_the_status_handlers_is_refused_under_the_setup_script()
     ] {
         for mask in 0..1u8 << SCRIPT_FLAGS.len() {
             let flags = flags_from_mask(mask);
-            let refused =
-                flags.contains(AiFlags::SETUP_FIRST_TURN) && move_id == MoveId::LEECH_SEED;
-            let expected = if refused {
-                Err(BattleError::UnscoreableMoveEffect(move_id))
-            } else {
-                Ok(())
-            };
             assert_eq!(
                 ensure_scoreable(&dex, move_id, flags),
-                expected,
+                Ok(()),
                 "{move_id:?} {flags:?}"
             );
         }

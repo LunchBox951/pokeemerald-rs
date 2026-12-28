@@ -319,16 +319,19 @@ pub enum BattleEvent {
         /// HP restored to the user, capped by its maximum HP and zero at full HP.
         healed: u32,
     },
-    /// Liquid Ooze damaged a draining move's user after its [`BattleEvent::Hit`].
+    /// Liquid Ooze damaged the battler that would have gained drained HP: a
+    /// draining move's user after its [`BattleEvent::Hit`], or the seeder
+    /// after a [`BattleEvent::SappedByLeechSeed`].
     ///
-    /// This replaces [`BattleEvent::Drained`] and precedes any resulting
+    /// This replaces [`BattleEvent::Drained`] or
+    /// [`BattleEvent::LeechSeedHealed`] and precedes any resulting
     /// [`BattleEvent::Fainted`] event.
     LiquidOoze {
-        /// Whether the player used the draining move.
+        /// Whether the player's battler took the damage.
         by_player: bool,
-        /// The draining move.
+        /// The draining move, [`MoveId::LEECH_SEED`] for a seed.
         move_id: MoveId,
-        /// HP removed from the user, capped at its HP before the damage.
+        /// HP removed from that battler, capped at its HP before the damage.
         damage: u32,
     },
     /// The number of hits completed by a multi-hit move.
@@ -1138,7 +1141,8 @@ pub enum BattleEvent {
     /// `:3284`): the seeded battler's `ENDTURN_LEECH_SEED` loss, which
     /// precedes its [`BattleEvent::HurtByPoison`] slot
     /// (`pokeemerald/src/battle_util.c:1509`-`:1523`). Always followed by the
-    /// seeder's [`BattleEvent::LeechSeedHealed`].
+    /// seeder's [`BattleEvent::LeechSeedHealed`], or by
+    /// [`BattleEvent::LiquidOoze`] when the seeded battler has that ability.
     SappedByLeechSeed {
         /// Whether the player's battler was drained.
         by_player: bool,

@@ -1,5 +1,5 @@
-//! Applying Leech Seed: accuracy, the Grass and reseed failures, and the
-//! Liquid Ooze refusal.
+//! Applying Leech Seed: accuracy, the Grass and reseed failures, and seeding
+//! a Liquid Ooze holder.
 
 use super::*;
 
@@ -205,43 +205,67 @@ fn the_enemy_can_seed_the_player_and_the_drain_heals_the_enemy() {
 }
 
 #[test]
-fn liquid_ooze_and_a_seeded_ooze_holder_are_refused_before_any_draw() {
+fn a_seed_landing_on_a_liquid_ooze_holder_damages_the_seeder_the_same_turn() {
     let ooze = || mon(TENTACOOL, &[SPLASH]).with_ability_slot(LIQUID_OOZE_SLOT);
     assert_eq!(ooze().ability(), AbilityId::LIQUID_OOZE);
-    let refusal = BattleError::UnportedAbilityInteraction(AbilityId::LIQUID_OOZE);
+    let tick = leech_seed_residual_damage(ooze().stats().max_hp);
 
-    // The player selecting Leech Seed against an Ooze holder.
-    let mut rng = SequenceRng::new([0]);
-    let mut battle = Battle::new(
-        Dex::new(),
-        mon(RATTATA, &[LEECH_SEED]),
-        ooze(),
-        false,
-        &mut rng,
-    )
-    .unwrap();
-    let error = battle
-        .take_turn(PlayerAction::UseMove(0), &mut rng)
-        .unwrap_err();
-    assert_eq!(error.error(), refusal);
-    assert_eq!(rng.draws(), 1, "only construction drew");
+    for seeder_is_player in [true, false] {
+        let seeder = mon(RATTATA, &[LEECH_SEED]);
+        let (player, enemy) = if seeder_is_player {
+            (seeder, ooze())
+        } else {
+            (ooze(), seeder)
+        };
 
-    // An enemy that knows Leech Seed against an Ooze player.
-    let mut rng = SequenceRng::new([]);
-    let constructed = Battle::new(
-        Dex::new(),
-        ooze(),
-        mon(RATTATA, &[LEECH_SEED]),
-        false,
-        &mut rng,
-    );
-    assert_eq!(constructed.err(), Some(refusal));
-    assert_eq!(rng.draws(), 0);
+        let (battle, events, rng) = wild_turn(player, enemy, &seeding_draws(0));
 
-    // An Ooze holder that already carries a seed.
-    let mut rng = SequenceRng::new([]);
-    let seeded = seeded_by(ooze(), BattlerSide::Enemy);
-    let constructed = Battle::new(Dex::new(), seeded, mon(RATTATA, &[SPLASH]), false, &mut rng);
-    assert_eq!(constructed.err(), Some(refusal));
-    assert_eq!(rng.draws(), 0);
+        rng.assert_exhausted();
+        assert_eq!(rng.draws(), 4, "construction, turn start, pick, accuracy");
+        let landed = position(
+            &events,
+            &BattleEvent::Seeded {
+                by_player: seeder_is_player,
+                move_id: LEECH_SEED,
+            },
+        );
+        let sapped = position(
+            &events,
+            &BattleEvent::SappedByLeechSeed {
+                by_player: !seeder_is_player,
+                damage: tick,
+            },
+        );
+        let oozed = position(
+            &events,
+            &BattleEvent::LiquidOoze {
+                by_player: seeder_is_player,
+                move_id: LEECH_SEED,
+                damage: tick,
+            },
+        );
+        assert!(landed < sapped && sapped + 1 == oozed, "{events:?}");
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, BattleEvent::LeechSeedHealed { .. })),
+            "{events:?}"
+        );
+        let (seeder, holder) = if seeder_is_player {
+            (battle.player(), battle.enemy())
+        } else {
+            (battle.enemy(), battle.player())
+        };
+        assert_eq!(seeder.current_hp(), seeder.stats().max_hp - tick);
+        assert_eq!(seeder.moves()[0].pp, 9);
+        assert_eq!(holder.current_hp(), holder.stats().max_hp - tick);
+        assert_eq!(
+            holder.volatiles().leech_seed_source,
+            Some(if seeder_is_player {
+                BattlerSide::Player
+            } else {
+                BattlerSide::Enemy
+            })
+        );
+    }
 }
