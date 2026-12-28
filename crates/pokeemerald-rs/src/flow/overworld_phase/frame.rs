@@ -27,11 +27,18 @@ impl OverworldPhase {
         let Some(dialog) = &mut self.dialog else {
             return false;
         };
-        if dialog.tick(confirm_printer_input(buttons)) == DialogOutcome::Closed {
+        let outcome = dialog
+            .tick_with_sound_effect(confirm_printer_input(buttons), self.sound_effect_playing);
+        if outcome == DialogOutcome::Closed {
             self.dialog = None;
         }
         self.take_field_lock();
         true
+    }
+
+    /// Takes this frame's `IsSEPlaying`, which the text on screen waits out.
+    pub(in crate::flow) const fn hear_sound_effect(&mut self, playing: bool) {
+        self.sound_effect_playing = playing;
     }
 
     /// Releases the player's turn lock and drops any pending turn on the

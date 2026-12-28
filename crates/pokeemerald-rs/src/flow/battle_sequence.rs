@@ -43,6 +43,7 @@ use crate::battle_narration::{
     AssetNames, BattleMessageLayer, Battler, NarrationError, NarrationGate, NarrationRequest,
     Narrator, PresentationError, Scene, Side, TrainerTextError,
 };
+use crate::music::FanfareId;
 
 /// `B_WAIT_TIME_LONG` (`pokeemerald/include/constants/battle.h:324`).
 const WAIT_TIME_LONG: u16 = 64;
@@ -189,6 +190,8 @@ pub(super) struct BattleSequence {
     /// the roster's loss is not the party's defeat and no white-out text plays.
     unplayable_member_remains: bool,
     turn_failed: bool,
+    /// The fanfare the latest frame's message asked for and nobody has taken.
+    fanfare_due: Option<FanfareId>,
     /// Test-only: how many times the sequence has run its engine producer --
     /// one [`Self::take_turn`] or one [`Self::decline_prompt`], failed or not
     /// -- so a test can observe that a turn started without reading the shared
@@ -221,8 +224,8 @@ fn resolve(
 /// - the faint text, returned from `BattleScript_FaintTarget` (`:2815-2823`);
 /// - the experience award, printed by `getexp` (`:2825-2828`);
 /// - the level-up line, which `BattleScript_LevelUp` follows with
-///   `drawlvlupbox` rather than a `waitmessage` (`:3155-3160`); its own page
-///   prompt is what waits. The fanfare and the stat box are not modelled;
+///   `drawlvlupbox` rather than a `waitmessage` (`:3155-3160`); its own
+///   `WAIT_SE` and page prompt are what wait. The stat box is not modelled;
 /// - the move-learning questions and answers, which wait on the yes/no box
 ///   (`:3164-3177`), and the forgetting lines ahead of the learned line
 ///   (`:3178-3187`);
@@ -307,6 +310,7 @@ impl BattleSequence {
             unpaid_prize: 0,
             unplayable_member_remains,
             turn_failed: false,
+            fanfare_due: None,
             #[cfg(test)]
             engine_advances: 0,
         })
@@ -420,8 +424,16 @@ impl BattleSequence {
         }))
     }
 
-    /// Plays one frame with `input`, the frame's confirm-button state. A prize
-    /// is paid into `money`.
+    /// The fanfare the last frame's message asked for, until the audio's owner
+    /// takes it, with the pack that holds its song.
+    pub(super) fn take_fanfare(&mut self) -> Option<(FanfareId, &AssetPack)> {
+        let fanfare = self.fanfare_due.take()?;
+        Some((fanfare, &self.pack))
+    }
+
+    /// Plays one frame with `input`, the frame's confirm-button state, and
+    /// `sound_effect_playing`, its `IsSEPlaying`. A prize is paid into
+    /// `money`.
     ///
     /// # Errors
     ///
@@ -434,8 +446,9 @@ impl BattleSequence {
         rng: &mut Rng,
         money: &mut u32,
         input: PrinterInput,
+        sound_effect_playing: bool,
     ) -> Result<Progress, SequenceError> {
-        let progress = self.play_frame(battle, rng, money, input);
+        let progress = self.play_frame(battle, rng, money, input, sound_effect_playing);
         if progress.is_err() {
             self.pay_prize(money);
         }
@@ -452,8 +465,12 @@ impl BattleSequence {
         rng: &mut Rng,
         money: &mut u32,
         input: PrinterInput,
+        sound_effect_playing: bool,
     ) -> Result<Progress, SequenceError> {
-        self.layer.tick(input);
+        self.fanfare_due = self
+            .layer
+            .tick_with_sound_effect(input, sound_effect_playing)
+            .fanfare;
         let Stage::Printing(printing) = &mut self.stage else {
             return Ok(Progress::Finished {
                 turn_failed: self.turn_failed,

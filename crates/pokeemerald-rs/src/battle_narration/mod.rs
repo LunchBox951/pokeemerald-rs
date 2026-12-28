@@ -154,5 +154,6 @@ mod tests {
     mod production_flows;
     mod prompt_arrow;
     mod real_pack;
+    mod sound_effect_wait;
     mod trainer_text;
 }

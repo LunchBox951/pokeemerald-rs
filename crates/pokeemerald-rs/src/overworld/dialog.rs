@@ -220,11 +220,24 @@ impl NpcDialog {
             .count()
     }
 
+    /// Advances the dialog by one frame with no sound effect playing:
+    /// [`Self::tick_with_sound_effect`] with `false`.
+    pub(crate) fn tick(&mut self, input: PrinterInput) -> DialogOutcome {
+        self.tick_with_sound_effect(input, false)
+    }
+
     /// Advances the dialog by one frame and reports whether it remains open.
     ///
     /// Fresh A/B edges advance printer prompts and the final script wait. Held A/B
     /// states accelerate printing without satisfying that final wait.
-    pub(crate) fn tick(&mut self, input: PrinterInput) -> DialogOutcome {
+    ///
+    /// `sound_effect_playing` is this frame's `IsSEPlaying`, which the text's
+    /// `WAIT_SE` waits out ([`Printer::tick_with_sound_effect`]).
+    pub(crate) fn tick_with_sound_effect(
+        &mut self,
+        input: PrinterInput,
+        sound_effect_playing: bool,
+    ) -> DialogOutcome {
         match self.state {
             DialogState::Closed => return DialogOutcome::Closed,
             DialogState::AwaitingButtonPress => {
@@ -237,7 +250,9 @@ impl NpcDialog {
             DialogState::Printing => {}
         }
 
-        let event = self.printer.tick(input);
+        let event = self
+            .printer
+            .tick_with_sound_effect(input, sound_effect_playing);
         // Checked ahead of `event` so a same-tick `FILL_WINDOW` glyph
         // survives the clear it follows; see `Printer::cleared_window`.
         if self.printer.cleared_window() {
@@ -1958,5 +1973,60 @@ mod tests {
             window(&manual),
             "the released window holds the same pixels in both modes"
         );
+    }
+
+    /// `A`, `{WAIT_SE}`, `B`.
+    fn sound_effect_wait_tokens() -> Vec<Token> {
+        engine::text::decode(&[
+            engine::text::char_to_byte('A').unwrap(),
+            0xFC,
+            engine::text::EXT_CTRL_CODE_WAIT_SE,
+            engine::text::char_to_byte('B').unwrap(),
+            engine::text::EOS,
+        ])
+        .unwrap()
+    }
+
+    /// `src/text.c:1023`-`:1025`, `:1211`-`:1214`.
+    #[test]
+    fn a_sound_effect_wait_holds_the_dialog_while_an_effect_plays() {
+        let mut dialog = synthetic_dialog_at_speed(sound_effect_wait_tokens(), TextSpeed::Instant)
+            .with_waitbuttonpress();
+        for input in [NO_INPUT, NO_INPUT, A_PRESS, A_PRESS, NO_INPUT] {
+            assert_eq!(
+                dialog.tick_with_sound_effect(input, true),
+                DialogOutcome::Continue
+            );
+        }
+        assert_eq!(dialog.revealed_glyph_count(), 1);
+
+        // The releasing frame, `B`, then the end of the text.
+        for _ in 0..3 {
+            assert_eq!(
+                dialog.tick_with_sound_effect(NO_INPUT, false),
+                DialogOutcome::Continue
+            );
+        }
+        assert_eq!(dialog.revealed_glyph_count(), 2);
+        assert_eq!(
+            dialog.tick_with_sound_effect(NO_INPUT, false),
+            DialogOutcome::Continue,
+            "a press made during the wait does not close the box"
+        );
+        assert_eq!(
+            dialog.tick_with_sound_effect(A_PRESS, false),
+            DialogOutcome::Closed
+        );
+    }
+
+    #[test]
+    fn a_sound_effect_wait_with_no_effect_playing_does_not_stall_the_dialog() {
+        let mut dialog = synthetic_dialog_at_speed(sound_effect_wait_tokens(), TextSpeed::Instant)
+            .with_waitbuttonpress();
+        for _ in 0..5 {
+            assert_eq!(dialog.tick(NO_INPUT), DialogOutcome::Continue);
+        }
+        assert_eq!(dialog.revealed_glyph_count(), 2);
+        assert_eq!(dialog.tick(A_PRESS), DialogOutcome::Closed);
     }
 }

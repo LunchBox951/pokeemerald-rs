@@ -5,6 +5,7 @@
 
 use audio::mixer::TrackOwner;
 use audio::{Event, MultiSequencer, Song, DEFAULT_MASTER_VOLUME, DEFAULT_MAX_VOICES};
+use platform::AudioOutput;
 
 use super::super::{
     FanfareId, MusicContext, MusicError, MusicSession, SessionSlot, SlotActivity, StartOutcome,
@@ -383,4 +384,25 @@ fn terminal_fade_survives_a_fanfare_on_a_yielded_tick() {
             live.slot_activity(SessionSlot::Bgm)
         );
     }
+}
+
+/// A session opened with no song is silent, and the fanfare it is then given
+/// reads as a playing effect from its first tick to its last
+/// (`MPlayStart` zeroes the status, `m4a.c:629`).
+#[test]
+fn an_idle_session_plays_the_fanfare_it_is_given() {
+    let mut context = MusicContext::new();
+    let output = AudioOutput::null(crate::music::RING_CAPACITY_FRAMES);
+    let mut live =
+        MusicSession::open_with_context(&context, output).expect("the null backend never errors");
+    assert!(!live.is_se_playing() && !live.is_busy());
+
+    let outcome = live.start_fanfare_cue(&mut context, cue(SessionSlot::Se2, held(9, 67, 10)), 80);
+
+    assert_eq!(outcome, StartOutcome::Started);
+    assert!(!live.is_se_playing());
+    advance(&mut live, 1);
+    assert!(live.is_se_playing());
+    advance(&mut live, 20);
+    assert!(!live.is_se_playing());
 }

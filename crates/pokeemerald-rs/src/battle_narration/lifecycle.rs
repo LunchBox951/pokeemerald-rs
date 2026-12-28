@@ -9,12 +9,20 @@ use super::names::NarrationNames;
 use super::narrator::{side_index, Narrator};
 use super::string_ids as id;
 use super::{NarrationError, NarrationRequest, TemplateId};
+use crate::music::FanfareId;
 
 fn table(template: u16, context: super::NarrationContext) -> NarrationRequest {
     NarrationRequest {
         template: TemplateId::Table(template),
         context,
     }
+}
+
+/// The fanfare that starts as `template`'s print does:
+/// `BattleScript_LevelUp` plays the level-up one just ahead of its line
+/// (`data/battle_scripts_1.s:3156`-`:3157`).
+pub(super) fn fanfare(template: TemplateId) -> Option<FanfareId> {
+    (template == TemplateId::Table(id::PKMNGREWTOLV)).then_some(FanfareId::LevelUp)
 }
 
 fn mon_nick(name: &str) -> BattleBuffer {

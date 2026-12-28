@@ -187,6 +187,10 @@ pub(super) enum ActiveBattle {
 /// the player actually stands rather than at map spawn. This pair is what
 /// the field start menu's `SAVE` action hands to
 /// [`crate::game_save::SaveSlot::store`] (see [`start_menu`]).
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the save and the frame, not a state machine"
+)]
 pub(crate) struct OverworldPhase {
     scene: OverworldScene,
     pub(super) player: PlayerState,
@@ -310,6 +314,9 @@ pub(crate) struct OverworldPhase {
     /// battle plays its text ([`live_battle_text`]), as every production battle
     /// does. A test battle without one resolves a whole turn per frame.
     battle_sequence: Option<crate::flow::battle_sequence::BattleSequence>,
+    /// This frame's `IsSEPlaying`, as the audio's owner last reported it
+    /// ([`Self::hear_sound_effect`]).
+    sound_effect_playing: bool,
     /// Test-only: whether battles play their text; see [`live_battle_text::BattleText`].
     #[cfg(test)]
     pub(in crate::flow) battle_text: live_battle_text::BattleText,
@@ -690,6 +697,39 @@ impl OverworldPhase {
         Self::from_saved_seeded(scene, map_id, block1, block2, new_game::NEW_GAME_RNG_SEED)
     }
 
+    /// Heals the fainted lead of a save written before the first battle
+    /// concluded with a heal.
+    fn heal_legacy_first_battle_lead(&mut self) {
+        // A fainted lead with a single-member party still at the
+        // trigger-consumed Route 101 state is otherwise unreachable:
+        // current code always heals or advances that state once a first
+        // battle ends. An ordinary fainted lead with healthy party
+        // members behind it is valid state and round-trips untouched.
+        let legacy_first_battle_save = self.save1.player_party_count
+            <= LEGACY_FIRST_BATTLE_MAX_PARTY_COUNT
+            && self
+                .save1
+                .event_data
+                .var_get(VAR_ROUTE101_STATE)
+                .is_ok_and(|state| state == ROUTE101_TRIGGER_CONSUMED_STATE);
+        if legacy_first_battle_save {
+            if let Some(lead) = self.lead_battler_mut() {
+                if lead.is_fainted() {
+                    eprintln!(
+                        "continue: this save predates the first-battle conclusion (issue #251) \
+                         and carries a fainted lead -- healing it, as the conclusion now does on \
+                         every outcome"
+                    );
+                    if let Err(error) = lead.heal(&battle::Dex::new()) {
+                        eprintln!(
+                            "continue: couldn't heal the migrated lead ({error}) -- left as-is"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     /// [`Self::from_saved`] starting the field stream from `seed`.
     ///
     /// # Panics
@@ -764,6 +804,7 @@ impl OverworldPhase {
             undecodable_lead_retained: false,
             active_battle: None,
             battle_sequence: None,
+            sound_effect_playing: false,
             #[cfg(test)]
             battle_text: live_battle_text::BattleText::Skipped,
             different_save_file: false,
@@ -784,34 +825,7 @@ impl OverworldPhase {
             sight_trainer_log: sight_trainer_trigger::SightTrainerLog::default(),
         };
         phase.load_lead_from_save();
-        // A fainted lead with a single-member party still at the
-        // trigger-consumed Route 101 state is otherwise unreachable:
-        // current code always heals or advances that state once a first
-        // battle ends. An ordinary fainted lead with healthy party
-        // members behind it is valid state and round-trips untouched.
-        let legacy_first_battle_save = phase.save1.player_party_count
-            <= LEGACY_FIRST_BATTLE_MAX_PARTY_COUNT
-            && phase
-                .save1
-                .event_data
-                .var_get(VAR_ROUTE101_STATE)
-                .is_ok_and(|state| state == ROUTE101_TRIGGER_CONSUMED_STATE);
-        if legacy_first_battle_save {
-            if let Some(lead) = phase.lead_battler_mut() {
-                if lead.is_fainted() {
-                    eprintln!(
-                        "continue: this save predates the first-battle conclusion (issue #251) \
-                         and carries a fainted lead -- healing it, as the conclusion now does on \
-                         every outcome"
-                    );
-                    if let Err(error) = lead.heal(&battle::Dex::new()) {
-                        eprintln!(
-                            "continue: couldn't heal the migrated lead ({error}) -- left as-is"
-                        );
-                    }
-                }
-            }
-        }
+        phase.heal_legacy_first_battle_lead();
         // A continue reaches the field through ordinary field callbacks,
         // which poll the on-frame map script like any other frame, so this
         // runs here too rather than only on a map transition.
@@ -942,6 +956,7 @@ impl OverworldPhase {
             undecodable_lead_retained: false,
             active_battle: None,
             battle_sequence: None,
+            sound_effect_playing: false,
             #[cfg(test)]
             battle_text: live_battle_text::BattleText::Skipped,
             different_save_file: true,

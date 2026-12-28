@@ -5,8 +5,8 @@
 //! [`App`] is intentionally the only thing `main` touches (`main` stays
 //! thin, see the crate root docs) `(oop-boundaries)` -- this is the shell
 //! the game-flow state machine and save medium plug into (the "Game flow"
-//! section below) and that holds the title music's audio device (the
-//! `music` field's docs).
+//! section below) and that holds the audio session (the `music` field's
+//! docs).
 //!
 //! [`App::new_headless`] plus [`App::step`] (F-3, V-1) are the seam `xtask`'s
 //! `e2e --suite smoke` run drives in-process: the exact same per-frame loop
@@ -140,7 +140,7 @@ use crate::flow::{self, AppScene, TitleInit};
 use crate::frame::to_platform_frame;
 use crate::game_save::SaveSlot;
 use crate::main_menu::MainMenuItem;
-use crate::music::{MusicContext, MusicError, MusicSession};
+use crate::music::{FanfareId, MusicContext, MusicError, MusicSession};
 use crate::new_game::RngSeedSource;
 use crate::scene::BootScene;
 use crate::title::{self, TitleSceneError};
@@ -313,14 +313,15 @@ pub struct App {
     /// equivalent is flash plus the `gSaveCounter`/`gLastWrittenSector`
     /// globals.
     save_slot: SaveSlot,
-    /// This session's title-screen BGM (S-3, issue #185): `Some` from the
-    /// initializer's state-4 frame ([`Self::restart_title_music`]) through
-    /// [`AppScene::Title`] and its post-title fade/drain (see
-    /// [`Self::advance_music`]), given a pack/audio device were both
-    /// available -- `None` before that frame, and otherwise, including for every headless
-    /// `App` this module's other constructors build. Best-effort: a missing
-    /// pack or audio device silences the BGM rather than failing the whole
-    /// boot (module docs' "log-or-ignore is fine" policy, issue #70).
+    /// The audio session. It holds the title-screen BGM (S-3)
+    /// from the initializer's state-4 frame ([`Self::restart_title_music`])
+    /// through [`AppScene::Title`] and its post-title fade/drain (see
+    /// [`Self::advance_music`]), and after that is opened again only for a
+    /// fanfare a scene asks for ([`Self::play_fanfare`]). `None` otherwise,
+    /// and throughout for an `App` that plays no audio. Best-effort: a
+    /// missing pack or audio device silences the sound rather than failing
+    /// the whole boot (module docs' "log-or-ignore is fine" policy, issue
+    /// #70).
     music: Option<MusicSession>,
     /// This session's carried-forward reverb level ([`MusicContext`]'s own
     /// docs), threaded through every [`Self::start_title_music`] call so a
@@ -339,10 +340,10 @@ pub struct App {
     /// whose synthetic [`BootScene`] frame never advances through `flow` at
     /// all.
     pack_source: crate::pack_source::PackSource,
-    /// Where [`Self::restart_title_music`] sends the title BGM when
-    /// `CB2_InitTitleScreen`'s state 4 starts `MUS_TITLE`, on the boot and
-    /// after the main menu's B (`pokeemerald/src/title_screen.c:662`).
-    title_audio: TitleAudio,
+    /// Where this `App`'s audio goes: the title BGM, started by
+    /// [`Self::restart_title_music`] on `CB2_InitTitleScreen`'s state 4
+    /// (`pokeemerald/src/title_screen.c:662`), and a later fanfare.
+    session_audio: SessionAudio,
     /// Where each new game's and continue's RNG seed comes from
     /// ([`RngSeedSource`]): [`RngSeedSource::Entropy`] for [`Self::new`], the
     /// real window, so adventures do not share one trainer ID and field
@@ -356,12 +357,12 @@ pub struct App {
 /// game and continue; every headless `App` keeps [`RngSeedSource::FIXED`].
 const WINDOWED_SEEDS: RngSeedSource = RngSeedSource::Entropy;
 
-/// The audio output the title's state-4 frame starts its BGM on, mirroring how the
-/// `App` was constructed: the real device ([`App::new`]), the null backend
-/// ([`App::new_headless_real_title`]'s test twin), or none (every other
-/// headless constructor, which never plays music).
+/// The audio output a session opens, mirroring how the `App` was
+/// constructed: the real device ([`App::new`]), the null backend (the test
+/// constructors that play audio), or none (every other headless constructor,
+/// which never does).
 #[derive(Clone, Copy)]
-pub(crate) enum TitleAudio {
+pub(crate) enum SessionAudio {
     Disabled,
     Device,
     #[cfg(test)]
@@ -414,7 +415,7 @@ impl App {
             music: None,
             music_context: MusicContext::new(),
             pack_source,
-            title_audio: TitleAudio::Disabled,
+            session_audio: SessionAudio::Disabled,
             seeds: RngSeedSource::FIXED,
         }
     }
@@ -497,7 +498,7 @@ impl App {
     fn into_real_window(mut self) -> Self {
         // `mus_title` starts on the initializer's state-4 frame
         // ([`Self::restart_title_music`]), not at construction.
-        self.title_audio = TitleAudio::Device;
+        self.session_audio = SessionAudio::Device;
         self.seeds = WINDOWED_SEEDS;
         self
     }
@@ -615,7 +616,7 @@ impl App {
             || Ok(SaveSlot::none()),
             crate::pack_source::PackSource::Repo,
         )?;
-        app.title_audio = TitleAudio::Null;
+        app.session_audio = SessionAudio::Null;
         Ok(app)
     }
 
@@ -689,7 +690,7 @@ impl App {
             // reaches `flow::advance_scene` (`Self::pack_source`'s own field
             // docs).
             pack_source: crate::pack_source::PackSource::Runtime,
-            title_audio: TitleAudio::Disabled,
+            session_audio: SessionAudio::Disabled,
             seeds: RngSeedSource::FIXED,
         }
     }
@@ -698,6 +699,27 @@ impl App {
     /// animated title scene, so the animated [`App::step`]/[`App::frame`]
     /// path is drivable without a window or display server (the public
     /// [`App::new`] always opens one).
+    /// A headless `App` already in `scene`, playing audio to the null
+    /// backend and loading from the checkout's pack.
+    #[cfg(test)]
+    pub(crate) fn new_headless_in_scene(scene: AppScene) -> Self {
+        let mut app = Self::new_headless();
+        app.scene = Some(scene);
+        app.pack_source = crate::pack_source::PackSource::Repo;
+        app.session_audio = SessionAudio::Null;
+        app
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn scene_for_test(&self) -> Option<&AppScene> {
+        self.scene.as_ref()
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn music_for_test(&self) -> Option<&MusicSession> {
+        self.music.as_ref()
+    }
+
     #[cfg(test)]
     fn new_headless_animated(scene: title::TitleScene) -> Self {
         let mut save_slot = SaveSlot::disabled();
@@ -763,9 +785,10 @@ impl App {
         if let Some(line) = describe_newly_pressed(buttons) {
             eprintln!("{line}");
         }
-        if let Some(scene) = self.scene.take() {
+        if let Some(mut scene) = self.scene.take() {
             let starts_title_music = scene.starts_title_music();
-            let (next, frame) = flow::advance_scene_seeded(
+            scene.hear_sound_effect(self.music.as_ref().is_some_and(MusicSession::is_se_playing));
+            let (mut next, frame) = flow::advance_scene_seeded(
                 scene,
                 buttons,
                 &mut self.save_slot,
@@ -774,6 +797,11 @@ impl App {
             );
             if starts_title_music {
                 self.restart_title_music();
+            }
+            // Ahead of this frame's audio, so the song takes its first tick
+            // before the next frame reads `IsSEPlaying`.
+            if let Some((fanfare, pack)) = next.take_fanfare() {
+                self.play_fanfare(pack, fanfare);
             }
             self.scene = Some(next);
             self.frame = frame;
@@ -789,24 +817,54 @@ impl App {
     /// `pokeemerald/src/title_screen.c:662`). The old
     /// song, if the fade-out has not dropped the session yet, is replaced
     /// rather than resumed -- a faded sequencer cannot be rewound. A no-op for an `App`
-    /// built without title audio ([`TitleAudio::Disabled`]).
+    /// built without title audio ([`SessionAudio::Disabled`]).
     fn restart_title_music(&mut self) {
-        let open: fn() -> Result<platform::AudioOutput, PlatformError> = match self.title_audio {
-            TitleAudio::Disabled => return,
-            TitleAudio::Device => {
-                || platform::AudioOutput::open(crate::music::RING_CAPACITY_FRAMES)
-            }
-            #[cfg(test)]
-            TitleAudio::Null => || {
-                Ok(platform::AudioOutput::null(
-                    crate::music::RING_CAPACITY_FRAMES,
-                ))
-            },
+        let Some(open) = self.audio_opener() else {
+            return;
         };
         if self.music.is_some() {
             self.restart_title_music_in_session();
         } else {
             self.music = Self::start_title_music(&self.pack_source, &mut self.music_context, open);
+        }
+    }
+
+    /// What opens this `App`'s audio output, or `None` when it plays none.
+    fn audio_opener(&self) -> Option<fn() -> Result<platform::AudioOutput, PlatformError>> {
+        match self.session_audio {
+            SessionAudio::Disabled => None,
+            SessionAudio::Device => {
+                Some(|| platform::AudioOutput::open(crate::music::RING_CAPACITY_FRAMES))
+            }
+            #[cfg(test)]
+            SessionAudio::Null => Some(|| {
+                Ok(platform::AudioOutput::null(
+                    crate::music::RING_CAPACITY_FRAMES,
+                ))
+            }),
+        }
+    }
+
+    /// Plays the fanfare a scene asked for. No session is live once the
+    /// title's music has drained, so one is opened for it. Best-effort, as
+    /// the title's music is: a failure is logged and nothing waits on a song
+    /// that never started.
+    fn play_fanfare(&mut self, pack: &assets::AssetPack, fanfare: FanfareId) {
+        if self.music.is_none() {
+            let Some(open) = self.audio_opener() else {
+                return;
+            };
+            let session = open()
+                .and_then(|output| MusicSession::open_with_context(&self.music_context, output));
+            match session {
+                Ok(session) => self.music = Some(session),
+                Err(err) => eprintln!("music: {err} -- the fanfare will not play"),
+            }
+        }
+        if let Some(session) = &mut self.music {
+            if let Err(err) = session.play_fanfare(&mut self.music_context, pack, fanfare) {
+                eprintln!("music: {err} -- the fanfare will not play");
+            }
         }
     }
 
@@ -869,9 +927,11 @@ impl App {
     /// recovered, interactive title keeps its music instead of running
     /// down to silence for a screen the player never left.
     ///
-    /// A no-op throughout when [`Self::music`] is `None` (before the
-    /// initializer's state 4, no pack/audio device, or a headless `App` that
-    /// never requested one).
+    /// A session opened for a fanfare after the title goes through the same
+    /// steps: its background player holds no song, so the fade does nothing,
+    /// and it is dropped once the fanfare has played out and drained.
+    ///
+    /// A no-op throughout when [`Self::music`] is `None`.
     fn advance_music(&mut self) {
         let Some(music) = &mut self.music else {
             return;

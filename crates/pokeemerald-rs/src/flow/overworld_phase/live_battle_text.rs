@@ -19,6 +19,7 @@ use crate::battle_narration::{
     TrainerTextError,
 };
 use crate::flow::battle_sequence::{BattleSequence, Progress, SequenceError, TurnPolicy};
+use crate::music::FanfareId;
 use crate::overworld::dialog::confirm_printer_input;
 
 use super::{OverworldPhase, PartyReserves};
@@ -210,6 +211,7 @@ impl OverworldPhase {
             &mut self.rng,
             &mut self.save1.money,
             confirm_printer_input(buttons),
+            self.sound_effect_playing,
         );
         let turn_failed = match progress {
             Ok(Progress::Running) => return None,
@@ -221,6 +223,12 @@ impl OverworldPhase {
         };
         self.battle_sequence = None;
         Some(turn_failed)
+    }
+
+    /// The fanfare the live battle's text asked for this frame, with the pack
+    /// that holds its song.
+    pub(in crate::flow) fn take_fanfare(&mut self) -> Option<(FanfareId, &AssetPack)> {
+        self.battle_sequence.as_mut()?.take_fanfare()
     }
 
     /// Draws the live battle's text over `framebuffer`.
