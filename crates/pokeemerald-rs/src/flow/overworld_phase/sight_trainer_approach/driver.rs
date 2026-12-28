@@ -331,7 +331,8 @@ impl OverworldPhase {
         }
         self.take_field_lock();
         let confirmed = self.dialog.as_mut().is_none_or(|dialog| {
-            dialog.tick(confirm_printer_input(buttons)) == DialogOutcome::Closed
+            dialog.tick_with_sound_effect(confirm_printer_input(buttons), self.sound_effect_playing)
+                == DialogOutcome::Closed
         });
         if confirmed {
             if let Some(approach) = &mut self.sight_approach {

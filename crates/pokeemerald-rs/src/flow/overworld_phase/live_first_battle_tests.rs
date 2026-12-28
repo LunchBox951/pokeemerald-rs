@@ -11,8 +11,11 @@
 use super::live_battle_text::BattleText;
 use super::test_support::*;
 use super::{ActiveBattle, OverworldPhase};
+use crate::app::App;
 use crate::battle_narration::TemplateId;
 use crate::flow::battle_sequence::BattleSequence;
+use crate::flow::AppScene;
+use crate::music::{MusicSession, SessionSlot, SlotActivity};
 use crate::new_game;
 use assets::{MapId, MoveId, SpeciesId};
 use battle::{BattleOutcome, BattlePokemon, Dex, Ivs, MAX_IV};
@@ -316,6 +319,133 @@ fn the_level_up_message_waits_for_a_press_before_the_result() {
     assert_eq!(phase.first_battle_outcome, Some(BattleOutcome::PlayerWon));
     let lead = phase.lead_for_test().expect("the lead is handed back");
     assert_eq!(lead.level(), 51);
+}
+
+fn phase_of(app: &App) -> &OverworldPhase {
+    match app.scene_for_test() {
+        Some(AppScene::Overworld(phase)) => phase,
+        _ => panic!("the app left the overworld"),
+    }
+}
+
+fn app_step(app: &mut App, buttons: Buttons) {
+    app.set_headless_buttons(buttons)
+        .expect("a headless app takes buttons");
+    assert!(app.step().expect("a headless frame runs"));
+}
+
+/// What the next frame samples: `IsSEPlaying` over the app's audio session.
+fn effect_playing(app: &App) -> bool {
+    app.music_for_test()
+        .is_some_and(MusicSession::is_se_playing)
+}
+
+/// [`tap_until_queued`] through the app's own frames.
+fn app_tap_until_queued(app: &mut App, templates: &[TemplateId]) {
+    let mut frame = 0;
+    while queued(phase_of(app)) != templates {
+        let buttons = if frame % 16 == 0 {
+            Buttons::A
+        } else {
+            Buttons::NONE
+        };
+        app_step(app, buttons);
+        frame += 1;
+        assert!(
+            phase_of(app).is_first_battle_active() && frame < FRAME_LIMIT,
+            "the battle never queued exactly {templates:?}"
+        );
+    }
+}
+
+/// The level-up fanfare starts when its line reaches the front
+/// (`data/battle_scripts_1.s:3156`-`:3157`) on the second effect player
+/// (`sound/song_table.inc:376`), and the line's `WAIT_SE` holds its page prompt
+/// until that player stops.
+#[test]
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn the_level_up_line_holds_while_its_fanfare_plays() {
+    /// Comfortably more frames than the line's two dozen glyphs take.
+    const FRAMES_THE_LINE_PRINTS_WITHIN: usize = 60;
+    let lead = one_point_from_the_next_level(treecko(50, vec![MoveId::POUND]));
+    let mut app = App::new_headless_in_scene(AppScene::Overworld(Box::new(phase_in_battle(lead))));
+
+    app_tap_until_queued(&mut app, &[LEVEL_UP_MESSAGE]);
+    app_tap_until_queued(&mut app, &[]);
+    assert!(
+        app.music_for_test().is_none(),
+        "no fanfare before the line reaches the front"
+    );
+
+    app_step(&mut app, Buttons::NONE);
+    let session = app
+        .music_for_test()
+        .expect("the level-up line starts its fanfare");
+    assert_eq!(
+        session.slot_activity(SessionSlot::Se2),
+        SlotActivity::Playing
+    );
+    assert!(!session.is_fanfare_task_inactive());
+
+    let mut held = Vec::new();
+    while effect_playing(&app) {
+        let buttons = if held.len() % 2 == 0 {
+            Buttons::A
+        } else {
+            Buttons::NONE
+        };
+        app_step(&mut app, buttons);
+        assert!(
+            phase_of(&app).is_first_battle_active(),
+            "a press ended the battle while the fanfare played"
+        );
+        held.push(composed_pixels(phase_of(&app)));
+        assert!(held.len() < FRAME_LIMIT, "the fanfare ends");
+    }
+    assert!(
+        held.len() > FRAMES_THE_LINE_PRINTS_WITHIN,
+        "the fanfare outlasts the line's printing: {} frames",
+        held.len()
+    );
+    let still = held.last().expect("the fanfare played").clone();
+    assert!(
+        held[FRAMES_THE_LINE_PRINTS_WITHIN..]
+            .iter()
+            .all(|frame| *frame == still),
+        "the printed line holds still"
+    );
+
+    // The releasing frame reveals nothing, the next arms the page prompt, and
+    // its arrow shows on the one after (`text.c:1023`, `:1211`).
+    for _ in 0..2 {
+        app_step(&mut app, Buttons::NONE);
+        let unchanged = composed_pixels(phase_of(&app)) == still;
+        assert!(unchanged, "no prompt yet");
+    }
+    app_step(&mut app, Buttons::NONE);
+    assert!(
+        composed_pixels(phase_of(&app)) != still,
+        "the page prompt follows the fanfare"
+    );
+    for _ in 0..IDLE_FRAMES {
+        app_step(&mut app, Buttons::NONE);
+    }
+    assert!(
+        phase_of(&app).is_first_battle_active(),
+        "the line waits for a fresh press"
+    );
+
+    app_step(&mut app, Buttons::B);
+    let mut frames = 0;
+    while phase_of(&app).is_first_battle_active() {
+        app_step(&mut app, Buttons::NONE);
+        frames += 1;
+        assert!(frames < WAIT_TIME_LONG, "the level-up line holds nothing");
+    }
+    assert_eq!(
+        phase_of(&app).first_battle_outcome,
+        Some(BattleOutcome::PlayerWon)
+    );
 }
 
 /// The level-up line comes before the move its level teaches is asked about

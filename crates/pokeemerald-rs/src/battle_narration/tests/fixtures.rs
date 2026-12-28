@@ -54,7 +54,7 @@ const SELECTORS: &[(&str, u8)] = &[
 ];
 
 /// Encodes `{NAME}` as `FD selector`, `{PAUSE n}` as `FC 08 n`, `{SHIFT_DOWN n}` as `FC 0E n`, a newline as `FE`,
-/// `{PAUSE_UNTIL_PRESS}` as `FC 09`, `\p` as the page clear `FB`, and `\l` as the scroll prompt `FA` (`charmap.txt:1087`-`:1088`).
+/// `{PAUSE_UNTIL_PRESS}` as `FC 09`, `{WAIT_SE}` as `FC 0A`, `\p` as the page clear `FB`, and `\l` as the scroll prompt `FA` (`charmap.txt:1087`-`:1088`).
 pub(super) fn template(source: &str) -> Vec<u8> {
     let mut out = Vec::new();
     let mut chars = source.chars().peekable();
@@ -64,6 +64,10 @@ pub(super) fn template(source: &str) -> Vec<u8> {
                 let name: String = chars.by_ref().take_while(|&c| c != '}').collect();
                 if name == "PAUSE_UNTIL_PRESS" {
                     out.extend([0xFC, 0x09]);
+                    continue;
+                }
+                if name == "WAIT_SE" {
+                    out.extend([0xFC, 0x0A]);
                     continue;
                 }
                 if let Some(pixels) = name.strip_prefix("SHIFT_DOWN ") {

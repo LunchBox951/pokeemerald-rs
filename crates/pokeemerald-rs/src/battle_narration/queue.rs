@@ -11,6 +11,8 @@ use std::sync::Arc;
 
 use engine::text::Token;
 
+use crate::music::FanfareId;
+
 /// One batch of narration a stage waits on, issued by
 /// [`BattleMessageLayer::reserve`](super::BattleMessageLayer::reserve).
 ///
@@ -63,10 +65,18 @@ pub enum GateError {
     AlreadyResolved,
 }
 
+/// One expanded message waiting to print.
+#[derive(Debug)]
+pub(super) struct Message {
+    pub(super) tokens: Vec<Token>,
+    /// The fanfare that starts as the print does.
+    pub(super) fanfare: Option<FanfareId>,
+}
+
 #[derive(Debug)]
 enum Batch {
     Unresolved,
-    Ready(VecDeque<Vec<Token>>),
+    Ready(VecDeque<Message>),
     Failed,
 }
 
@@ -87,7 +97,7 @@ pub(super) enum Head {
     Failed,
     /// The head batch has no message left to start.
     Drained,
-    Message(Vec<Token>),
+    Message(Message),
 }
 
 /// Batches in submission order. A completed batch leaves the queue, so every
@@ -136,7 +146,7 @@ impl NarrationQueue {
     pub(super) fn resolve(
         &mut self,
         gate: &NarrationGate,
-        messages: Vec<Vec<Token>>,
+        messages: Vec<Message>,
     ) -> Result<(), GateError> {
         self.check_unresolved(gate)?;
         let index = self.slot(gate).ok_or(GateError::Unknown)?;

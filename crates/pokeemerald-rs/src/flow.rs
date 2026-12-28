@@ -66,8 +66,10 @@ use crate::intro::{self, IntroScene, IntroStatus};
 use crate::main_menu::{
     self, MainMenuItem, MainMenuScene, MainMenuSceneError, MainMenuType, SaveSummary,
 };
+use crate::music::FanfareId;
 use crate::new_game::{NewGameOptions, RngSeedSource};
 use crate::title::TitleScene;
+use assets::AssetPack;
 use fade_wait::{
     advance_main_menu, advance_main_menu_fade_in, advance_main_menu_fade_wait, advance_title,
     advance_title_fade_wait, MainMenuFadeIn, MainMenuFadeWait, TitleFadeWait,
@@ -338,6 +340,23 @@ pub(crate) enum AppScene {
 }
 
 impl AppScene {
+    /// Hands the scene this frame's `IsSEPlaying`, which the audio's owner
+    /// samples before the frame runs.
+    pub(crate) fn hear_sound_effect(&mut self, playing: bool) {
+        if let Self::Overworld(phase) = self {
+            phase.hear_sound_effect(playing);
+        }
+    }
+
+    /// The fanfare the frame just run asked for, with the pack that holds its
+    /// song.
+    pub(crate) fn take_fanfare(&mut self) -> Option<(FanfareId, &AssetPack)> {
+        match self {
+            Self::Overworld(phase) => phase.take_fanfare(),
+            _ => None,
+        }
+    }
+
     /// Whether this scene is the main menu's white fade back to the title
     /// (B, `pokeemerald/src/main_menu.c:895-902`).
     #[cfg(test)]

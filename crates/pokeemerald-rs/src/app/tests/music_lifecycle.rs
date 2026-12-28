@@ -488,7 +488,7 @@ fn main_menu_b_restarts_the_title_music_on_the_returning_title() {
         save_slot,
         crate::pack_source::PackSource::Repo,
     );
-    app.title_audio = crate::app::TitleAudio::Null;
+    app.session_audio = crate::app::SessionAudio::Null;
     let mut drained = vec![0.0_f32; audio::Sequencer::FRAME_SAMPLES];
     let mut step = |app: &mut App, buttons: Buttons| {
         app.set_headless_buttons(buttons).unwrap();
@@ -571,7 +571,7 @@ fn the_title_music_restarts_on_the_fifth_initializer_frame() {
         save_slot,
         crate::pack_source::PackSource::Test(leaked),
     );
-    app.title_audio = crate::app::TitleAudio::Null;
+    app.session_audio = crate::app::SessionAudio::Null;
     let output = platform::AudioOutput::null(crate::music::RING_CAPACITY_FRAMES);
     app.attach_music_for_test(
         crate::music::MusicSession::start(bgm_cue(looping_song_for_test()), output)

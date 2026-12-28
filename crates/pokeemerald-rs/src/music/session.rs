@@ -174,6 +174,26 @@ impl MusicSession {
         Self::start_with_context(context, cue, output).map_err(MusicError::from)
     }
 
+    /// Opens `output` with every player vacant, for a cue asked for while no
+    /// session is live. The ring is prefilled with silence, so the cue takes
+    /// its first tick on the next [`Self::advance_frame`], as it would in a
+    /// session already playing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlatformError`] if the output refuses to start.
+    pub fn open_with_context(
+        context: &MusicContext,
+        output: AudioOutput,
+    ) -> Result<Self, PlatformError> {
+        let mixer = MultiSequencer::with_config(
+            DEFAULT_MASTER_VOLUME,
+            DEFAULT_MAX_VOICES,
+            context.master_reverb,
+        );
+        Self::open(mixer, output, AudioOutput::start)
+    }
+
     pub(super) fn start_with_context_and_starter(
         context: &mut MusicContext,
         cue: ResolvedCue,
@@ -186,8 +206,18 @@ impl MusicSession {
         let mut mixer =
             MultiSequencer::with_config(DEFAULT_MASTER_VOLUME, DEFAULT_MAX_VOICES, reverb_level);
         mixer.start(slot.owner(), song);
-        let pump = OutputPump::start(output, |frame| mixer.render_frame(frame), start_output)?;
+        let session = Self::open(mixer, output, start_output)?;
         context.master_reverb = reverb_level;
+        Ok(session)
+    }
+
+    /// Prefills `output`'s ring from `mixer` and starts it.
+    fn open(
+        mut mixer: MultiSequencer,
+        output: AudioOutput,
+        start_output: impl FnOnce(&mut AudioOutput) -> Result<(), PlatformError>,
+    ) -> Result<Self, PlatformError> {
+        let pump = OutputPump::start(output, |frame| mixer.render_frame(frame), start_output)?;
         Ok(Self {
             mixer,
             pump,

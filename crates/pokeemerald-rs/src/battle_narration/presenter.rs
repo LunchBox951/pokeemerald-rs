@@ -29,8 +29,11 @@ use rendering::{Framebuffer, RenderError};
 use super::message_box::{
     BattleTextbox, CONTENT_HEIGHT_PX, CONTENT_SIZE_PX, PRINTER_ORIGIN, TEXT_COLORS,
 };
-use super::queue::{GateError, Head, HeadKind, NarrationQueue};
-use super::{expand, GateStatus, NarrationError, NarrationGate, NarrationNames, NarrationRequest};
+use super::queue::{GateError, Head, HeadKind, Message, NarrationQueue};
+use super::{
+    expand, lifecycle, GateStatus, NarrationError, NarrationGate, NarrationNames, NarrationRequest,
+};
+use crate::music::FanfareId;
 use crate::textbox::{self, DownArrowSheet, PromptArrow, WindowOp};
 
 /// Why the layer could not be built or accept a batch.
@@ -104,6 +107,9 @@ pub struct NarrationTick {
     pub printer_event: Option<TickEvent>,
     /// The batch whose text finished this frame.
     pub completed: Option<NarrationGate>,
+    /// The fanfare to start now, for the message that started printing this
+    /// frame.
+    pub fanfare: Option<FanfareId>,
 }
 
 /// Queues resolved narration and prints it in the battle message window.
@@ -221,10 +227,15 @@ impl<S: GlyphSource> BattleMessageLayer<S> {
             .iter()
             .enumerate()
             .map(|(request_index, request)| {
-                expand(table, names, request).map_err(|source| PresentationError::Expansion {
-                    request_index,
-                    source,
-                })
+                expand(table, names, request)
+                    .map(|tokens| Message {
+                        tokens,
+                        fanfare: lifecycle::fanfare(request.template),
+                    })
+                    .map_err(|source| PresentationError::Expansion {
+                        request_index,
+                        source,
+                    })
             })
             .collect();
         match expanded {
@@ -264,19 +275,34 @@ impl<S: GlyphSource> BattleMessageLayer<S> {
         !self.queue.is_empty()
     }
 
-    /// Advances the layer by one frame.
+    /// Advances the layer by one frame with no sound effect playing:
+    /// [`Self::tick_with_sound_effect`] with `false`.
     pub fn tick(&mut self, input: PrinterInput) -> NarrationTick {
+        self.tick_with_sound_effect(input, false)
+    }
+
+    /// Advances the layer by one frame. `sound_effect_playing` is this
+    /// frame's `IsSEPlaying`, which a printing message's `WAIT_SE` waits out
+    /// ([`Printer::tick_with_sound_effect`]).
+    pub fn tick_with_sound_effect(
+        &mut self,
+        input: PrinterInput,
+        sound_effect_playing: bool,
+    ) -> NarrationTick {
         if self.printing {
-            return self.tick_printer(input);
+            return self.tick_printer(input, sound_effect_playing);
         }
         match self.queue.take_head() {
-            Head::Message(tokens) => {
+            Head::Message(message) => {
                 self.ops.clear();
                 self.window_fill = None;
                 self.prompt_arrow = PromptArrow::default();
-                self.printer.restart(tokens);
+                self.printer.restart(message.tokens);
                 self.printing = true;
-                self.tick_printer(input)
+                NarrationTick {
+                    fanfare: message.fanfare,
+                    ..self.tick_printer(input, sound_effect_playing)
+                }
             }
             Head::Drained => NarrationTick {
                 completed: self.queue.complete_drained_head(),
@@ -292,6 +318,7 @@ impl<S: GlyphSource> BattleMessageLayer<S> {
             status: self.status(),
             printer_event: None,
             completed: None,
+            fanfare: None,
         }
     }
 
@@ -313,8 +340,10 @@ impl<S: GlyphSource> BattleMessageLayer<S> {
         textbox::push_clipped(&mut self.ops, op, CONTENT_HEIGHT_PX);
     }
 
-    fn tick_printer(&mut self, input: PrinterInput) -> NarrationTick {
-        let event = self.printer.tick(input);
+    fn tick_printer(&mut self, input: PrinterInput, sound_effect_playing: bool) -> NarrationTick {
+        let event = self
+            .printer
+            .tick_with_sound_effect(input, sound_effect_playing);
         // Read ahead of the event so a glyph revealed in the same call as a
         // `FILL_WINDOW` survives the clear (`Printer::cleared_window`).
         if self.printer.cleared_window() {
@@ -361,6 +390,7 @@ impl<S: GlyphSource> BattleMessageLayer<S> {
             status: self.status(),
             printer_event: Some(event),
             completed,
+            fanfare: None,
         }
     }
 
