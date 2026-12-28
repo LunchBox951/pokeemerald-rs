@@ -49,25 +49,36 @@ pub struct LearnedMove {
     pub slot: usize,
 }
 
-/// Result of resolving one move-learning prompt.
+/// One thing an experience award did that the player is told about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ExperienceStep {
+    /// The mon reached this level. The moves its learnset gives there follow.
+    LevelGained(u8),
+    /// A level-up move took a free slot without asking.
+    MoveLearned(MoveId),
+}
+
+/// Result of resolving one move-learning prompt.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct MoveLearnResolution {
     /// Completed replacement, or `None` when the move was declined.
     pub learned: Option<LearnedMove>,
     /// Next move awaiting a decision while the experience award resumes.
     pub next: Option<PendingMoveLearn>,
+    /// Levels the resumed award reached, in order, before `next`.
+    pub steps: Vec<ExperienceStep>,
 }
 
-/// What one experience award did to the mon's moveset.
+/// What one experience award did to the mon.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ExperienceAward {
     /// Move awaiting a decision because every slot was full, or `None` when
     /// the award ended, applied in full or dropped after a level-up fainted
     /// the mon.
     pub pending: Option<PendingMoveLearn>,
-    /// Moves written into a free slot without asking, in the order the walk
-    /// reached them, including any learned before `pending` paused it.
-    pub learned: Vec<MoveId>,
+    /// Levels reached and moves written into a free slot without asking, in
+    /// the order the walk reached them, up to where `pending` paused it.
+    pub steps: Vec<ExperienceStep>,
 }
 
 impl BattlePokemon {
@@ -75,7 +86,7 @@ impl BattlePokemon {
         &mut self,
         dex: &Dex,
         mut unapplied_experience: u32,
-        learned: &mut Vec<MoveId>,
+        steps: &mut Vec<ExperienceStep>,
     ) -> Option<PendingMoveLearn> {
         let max_experience =
             experience_for_level(self.base_stats.growth_rate, MAX_LEVEL).unwrap_or(u32::MAX);
@@ -98,8 +109,9 @@ impl BattlePokemon {
             unapplied_experience = experience_after_award - next_level_experience;
             self.experience = next_level_experience;
             self.raise_level_to_experience();
+            steps.push(ExperienceStep::LevelGained(self.level));
             if let Some(pending) =
-                self.process_level_learnset(dex, self.level, 0, unapplied_experience, learned)
+                self.process_level_learnset(dex, self.level, 0, unapplied_experience, steps)
             {
                 return Some(pending);
             }
@@ -117,7 +129,7 @@ impl BattlePokemon {
         level: u8,
         start_at_entry: usize,
         unapplied_experience: u32,
-        learned: &mut Vec<MoveId>,
+        steps: &mut Vec<ExperienceStep>,
     ) -> Option<PendingMoveLearn> {
         let learnset = LevelUpLearnsets::new().get(self.species)?;
         for (learnset_index, entry) in learnset.iter().enumerate().skip(start_at_entry) {
@@ -146,7 +158,7 @@ impl BattlePokemon {
                 move_id,
                 pp: move_data.pp,
             });
-            learned.push(move_id);
+            steps.push(ExperienceStep::MoveLearned(move_id));
         }
         None
     }
@@ -197,14 +209,14 @@ impl BattlePokemon {
         };
         // A prompt only opens on a full moveset and neither answer frees a
         // slot, so a resumed walk can only open further prompts.
-        let mut learned_unprompted = Vec::new();
+        let mut steps = Vec::new();
         let next = self
             .process_level_learnset(
                 dex,
                 pending.offered_at_level,
                 pending.resume_at_entry,
                 pending.unapplied_experience,
-                &mut learned_unprompted,
+                &mut steps,
             )
             .or_else(|| {
                 // A level that left the mon fainted drops its remainder
@@ -213,14 +225,20 @@ impl BattlePokemon {
                 if self.current_hp == 0 {
                     return None;
                 }
-                self.advance_experience(dex, pending.unapplied_experience, &mut learned_unprompted)
+                self.advance_experience(dex, pending.unapplied_experience, &mut steps)
             });
         debug_assert!(
-            learned_unprompted.is_empty(),
+            steps
+                .iter()
+                .all(|step| matches!(step, ExperienceStep::LevelGained(_))),
             "a full moveset cannot take a move without asking"
         );
         self.pending_move_learn = next;
-        Ok(MoveLearnResolution { learned, next })
+        Ok(MoveLearnResolution {
+            learned,
+            next,
+            steps,
+        })
     }
 
     /// Returns the move-learning prompt currently blocking experience advancement.
@@ -232,7 +250,7 @@ impl BattlePokemon {
 
 #[cfg(test)]
 mod tests {
-    use super::{MoveLearnDecision, MAX_MON_MOVES};
+    use super::{ExperienceStep, MoveLearnDecision, MAX_MON_MOVES};
     use crate::dex::Dex;
     use crate::error::BattleError;
     use crate::pokemon::{BattlePokemon, Ivs, PpBonuses, Stats};
@@ -515,6 +533,28 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_resumed_walk_reports_only_the_levels_it_newly_reaches() {
+        let dex = Dex::new();
+        let mut mon = torchic_with_full_moveset(&dex, BEFORE_PECK_LEVEL);
+        let award = experience_needed_for_level(&dex, &mon, SAND_ATTACK_LEVEL);
+
+        let first = mon.apply_experience_reporting(&dex, award).unwrap();
+        assert_eq!(
+            first.steps,
+            vec![ExperienceStep::LevelGained(PECK_LEVEL)],
+            "the walk stops at the question"
+        );
+        let resumed = mon
+            .resolve_move_learn(&dex, MoveLearnDecision::Decline)
+            .unwrap();
+
+        let expected: Vec<ExperienceStep> = (PECK_LEVEL + 1..=SAND_ATTACK_LEVEL)
+            .map(ExperienceStep::LevelGained)
+            .collect();
+        assert_eq!(resumed.steps, expected);
+    }
+
     /// A Torchic whose next level-up leaves it at 0 HP.
     fn torchic_one_hp_from_fainting_at_peck_level(dex: &Dex) -> BattlePokemon {
         let level_up_max_hp = torchic_with_full_moveset(dex, PECK_LEVEL).stats().max_hp;
@@ -629,7 +669,13 @@ mod tests {
         let reported = mon.apply_experience_reporting(&dex, award).unwrap();
 
         assert!(reported.pending.is_none());
-        assert_eq!(reported.learned, vec![PECK]);
+        assert_eq!(
+            reported.steps,
+            vec![
+                ExperienceStep::LevelGained(PECK_LEVEL),
+                ExperienceStep::MoveLearned(PECK)
+            ]
+        );
         assert_eq!(known_moves(&mon), vec![SCRATCH, PECK]);
     }
 
@@ -652,7 +698,7 @@ mod tests {
     }
 
     #[test]
-    fn free_slot_learns_across_levels_are_reported_in_learning_order() {
+    fn levels_and_free_slot_learns_are_reported_in_the_order_reached() {
         let dex = Dex::new();
         let mut mon = BattlePokemon::new(
             &dex,
@@ -668,7 +714,13 @@ mod tests {
         let reported = mon.apply_experience_reporting(&dex, award).unwrap();
 
         assert!(reported.pending.is_none());
-        assert_eq!(reported.learned, vec![PECK, SAND_ATTACK]);
+        let levels = |from: u8, to: u8| (from..=to).map(ExperienceStep::LevelGained);
+        let expected: Vec<ExperienceStep> = levels(PECK_LEVEL, PECK_LEVEL)
+            .chain([ExperienceStep::MoveLearned(PECK)])
+            .chain(levels(PECK_LEVEL + 1, SAND_ATTACK_LEVEL))
+            .chain([ExperienceStep::MoveLearned(SAND_ATTACK)])
+            .collect();
+        assert_eq!(reported.steps, expected);
         assert_eq!(known_moves(&mon), vec![SCRATCH, PECK, SAND_ATTACK]);
     }
 
@@ -688,9 +740,16 @@ mod tests {
 
         let reported = mon.apply_experience_reporting(&dex, award).unwrap();
 
+        let expected: Vec<ExperienceStep> =
+            std::iter::once(ExperienceStep::LevelGained(WYNAUT_MULTI_MOVE_LEVEL))
+                .chain(
+                    WYNAUT_MULTI_LEVEL_MOVES[..3]
+                        .iter()
+                        .map(|&move_id| ExperienceStep::MoveLearned(move_id)),
+                )
+                .collect();
         assert_eq!(
-            reported.learned,
-            WYNAUT_MULTI_LEVEL_MOVES[..3].to_vec(),
+            reported.steps, expected,
             "three free slots take the first three same-level entries"
         );
         assert_eq!(

@@ -369,6 +369,7 @@ fn stat_labels_are_admitted_only_where_the_other_scripts_are_ported() {
             effect,
             MoveEffect::SPECIAL_DEFENSE_DOWN_2
                 | MoveEffect::EVASION_DOWN
+                | MoveEffect::EVASION_UP
                 | MoveEffect::DEFENSE_UP
                 | MoveEffect::DEFENSE_UP_2
                 | MoveEffect::SPECIAL_DEFENSE_UP_2

@@ -9,8 +9,8 @@
 
 use super::live_battle_text::BattleText;
 use super::live_first_battle_tests::{
-    composed_pixels, tapping, torchic_one_point_from_a_move_prompt, FAST_TEXT_SPEED, FRAME_LIMIT,
-    IDLE_FRAMES, NEEDS_PACK, WAIT_TIME_LONG,
+    composed_pixels, one_point_from_the_next_level, tapping, torchic_one_point_from_a_move_prompt,
+    FAST_TEXT_SPEED, FRAME_LIMIT, IDLE_FRAMES, LEVEL_UP_MESSAGE, NEEDS_PACK, WAIT_TIME_LONG,
 };
 use super::route103_rival_test_support::{
     overmatched_treecko_lead, overwhelming_treecko_lead, FLAG_HIDE_ROUTE_103_RIVAL, RIVAL_TILE,
@@ -400,6 +400,47 @@ fn a_trainer_replacement_is_named_and_holds_the_next_turn_only_while_it_prints()
     assert!(defeated_flag(&phase, TRAINER_FLAGS_START + DAISY));
 }
 
+/// The experience loop, level-up line included, finishes before the fainted
+/// Pokémon's trainer sends out the next one (`src/battle_util.c:1912`-`:1947`).
+#[test]
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn a_trainer_replacement_waits_for_the_level_up_message() {
+    let lead = one_point_from_the_next_level(overwhelming_treecko_lead());
+    let mut phase = spotted_at(BELOW_DAISY, lead);
+
+    tap_until(&mut phase, |phase| {
+        queued(phase) == [LEVEL_UP_MESSAGE, TRAINER_SENDS_OUT]
+    });
+    tap_until(&mut phase, |phase| queued(phase) == [TRAINER_SENDS_OUT]);
+    let advances = phase.battle_engine_advances_for_test();
+    idle_and_hold(&mut phase);
+    assert_eq!(queued(&phase), [TRAINER_SENDS_OUT], "the line waits for A");
+    assert_eq!(phase.battle_engine_advances_for_test(), advances);
+    assert!(phase.in_battle());
+    assert_eq!(phase.save1.money, WALLET);
+
+    tap_until(&mut phase, |phase| !phase.in_battle());
+    assert_eq!(phase.save1.money, WALLET + DAISY_PRIZE);
+}
+
+/// A trainer battle's messages print through the same
+/// `BattlePutTextOnWindow` path as a wild battle's
+/// (`pokeemerald/src/battle_message.c:3007-3014`).
+#[test]
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn a_rival_battles_text_repairs_only_an_out_of_range_saved_text_speed() {
+    for (saved, expected) in (0..=7).zip([0, 1, 2, 1, 1, 1, 1, 1]) {
+        let mut phase = facing_the_rival(PackSource::Repo, overwhelming_treecko_lead());
+        phase.save2.options_text_speed = saved;
+
+        phase.step(pressed(Buttons::A));
+
+        assert!(phase.in_battle(), "{NEEDS_PACK}");
+        assert!(phase.battle_sequence.is_some(), "the battle plays its text");
+        assert_eq!(phase.save2.options_text_speed, expected, "saved {saved}");
+    }
+}
+
 /// A rejected battle-text setup starts nothing and draws nothing, so the
 /// repaired retry is a clean start.
 #[test]
@@ -411,6 +452,7 @@ fn a_rival_whose_text_cannot_load_draws_nothing_and_can_be_challenged_again() {
         (battle.enemy().personality(), phase.rng.state())
     };
     let mut phase = facing_the_rival(missing_pack(), overwhelming_treecko_lead());
+    phase.save2.options_text_speed = 5;
     let rng_before = phase.rng.state();
 
     phase.step(pressed(Buttons::A));
@@ -418,6 +460,7 @@ fn a_rival_whose_text_cannot_load_draws_nothing_and_can_be_challenged_again() {
     assert!(!phase.in_battle(), "setup failed, so no battle");
     assert!(phase.lead_for_test().is_some(), "the lead was restored");
     assert_eq!(phase.rng.state(), rng_before);
+    assert_eq!(phase.save2.options_text_speed, 5, "no text opened");
 
     phase.step(ButtonState::new());
     phase.battle_text = BattleText::Skipped;
