@@ -8,7 +8,7 @@
 
 use assets::items::ItemId;
 use assets::trainers::{AiFlags, TrainerClass, TrainerData, TrainerId, TrainerParty, TrainerTable};
-use assets::{MoveId, SpeciesId};
+use assets::{BattleEnvironment, MoveId, SpeciesId};
 
 use crate::damage::BattleRng;
 use crate::dex::Dex;
@@ -381,8 +381,9 @@ pub(crate) fn ensure_move_playable(
     dex: &Dex,
     move_id: MoveId,
     ai_flags: AiFlags,
+    environment: Option<BattleEnvironment>,
 ) -> Result<(), BattleError> {
-    crate::battle::ensure_executable(dex, move_id)?;
+    crate::battle::ensure_executable(dex, move_id, environment)?;
     super::trainer_ai::ensure_scoreable(dex, move_id, ai_flags)
 }
 
@@ -407,6 +408,10 @@ pub struct TrainerPartyMon<'a> {
 ///
 /// Empty-party validation runs before trainer lookup. Non-empty parties then
 /// undergo member validation, AI-flag validation, and move validation.
+///
+/// It takes no battle environment, so a party member holding Camouflage is
+/// refused with [`BattleError::MissingBattleEnvironment`] if no earlier check
+/// fails first.
 ///
 /// # Errors
 ///
@@ -467,7 +472,7 @@ pub fn ensure_trainer_party_startable(
         )?
         .with_held_item(mon.held_item);
         for slot in attacker.moves() {
-            ensure_move_playable(dex, slot.move_id, data.ai_flags)?;
+            ensure_move_playable(dex, slot.move_id, data.ai_flags, None)?;
             if slot.pp > 0 {
                 super::secondary::ensure_admissible(dex, slot.move_id, &attacker, player_lead)?;
             }
@@ -482,7 +487,7 @@ pub fn ensure_trainer_party_startable(
     // reads (species, level, moves, personality-selected ability) is fixed in
     // `party` and the lead, so the verdict is known before any OT-ID draw.
     let usable_party: Vec<&BattlePokemon> = built.iter().filter(|mon| !mon.is_fainted()).collect();
-    super::trace::ensure_copies_admissible(dex, &usable_party, player_lead, &[])?;
+    super::trace::ensure_copies_admissible(dex, &usable_party, player_lead, &[], None)?;
     Ok(())
 }
 

@@ -43,6 +43,7 @@ use super::{Battle, BattleEvent, BattlerSide, BattlerState, LastLandedMove};
 mod attract;
 mod burn;
 mod burn_move;
+mod camouflage;
 mod color_change;
 mod cute_charm;
 mod effect_spore;
@@ -146,6 +147,7 @@ pub(super) enum MovePipeline {
     Sleep,
     Foresight,
     MudSport,
+    Camouflage,
     OrdinaryHit,
 }
 
@@ -236,6 +238,8 @@ impl MovePipeline {
             (Self::Foresight, foresight::ensure_resolvable)
         } else if sport::is_mud_sport_effect(effect) {
             (Self::MudSport, sport::ensure_resolvable)
+        } else if camouflage::is_camouflage_effect(effect) {
+            (Self::Camouflage, camouflage::ensure_resolvable)
         } else {
             (Self::OrdinaryHit, crate::hit::ensure_resolvable)
         }
@@ -599,6 +603,7 @@ impl Battle {
         }
     }
 
+    #[expect(clippy::too_many_lines, reason = "one arm per MovePipeline variant")]
     fn execute_move_pipeline(
         &mut self,
         pipeline: MovePipeline,
@@ -700,6 +705,9 @@ impl Battle {
             MovePipeline::MudSport => {
                 self.execute_mud_sport_move(attacker_is_player, move_id, events);
                 Ok(())
+            }
+            MovePipeline::Camouflage => {
+                self.execute_camouflage_move(attacker_is_player, move_id, events)
             }
             MovePipeline::OrdinaryHit => {
                 self.execute_hit_move(attacker_is_player, move_id, rng, events)
@@ -1764,7 +1772,7 @@ impl Battle {
 
 #[cfg(test)]
 mod pipeline_agreement_tests {
-    use assets::{MoveId, MOVES_COUNT};
+    use assets::{BattleEnvironment, MoveId, MOVES_COUNT};
 
     use super::*;
     use crate::damage::STRUGGLE;
@@ -1808,6 +1816,7 @@ mod pipeline_agreement_tests {
         (&[1], MovePipeline::Sleep),
         (&[113], MovePipeline::Foresight),
         (&[201], MovePipeline::MudSport),
+        (&[213], MovePipeline::Camouflage),
         (
             &[
                 0, 2, 6, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 69, 70, 71,
@@ -1871,6 +1880,7 @@ mod pipeline_agreement_tests {
                     || move_id == MoveId::SPITE
                     || matches!(move_id, MoveId::FORESIGHT | MoveId::ODOR_SLEUTH)
                     || move_id == MoveId::MUD_SPORT
+                    || move_id == MoveId::CAMOUFLAGE
                     || matches!(
                         move_id,
                         MoveId::HYPNOSIS
@@ -1914,7 +1924,7 @@ mod pipeline_agreement_tests {
             let effect = dex.move_data(move_id).expect("known move").effect;
             let classified = MovePipeline::for_move(&dex, move_id);
             assert_eq!(
-                crate::battle::ensure_executable(&dex, move_id),
+                crate::battle::ensure_executable(&dex, move_id, Some(BattleEnvironment::Plain)),
                 oracle_ensure_executable(&dex, move_id),
                 "{move_id:?}"
             );
