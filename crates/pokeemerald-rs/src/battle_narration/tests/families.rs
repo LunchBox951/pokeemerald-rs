@@ -10,7 +10,8 @@ use super::fixtures::{
     ZIGZAGOON,
 };
 use crate::battle_narration::{
-    expand, AssetNames, BattleKind, NarrationError, NarrationRequest, Narrator, Side, TemplateId,
+    expand, string_ids as id, AssetNames, BattleKind, NarrationError, NarrationRequest, Narrator,
+    Side, TemplateId,
 };
 
 fn lines(requests: &[NarrationRequest]) -> Vec<String> {
@@ -990,6 +991,63 @@ fn leech_seed_and_oran_berry_print_their_own_messages() {
     );
 }
 
+/// The drain line names the seeded battler on either side, however much HP the
+/// seeder's slot gained.
+#[test]
+fn the_leech_seed_drain_line_names_the_seeded_battler_on_either_side() {
+    let mut narrator = narrator(BattleKind::Wild);
+
+    for (seeded_is_player, healed, expected) in [
+        (true, 1, "TORCHIC's health is\nsapped by LEECH SEED!"),
+        (false, 0, "Wild RATTATA's health is\nsapped by LEECH SEED!"),
+    ] {
+        assert_eq!(
+            lines(&narrate(
+                &mut narrator,
+                &[
+                    BattleEvent::SappedByLeechSeed {
+                        by_player: seeded_is_player,
+                        damage: 1,
+                    },
+                    BattleEvent::LeechSeedHealed {
+                        by_player: !seeded_is_player,
+                        healed,
+                    },
+                ]
+            )),
+            [expected]
+        );
+    }
+}
+
+/// `BattleScript_LeechSeedTurnDrain` prints one `gLeechSeedStringIds` entry
+/// after both HP updates (`data/battle_scripts_1.s:3265`-`:3284`), and for a
+/// Liquid Ooze holder that entry replaces the drain line.
+#[test]
+fn a_leech_seed_drain_inverted_by_liquid_ooze_prints_only_the_ooze_line() {
+    let mut narrator = narrator(BattleKind::Wild);
+
+    for seeded_is_player in [false, true] {
+        let requests = narrate(
+            &mut narrator,
+            &[
+                BattleEvent::SappedByLeechSeed {
+                    by_player: seeded_is_player,
+                    damage: 1,
+                },
+                BattleEvent::LiquidOoze {
+                    by_player: !seeded_is_player,
+                    move_id: MoveId::LEECH_SEED,
+                    damage: 1,
+                },
+            ],
+        );
+        let templates: Vec<TemplateId> = requests.iter().map(|request| request.template).collect();
+
+        assert_eq!(templates, [TemplateId::Table(id::ITSUCKEDLIQUIDOOZE)]);
+    }
+}
+
 /// `BattleScript_EffectLeechSeed`'s `accuracycheck` jumps to
 /// `BattleScript_DoLeechSeed` on a miss (`data/battle_scripts_1.s:1163`), and
 /// `Cmd_setseeded` picks `B_MSG_LEECH_SEED_MISS` for that miss and for an
@@ -1513,6 +1571,32 @@ fn a_boosted_award_reads_gained_a_boosted() {
         [
             "TORCHIC gained\n69 EXP. Points!{CLEAR}",
             "TORCHIC gained a boosted\n69 EXP. Points!{CLEAR}",
+        ]
+    );
+}
+
+/// `Cmd_getexp` buffers the recipient's nickname and the new level as a
+/// left-aligned number of up to three digits
+/// (`src/battle_script_commands.c:3450`-`:3463`).
+#[test]
+fn a_level_up_names_the_recipient_and_its_new_level() {
+    let mut narrator = narrator(BattleKind::Trainer);
+    let level = |new_level| BattleEvent::LevelGained {
+        party_slot: 0,
+        new_level,
+    };
+
+    let requests = narrate(&mut narrator, &[level(6), level(16), level(100)]);
+
+    // `STRINGID_PKMNGREWTOLV` = 14.
+    let templates: Vec<TemplateId> = requests.iter().map(|r| r.template).collect();
+    assert_eq!(templates, [TemplateId::Table(14); 3]);
+    assert_eq!(
+        lines(&requests),
+        [
+            "TORCHIC rank\n6 now{CLEAR}",
+            "TORCHIC rank\n16 now{CLEAR}",
+            "TORCHIC rank\n100 now{CLEAR}",
         ]
     );
 }

@@ -34,7 +34,8 @@ mod tests;
 
 pub use evs::{Evs, MAX_PER_STAT_EVS, MAX_TOTAL_EVS};
 pub use learn::{
-    ExperienceAward, LearnedMove, MoveLearnDecision, MoveLearnResolution, PendingMoveLearn,
+    ExperienceAward, ExperienceStep, LearnedMove, MoveLearnDecision, MoveLearnResolution,
+    PendingMoveLearn,
 };
 pub use pp_bonuses::{calculate_pp_with_bonus, PpBonuses, MAX_PP_UPS};
 
@@ -1128,15 +1129,15 @@ impl BattlePokemon {
     }
 
     /// Applies an award exactly like [`BattlePokemon::apply_experience`] and
-    /// also reports the moves a free slot took without asking, in learning
-    /// order, so the caller can announce each one before any prompt.
+    /// also reports the levels reached and the moves a free slot took without
+    /// asking, in order, so the caller can announce each one before any prompt.
     ///
     /// # Errors
     ///
     /// Returns [`BattleError::MoveLearnPending`] without mutation when a move
     /// decision is already pending.
-    #[must_use = "the report carries the open move prompt and the moves \
-                  learned without asking"]
+    #[must_use = "the report carries the open move prompt, the levels reached \
+                  and the moves learned without asking"]
     pub fn apply_experience_reporting(
         &mut self,
         dex: &Dex,
@@ -1145,11 +1146,11 @@ impl BattlePokemon {
         if let Some(pending) = self.pending_move_learn {
             return Err(BattleError::MoveLearnPending(pending.move_id()));
         }
-        let mut learned = Vec::new();
-        self.pending_move_learn = self.advance_experience(dex, amount, &mut learned);
+        let mut steps = Vec::new();
+        self.pending_move_learn = self.advance_experience(dex, amount, &mut steps);
         Ok(ExperienceAward {
             pending: self.pending_move_learn,
-            learned,
+            steps,
         })
     }
 

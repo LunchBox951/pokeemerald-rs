@@ -10,8 +10,8 @@ use assets::{AbilityId, MoveId};
 use battle::battle::{BattlerSide, LastLandedMove};
 use battle::status1::{burn_residual_damage, poison_residual_damage};
 use battle::{
-    leech_seed_residual_damage, Battle, BattleError, BattleEvent, BattleOutcome, BattlePokemon,
-    Dex, PlayerAction, Status1,
+    leech_seed_residual_damage, Battle, BattleEvent, BattleOutcome, BattlePokemon, Dex,
+    PlayerAction, Status1,
 };
 
 pub(super) const LEECH_SEED: MoveId = MoveId::LEECH_SEED;
@@ -94,5 +94,6 @@ pub(super) fn seeding_draws(accuracy_roll: u16) -> Vec<u16> {
 }
 
 mod application;
+mod liquid_ooze;
 mod residual;
 mod trainer;

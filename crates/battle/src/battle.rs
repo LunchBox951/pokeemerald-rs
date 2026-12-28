@@ -24,7 +24,9 @@ use crate::exp::{trainer_faint_exp, wild_faint_exp};
 use crate::flail::{flail_power, is_flail_effect};
 use crate::hit::{smellingsalt_carry, ScriptCarry};
 use crate::leech_seed::leech_seed_residual_damage;
-use crate::pokemon::{BattlePokemon, MoveLearnDecision, PendingMoveLearn, MAX_LEVEL, MOVE_NONE};
+use crate::pokemon::{
+    BattlePokemon, ExperienceStep, MoveLearnDecision, PendingMoveLearn, MAX_LEVEL, MOVE_NONE,
+};
 use crate::secondary;
 use crate::stat_change::{self, ChangedStat};
 use crate::stat_stage::StatStage;
@@ -849,6 +851,12 @@ impl Battle {
                 move_id: asked_move,
             }),
         }
+        events.extend(
+            resolution
+                .steps
+                .into_iter()
+                .map(|step| staged.experience_event(step)),
+        );
         if let Some(next) = resolution.next {
             events.push(BattleEvent::MoveLearnPrompt {
                 move_id: next.move_id(),
@@ -1525,11 +1533,12 @@ impl Battle {
     }
 
     /// `ENDTURN_LEECH_SEED`: a seeded battler loses an eighth of its max HP,
-    /// at least one, and the seeder's slot regains the HP actually lost, with
-    /// no RNG draw. Nothing happens unless the seeder's slot is occupied by a
-    /// living battler (`src/battle_util.c:1509`-`:1523`;
+    /// at least one, and the seeder's slot regains the HP actually lost, or
+    /// loses it when the seeded battler has Liquid Ooze, with no RNG draw.
+    /// Nothing happens unless the seeder's slot is occupied by a living
+    /// battler (`src/battle_util.c:1509`-`:1523`;
     /// `data/battle_scripts_1.s:3265`-`:3284`). Reports whether the drain
-    /// felled the seeded battler, after settling that faint.
+    /// felled the seeded battler, after settling both faints.
     fn apply_leech_seed_residual(
         &mut self,
         is_player: bool,
@@ -1550,6 +1559,7 @@ impl Battle {
         }
         let damage = leech_seed_residual_damage(seeded.stats().max_hp);
         let dealt = damage.min(seeded.current_hp());
+        let inverted = crate::ability::inverts_drain(seeded.ability());
         let victim = if is_player {
             &mut self.player
         } else {
@@ -1567,16 +1577,26 @@ impl Battle {
             &mut self.enemy
         };
         let before = receiver.current_hp();
-        receiver.heal_hp(dealt);
-        // A loaded record keeps its HP byte-exact, so `before` can sit above
-        // the maximum the heal clamps to; that case healed nothing.
-        events.push(BattleEvent::LeechSeedHealed {
-            by_player: receiver_is_player,
-            healed: receiver.current_hp().saturating_sub(before),
-        });
-        // The script tries both faints (`data/battle_scripts_1.s:3282`-`:3283`):
-        // a receiver whose loaded maximum is zero is clamped to no HP by its
-        // own heal, and that faint is settled like any other.
+        if inverted {
+            receiver.apply_damage(dealt);
+            events.push(BattleEvent::LiquidOoze {
+                by_player: receiver_is_player,
+                move_id: MoveId::LEECH_SEED,
+                damage: before - receiver.current_hp(),
+            });
+        } else {
+            receiver.heal_hp(dealt);
+            // A loaded record keeps its HP byte-exact, so `before` can sit
+            // above the maximum the heal clamps to; that case healed nothing.
+            events.push(BattleEvent::LeechSeedHealed {
+                by_player: receiver_is_player,
+                healed: receiver.current_hp().saturating_sub(before),
+            });
+        }
+        // The script tries both faints, the seeded battler's first
+        // (`data/battle_scripts_1.s:3282`-`:3283`). A receiver whose loaded
+        // maximum is zero is clamped to no HP by its own heal, and that faint
+        // is settled like any other.
         self.settle_faint(is_player, events);
         self.settle_faint(receiver_is_player, events);
         fainted
@@ -1820,15 +1840,15 @@ impl Battle {
             amount: exp,
             boosted,
         });
-        // `BattleScript_LearnedNewMove` prints each free-slot learn as the
-        // walk reaches it (`data/battle_scripts_1.s:3182`-`:3188`), ahead of
-        // the question the first full-moveset entry opens
-        // (`:3164`-`:3171`).
+        // `BattleScript_LevelUp` prints each level, then each free-slot learn
+        // as the walk reaches it (`data/battle_scripts_1.s:3155`-`:3160`,
+        // `:3182`-`:3188`), ahead of the question the first full-moveset entry
+        // opens (`:3164`-`:3171`).
         events.extend(
             award
-                .learned
+                .steps
                 .into_iter()
-                .map(|move_id| BattleEvent::MoveLearned { move_id }),
+                .map(|step| self.experience_event(step)),
         );
         if let Some(prompt) = award.pending {
             events.push(BattleEvent::MoveLearnPrompt {
@@ -1836,6 +1856,17 @@ impl Battle {
             });
         }
         Ok(())
+    }
+
+    /// The event reporting one step of the active player Pokémon's award.
+    const fn experience_event(&self, step: ExperienceStep) -> BattleEvent {
+        match step {
+            ExperienceStep::LevelGained(new_level) => BattleEvent::LevelGained {
+                party_slot: self.player_slot,
+                new_level,
+            },
+            ExperienceStep::MoveLearned(move_id) => BattleEvent::MoveLearned { move_id },
+        }
     }
 
     fn settle_fainted_enemy(&mut self, events: &mut Vec<BattleEvent>) -> Result<(), BattleError> {

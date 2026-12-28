@@ -11,6 +11,8 @@
 use super::live_battle_text::BattleText;
 use super::test_support::*;
 use super::{ActiveBattle, OverworldPhase};
+use crate::battle_narration::TemplateId;
+use crate::flow::battle_sequence::BattleSequence;
 use crate::new_game;
 use assets::{MapId, MoveId, SpeciesId};
 use battle::{BattleOutcome, BattlePokemon, Dex, Ivs, MAX_IV};
@@ -35,6 +37,8 @@ const GROWL_ANNOUNCEMENT_GLYPHS: usize = 18;
 /// B_WAIT_TIME_LONG` (`data/battle_scripts_1.s:556-560`, `:273-281`) before the
 /// next turn.
 pub(super) const WAIT_TIME_LONG: usize = 64;
+/// `STRINGID_PKMNGREWTOLV` (`include/constants/battle_string_ids.h`).
+pub(super) const LEVEL_UP_MESSAGE: TemplateId = TemplateId::Table(14);
 
 pub(super) fn treecko(level: u8, moves: Vec<MoveId>) -> BattlePokemon {
     let ivs = Ivs {
@@ -220,13 +224,25 @@ fn each_turn_of_a_longer_fight_starts_only_after_the_previous_turns_text() {
     }
 }
 
+/// `mon` with its experience one point short of its next level, so any award
+/// levels it.
+pub(super) fn one_point_from_the_next_level(mut mon: BattlePokemon) -> BattlePokemon {
+    let dex = Dex::new();
+    let growth_rate = dex.species(mon.species()).unwrap().growth_rate;
+    let next = assets::experience_for_level(growth_rate, mon.level() + 1).unwrap();
+    let prompt = mon
+        .apply_experience(&dex, next - 1 - mon.experience())
+        .expect("the experience applies");
+    assert_eq!(prompt, None, "short of the next level");
+    mon
+}
+
 /// A level-15 Torchic with a full moveset, one experience point short of the
 /// level-16 move it will be asked to learn.
 pub(super) fn torchic_one_point_from_a_move_prompt() -> BattlePokemon {
     const TORCHIC: SpeciesId = SpeciesId(280);
-    let dex = Dex::new();
-    let mut mon = BattlePokemon::new(
-        &dex,
+    let mon = BattlePokemon::new(
+        &Dex::new(),
         TORCHIC,
         15,
         Ivs::default(),
@@ -234,11 +250,95 @@ pub(super) fn torchic_one_point_from_a_move_prompt() -> BattlePokemon {
         vec![MoveId::SCRATCH, MoveId::GROWL, MoveId::TACKLE, MoveId::LEER],
     )
     .expect("a four-move Torchic is representable");
-    let growth_rate = dex.species(TORCHIC).unwrap().growth_rate;
-    let level_16 = assets::experience_for_level(growth_rate, 16).unwrap();
-    mon.apply_experience(&dex, level_16 - 1 - mon.experience())
-        .expect("the experience applies");
-    mon
+    one_point_from_the_next_level(mon)
+}
+
+fn queued(phase: &OverworldPhase) -> Vec<TemplateId> {
+    phase
+        .battle_sequence
+        .as_ref()
+        .map_or_else(Vec::new, BattleSequence::queued_templates)
+}
+
+/// Answers prompts until exactly `templates` are queued behind the print on
+/// screen, failing if the battle ends first.
+fn tap_until_queued(phase: &mut OverworldPhase, templates: &[TemplateId]) {
+    let mut frame = 0;
+    while queued(phase) != templates {
+        phase.step(tapping(frame));
+        frame += 1;
+        assert!(
+            phase.is_first_battle_active() && frame < FRAME_LIMIT,
+            "the battle never queued exactly {templates:?}"
+        );
+    }
+}
+
+/// Nothing, then held buttons with no fresh press: neither answers a prompt.
+fn idle_and_hold(phase: &mut OverworldPhase) {
+    for _ in 0..IDLE_FRAMES {
+        phase.step(ButtonState::new());
+    }
+    for button in [Buttons::A, Buttons::B] {
+        for _ in 0..IDLE_FRAMES {
+            phase.step(held(button));
+        }
+    }
+}
+
+/// `BattleScript_LevelUp` prints `STRINGID_PKMNGREWTOLV`
+/// (`data/battle_scripts_1.s:3155`-`:3157`) after the experience line. Its page
+/// prompt holds the decided battle, and no `waitmessage` follows it.
+#[test]
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn the_level_up_message_waits_for_a_press_before_the_result() {
+    let lead = one_point_from_the_next_level(treecko(50, vec![MoveId::POUND]));
+    let mut phase = phase_in_battle(lead);
+
+    // The experience line is on screen with only the level-up line behind it.
+    tap_until_queued(&mut phase, &[LEVEL_UP_MESSAGE]);
+    tap_until_queued(&mut phase, &[]);
+    idle_and_hold(&mut phase);
+
+    assert_eq!(engine_outcome(&phase), Some(BattleOutcome::PlayerWon));
+    assert!(phase.is_first_battle_active(), "the line waits for a press");
+    assert_eq!(phase.first_battle_outcome, None);
+    assert!(phase.lead_for_test().is_none(), "the lead is still on loan");
+
+    phase.step(pressed(Buttons::B));
+    let mut frames = 0;
+    while phase.is_first_battle_active() {
+        phase.step(ButtonState::new());
+        frames += 1;
+        assert!(frames < WAIT_TIME_LONG, "the level-up line holds nothing");
+    }
+
+    assert_eq!(phase.first_battle_outcome, Some(BattleOutcome::PlayerWon));
+    let lead = phase.lead_for_test().expect("the lead is handed back");
+    assert_eq!(lead.level(), 51);
+}
+
+/// The level-up line comes before the move its level teaches is asked about
+/// (`data/battle_scripts_1.s:3155`-`:3167`), and nothing behind it moves until
+/// it is answered.
+#[test]
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn the_level_up_message_precedes_the_move_question_of_its_level() {
+    let mut phase = phase_in_battle(torchic_one_point_from_a_move_prompt());
+
+    // `STRINGID_TRYTOLEARNMOVE1` through `3`.
+    let question = [16, 17, 18].map(TemplateId::Table);
+    let level_up_then_question = [&[LEVEL_UP_MESSAGE], &question[..]].concat();
+    tap_until_queued(&mut phase, &level_up_then_question);
+    tap_until_queued(&mut phase, &question);
+    let advances = phase.battle_engine_advances_for_test();
+    idle_and_hold(&mut phase);
+
+    assert_eq!(queued(&phase), question, "the level-up line waits");
+    assert_eq!(phase.battle_engine_advances_for_test(), advances);
+    assert!(move_prompt_pending(&phase), "declined ahead of its text");
+
+    tap_until_queued(&mut phase, &question[1..]);
 }
 
 fn move_prompt_pending(phase: &OverworldPhase) -> bool {
