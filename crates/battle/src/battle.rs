@@ -12,7 +12,7 @@
 //! (`src/battle_main.c:3140`, `:3852`-`:3861`, `:3923`, `:4013`).
 
 use assets::trainers::{AiFlags, TrainerId};
-use assets::{AbilityId, MoveEffect, MoveId, MoveTarget};
+use assets::{AbilityId, BattleEnvironment, MoveEffect, MoveId, MoveTarget};
 
 use crate::badge_boosts::BadgeBoosts;
 use crate::damage::{BattleRng, STRUGGLE};
@@ -102,9 +102,62 @@ pub enum BattleOutcome {
     WildFled,
 }
 
-/// Validates that one complete move-effect pipeline can execute a move.
-pub(crate) fn ensure_executable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> {
-    execute::MovePipeline::for_move(dex, move_id).map(|_| ())
+/// Validates that one complete move-effect pipeline can execute a move in a
+/// battle opened in `environment`.
+pub(crate) fn ensure_executable(
+    dex: &Dex,
+    move_id: MoveId,
+    environment: Option<BattleEnvironment>,
+) -> Result<(), BattleError> {
+    let pipeline = execute::MovePipeline::for_move(dex, move_id)?;
+    // Outside the classifier, which reports every validator failure as the
+    // ordinary-hit one.
+    if pipeline == execute::MovePipeline::Camouflage && environment.is_none() {
+        return Err(BattleError::MissingBattleEnvironment(move_id));
+    }
+    Ok(())
+}
+
+/// Screens every trainer party member's moves against the player's lead and
+/// each reserve that has not fainted, ahead of constructor RNG.
+fn ensure_trainer_moves_admissible(
+    dex: &Dex,
+    party: &[BattlePokemon],
+    ai_flags: AiFlags,
+    player: &BattlePokemon,
+    player_reserves: &[BattlePokemon],
+    environment: Option<BattleEnvironment>,
+) -> Result<(), BattleError> {
+    for mon in party {
+        for (index, slot) in mon.moves().iter().enumerate() {
+            // A depleted slot must still be real move data, but the AI
+            // discards zero-PP slots before scoring and the no-PP abort
+            // precedes any effect, so executable/scoreable admission
+            // applies only to slots with PP remaining. A fainted member
+            // can never act, so it is spared that admission too.
+            if slot.move_id == MOVE_NONE {
+                return Err(BattleError::PlaceholderMove(index));
+            }
+            dex.move_data(slot.move_id)?;
+            if slot.pp > 0 && !mon.is_fainted() {
+                trainer::ensure_move_playable(dex, slot.move_id, ai_flags, environment)?;
+                for defender in std::iter::once(player).chain(
+                    player_reserves
+                        .iter()
+                        .filter(|reserve| !reserve.is_fainted()),
+                ) {
+                    admission::ensure_move_admissible(
+                        dex,
+                        slot.move_id,
+                        mon,
+                        defender,
+                        environment,
+                    )?;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// An owned single battle driven one turn at a time.
@@ -131,6 +184,9 @@ pub struct Battle {
     random_turn_number: u16,
     outcome: Option<BattleOutcome>,
     kind: BattleKind,
+    /// `gBattleEnvironment`, read once as the battle opens
+    /// (`src/battle_main.c:672`-`:674`).
+    environment: Option<BattleEnvironment>,
     turn_counter: u8,
     turn_has_started: bool,
     pending_residual_selection: Option<ChosenMoves>,
@@ -320,6 +376,10 @@ impl Battle {
     /// refuses Run from Pokémon without Run Away, and uses its dedicated
     /// opponent AI.
     ///
+    /// Every constructor takes `environment` from its caller and holds it
+    /// unchanged. `None` says the caller has none to give; it stands for no
+    /// particular environment.
+    ///
     /// A depleted enemy slot needs only real move data, not an executable
     /// effect: `Battle::act` fails it as [`BattleEvent::FailedNoPp`] before
     /// running one, matching `Cmd_attackcanceler`'s no-PP jump
@@ -341,9 +401,18 @@ impl Battle {
         player: BattlePokemon,
         enemy: BattlePokemon,
         first_battle: bool,
+        environment: Option<BattleEnvironment>,
         rng: &mut impl BattleRng,
     ) -> Result<Self, BattleError> {
-        Self::new_with_player_reserves(dex, player, Vec::new(), enemy, first_battle, rng)
+        Self::new_with_player_reserves(
+            dex,
+            player,
+            Vec::new(),
+            enemy,
+            first_battle,
+            environment,
+            rng,
+        )
     }
 
     /// Starts an ordinary wild battle or the scripted first battle with a
@@ -385,6 +454,7 @@ impl Battle {
         mut player_reserves: Vec<BattlePokemon>,
         mut enemy: BattlePokemon,
         first_battle: bool,
+        environment: Option<BattleEnvironment>,
         rng: &mut impl BattleRng,
     ) -> Result<Self, BattleError> {
         refresh_carried_speed_forme_stats(&mut player, &mut player_reserves);
@@ -415,13 +485,19 @@ impl Battle {
             // fainted reserve is skipped: `send_out_next_player_reserve`
             // never selects it.
             if slot.pp > 0 {
-                ensure_executable(&dex, slot.move_id)?;
+                ensure_executable(&dex, slot.move_id, environment)?;
                 for defender in std::iter::once(&player).chain(
                     player_reserves
                         .iter()
                         .filter(|reserve| !reserve.is_fainted()),
                 ) {
-                    secondary::ensure_admissible(&dex, slot.move_id, &enemy, defender)?;
+                    admission::ensure_move_admissible(
+                        &dex,
+                        slot.move_id,
+                        &enemy,
+                        defender,
+                        environment,
+                    )?;
                 }
             }
         }
@@ -439,7 +515,7 @@ impl Battle {
                     .filter(|reserve| !reserve.is_fainted()),
             ),
         )?;
-        trace::ensure_copies_admissible(&dex, &[&enemy], &player, &player_reserves)?;
+        trace::ensure_copies_admissible(&dex, &[&enemy], &player, &player_reserves, environment)?;
         assign_stat_badges(
             &mut player,
             &mut player_reserves,
@@ -461,6 +537,7 @@ impl Battle {
             } else {
                 BattleKind::Wild
             },
+            environment,
             turn_counter: 0,
             turn_has_started: false,
             pending_residual_selection: None,
@@ -494,9 +571,18 @@ impl Battle {
         player: BattlePokemon,
         trainer: TrainerId,
         party: Vec<BattlePokemon>,
+        environment: Option<BattleEnvironment>,
         rng: &mut impl BattleRng,
     ) -> Result<Self, BattleError> {
-        Self::new_trainer_with_player_reserves(dex, player, Vec::new(), trainer, party, rng)
+        Self::new_trainer_with_player_reserves(
+            dex,
+            player,
+            Vec::new(),
+            trainer,
+            party,
+            environment,
+            rng,
+        )
     }
 
     /// Starts a trainer battle with `party[0]` active and the rest on the
@@ -524,6 +610,7 @@ impl Battle {
         mut player_reserves: Vec<BattlePokemon>,
         trainer: TrainerId,
         mut party: Vec<BattlePokemon>,
+        environment: Option<BattleEnvironment>,
         rng: &mut impl BattleRng,
     ) -> Result<Self, BattleError> {
         refresh_carried_speed_forme_stats(&mut player, &mut player_reserves);
@@ -544,29 +631,14 @@ impl Battle {
         if party[0].is_fainted() {
             return Err(BattleError::FaintedBattler(false));
         }
-        for mon in &party {
-            for (index, slot) in mon.moves().iter().enumerate() {
-                // A depleted slot must still be real move data, but the AI
-                // discards zero-PP slots before scoring and the no-PP abort
-                // precedes any effect, so executable/scoreable admission
-                // applies only to slots with PP remaining. A fainted member
-                // can never act, so it is spared that admission too.
-                if slot.move_id == MOVE_NONE {
-                    return Err(BattleError::PlaceholderMove(index));
-                }
-                dex.move_data(slot.move_id)?;
-                if slot.pp > 0 && !mon.is_fainted() {
-                    trainer::ensure_move_playable(&dex, slot.move_id, data.ai_flags)?;
-                    for defender in std::iter::once(&player).chain(
-                        player_reserves
-                            .iter()
-                            .filter(|reserve| !reserve.is_fainted()),
-                    ) {
-                        secondary::ensure_admissible(&dex, slot.move_id, mon, defender)?;
-                    }
-                }
-            }
-        }
+        ensure_trainer_moves_admissible(
+            &dex,
+            &party,
+            data.ai_flags,
+            &player,
+            &player_reserves,
+            environment,
+        )?;
 
         admission::ensure_participants_admissible(
             std::iter::once(&player)
@@ -607,7 +679,13 @@ impl Battle {
 
         let usable_party: Vec<&BattlePokemon> =
             party.iter().filter(|mon| !mon.is_fainted()).collect();
-        trace::ensure_copies_admissible(&dex, &usable_party, &player, &player_reserves)?;
+        trace::ensure_copies_admissible(
+            &dex,
+            &usable_party,
+            &player,
+            &player_reserves,
+            environment,
+        )?;
         assign_stat_badges(&mut player, &mut player_reserves, party.iter_mut());
         let enemy = party.remove(0);
         let random_turn_number = initialize_turn_rng_state(&player, &enemy, rng);
@@ -622,6 +700,7 @@ impl Battle {
             random_turn_number,
             outcome: None,
             kind: BattleKind::Trainer(TrainerContext::new(trainer, data, party)),
+            environment,
             turn_counter: 0,
             turn_has_started: false,
             pending_residual_selection: None,
@@ -692,6 +771,12 @@ impl Battle {
 
     const fn is_first_battle(&self) -> bool {
         matches!(self.kind, BattleKind::FirstBattle)
+    }
+
+    /// The environment the battle was constructed with.
+    #[must_use]
+    pub const fn environment(&self) -> Option<BattleEnvironment> {
+        self.environment
     }
 
     /// Returns the zero-based battle-turn counter used by trainer AI.
@@ -905,22 +990,97 @@ impl Battle {
         if slot.pp == 0 && slot.move_id != STRUGGLE {
             return Err(BattleError::NoPpRemaining(index));
         }
-        ensure_executable(&self.dex, slot.move_id)?;
-        secondary::ensure_admissible(&self.dex, slot.move_id, &self.player, &self.enemy)?;
+        self.ensure_move_admissible(slot.move_id, &self.player, &self.enemy)?;
         Ok(slot.move_id)
     }
 
-    /// Re-screens the enemy's moveset with [`secondary::ensure_admissible`],
+    /// The pipeline and ability-interaction screens for one battler using
+    /// `move_id` on the other.
+    fn ensure_move_admissible(
+        &self,
+        move_id: MoveId,
+        attacker: &BattlePokemon,
+        defender: &BattlePokemon,
+    ) -> Result<(), BattleError> {
+        ensure_executable(&self.dex, move_id, self.environment)?;
+        admission::ensure_move_admissible(&self.dex, move_id, attacker, defender, self.environment)
+    }
+
+    /// Screens, before the turn's first draw, the moves a disobedient draw
+    /// could run in place of the selected one: the drawn move is known only
+    /// after the gate's draws, too late to refuse a Camouflage it cannot run
+    /// or an attack that stops being admissible once the enemy Camouflages.
+    fn screen_disobedient_alternates(
+        &self,
+        action: ValidatedPlayerAction,
+    ) -> Result<(), BattleError> {
+        // A forced Struggle has every slot spent, so there is no alternate.
+        let ValidatedPlayerAction::UseMove {
+            slot: Some(chosen), ..
+        } = action
+        else {
+            return Ok(());
+        };
+        if !self
+            .player_obedience
+            .is_some_and(|obedience| obedience.may_use_another_move(&self.player))
+        {
+            return Ok(());
+        }
+        // A locked battler skips the gate (`Cmd_attackcanceler`,
+        // `battle_script_commands.c:944`). Only an enemy Spite emptying the
+        // locked move can release the lock before an action that still runs.
+        if self
+            .battler_state(BattlerSide::Player)
+            .locked_move()
+            .is_some()
+            && !self
+                .enemy
+                .moves()
+                .iter()
+                .any(|slot| slot.move_id == MoveId::SPITE && slot.pp > 0)
+        {
+            return Ok(());
+        }
+        for (index, slot) in self.player.moves().iter().enumerate() {
+            if index == chosen || slot.pp == 0 {
+                continue;
+            }
+            if slot.move_id == MoveId::CAMOUFLAGE {
+                self.ensure_move_admissible(slot.move_id, &self.player, &self.enemy)?;
+            } else if secondary::ensure_admissible(
+                &self.dex,
+                slot.move_id,
+                &self.player,
+                &self.enemy,
+            )
+            .is_ok()
+            {
+                // A move today's typing already refuses keeps its refusal
+                // at the draw.
+                admission::ensure_move_admissible(
+                    &self.dex,
+                    slot.move_id,
+                    &self.player,
+                    &self.enemy,
+                    self.environment,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Re-screens the enemy's moveset with [`admission::ensure_move_admissible`],
     /// the same PP gate construction used, against the current battlers
     /// rather than the ones construction saw; see the crate root docs for why.
     fn revalidate_enemy_admission(&self) -> Result<(), BattleError> {
         // A locked enemy can select nothing but its locked move.
         if let Some(locked) = self.battler_state(BattlerSide::Enemy).locked_move() {
-            return secondary::ensure_admissible(&self.dex, locked, &self.enemy, &self.player);
+            return self.ensure_move_admissible(locked, &self.enemy, &self.player);
         }
         for slot in self.enemy.moves() {
             if slot.pp > 0 {
-                secondary::ensure_admissible(&self.dex, slot.move_id, &self.enemy, &self.player)?;
+                self.ensure_move_admissible(slot.move_id, &self.enemy, &self.player)?;
             }
         }
         Ok(())
@@ -972,6 +1132,7 @@ impl Battle {
         if !self.escape_is_guaranteed(player_action) {
             self.revalidate_enemy_admission()?;
         }
+        self.screen_disobedient_alternates(player_action)?;
         events.append(&mut self.pending_entry_events);
         self.start_turn(rng);
         let enemy_action = self.choose_enemy_action(rng)?;
@@ -1104,8 +1265,7 @@ impl Battle {
                 return Err(BattleError::InvalidMoveSlot(slot));
             }
         }
-        ensure_executable(&self.dex, locked)?;
-        secondary::ensure_admissible(&self.dex, locked, &self.player, &self.enemy)?;
+        self.ensure_move_admissible(locked, &self.player, &self.enemy)?;
         Ok(ValidatedPlayerAction::UseMove {
             slot: Some(self.retained_slots[0]),
             move_id: locked,
@@ -1966,8 +2126,7 @@ impl Battle {
         if selected == move_id {
             return Ok(move_id);
         }
-        ensure_executable(&self.dex, selected)?;
-        secondary::ensure_admissible(&self.dex, selected, attacker, defender)?;
+        self.ensure_move_admissible(selected, attacker, defender)?;
         Ok(selected)
     }
 
@@ -2185,8 +2344,7 @@ impl Battle {
                 // the drawn move only exists after the gate's draws, so it
                 // is screened here, against the current participants,
                 // before it is announced or spends PP.
-                ensure_executable(&self.dex, alternate)?;
-                secondary::ensure_admissible(&self.dex, alternate, &self.player, &self.enemy)?;
+                self.ensure_move_admissible(alternate, &self.player, &self.enemy)?;
                 self.last_move_used = alternate;
                 // The replacement's own script entry runs its base-power
                 // command, if it has one; Eruption's keeps a power already
@@ -2666,6 +2824,7 @@ mod tests {
             random_turn_number: 0,
             outcome: None,
             kind: BattleKind::Trainer(trainer),
+            environment: None,
             turn_counter: 0,
             turn_has_started: false,
             pending_residual_selection: None,

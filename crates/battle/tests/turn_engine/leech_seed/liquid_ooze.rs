@@ -257,9 +257,16 @@ fn a_double_faint_with_only_a_player_reserve_is_won_without_a_send_out() {
     let enemy = seeded_by(with_hp(ooze(), 5), BattlerSide::Player);
 
     let mut rng = SequenceRng::new(TURN_OVERHEAD);
-    let mut battle =
-        Battle::new_with_player_reserves(Dex::new(), player, vec![reserve], enemy, false, &mut rng)
-            .unwrap();
+    let mut battle = Battle::new_with_player_reserves(
+        Dex::new(),
+        player,
+        vec![reserve],
+        enemy,
+        false,
+        None,
+        &mut rng,
+    )
+    .unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

@@ -743,6 +743,7 @@ fn battle_with_harden() -> Battle {
         player,
         MAY_ROUTE_103_MUDKIP,
         vec![opener],
+        None,
         &mut ZeroRng,
     )
     .expect("a valid battle");

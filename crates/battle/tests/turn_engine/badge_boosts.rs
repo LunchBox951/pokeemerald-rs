@@ -285,7 +285,7 @@ fn untied_turn(
     enemy: BattlePokemon,
 ) -> (Vec<BattleEvent>, usize) {
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex.clone(), player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex.clone(), player, enemy, false, None, &mut rng).unwrap();
     assert_eq!(rng.draws(), 1, "no opening tie draw");
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -334,8 +334,15 @@ fn a_speed_badge_that_creates_a_tie_adds_a_draw_to_each_comparison() {
             0, 1, 0, 0, // second Tackle
             1, // the end-turn tie
         ]);
-        let mut battle =
-            Battle::new(dex.clone(), player, zigzagoon(&dex, 110), false, &mut rng).unwrap();
+        let mut battle = Battle::new(
+            dex.clone(),
+            player,
+            zigzagoon(&dex, 110),
+            false,
+            None,
+            &mut rng,
+        )
+        .unwrap();
         assert_eq!(
             rng.draws(),
             2,
@@ -403,7 +410,7 @@ fn the_residual_order_reads_the_badge_boosted_speed_with_its_own_tie_draw() {
             0, // second Tackle
             end_turn_tie,
         ]);
-        let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+        let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
         let events = battle
             .take_turn(PlayerAction::UseMove(0), &mut rng)
             .unwrap();
@@ -433,7 +440,7 @@ fn an_enemy_never_receives_stat_badges() {
     let enemy = with_badges(zigzagoon(&dex, 105), ALL_STAT_BADGES);
     let player = zigzagoon(&dex, 100);
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     assert_eq!(battle.enemy().stat_badges(), BadgeBoosts::NONE);
     assert_eq!(rng.draws(), 1);
     let events = battle
@@ -459,7 +466,8 @@ fn a_trainer_party_never_receives_stat_badges() {
         ALL_STAT_BADGES,
     );
     let mut rng = SequenceRng::new([0]);
-    let battle = Battle::new_trainer(dex, player, TrainerId(529), vec![treecko], &mut rng).unwrap();
+    let battle =
+        Battle::new_trainer(dex, player, TrainerId(529), vec![treecko], None, &mut rng).unwrap();
     assert_eq!(battle.enemy().stat_badges(), BadgeBoosts::NONE);
 }
 
@@ -475,6 +483,7 @@ fn the_players_reserves_share_the_leads_badges() {
         vec![zigzagoon(&dex, 100)],
         zigzagoon(&dex, 50),
         false,
+        None,
         &mut rng,
     )
     .unwrap();
@@ -496,6 +505,7 @@ fn the_player_obedience_context_carries_the_stat_badges() {
         zigzagoon(&dex, 100),
         zigzagoon(&dex, 105),
         false,
+        None,
         &mut rng,
     )
     .unwrap()
@@ -549,7 +559,7 @@ fn a_players_confusion_self_hit_reads_its_attack_and_defense_badges() {
             0, // damage roll
             0, 1, 0, 0, // the slower enemy's Tackle
         ]);
-        let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+        let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
         let events = battle
             .take_turn(PlayerAction::UseMove(0), &mut rng)
             .unwrap();
@@ -603,7 +613,7 @@ fn an_enemys_confusion_self_hit_ignores_stat_badges() {
         0, // confusion coin
         0, // damage roll
     ]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -624,8 +634,15 @@ fn the_speed_badge_does_not_change_the_escape_odds() {
     let dex = Dex::new();
     let player = with_badges(zigzagoon(&dex, 100), BADGE_3);
     let mut rng = SequenceRng::new([0, 0, 0, 155, 0, 1, 0, 0]);
-    let mut battle =
-        Battle::new(dex.clone(), player, zigzagoon(&dex, 105), false, &mut rng).unwrap();
+    let mut battle = Battle::new(
+        dex.clone(),
+        player,
+        zigzagoon(&dex, 105),
+        false,
+        None,
+        &mut rng,
+    )
+    .unwrap();
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
     assert!(
         events.contains(&BattleEvent::RunAttempt {
@@ -642,9 +659,16 @@ fn an_obedience_context_without_stat_badges_keeps_the_leads_badges() {
     let dex = Dex::new();
     let lead = with_badges(zigzagoon(&dex, 100), BADGE_3);
     let mut rng = SequenceRng::new([0]);
-    let battle = Battle::new(dex.clone(), lead, zigzagoon(&dex, 105), false, &mut rng)
-        .unwrap()
-        .with_player_obedience(PlayerObedience::new(1, *b"PLAYER\xFF\0", [false; 4]));
+    let battle = Battle::new(
+        dex.clone(),
+        lead,
+        zigzagoon(&dex, 105),
+        false,
+        None,
+        &mut rng,
+    )
+    .unwrap()
+    .with_player_obedience(PlayerObedience::new(1, *b"PLAYER\xFF\0", [false; 4]));
     assert_eq!(
         battle.player().stat_badges(),
         BadgeBoosts::from_badges(BADGE_3)

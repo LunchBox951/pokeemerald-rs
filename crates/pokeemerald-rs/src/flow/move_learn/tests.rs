@@ -73,6 +73,7 @@ fn npc_trainer_driver_declines_a_mid_battle_prompt_and_finishes() {
         player,
         MAY_ROUTE_103_MUDKIP,
         party,
+        None,
         &mut SharedRng::new(&mut rng),
     )
     .expect("a two-mon Treecko party is one this engine can fight");
@@ -117,6 +118,7 @@ fn settling_declines_the_prompt_before_releasing_the_deferred_send_out() {
         player,
         MAY_ROUTE_103_MUDKIP,
         party,
+        None,
         &mut SharedRng::new(&mut rng),
     )
     .unwrap();
@@ -166,6 +168,7 @@ fn declining_a_prompt_preserves_the_pp_up_bits() {
         player.clone(),
         MAY_ROUTE_103_MUDKIP,
         party.clone(),
+        None,
         &mut SharedRng::new(&mut probe_rng),
     )
     .unwrap();
@@ -192,6 +195,7 @@ fn declining_a_prompt_preserves_the_pp_up_bits() {
         player,
         MAY_ROUTE_103_MUDKIP,
         party,
+        None,
         &mut SharedRng::new(&mut rng),
     )
     .unwrap();
@@ -236,6 +240,7 @@ fn settling_a_prompt_does_not_advance_the_shared_rng() {
         player,
         MAY_ROUTE_103_MUDKIP,
         party,
+        None,
         &mut SharedRng::new(&mut rng),
     )
     .unwrap();
@@ -307,6 +312,7 @@ fn settling_drains_a_chain_of_prompts_in_one_call() {
         player,
         MAY_ROUTE_103_MUDKIP,
         party,
+        None,
         &mut SharedRng::new(&mut rng),
     )
     .unwrap();
@@ -370,6 +376,7 @@ fn npc_trainer_driver_credits_prize_released_by_the_final_prompt() {
             player.clone(),
             MAY_ROUTE_103_MUDKIP,
             final_knockout_party.clone(),
+            None,
             &mut SharedRng::new(&mut rng),
         )
         .unwrap()
@@ -384,6 +391,7 @@ fn npc_trainer_driver_credits_prize_released_by_the_final_prompt() {
         player,
         MAY_ROUTE_103_MUDKIP,
         final_knockout_party,
+        None,
         &mut SharedRng::new(&mut rng),
     )
     .unwrap();

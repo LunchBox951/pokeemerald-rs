@@ -99,7 +99,7 @@ fn drop_turn(move_id: MoveId, enemy: BattlePokemon, chance: u16) -> (Battle, Vec
     let dex = Dex::new();
     let player = max_iv_mon(&dex, RATTATA, 10, vec![move_id]);
     let mut rng = script_with(chance);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -212,7 +212,8 @@ fn the_lowered_defense_strengthens_the_next_physical_hit() {
             .chain([10])
             .chain(ENEMY_ATTACK),
     );
-    let mut battle = Battle::new(dex, player, enemy_of(ZIGZAGOON, 40), false, &mut rng).unwrap();
+    let mut battle =
+        Battle::new(dex, player, enemy_of(ZIGZAGOON, 40), false, None, &mut rng).unwrap();
     let first = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -248,6 +249,7 @@ fn a_serene_grace_defense_drop_move_is_refused_before_any_draw() {
                 enemy_of(ZIGZAGOON, 5),
                 serene_grace_enemy,
                 false,
+                None,
                 &mut rng
             )
             .err(),
@@ -259,8 +261,15 @@ fn a_serene_grace_defense_drop_move_is_refused_before_any_draw() {
         let player = max_iv_mon(&dex, DUNSPARCE, 20, vec![id]);
         // Only the constructor's turn-number seed draw; the refused selection spends none.
         let mut rng = SequenceRng::new([0]);
-        let mut battle =
-            Battle::new(Dex::new(), player, enemy_of(ZIGZAGOON, 5), false, &mut rng).unwrap();
+        let mut battle = Battle::new(
+            Dex::new(),
+            player,
+            enemy_of(ZIGZAGOON, 5),
+            false,
+            None,
+            &mut rng,
+        )
+        .unwrap();
         let turn_error = battle
             .take_turn(PlayerAction::UseMove(0), &mut rng)
             .unwrap_err();
@@ -279,7 +288,7 @@ fn a_missed_defense_drop_move_spends_exactly_one_draw_and_lowers_nothing() {
         player.stages_mut().accuracy = StatStage::MIN;
         let mut rng = SequenceRng::new(SETUP.into_iter().chain([99]).chain(ENEMY_ATTACK));
         let mut battle =
-            Battle::new(dex, player, enemy_of(ZIGZAGOON, 10), false, &mut rng).unwrap();
+            Battle::new(dex, player, enemy_of(ZIGZAGOON, 10), false, None, &mut rng).unwrap();
         let events = battle
             .take_turn(PlayerAction::UseMove(0), &mut rng)
             .unwrap();
@@ -411,7 +420,7 @@ fn a_lethal_defense_drop_move_spends_four_draws_but_never_lowers_a_fainted_targe
         let mut enemy = enemy_of(ZIGZAGOON, 5);
         enemy.apply_damage(enemy.stats().max_hp - 1);
         let mut rng = SequenceRng::new(SETUP.into_iter().chain(LANDING).chain([0]));
-        let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+        let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
         let events = battle
             .take_turn(PlayerAction::UseMove(0), &mut rng)
             .unwrap();

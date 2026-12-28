@@ -22,6 +22,7 @@ use super::first_usable_move::take_first_usable_move_turn;
 use super::lead_screen::ensure_lead_can_battle;
 use super::move_learn::settle_move_learn_prompts;
 use super::wild_encounter::SharedRng;
+use super::NO_BATTLE_ENVIRONMENT;
 
 /// Emerald's scripted first-battle opponent.
 pub const FIRST_BATTLE_OPPONENT_SPECIES: assets::SpeciesId = assets::SpeciesId(288);
@@ -71,6 +72,7 @@ pub fn start_first_battle(
         player_lead,
         opponent,
         is_scripted_first_battle,
+        NO_BATTLE_ENVIRONMENT,
         &mut SharedRng::new(rng),
     )
 }

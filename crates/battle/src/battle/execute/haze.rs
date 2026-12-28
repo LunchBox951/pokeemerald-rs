@@ -89,6 +89,7 @@ mod tests {
             mon(&dex, SpeciesId::RATTATA),
             mon(&dex, SpeciesId::ZIGZAGOON),
             false,
+            None,
             &mut ZeroRng,
         )
         .unwrap();

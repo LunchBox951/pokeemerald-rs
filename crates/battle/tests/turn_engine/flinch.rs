@@ -59,7 +59,7 @@ fn enemy_of(species: u16) -> BattlePokemon {
 
 fn start(player: BattlePokemon, enemy: BattlePokemon, draws: Vec<u16>) -> (Battle, SequenceRng) {
     let mut rng = SequenceRng::new(draws);
-    let battle = Battle::new(Dex::new(), player, enemy, false, &mut rng).unwrap();
+    let battle = Battle::new(Dex::new(), player, enemy, false, None, &mut rng).unwrap();
     (battle, rng)
 }
 

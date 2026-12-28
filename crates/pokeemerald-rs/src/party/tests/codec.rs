@@ -990,7 +990,7 @@ fn a_color_change_override_does_not_reach_the_saved_party_bytes() {
     assert_eq!(kecleon.species_types(), [Type::Normal; 2]);
     let mut unchanged = kecleon.clone();
     let mut rng = AllZero;
-    let mut battle = Battle::new(dex.clone(), kecleon, rattata, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex.clone(), kecleon, rattata, false, None, &mut rng).unwrap();
     battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

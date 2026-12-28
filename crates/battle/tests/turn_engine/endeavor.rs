@@ -74,7 +74,7 @@ fn start(
         (target, user)
     };
     let mut rng = SequenceRng::new(draws.iter().copied());
-    let battle = Battle::new(Dex::new(), player, enemy, false, &mut rng).unwrap();
+    let battle = Battle::new(Dex::new(), player, enemy, false, None, &mut rng).unwrap();
     (battle, rng)
 }
 

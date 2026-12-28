@@ -54,7 +54,7 @@ fn a_holder_copies_the_living_opponents_ability_once_and_the_copy_reaches_damage
     assert!(player.stats().speed > enemy.stats().speed, "no order draw");
     let enemy_hp = enemy.current_hp();
     let mut rng = SequenceRng::new(script(&[&C, &W, &H]));
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
 
     assert_eq!(battle.player().ability(), AbilityId::HUGE_POWER);
     assert_eq!(battle.player().native_ability(), AbilityId::TRACE);
@@ -90,7 +90,7 @@ fn the_copy_is_announced_with_the_first_turn_only() {
         SECONDARY_ABILITY_PERSONALITY,
     );
     let mut rng = SequenceRng::new(script(&[&C, &W, &W]));
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let first = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -128,7 +128,7 @@ fn route_102_ralts_is_admitted_and_traces_the_player() {
     assert_eq!(ralts.ability(), AbilityId::TRACE);
     assert!(player.stats().speed > ralts.stats().speed);
     let mut rng = SequenceRng::new(admission_script(false));
-    let mut battle = Battle::new(dex, player, ralts, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, ralts, false, None, &mut rng).unwrap();
     assert_eq!(battle.enemy().ability(), AbilityId::HUGE_POWER);
     assert_eq!(battle.enemy().ability_slot(), 1);
     rng.assert_exhausted();
@@ -158,7 +158,7 @@ fn two_trace_holders_each_copy_once_player_first_whatever_the_speed() {
             "the setup must order the two by Speed"
         );
         let mut rng = SequenceRng::new(script(&[&C, &W]));
-        let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+        let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
         let events = battle
             .take_turn(PlayerAction::UseMove(0), &mut rng)
             .unwrap();
@@ -186,7 +186,7 @@ fn a_holder_copies_shedinjas_wonder_guard() {
     let mut rng = SequenceRng::new(admission_script(
         player.stats().speed == enemy.stats().speed,
     ));
-    let battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     assert_eq!(battle.player().ability(), AbilityId::WONDER_GUARD);
     rng.assert_exhausted();
 }
@@ -199,7 +199,7 @@ fn a_copied_ability_the_engine_refuses_stays_refused_before_any_draw() {
     assert_eq!(enemy.ability(), AbilityId::INTIMIDATE);
     let mut rng = SequenceRng::new([]);
     assert_eq!(
-        Battle::new(dex, player, enemy, false, &mut rng).err(),
+        Battle::new(dex, player, enemy, false, None, &mut rng).err(),
         Some(BattleError::UnportedAbilityInteraction(
             AbilityId::INTIMIDATE
         ))
@@ -216,7 +216,7 @@ fn a_status_the_copied_ability_would_cure_is_refused_before_any_draw() {
     assert_eq!(enemy.ability(), AbilityId::LIMBER);
     let mut rng = SequenceRng::new([]);
     assert_eq!(
-        Battle::new(dex, player, enemy, false, &mut rng).err(),
+        Battle::new(dex, player, enemy, false, None, &mut rng).err(),
         Some(BattleError::UnportedAbilityInteraction(AbilityId::LIMBER))
     );
     rng.assert_exhausted();
@@ -236,7 +236,7 @@ fn a_copied_serene_grace_on_a_poison_hit_move_is_refused_before_any_draw() {
     let enemy = trace_holder(&dex, SpeciesId::PORYGON2, 20, &[MoveId::POISON_STING]);
     let mut rng = SequenceRng::new([]);
     assert_eq!(
-        Battle::new(dex, player, enemy, false, &mut rng).err(),
+        Battle::new(dex, player, enemy, false, None, &mut rng).err(),
         Some(BattleError::UnportedAbilityInteraction(
             AbilityId::SERENE_GRACE
         ))
@@ -255,9 +255,16 @@ fn a_holder_is_not_screened_against_an_ability_only_its_own_side_carries() {
     assert_eq!(enemy.ability(), AbilityId::LEVITATE);
     let speed_tie = player.stats().speed == enemy.stats().speed;
     let mut rng = SequenceRng::new(admission_script(speed_tie));
-    let battle =
-        Battle::new_with_player_reserves(dex, player, vec![limber_reserve], enemy, false, &mut rng)
-            .unwrap();
+    let battle = Battle::new_with_player_reserves(
+        dex,
+        player,
+        vec![limber_reserve],
+        enemy,
+        false,
+        None,
+        &mut rng,
+    )
+    .unwrap();
     assert_eq!(battle.player().ability(), AbilityId::LEVITATE);
     rng.assert_exhausted();
 }
@@ -271,8 +278,16 @@ fn an_opposing_holder_can_relay_the_own_sides_ability_so_it_is_screened() {
     let enemy = trace_holder(&dex, SpeciesId::PORYGON, 20, &[MoveId::SPLASH]);
     let mut rng = SequenceRng::new([]);
     assert_eq!(
-        Battle::new_with_player_reserves(dex, player, vec![limber_reserve], enemy, false, &mut rng)
-            .err(),
+        Battle::new_with_player_reserves(
+            dex,
+            player,
+            vec![limber_reserve],
+            enemy,
+            false,
+            None,
+            &mut rng
+        )
+        .err(),
         Some(BattleError::UnportedAbilityInteraction(AbilityId::LIMBER))
     );
     rng.assert_exhausted();
@@ -290,7 +305,7 @@ fn porygon2_carrying_a_copy(dex: &Dex) -> BattlePokemon {
         SECONDARY_ABILITY_PERSONALITY,
     );
     let mut rng = SequenceRng::new(admission_script(false));
-    let first = Battle::new(Dex::new(), holder, azumarill, false, &mut rng).unwrap();
+    let first = Battle::new(Dex::new(), holder, azumarill, false, None, &mut rng).unwrap();
     let mut carried = first.player().clone();
     assert_eq!(carried.ability(), AbilityId::HUGE_POWER);
     carried.apply_damage(30);
@@ -318,7 +333,7 @@ fn a_carried_copy_is_replaced_by_the_new_wild_opponents_ability() {
     let carried = porygon2_carrying_a_copy(&dex);
     let enemy = gastly(&dex);
     let mut rng = SequenceRng::new(admission_script(false));
-    let battle = Battle::new(dex, carried.clone(), enemy, false, &mut rng).unwrap();
+    let battle = Battle::new(dex, carried.clone(), enemy, false, None, &mut rng).unwrap();
     assert_eq!(battle.player().native_ability(), AbilityId::TRACE);
     assert_eq!(battle.player().ability(), AbilityId::LEVITATE);
     assert_carried_state_kept(battle.player(), &carried);
@@ -331,7 +346,7 @@ fn a_carried_copy_on_the_wild_enemy_side_is_replaced_by_the_players_ability() {
     let carried = porygon2_carrying_a_copy(&dex);
     let player = gastly(&dex);
     let mut rng = SequenceRng::new(admission_script(false));
-    let battle = Battle::new(dex, player, carried.clone(), false, &mut rng).unwrap();
+    let battle = Battle::new(dex, player, carried.clone(), false, None, &mut rng).unwrap();
     assert_eq!(battle.enemy().ability(), AbilityId::LEVITATE);
     assert_carried_state_kept(battle.enemy(), &carried);
 }
@@ -348,7 +363,7 @@ fn a_carried_copy_is_replaced_by_the_new_trainer_opponents_ability() {
     )];
     let mut rng = SequenceRng::new([0]);
     let battle =
-        Battle::new_trainer(dex, carried.clone(), TrainerId(529), party, &mut rng).unwrap();
+        Battle::new_trainer(dex, carried.clone(), TrainerId(529), party, None, &mut rng).unwrap();
     assert_eq!(battle.player().ability(), AbilityId::LEVITATE);
     assert_carried_state_kept(battle.player(), &carried);
     assert_eq!(rng.draws(), 1);
@@ -367,9 +382,16 @@ fn a_carried_copy_on_a_reserve_is_gone_before_it_is_sent_out() {
     );
     let enemy = gastly(&dex);
     let mut rng = SequenceRng::new(admission_script(false));
-    let battle =
-        Battle::new_with_player_reserves(dex, lead, vec![carried.clone()], enemy, false, &mut rng)
-            .unwrap();
+    let battle = Battle::new_with_player_reserves(
+        dex,
+        lead,
+        vec![carried.clone()],
+        enemy,
+        false,
+        None,
+        &mut rng,
+    )
+    .unwrap();
     let reserve = battle.player_members().nth(1).unwrap();
     assert_eq!(reserve.ability(), AbilityId::TRACE);
     assert_carried_state_kept(reserve, &carried);
@@ -394,6 +416,7 @@ fn a_carried_copy_on_a_trainer_battle_reserve_is_gone_before_it_is_sent_out() {
         vec![carried.clone()],
         TrainerId(529),
         party,
+        None,
         &mut rng,
     )
     .unwrap();
@@ -415,7 +438,7 @@ fn the_trainer_preflight_reads_the_lead_without_its_carried_copy() {
     );
     assert_eq!(tentacool.ability(), AbilityId::LIQUID_OOZE);
     let mut rng = SequenceRng::new(admission_script(false));
-    let first = Battle::new(Dex::new(), holder, tentacool, false, &mut rng).unwrap();
+    let first = Battle::new(Dex::new(), holder, tentacool, false, None, &mut rng).unwrap();
     let carried = first.player().clone();
     assert_eq!(carried.ability(), AbilityId::LIQUID_OOZE);
 

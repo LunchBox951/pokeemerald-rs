@@ -30,6 +30,7 @@ fn a_direct_hit_kos_reward_is_paid_before_the_residual_tick_that_fells_the_winne
         player,
         MAY_ROUTE_103_MUDKIP,
         vec![lead, benched],
+        None,
         &mut rng,
     )
     .unwrap();
@@ -121,8 +122,15 @@ fn a_trainer_last_mons_lethal_residual_tick_ends_the_battle_before_the_players_o
 
     // No draw in this turn decides anything the assertions below read.
     let mut rng = SequenceRng::new([0; 40]);
-    let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, vec![enemy], &mut rng).unwrap();
+    let mut battle = Battle::new_trainer(
+        dex,
+        player,
+        MAY_ROUTE_103_MUDKIP,
+        vec![enemy],
+        None,
+        &mut rng,
+    )
+    .unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -189,7 +197,7 @@ fn a_level_up_prompt_defers_the_residual_tick_to_the_answer_rather_than_dropping
 
     let mut rng = SequenceRng::new([u16::MAX; 128]);
     let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap();
+        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, None, &mut rng).unwrap();
 
     let mut events = Vec::new();
     for _ in 0..8 {

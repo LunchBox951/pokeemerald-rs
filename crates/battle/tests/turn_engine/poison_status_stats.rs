@@ -54,7 +54,7 @@ fn poison_sting_newly_poisons_a_guts_defender_who_then_hits_harder() {
         BEST_DAMAGE_DRAW,
         0,
     ]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
 
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -134,7 +134,7 @@ fn poison_sting_newly_poisons_a_marvel_scale_defender_who_then_takes_less_damage
         BEST_DAMAGE_DRAW,
         0,
     ]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
 
     let turn_one = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)

@@ -31,7 +31,7 @@ fn run_is_forbidden_before_any_draw_and_leaves_the_battle_usable() {
     let enemy = max_iv_mon(&dex, 288, 2, vec![TACKLE, GROWL]);
 
     let mut rng = SequenceRng::new([0]);
-    let mut battle = Battle::new(dex, player, enemy, true, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, true, None, &mut rng).unwrap();
     assert_eq!(rng.draws(), 1);
 
     let failure = battle.take_turn(PlayerAction::Run, &mut rng).unwrap_err();
@@ -73,7 +73,7 @@ fn first_battle_suppresses_the_crit_draw_and_never_crits() {
     let enemy = max_iv_mon(&dex, 288, 2, vec![TACKLE, GROWL]);
 
     let mut rng = SequenceRng::new([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, true, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, true, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -115,7 +115,7 @@ fn first_battle_ai_tie_break_can_land_on_the_second_move() {
 
     let tie_break_selects_second_slot = 1;
     let mut rng = SequenceRng::new([0, 0, 0, 0, 0, 0, tie_break_selects_second_slot, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, true, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, true, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -171,7 +171,7 @@ fn first_battle_ai_never_picks_a_spent_move_slot() {
         0,
         0,
     ]);
-    let mut battle = Battle::new(dex, player, enemy, true, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, true, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -210,7 +210,7 @@ fn first_battle_forces_struggle_with_no_selection_draw_when_every_slot_is_spent(
     // tie-break draw happen. Struggle's own `GetMoveTarget` draw still runs
     // (`battle_util.c:100`-`:105`), then its accuracy and variance draws.
     let mut rng = SequenceRng::new([0, 0, crate::common::STRUGGLE_TARGET_PLAYER, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, true, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, true, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -263,7 +263,7 @@ fn wild_flees_before_the_player_can_act_once_its_hp_drops_at_or_below_twenty_per
     let player_pp = player.moves()[0].pp;
 
     let mut rng = SequenceRng::new([0, 0, 0, 0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, true, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, true, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -303,7 +303,7 @@ fn wild_flees_after_the_players_move_already_resolved() {
     assert!(100 * player.current_hp() / max_hp <= 20);
 
     let mut rng = SequenceRng::new([0, 0, 0, 0, 0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, true, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, true, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -344,7 +344,7 @@ fn first_battle_ai_does_not_flee_above_the_hp_threshold() {
     let enemy = max_iv_mon(&dex, 288, 50, vec![GROWL]); // fast
 
     let mut rng = SequenceRng::new([0, 0, 0, 0, 0, 0, 0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, true, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, true, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -382,7 +382,7 @@ fn first_battle_ai_does_not_flee_just_above_the_hp_threshold() {
     );
 
     let mut rng = SequenceRng::new([0, 0, 0, 0, 0, 0, 0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, true, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, true, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -409,7 +409,7 @@ fn first_battle_suppresses_the_wild_opponents_crit_draw_too() {
     let enemy = max_iv_mon(&dex, 288, 50, vec![TACKLE, GROWL]); // faster
 
     let mut rng = SequenceRng::new([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, true, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, true, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -458,7 +458,7 @@ fn run_away_holder_escapes_the_first_battle_unconditionally() {
     let enemy = max_iv_mon(&dex, 288, 2, vec![TACKLE, GROWL]);
 
     let mut rng = SequenceRng::new([0; 7]);
-    let mut battle = Battle::new(dex, player, enemy, true, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, true, None, &mut rng).unwrap();
     assert_eq!(rng.draws(), 1);
 
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();

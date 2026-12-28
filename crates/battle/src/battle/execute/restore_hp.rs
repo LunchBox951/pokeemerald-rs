@@ -158,6 +158,7 @@ mod tests {
             mon(&dex, SpeciesId::RATTATA, 50),
             mon(&dex, SpeciesId::ZIGZAGOON, 5),
             false,
+            None,
             &mut ZeroRng,
         )
         .unwrap();
@@ -189,6 +190,7 @@ mod tests {
             mon(&dex, SpeciesId::ZIGZAGOON, 5),
             mon(&dex, SpeciesId::RATTATA, 50),
             false,
+            None,
             &mut ZeroRng,
         )
         .unwrap();
@@ -217,6 +219,7 @@ mod tests {
             mon(&dex, SpeciesId::RATTATA, 50),
             mon(&dex, SpeciesId::ZIGZAGOON, 5),
             false,
+            None,
             &mut ZeroRng,
         )
         .unwrap();

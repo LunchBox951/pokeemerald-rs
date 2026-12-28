@@ -70,7 +70,7 @@ fn has_restore(events: &[BattleEvent]) -> bool {
 /// Berry included, drew only its overhead.
 fn splash_turn(player: BattlePokemon, enemy: BattlePokemon) -> (Battle, Vec<BattleEvent>) {
     let mut rng = SequenceRng::new(TURN_OVERHEAD);
-    let mut battle = Battle::new(Dex::new(), player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(Dex::new(), player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -189,7 +189,7 @@ fn the_berry_heals_once_then_is_gone() {
     let holder = holder_at(WURMPLE, |_| 20);
     let opponent = mon(RATTATA, LEVEL, ItemId::NONE);
     let mut rng = SequenceRng::new(TURN_OVERHEAD);
-    let mut battle = Battle::new(Dex::new(), holder, opponent, false, &mut rng).unwrap();
+    let mut battle = Battle::new(Dex::new(), holder, opponent, false, None, &mut rng).unwrap();
 
     let first = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -214,9 +214,16 @@ fn a_holder_fainted_during_the_action_phase_is_not_healed() {
     let reserve = mon(ZIGZAGOON, LEVEL, ItemId::NONE);
     let enemy = max_iv_mon(&Dex::new(), RATTATA, LEVEL, vec![TACKLE]);
     let mut rng = SequenceRng::new(ENEMY_ATTACKS_FIRST);
-    let mut battle =
-        Battle::new_with_player_reserves(Dex::new(), holder, vec![reserve], enemy, false, &mut rng)
-            .unwrap();
+    let mut battle = Battle::new_with_player_reserves(
+        Dex::new(),
+        holder,
+        vec![reserve],
+        enemy,
+        false,
+        None,
+        &mut rng,
+    )
+    .unwrap();
 
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)

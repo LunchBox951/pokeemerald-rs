@@ -85,6 +85,7 @@ mod tests {
             build(SpeciesId::RATTATA),
             build(enemy_species),
             false,
+            None,
             &mut Zeroes,
         )
         .unwrap()

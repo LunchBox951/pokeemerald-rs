@@ -42,7 +42,7 @@ fn constrict_turn(enemy_species: u16, chance: u16) -> (Battle, Vec<BattleEvent>)
     let player = max_iv_mon(&dex, RATTATA, 10, vec![CONSTRICT]);
     let enemy = max_iv_mon(&dex, enemy_species, 5, vec![TACKLE]);
     let mut rng = script_with(chance);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -128,7 +128,7 @@ fn a_target_already_at_minus_six_is_left_alone_without_a_message() {
     let mut enemy = max_iv_mon(&dex, ZIGZAGOON, 5, vec![TACKLE]);
     enemy.stages_mut().speed = StatStage::MIN;
     let mut rng = script_with(CHANCE_HITS);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -147,7 +147,7 @@ fn a_lethal_constrict_spends_the_chance_draw_but_never_lowers_a_fainted_target()
     let mut enemy = max_iv_mon(&dex, ZIGZAGOON, 5, vec![TACKLE]);
     enemy.apply_damage(enemy.stats().max_hp - 1);
     let mut rng = SequenceRng::new(BEFORE_CHANCE.into_iter().chain([CHANCE_HITS]));
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

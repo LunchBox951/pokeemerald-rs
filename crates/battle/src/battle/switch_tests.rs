@@ -70,13 +70,15 @@ fn four_mon_battle(rng: &mut ScriptedRng) -> Battle {
         mon(&dex, MUDKIP, 50, &[MoveId::TACKLE, MoveId::GROWL]),
         mon(&dex, PICHU, 50, &[MoveId::TACKLE, MoveId::GROWL]),
     ];
-    Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, rng).expect("a valid battle")
+    Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, None, rng)
+        .expect("a valid battle")
 }
 
 fn battle_with_party(party: Vec<BattlePokemon>, player: BattlePokemon) -> Battle {
     let dex = Dex::new();
     let mut rng = ScriptedRng::new(&[]);
-    Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).expect("a valid battle")
+    Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, None, &mut rng)
+        .expect("a valid battle")
 }
 
 /// Runs one turn with the enemy's action fixed by the test.
@@ -204,7 +206,7 @@ fn a_wild_battle_refuses_a_switch() {
     let player = mon(&dex, MEOWTH, 5, &[MoveId::TACKLE]);
     let wild = mon(&dex, TREECKO, 5, &[MoveId::TACKLE]);
     let mut rng = ScriptedRng::new(&[]);
-    let mut battle = Battle::new(dex, player, wild, false, &mut rng).expect("a wild battle");
+    let mut battle = Battle::new(dex, player, wild, false, None, &mut rng).expect("a wild battle");
 
     let error = turn_with(&mut battle, 0, EnemyAction::Switch(1), &mut rng)
         .expect_err("a wild battle has no party");
@@ -502,6 +504,7 @@ fn a_player_reserve_enters_with_clean_history() {
         vec![reserve],
         MAY_ROUTE_103_MUDKIP,
         party,
+        None,
         &mut rng,
     )
     .expect("a valid battle");
@@ -862,6 +865,7 @@ fn a_player_reserve_enters_with_its_stored_toxic_counter() {
             vec![reserve],
             MAY_ROUTE_103_MUDKIP,
             party,
+            None,
             &mut rng,
         )
         .expect("a valid battle");
@@ -1177,6 +1181,7 @@ fn a_player_reserve_enters_with_no_chosen_move() {
         vec![reserve],
         MAY_ROUTE_103_MUDKIP,
         party,
+        None,
         &mut rng,
     )
     .expect("a valid battle");

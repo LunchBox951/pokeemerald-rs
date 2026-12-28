@@ -180,7 +180,7 @@ fn the_enemy_can_seed_the_player_and_the_drain_heals_the_enemy() {
     let player = mon(WURMPLE, &[SPLASH]);
     let enemy = wounded(mon(RATTATA, &[LEECH_SEED]), 40);
     let tick = player.stats().max_hp / 8;
-    let mut battle = Battle::new(Dex::new(), player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(Dex::new(), player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

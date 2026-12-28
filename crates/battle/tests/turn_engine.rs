@@ -24,6 +24,8 @@ mod badge_boosts;
 mod burn;
 #[path = "turn_engine/burn_move.rs"]
 mod burn_move;
+#[path = "turn_engine/camouflage.rs"]
+mod camouflage;
 #[path = "turn_engine/color_change.rs"]
 mod color_change;
 #[path = "turn_engine/confusion.rs"]
@@ -44,6 +46,8 @@ mod double_hit;
 mod effect_spore_contact;
 #[path = "turn_engine/endeavor.rs"]
 mod endeavor;
+#[path = "turn_engine/environment.rs"]
+mod environment;
 #[path = "turn_engine/eruption.rs"]
 mod eruption;
 #[path = "turn_engine/escape.rs"]

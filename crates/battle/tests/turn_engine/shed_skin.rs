@@ -60,7 +60,7 @@ fn a_healthy_shed_skin_holder_draws_nothing_and_reports_no_cure() {
 
     // No spare draws: a Shed Skin draw here would exhaust the sequence and panic.
     let mut rng = SequenceRng::new(BOTH_BATTLERS_TACKLE);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .expect("a healthy Shed Skin holder must not touch the RNG for its own residual");
@@ -88,7 +88,7 @@ fn a_statused_shed_skin_holder_that_misses_the_cure_draw_still_takes_its_poison_
             .chain([CURE_MISS_DRAW])
             .collect::<Vec<_>>(),
     );
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -123,7 +123,7 @@ fn a_statused_shed_skin_holder_that_hits_the_cure_draw_clears_its_status_before_
             .chain([CURE_HIT_DRAW])
             .collect::<Vec<_>>(),
     );
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -160,7 +160,7 @@ fn both_battlers_shed_skin_cures_resolve_in_the_turns_own_order() {
             .chain([CURE_HIT_DRAW, CURE_HIT_DRAW])
             .collect::<Vec<_>>(),
     );
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -203,7 +203,7 @@ fn a_direct_hit_wild_ko_ends_the_battle_before_the_winners_shed_skin_cure_can_dr
     let enemy = max_iv_mon(&dex, RATTATA, 5, vec![TACKLE]);
 
     let mut rng = SequenceRng::new(PLAYER_ACTS_ALONE);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .expect("the fixture must not need a draw beyond the fixed array");
@@ -241,7 +241,7 @@ fn deferred_shed_skin_battle(setup_rng: &mut SequenceRng) -> Battle {
         max_iv_mon(&dex, TREECKO, 5, vec![POUND, LEER]),
     ];
     let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, setup_rng).unwrap();
+        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, None, setup_rng).unwrap();
 
     let mut events = Vec::new();
     for _ in 0..8 {
@@ -348,7 +348,7 @@ fn serene_grace_poison_sting_after_a_shed_skin_cure_is_not_silently_undoubled() 
     assert_eq!(enemy.ability(), assets::AbilityId::SERENE_GRACE);
 
     let mut rng = SequenceRng::new([48u16; 256]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng)
         .expect("a statused target makes the constructor admit Serene Grace");
     let first = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -401,7 +401,7 @@ fn faster_player_can_still_run_after_a_shed_skin_cure_flips_serene_grace_admissi
     assert!(player.stats().speed >= enemy.stats().speed);
 
     let mut rng = SequenceRng::new([48u16; 256]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -424,7 +424,7 @@ fn slower_player_run_after_a_shed_skin_cure_still_refuses_serene_grace() {
     }
 
     let mut rng = SequenceRng::new([48u16; 256]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -454,7 +454,7 @@ fn serene_grace_shed_skin_fixture_first_turn_draws_an_exact_script() {
     let enemy = max_iv_mon(&dex, DUNSPARCE, 10, vec![POISON_STING]);
 
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 48, CURE_HIT_DRAW]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     assert_eq!(rng.draws(), 1, "construction draws only the turn number");
     let first = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)

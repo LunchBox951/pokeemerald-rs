@@ -92,7 +92,7 @@ fn start(
     draws: &[u16],
 ) -> (Battle, SequenceRng) {
     let mut rng = SequenceRng::new(draws.iter().copied());
-    let mut battle = Battle::new(Dex::new(), player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(Dex::new(), player, enemy, false, None, &mut rng).unwrap();
     if let Some(obedience) = obedience {
         battle = battle.with_player_obedience(obedience);
     }
@@ -847,6 +847,7 @@ fn serene_grace_snore_is_refused_before_any_draw_unless_the_target_blocks_flinch
         max_iv_mon(&dex, ZIGZAGOON, 20, vec![TACKLE]),
         serene(vec![SNORE]),
         false,
+        None,
         &mut rng,
     )
     .err();
@@ -865,6 +866,7 @@ fn serene_grace_snore_is_refused_before_any_draw_unless_the_target_blocks_flinch
             splasher(&dex, species, 20),
             serene(vec![SNORE]),
             false,
+            None,
             &mut rng,
         );
         assert!(battle.is_ok(), "species {species}");

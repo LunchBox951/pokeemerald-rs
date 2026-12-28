@@ -356,8 +356,15 @@ fn a_bad_poison_lead_that_took_residual_ticks_saves_its_stored_word() {
         )
         .unwrap();
         let mut rng = Script(vec![0; 12].into_iter());
-        let mut battle =
-            Battle::new(Dex::new(), loaded.take_battler(), enemy, false, &mut rng).unwrap();
+        let mut battle = Battle::new(
+            Dex::new(),
+            loaded.take_battler(),
+            enemy,
+            false,
+            None,
+            &mut rng,
+        )
+        .unwrap();
         let events = battle
             .take_turn(PlayerAction::UseMove(0), &mut rng)
             .unwrap();

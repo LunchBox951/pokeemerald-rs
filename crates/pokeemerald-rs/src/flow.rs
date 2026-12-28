@@ -77,6 +77,10 @@ use title_init::advance_title_init;
 pub(crate) use title_init::TitleInit;
 use title_task::TitleTask;
 
+/// What every battle start supplies while no flow reads the environment off
+/// the live map (`BattleSetup_GetEnvironmentId`, `src/battle_setup.c:636`).
+const NO_BATTLE_ENVIRONMENT: Option<assets::BattleEnvironment> = None;
+
 /// The battle-turn finalization (issue #405) shared by all three headless
 /// battle drivers -- see that module's docs for the shared decision and
 /// write-back, and each driver's own docs for what stays driver-specific.

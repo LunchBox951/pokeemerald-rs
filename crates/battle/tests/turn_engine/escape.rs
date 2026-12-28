@@ -24,7 +24,7 @@ fn a_successful_run_ends_the_battle_immediately_without_either_mon_acting() {
     let enemy_hp = enemy.current_hp();
 
     let mut rng = SequenceRng::new([0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
     assert_eq!(
         events,
@@ -56,7 +56,7 @@ fn a_failed_run_burns_the_turn_and_the_enemy_still_acts() {
 
     let escape_roll_that_fails: u16 = 65_000;
     let mut rng = SequenceRng::new([0, 0, 0, escape_roll_that_fails, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
     assert_eq!(
         events[0],
@@ -100,7 +100,7 @@ fn a_failed_run_lets_the_enemys_forced_struggle_execute_afterward() {
         1,
         0,
     ]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
 
     assert_eq!(
@@ -153,7 +153,7 @@ fn an_all_spent_enemy_still_lets_a_successful_run_end_the_battle() {
     // player's raw speed >= the enemy's raw speed skips the escape roll,
     // leaving only Battle::new's draw and this turn's turn-number draw.
     let mut rng = SequenceRng::new([0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
     assert_eq!(
         events,
@@ -186,7 +186,15 @@ fn escape_uses_raw_speed_while_turn_order_uses_effective_speed() {
     let escape_roll_below_threshold: u16 = 10;
     let enemy = max_iv_mon(&dex, 19, 20, vec![MoveId::TACKLE]);
     let mut rng = SequenceRng::new([0, 0, 0, escape_roll_below_threshold]);
-    let mut battle = Battle::new(dex.clone(), stage_boosted(&dex), enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(
+        dex.clone(),
+        stage_boosted(&dex),
+        enemy,
+        false,
+        None,
+        &mut rng,
+    )
+    .unwrap();
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
     assert_eq!(
         events.last(),
@@ -204,7 +212,15 @@ fn escape_uses_raw_speed_while_turn_order_uses_effective_speed() {
     // instead.
     let enemy = max_iv_mon(&dex, 19, 20, vec![MoveId::TACKLE]);
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex.clone(), stage_boosted(&dex), enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(
+        dex.clone(),
+        stage_boosted(&dex),
+        enemy,
+        false,
+        None,
+        &mut rng,
+    )
+    .unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -264,7 +280,7 @@ fn each_failed_run_raises_the_next_attempts_odds_through_run_tries() {
             .chain(TURN_PREAMBLE)
             .chain([roll_between_unboosted_and_boosted_thresholds]),
     );
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
 
     let turn1 = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
     assert_eq!(
@@ -300,7 +316,7 @@ fn an_equal_speed_run_turn_never_consumes_the_tie_draw() {
     let player = slow_runner_rattata(&dex);
     let enemy = max_iv_mon(&dex, 19, 5, vec![MoveId::TACKLE]);
     let mut rng = SequenceRng::new([0, 0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     assert_eq!(
         rng.draws(),
         2,
@@ -343,7 +359,7 @@ fn run_tries_wraps_at_256_like_upstreams_byte_counter() {
         .chain((0..256).flat_map(|_| [0u16, 0, escape_roll_that_always_fails]))
         .collect::<Vec<_>>();
     let mut rng = SequenceRng::new(script);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     for turn in 0u16..256 {
         assert_eq!(
             battle.run_tries(),
@@ -387,7 +403,7 @@ fn run_away_escapes_without_an_escape_roll_or_a_run_try() {
     let enemy = max_iv_mon(&dex, 4, 50, vec![MoveId::TACKLE]);
 
     let mut rng = SequenceRng::new([0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
     assert_eq!(
         events,
@@ -418,7 +434,7 @@ fn shadow_tag_refuses_a_nominally_successful_run() {
     assert_eq!(enemy.ability(), AbilityId::SHADOW_TAG);
 
     let mut rng = SequenceRng::new([0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     assert_eq!(
         rng.draws(),
         1,
@@ -454,7 +470,7 @@ fn arena_trap_refuses_a_grounded_nominally_successful_run() {
     assert_eq!(enemy.ability(), AbilityId::ARENA_TRAP);
 
     let mut rng = SequenceRng::new([0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let failure = battle.take_turn(PlayerAction::Run, &mut rng).unwrap_err();
     assert_eq!(failure.error(), BattleError::RunForbidden);
     assert_eq!(
@@ -484,7 +500,7 @@ fn arena_trap_exempts_a_levitate_runner() {
     assert_eq!(enemy.ability(), AbilityId::ARENA_TRAP);
 
     let mut rng = SequenceRng::new([0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
     assert_eq!(
         events,
@@ -516,7 +532,7 @@ fn arena_trap_exempts_a_flying_runner() {
     assert_eq!(enemy.ability(), AbilityId::ARENA_TRAP);
 
     let mut rng = SequenceRng::new([0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
     assert_eq!(
         events,
@@ -543,7 +559,7 @@ fn magnet_pull_refuses_a_steel_type_nominally_successful_run() {
     assert_eq!(enemy.ability(), AbilityId::MAGNET_PULL);
 
     let mut rng = SequenceRng::new([0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let failure = battle.take_turn(PlayerAction::Run, &mut rng).unwrap_err();
     assert_eq!(failure.error(), BattleError::RunForbidden);
     assert_eq!(
@@ -566,7 +582,7 @@ fn magnet_pull_does_not_refuse_a_non_steel_runner() {
     assert_eq!(enemy.ability(), AbilityId::MAGNET_PULL);
 
     let mut rng = SequenceRng::new([0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
     assert_eq!(
         events,

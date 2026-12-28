@@ -62,7 +62,7 @@ fn start(player: BattlePokemon, enemy: BattlePokemon, rng: &mut SequenceRng) -> 
         player.stats().speed != enemy.stats().speed,
         "equal Speed would add tie draws this script does not budget"
     );
-    Battle::new(Dex::new(), player, enemy, false, rng).unwrap()
+    Battle::new(Dex::new(), player, enemy, false, None, rng).unwrap()
 }
 
 fn turn(battle: &mut Battle, slot: usize, rng: &mut SequenceRng) -> Vec<BattleEvent> {
@@ -436,6 +436,7 @@ fn ordinary_hit_admission_still_refuses_the_zero_power_yawn_that_the_battle_admi
         fast(&dex, vec![SPLASH]),
         slow(&dex, ZIGZAGOON, vec![YAWN]),
         false,
+        None,
         &mut rng,
     )
     .expect("a wild mon knowing Yawn passes whole-moveset admission");

@@ -239,6 +239,7 @@ fn an_absent_seeder_skips_the_drain_and_the_replacement_receives_it_later() {
         vec![reserve],
         enemy,
         false,
+        None,
         &mut rng,
     )
     .unwrap();
@@ -279,9 +280,16 @@ fn a_seeded_battler_that_faints_hands_its_replacement_no_seed() {
     let enemy = mon(WURMPLE, &[SPLASH]);
 
     let mut rng = SequenceRng::new(TURN_OVERHEAD);
-    let mut battle =
-        Battle::new_with_player_reserves(Dex::new(), player, vec![reserve], enemy, false, &mut rng)
-            .unwrap();
+    let mut battle = Battle::new_with_player_reserves(
+        Dex::new(),
+        player,
+        vec![reserve],
+        enemy,
+        false,
+        None,
+        &mut rng,
+    )
+    .unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

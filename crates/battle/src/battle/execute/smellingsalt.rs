@@ -214,6 +214,7 @@ mod tests {
             player_mon,
             enemy_mon,
             first_battle,
+            None,
             &mut ScriptedRng::new(&[0, 0]),
         )
         .unwrap()

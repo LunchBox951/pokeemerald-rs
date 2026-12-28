@@ -65,7 +65,7 @@ fn a_remaining_sleep_duration_cancels_the_move_without_spending_pp_or_a_draw() {
         ]
         .concat(),
     );
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -93,7 +93,7 @@ fn a_normal_sleeper_wakes_on_the_action_that_exhausts_its_duration_and_then_acts
         ]
         .concat(),
     );
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let first = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -139,7 +139,7 @@ fn early_bird_loses_two_turns_per_action_and_wakes_sooner() {
         ]
         .concat(),
     );
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let first = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -181,7 +181,7 @@ fn sleep_cancels_ahead_of_confusion_and_full_paralysis_draws() {
         ]
         .concat(),
     );
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -214,7 +214,7 @@ fn a_waking_battler_goes_on_to_tick_its_confusion_in_the_same_action() {
         ]
         .concat(),
     );
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -254,7 +254,7 @@ fn serene_grace_poison_is_rejected_for_short_and_long_sleep_before_any_draw() {
         assert_eq!(enemy.ability(), AbilityId::SERENE_GRACE);
 
         let mut rng = SequenceRng::new([]);
-        let refusal = Battle::new(dex, player, enemy, false, &mut rng).err();
+        let refusal = Battle::new(dex, player, enemy, false, None, &mut rng).err();
         assert_eq!(
             refusal,
             Some(BattleError::UnportedAbilityInteraction(
@@ -279,7 +279,7 @@ fn a_zero_turn_sleep_field_is_a_healthy_battler_and_never_wakes() {
         ]
         .concat(),
     );
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     assert!(
         !battle.player().status1().is_asleep(),
         "a zero sleep duration is not asleep"
@@ -348,7 +348,7 @@ fn depleted_slot_proceeds_past_the_sleep_canceller_to_the_no_pp_abort(exempt_mov
         DEPLETED_SLOT,
         CONFUSION_CONTINUES_DRAW,
     ]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -415,7 +415,7 @@ fn a_sleeping_enemy_s_depleted_snore_can_hurt_itself_in_confusion_before_the_no_
         CONFUSION_SELF_HIT_DRAW,
         SELF_HIT_DAMAGE_ROLL_DRAW,
     ]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

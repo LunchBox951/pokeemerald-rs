@@ -190,7 +190,7 @@ fn a_locked_trainer_enemy_runs_no_ai_scoring() {
         &LANDED,
     ]));
     let mut battle =
-        Battle::new_trainer(Dex::new(), player, ISABELLE, vec![lead], &mut rng).unwrap();
+        Battle::new_trainer(Dex::new(), player, ISABELLE, vec![lead], None, &mut rng).unwrap();
 
     take(&mut battle, PlayerAction::UseMove(0), &mut rng);
     assert_eq!(enemy_lock(&battle), (Some(ROLLOUT), Some(4)));
@@ -215,6 +215,7 @@ fn a_locked_first_battle_enemy_draws_nothing_to_choose() {
         target(WAILORD, &[SPLASH]),
         attacker(&[ROLLOUT, SPLASH]),
         true,
+        None,
         &mut rng,
     )
     .unwrap();

@@ -29,7 +29,7 @@ fn a_landed_poison_sting_reports_poisoned_immediately_after_hit() {
     let enemy = max_iv_mon(&dex, ZIGZAGOON, 10, vec![TACKLE]);
 
     let mut rng = SequenceRng::new(POISON_STING_LANDS);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -78,7 +78,7 @@ fn a_poison_type_target_is_never_poisoned_even_on_a_successful_roll() {
     let enemy = max_iv_mon(&dex, EKANS, 10, vec![TACKLE]).with_ability_slot(1);
 
     let mut rng = SequenceRng::new(POISON_STING_LANDS);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -113,7 +113,7 @@ fn end_of_turn_poison_damage_matches_the_pinned_formula_and_settles_no_faint() {
     let enemy = max_iv_mon(&dex, ZIGZAGOON, 10, vec![TACKLE]);
 
     let mut rng = SequenceRng::new(BOTH_BATTLERS_ATTACK);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -155,7 +155,7 @@ fn both_battlers_poisoned_take_residual_damage_in_the_rebuilt_end_turn_order() {
     enemy.set_status1(Status1::Poisoned);
 
     let mut rng = SequenceRng::new(BOTH_BATTLERS_ATTACK);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -216,7 +216,7 @@ fn a_lethal_residual_tick_faints_and_ends_the_battle_like_a_lethal_hit() {
     );
 
     let mut rng = SequenceRng::new(BOTH_BATTLERS_ATTACK);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -275,7 +275,7 @@ fn the_first_battlers_lethal_residual_tick_stops_the_second_battlers_from_runnin
     player.apply_damage(player.stats().max_hp - (tackle_damage + player_lethal_damage));
 
     let mut rng = SequenceRng::new(BOTH_BATTLERS_ATTACK);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -315,7 +315,7 @@ fn a_failed_run_still_ticks_the_poison_residual() {
     let enemy_max_hp = enemy.stats().max_hp;
 
     let mut rng = SequenceRng::new(FAILED_RUN_THEN_ENEMY_ATTACK);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
     rng.assert_exhausted();
 
@@ -342,7 +342,7 @@ fn a_direct_hit_wild_ko_ends_the_battle_before_any_residual_can_tick() {
     let enemy = max_iv_mon(&dex, RATTATA, 5, vec![TACKLE]);
 
     let mut rng = SequenceRng::new(PLAYER_ACTS_ALONE);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -421,7 +421,7 @@ fn a_surviving_speed_tie_redraws_the_end_turn_order_independently_of_the_action_
             0, // second Tackle
             end_turn_tie,
         ]);
-        let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+        let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
         let events = battle
             .take_turn(PlayerAction::UseMove(0), &mut rng)
             .unwrap();
@@ -450,7 +450,7 @@ fn a_speed_drop_during_the_action_phase_flips_the_same_turns_poison_order() {
         0, 1, 0, 0, // Poochyena's Tackle
         0, // Wurmple's String Shot accuracy
     ]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -493,7 +493,8 @@ fn a_faint_replacement_is_compared_by_its_own_moves_at_the_end_turn() {
         0, // the end-turn tie between the reserve and the enemy
     ]);
     let mut battle =
-        Battle::new_with_player_reserves(dex, lead, vec![reserve], enemy, false, &mut rng).unwrap();
+        Battle::new_with_player_reserves(dex, lead, vec![reserve], enemy, false, None, &mut rng)
+            .unwrap();
     battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -516,7 +517,7 @@ fn an_unequal_priority_selection_consumes_no_end_turn_tie_draw() {
         0, 1, 0, 0, // Quick Attack
         0, 1, 0, 0, // Tackle
     ]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -551,7 +552,7 @@ fn a_forced_struggle_is_compared_by_its_retained_slot_at_the_end_turn() {
         0, 1, 0, 0, // Tackle
         1, // an end-turn tie draw, if one were wrongly taken: enemy first
     ]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -580,7 +581,7 @@ fn adjudicator_player_forced_struggle_ignores_the_submitted_cursor() {
     // After the action tie (idx 4), the player's Struggle spends its
     // `GetMoveTarget` draw (1: the enemy; `battle_util.c:100`-`:105`).
     let mut rng = SequenceRng::new([0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(1), &mut rng)
         .unwrap();
@@ -606,7 +607,7 @@ fn adjudicator_enemy_forced_struggle_reads_its_retained_slot() {
     // The player's Tackle runs first; the enemy's Struggle then spends its
     // `GetMoveTarget` draw (0: the player; `battle_util.c:100`-`:105`).
     let mut rng = SequenceRng::new([0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

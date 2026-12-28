@@ -20,7 +20,8 @@ fn daisy_turn(
             .chain(AI_SCORING_DRAWS)
             .chain(action_draws.iter().copied()),
     );
-    let mut battle = Battle::new_trainer(Dex::new(), player, DAISY, vec![lead], &mut rng).unwrap();
+    let mut battle =
+        Battle::new_trainer(Dex::new(), player, DAISY, vec![lead], None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -66,6 +67,7 @@ fn a_seeded_trainer_battler_that_faints_hands_its_replacement_no_seed() {
         mon(PIKACHU, &[SPLASH]),
         DAISY,
         vec![lead, bench],
+        None,
         &mut rng,
     )
     .unwrap();

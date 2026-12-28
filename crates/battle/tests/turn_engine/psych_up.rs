@@ -78,7 +78,7 @@ fn slow(dex: &Dex, stages: StatStages) -> BattlePokemon {
 }
 
 fn start(player: BattlePokemon, enemy: BattlePokemon, rng: &mut SequenceRng) -> Battle {
-    Battle::new(Dex::new(), player, enemy, false, rng).unwrap()
+    Battle::new(Dex::new(), player, enemy, false, None, rng).unwrap()
 }
 
 fn used(by_player: bool) -> BattleEvent {

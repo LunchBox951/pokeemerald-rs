@@ -53,7 +53,7 @@ fn pressure_doubles_pp_cost_against_a_distinct_target_but_not_for_a_self_target(
             .chain(TURN_SETUP)
             .chain(IMMUNE_SCRATCH),
     );
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     assert_eq!(rng.draws(), 1, "construction draws only the turn seed");
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -103,7 +103,7 @@ fn two_turns_against_a_pressure_holder_drain_a_three_pp_slot_to_zero_not_one() {
             .chain(TURN_SETUP)
             .chain(IMMUNE_SCRATCH),
     );
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     assert_eq!(rng.draws(), 1, "construction draws only the turn seed");
 
     let first_turn = battle

@@ -191,7 +191,7 @@ fn yawn_is_admitted_under_all_sixteen_flag_combinations() {
             "mask {mask:#06b}"
         );
         assert_eq!(
-            ensure_move_playable(&dex, MoveId::YAWN, flags),
+            ensure_move_playable(&dex, MoveId::YAWN, flags, None),
             Ok(()),
             "mask {mask:#06b}"
         );
@@ -321,6 +321,7 @@ fn a_scoring_trainer_yawns_the_player_on_the_first_turn() {
         mon(TREECKO, &[MoveId::SPLASH]),
         TrainerId::BRENDAN_ROUTE_103_TREECKO,
         vec![mon(MUDKIP, &[MoveId::YAWN])],
+        None,
         &mut rng,
     )
     .expect("a scoring trainer that knows Yawn starts");

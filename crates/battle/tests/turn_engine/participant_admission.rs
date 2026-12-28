@@ -97,7 +97,7 @@ fn wild(
     first_battle: bool,
     rng: &mut SequenceRng,
 ) -> Result<Battle, BattleError> {
-    Battle::new_with_player_reserves(Dex::new(), player, reserves, enemy, first_battle, rng)
+    Battle::new_with_player_reserves(Dex::new(), player, reserves, enemy, first_battle, None, rng)
 }
 
 fn trainer(
@@ -112,6 +112,7 @@ fn trainer(
         reserves,
         MAY_ROUTE_103_MUDKIP,
         party,
+        None,
         rng,
     )
 }

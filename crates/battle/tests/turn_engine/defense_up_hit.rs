@@ -111,7 +111,7 @@ fn turn(player: BattlePokemon, enemy: BattlePokemon, chance: u16) -> (Battle, Ve
             .chain([chance])
             .chain(TACKLE_TURN),
     );
-    let mut battle = Battle::new(Dex::new(), player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(Dex::new(), player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -213,7 +213,7 @@ fn a_surviving_user_still_gains_defense_when_the_hit_knocks_the_target_out() {
     let mut enemy = plain(ZIGZAGOON, 5);
     enemy.apply_damage(enemy.stats().max_hp - 1);
     let mut rng = SequenceRng::new(SETUP.into_iter().chain(LANDING).chain([9]));
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -279,7 +279,7 @@ fn a_missed_steel_wing_spends_exactly_one_draw_and_raises_nothing() {
             (other, user)
         };
         let mut rng = SequenceRng::new(SETUP.into_iter().chain([99]).chain(TACKLE_TURN));
-        let mut battle = Battle::new(Dex::new(), player, enemy, false, &mut rng).unwrap();
+        let mut battle = Battle::new(Dex::new(), player, enemy, false, None, &mut rng).unwrap();
         let events = battle
             .take_turn(PlayerAction::UseMove(0), &mut rng)
             .unwrap();
@@ -320,6 +320,7 @@ fn a_serene_grace_steel_wing_user_is_refused_before_any_draw() {
                 plain(target, 5),
                 serene_grace_enemy,
                 false,
+                None,
                 &mut rng
             )
             .err(),
@@ -332,7 +333,7 @@ fn a_serene_grace_steel_wing_user_is_refused_before_any_draw() {
         // Only the constructor's turn-number seed draw; the refused selection spends none.
         let mut rng = SequenceRng::new([0]);
         let mut battle =
-            Battle::new(Dex::new(), player, plain(target, 5), false, &mut rng).unwrap();
+            Battle::new(Dex::new(), player, plain(target, 5), false, None, &mut rng).unwrap();
         let turn_error = battle
             .take_turn(PlayerAction::UseMove(0), &mut rng)
             .unwrap_err();
@@ -348,7 +349,7 @@ fn an_unported_self_boost_sibling_stays_refused() {
     let dex = Dex::new();
     let player = max_iv_mon(&dex, RATTATA, 10, vec![MoveId::METAL_CLAW]);
     let mut rng = SequenceRng::new([0]);
-    let mut battle = Battle::new(dex, player, plain(ZIGZAGOON, 10), false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, plain(ZIGZAGOON, 10), false, None, &mut rng).unwrap();
     let turn_error = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap_err();

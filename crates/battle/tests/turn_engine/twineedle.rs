@@ -73,7 +73,7 @@ fn take_turn(
     draws: &[u16],
 ) -> (Battle, Vec<BattleEvent>) {
     let mut rng = SequenceRng::new(draws.iter().copied());
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -506,7 +506,7 @@ fn a_serene_grace_twineedle_user_is_refused_before_any_draw() {
     assert_eq!(enemy.ability(), AbilityId::SERENE_GRACE);
 
     let mut rng = SequenceRng::new([]);
-    let refused = Battle::new(dex, player, enemy, false, &mut rng).err();
+    let refused = Battle::new(dex, player, enemy, false, None, &mut rng).err();
 
     assert_eq!(
         refused,
@@ -523,7 +523,7 @@ fn a_selected_serene_grace_twineedle_is_refused_without_state_or_rng_change() {
     let player = max_iv_mon(&dex, DUNSPARCE, 10, vec![TWINEEDLE]);
     let enemy = target(&dex, ZIGZAGOON);
     let mut rng = SequenceRng::new([0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let draws = rng.draws();
 
     let refused = battle
@@ -561,7 +561,7 @@ fn triple_kick_remains_unadmitted() {
     let player = max_iv_mon(&dex, RATTATA, 60, vec![TRIPLE_KICK]);
     let enemy = target(&dex, SQUIRTLE);
     let mut rng = SequenceRng::new([0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let draws = rng.draws();
 
     let refused = battle

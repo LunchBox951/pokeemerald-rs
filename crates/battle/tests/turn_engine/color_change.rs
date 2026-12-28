@@ -83,7 +83,7 @@ fn changed(by_player: bool, move_id: MoveId, new_type: Type) -> BattleEvent {
 
 fn start(player: BattlePokemon, enemy: BattlePokemon, script: &[u16]) -> (Battle, SequenceRng) {
     let mut rng = SequenceRng::new(script.iter().copied());
-    let battle = Battle::new(Dex::new(), player, enemy, false, &mut rng).unwrap();
+    let battle = Battle::new(Dex::new(), player, enemy, false, None, &mut rng).unwrap();
     (battle, rng)
 }
 
@@ -444,6 +444,7 @@ fn a_new_battle_starts_every_entrant_in_its_species_typing() {
         vec![carried],
         rattata(&[SPLASH], 10),
         false,
+        None,
         &mut rng,
     )
     .unwrap();

@@ -123,6 +123,7 @@ mod tests {
             mon(&dex, SpeciesId::RATTATA, 50),
             mon(&dex, SpeciesId::ZIGZAGOON, 5),
             false,
+            None,
             &mut ZeroRng,
         )
         .unwrap();

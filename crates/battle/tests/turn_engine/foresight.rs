@@ -85,7 +85,7 @@ fn play(
         script.extend_from_slice(draws);
     }
     let mut rng = SequenceRng::new(script);
-    let mut battle = Battle::new(dex.clone(), user, target, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex.clone(), user, target, false, None, &mut rng).unwrap();
     let turns = turns
         .iter()
         .map(|&(slot, _)| {
@@ -174,6 +174,7 @@ fn both_moves_identify_on_a_landed_check_from_either_side() {
             fixture(&dex, ZIGZAGOON, vec![SPLASH], TARGET_SPEED, HP),
             fixture(&dex, RATTATA, vec![move_id], USER_SPEED, HP),
             false,
+            None,
             &mut rng,
         )
         .unwrap();

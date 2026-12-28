@@ -45,7 +45,7 @@ fn the_wild_opponent_rejects_move_slots_it_does_not_know() {
     let player = max_iv_mon(&dex, CHARMANDER, 50, vec![TACKLE]);
     let enemy = max_iv_mon(&dex, RATTATA, 5, vec![TACKLE]);
     let mut rng = SequenceRng::new([0, 0, 1, 2, 3, 4]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
     assert_eq!(
         events.last(),
@@ -67,7 +67,7 @@ fn the_wild_opponent_uses_the_slot_the_rejection_loop_landed_on() {
     // Slot 1 (Scratch) is a real move, so draw 1 selects it immediately,
     // with no rejection redraw.
     let mut rng = SequenceRng::new([0, 0, 1, FAILED_ESCAPE_ROLL, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let _ = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
     assert_eq!(
         battle.enemy().moves()[0].pp,
@@ -96,7 +96,7 @@ fn the_rejection_loop_draw_count_matches_the_number_of_unknown_slots() {
         let enemy = max_iv_mon(&dex, RATTATA, 5, all[..known].to_vec());
         let pp_before: Vec<u8> = enemy.moves().iter().map(|slot| slot.pp).collect();
         let mut rng = SequenceRng::new([0, 0].into_iter().chain(script));
-        let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+        let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
         let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
         assert_eq!(
             events.last(),
@@ -127,7 +127,7 @@ fn an_all_spent_enemy_moving_first_executes_its_forced_struggle() {
     // Rattata L50 outspeeds Charmander L2, so its forced Struggle strikes
     // first.
     let mut rng = SequenceRng::new([0, 0, crate::common::STRUGGLE_TARGET_PLAYER, 0, 1, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -185,7 +185,7 @@ fn a_spent_wild_slot_fails_its_move_with_no_draws_no_damage_no_deduction() {
 
     // Draw 0 selects the spent Tackle slot.
     let mut rng = SequenceRng::new([0, 0, 0, FAILED_ESCAPE_ROLL]);
-    let mut battle = Battle::new(dex.clone(), player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex.clone(), player, enemy, false, None, &mut rng).unwrap();
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
 
     assert_eq!(
@@ -235,7 +235,7 @@ fn a_spent_wild_slot_fails_its_move_with_no_draws_no_damage_no_deduction() {
         enemy.deduct_pp(0).unwrap();
     }
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -290,7 +290,7 @@ fn a_depleted_unsupported_wild_slot_still_constructs_and_fails_no_pp() {
 
     // Draw 1 selects the drained Horn Drill slot.
     let mut rng = SequenceRng::new([0, 0, 1, FAILED_ESCAPE_ROLL]);
-    let mut battle = Battle::new(dex.clone(), player, enemy, false, &mut rng)
+    let mut battle = Battle::new(dex.clone(), player, enemy, false, None, &mut rng)
         .expect("a depleted unsupported-effect slot must not block construction");
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
 
@@ -352,7 +352,7 @@ fn a_depleted_unsupported_slot_constructs_even_against_soundproof() {
 
     // Draw 1 selects the drained Horn Drill slot.
     let mut rng = SequenceRng::new([0, 0, 1, FAILED_ESCAPE_ROLL]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng)
         .expect("a Soundproof player must not block a depleted unsupported slot");
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
 
@@ -399,7 +399,7 @@ fn a_soundproof_defender_blocks_a_depleted_unsupported_sound_slot() {
 
     // Draw 0 selects the spent Supersonic slot.
     let mut rng = SequenceRng::new([0, 0, 0, FAILED_ESCAPE_ROLL]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng)
         .expect("a depleted unsupported slot constructs even against Soundproof");
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
 
@@ -441,6 +441,7 @@ fn unsupported_moves_are_rejected_at_the_right_boundary_for_each_side() {
                 healthy(&dex),
                 max_iv_mon(&dex, RATTATA, 5, vec![TACKLE, bad_move]),
                 false,
+                None,
                 &mut rng
             )
             .err(),
@@ -460,6 +461,7 @@ fn unsupported_moves_are_rejected_at_the_right_boundary_for_each_side() {
             // speed-tie seeding draw this script does not budget.
             max_iv_mon(&dex, RATTATA, 5, vec![TACKLE]),
             false,
+            None,
             &mut rng,
         )
         .unwrap_or_else(|e| {
@@ -489,7 +491,7 @@ fn a_wild_moveset_may_include_struggle_directly() {
     let player = max_iv_mon(&dex, CHARMANDER, 50, vec![TACKLE]);
     let enemy = max_iv_mon(&dex, RATTATA, 5, vec![STRUGGLE]);
     let mut rng = SequenceRng::new([0]);
-    Battle::new(dex, player, enemy, false, &mut rng)
+    Battle::new(dex, player, enemy, false, None, &mut rng)
         .expect("a directly known Struggle must construct");
 }
 
@@ -506,7 +508,7 @@ fn a_directly_chosen_struggle_deducts_pp_normally() {
     // Slot 1 (Struggle) here is the player's own selection, not the
     // all-spent diversion.
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(1), &mut rng)
         .unwrap();
@@ -556,7 +558,7 @@ fn a_directly_known_struggle_at_zero_pp_still_executes() {
 
     // Draw 1 selects the spent Struggle slot; the rejection loop ignores PP.
     let mut rng = SequenceRng::new([0, 0, 1, FAILED_ESCAPE_ROLL, 0, 1, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
 
     assert_eq!(
@@ -608,7 +610,7 @@ fn a_real_starter_moveset_can_fight_with_its_damaging_move() {
 
     // Treecko L5 outspeeds Poochyena L2, so Pound lands first.
     let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -634,7 +636,7 @@ fn a_real_starter_moveset_can_fight_with_its_damaging_move() {
     let player = max_iv_mon(&dex, TREECKO, 5, vec![POUND, LEER]);
     let enemy = max_iv_mon(&dex, POOCHYENA, 2, vec![TACKLE]);
     let mut rng = SequenceRng::new([0, 0, 0, 0, 0, 1, 0, 0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(1), &mut rng)
         .unwrap();
@@ -687,7 +689,7 @@ fn a_rejected_action_mutates_neither_pp_nor_the_rng_stream() {
     let enemy_pp = enemy.moves()[0].pp;
 
     let mut rng = SequenceRng::new([0]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     assert_eq!(rng.draws(), 1);
     let rejected = battle
         .take_turn(PlayerAction::UseMove(4), &mut rng)
@@ -724,7 +726,7 @@ fn a_fully_drained_single_move_player_forces_struggle_and_spends_no_pp() {
     // accepted first try; `battle_util.c:100`-`:105`, `:3849`-`:3853`) and
     // its accuracy, crit and variance draws.
     let mut rng = SequenceRng::new([0, 0, 0, crate::common::STRUGGLE_TARGET_ENEMY, 0, 1, 0]);
-    let mut battle = Battle::new(dex, drained, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, drained, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -803,7 +805,7 @@ fn an_out_of_range_slot_is_rejected_even_when_every_move_is_spent() {
     let enemy_hp = enemy.current_hp();
 
     let mut rng = SequenceRng::new([0]);
-    let mut battle = Battle::new(dex, drained, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, drained, enemy, false, None, &mut rng).unwrap();
     let player_hp = battle.player().current_hp();
     let rejected = battle
         .take_turn(PlayerAction::UseMove(1), &mut rng)
@@ -839,7 +841,7 @@ fn a_soundproof_defender_blocks_hyper_voice_before_any_move_draw() {
 
     // Draw 0 selects Hyper Voice; the block precedes every later draw.
     let mut rng = SequenceRng::new([0, 0, 0, FAILED_ESCAPE_ROLL]);
-    let mut battle = Battle::new(dex.clone(), player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex.clone(), player, enemy, false, None, &mut rng).unwrap();
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
 
     assert_eq!(
@@ -895,7 +897,7 @@ fn a_soundproof_defender_blocks_a_spent_sound_slot_before_the_no_pp_abort() {
     // Draw 0 selects the spent Growl slot (selectable regardless of PP);
     // the block precedes any accuracy draw.
     let mut rng = SequenceRng::new([0, 0, 0, FAILED_ESCAPE_ROLL]);
-    let mut battle = Battle::new(dex.clone(), player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex.clone(), player, enemy, false, None, &mut rng).unwrap();
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
 
     assert_eq!(
@@ -934,7 +936,7 @@ fn a_soundproof_block_is_not_reported_as_a_prevented_stat_loss() {
     assert_eq!(player.ability(), AbilityId::SOUNDPROOF);
     let enemy = max_iv_mon(&dex, FAST_WILD_OPPONENT, 50, vec![GROWL, TACKLE]);
     let mut rng = SequenceRng::new([0, 0, 0, FAILED_ESCAPE_ROLL]);
-    let mut battle = Battle::new(dex.clone(), player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex.clone(), player, enemy, false, None, &mut rng).unwrap();
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
     assert!(
         events
@@ -971,7 +973,7 @@ fn a_depleted_serene_grace_poison_slot_still_selects_and_fails_no_pp() {
 
     // Draw 0 selects the drained Poison Sting slot.
     let mut rng = SequenceRng::new([0, 0, 0, FAILED_ESCAPE_ROLL]);
-    let mut battle = Battle::new(dex.clone(), player, enemy, false, &mut rng)
+    let mut battle = Battle::new(dex.clone(), player, enemy, false, None, &mut rng)
         .expect("a depleted Serene-Grace-conflicting slot must not block construction");
     let events = battle.take_turn(PlayerAction::Run, &mut rng).unwrap();
 

@@ -42,7 +42,7 @@ fn a_berry_consumed_in_battle_stays_consumed_after_save_and_reload() {
     let enemy =
         BattlePokemon::new(&dex, WURMPLE, 50, Ivs::default(), 0, vec![MoveId::SPLASH]).unwrap();
     let mut rng = AllZero;
-    let mut battle = Battle::new(dex.clone(), lead, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex.clone(), lead, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

@@ -121,7 +121,7 @@ fn run(
         (poison_target, poison_user)
     };
     let mut rng = SequenceRng::new(script.iter().copied());
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

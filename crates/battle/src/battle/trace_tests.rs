@@ -80,7 +80,7 @@ fn a_player_replacement_copies_the_wild_opponents_ability_after_its_send_out() {
     assert_eq!(enemy.ability(), AbilityId::LEVITATE);
     let mut rng = script(&[&C, &U, &H]);
     let mut battle =
-        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, &mut rng)
+        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, None, &mut rng)
             .unwrap();
 
     let events = turn_with(&mut battle, 0, EnemyAction::Move(0), &mut rng).unwrap();
@@ -108,7 +108,7 @@ fn a_trainer_replacement_copies_the_players_ability_after_its_send_out() {
     let party = vec![lead, tracer(&dex, 10)];
     let mut rng = script(&[&C, &U, &H]);
     let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap();
+        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, None, &mut rng).unwrap();
 
     let events = turn_with(&mut battle, 0, EnemyAction::Move(0), &mut rng).unwrap();
     assert_eq!(
@@ -140,6 +140,7 @@ fn a_simultaneous_double_faint_sends_both_out_before_either_copy() {
         vec![tracer(&dex, 10)],
         MAY_ROUTE_103_MUDKIP,
         party,
+        None,
         &mut rng,
     )
     .unwrap();
@@ -174,7 +175,7 @@ fn a_holder_switched_out_and_back_reloads_its_native_ability_and_copies_again() 
     ];
     let mut rng = script(&[&C, &U, &U]);
     let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap();
+        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, None, &mut rng).unwrap();
     assert_eq!(battle.enemy().ability(), AbilityId::LEVITATE);
 
     let out = turn_with(&mut battle, 0, EnemyAction::Switch(1), &mut rng).unwrap();
@@ -247,6 +248,7 @@ fn reentry_fixture(
         vec![reserve],
         MAY_ROUTE_103_MUDKIP,
         party,
+        None,
         &mut rng,
     )
     .expect("every pairing is admitted while the holder is healthy");
@@ -452,6 +454,7 @@ fn a_settled_player_trace_holder_keeps_its_copy_when_the_enemy_switches_to_seren
         player,
         MAY_ROUTE_103_MUDKIP,
         vec![lead, serene],
+        None,
         &mut rng,
     )
     .unwrap();
@@ -545,7 +548,7 @@ fn a_queued_trace_copy_is_refused_when_the_holder_gained_a_status_meanwhile() {
     let enemy = mon(&dex, SpeciesId::PORYGON2, 60, &[TACKLE]);
     let mut rng = script(&[&C, &U, &H, &H, &[0; 16]]);
     let mut battle =
-        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, &mut rng)
+        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, None, &mut rng)
             .expect("the healthy holder admits every copy it can reach");
     assert!(battle.battler_states[1].trace_pending());
 
@@ -591,6 +594,7 @@ fn a_queued_trace_refusal_inside_the_prompt_answer_leaves_the_prompt_pending() {
         player,
         MAY_ROUTE_103_MUDKIP,
         vec![lead, reserve],
+        None,
         &mut rng,
     )
     .expect("the healthy holder admits every copy it can reach");
@@ -702,6 +706,7 @@ fn released_residual_refusal_battle() -> (Battle, SequenceRng) {
         player,
         MAY_ROUTE_103_MUDKIP,
         vec![lead, second, reserve],
+        None,
         &mut rng,
     )
     .expect("the healthy holder admits every copy it can reach");
@@ -811,7 +816,7 @@ fn a_refusal_in_the_end_of_turn_faint_pass_still_runs_the_end_turn_cleanup() {
     let enemy = mon(&dex, SpeciesId::PORYGON2, 60, &[SPLASH]);
     let mut rng = SequenceRng::new(vec![0; 64]);
     let mut battle =
-        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, &mut rng)
+        Battle::new_with_player_reserves(dex, player, vec![reserve], enemy, false, None, &mut rng)
             .expect("the healthy holder admits every copy it can reach");
     assert!(battle.battler_states[1].trace_pending());
     // Poisoned on the field after its entry (as a Sludge Bomb would leave it).

@@ -163,7 +163,7 @@ fn the_burn_halving_draws_nothing_extra_from_the_rng() {
 
 fn take_tackle_turn(player: BattlePokemon, enemy: BattlePokemon) -> (Battle, Vec<BattleEvent>) {
     let mut rng = SequenceRng::new(BOTH_BATTLERS_ATTACK);
-    let mut battle = Battle::new(Dex::new(), player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(Dex::new(), player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -303,7 +303,7 @@ fn a_shed_skin_cure_clears_the_burn_before_its_tick() {
             .chain([0])
             .collect::<Vec<_>>(),
     );
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

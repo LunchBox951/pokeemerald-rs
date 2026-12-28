@@ -97,6 +97,7 @@ mod tests {
             build(SpeciesId::RATTATA),
             build(SpeciesId::PORYGON),
             false,
+            None,
             &mut SequenceRng::new([0, 0, 0]),
         )
         .unwrap();

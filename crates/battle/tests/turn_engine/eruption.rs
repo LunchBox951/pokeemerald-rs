@@ -82,7 +82,7 @@ struct Turn {
 fn use_move(attacker: BattlePokemon, enemy: BattlePokemon, draws: &[u16]) -> Turn {
     let dex = Dex::new();
     let mut rng = SequenceRng::new([SETUP.as_slice(), draws].concat());
-    let mut battle = Battle::new(dex, attacker, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, attacker, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -152,7 +152,7 @@ fn a_slower_user_cut_to_half_hp_before_it_acts_uses_power_75_then_recomputes() {
         ]
         .concat(),
     );
-    let mut battle = Battle::new(dex, attacker, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, attacker, enemy, false, None, &mut rng).unwrap();
 
     let first = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)

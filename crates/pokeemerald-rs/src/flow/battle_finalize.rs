@@ -102,7 +102,7 @@ mod tests {
             "running must succeed"
         );
         let mut rng = AllZero;
-        let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+        let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
 
         let events = battle
             .take_turn(PlayerAction::UseMove(0), &mut rng)
@@ -176,7 +176,7 @@ mod tests {
         )
         .unwrap();
         let mut rng = AllZero;
-        let mut battle = Battle::new(dex.clone(), player, enemy, false, &mut rng).unwrap();
+        let mut battle = Battle::new(dex.clone(), player, enemy, false, None, &mut rng).unwrap();
         battle
             .take_turn(PlayerAction::UseMove(0), &mut rng)
             .unwrap();

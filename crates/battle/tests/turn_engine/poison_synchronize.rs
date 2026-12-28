@@ -20,7 +20,7 @@ fn poison_sting_against_a_synchronize_target_reflects_poison_at_move_end() {
     );
 
     let mut rng = SequenceRng::new(POISON_STING_LANDS);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .expect("Synchronize is admitted: the reflection is modelled");
@@ -93,7 +93,7 @@ fn an_immunity_original_attacker_blocks_its_own_reflected_poison() {
     // Zangoose's Immunity blocks only the reflection, leaving the draws as in
     // the reflection test.
     let mut rng = SequenceRng::new(POISON_STING_LANDS);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -129,7 +129,7 @@ fn a_poison_typed_original_attacker_blocks_its_own_reflected_poison() {
     // Unlike the initial hit's silent guard against a Poison-type target,
     // the reflection reports Ekans' Poison typing as an event.
     let mut rng = SequenceRng::new(POISON_STING_LANDS);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -161,7 +161,7 @@ fn an_already_statused_original_attacker_reflects_nothing_new() {
     let enemy = max_iv_mon(&dex, RALTS, 5, vec![TACKLE]);
 
     let mut rng = SequenceRng::new(POISON_STING_LANDS);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

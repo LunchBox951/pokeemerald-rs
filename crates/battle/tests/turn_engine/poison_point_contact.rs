@@ -64,7 +64,7 @@ fn a_contact_hit_into_an_enemy_poison_point_holder_poisons_the_player_on_zero() 
     let enemy = nidoran(&dex, 5);
 
     let mut rng = script(&FASTER_HITS, POISON_POINT_TRIGGERS, &SLOWER_HITS);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -88,7 +88,7 @@ fn a_contact_hit_into_a_player_poison_point_holder_poisons_the_enemy_on_zero() {
     let enemy = max_iv_mon(&dex, RATTATA, 5, vec![TACKLE]);
 
     let mut rng = script(&FASTER_HITS, POISON_POINT_TRIGGERS, &SLOWER_HITS);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -112,7 +112,7 @@ fn a_failed_poison_point_roll_consumes_its_draw_and_leaves_the_attacker_healthy(
     let enemy = nidoran(&dex, 5);
 
     let mut rng = script(&FASTER_HITS, POISON_POINT_MISSES, &SLOWER_HITS);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -131,7 +131,7 @@ fn a_non_contact_hit_into_a_poison_point_holder_draws_no_roll() {
     let mut draws = FASTER_HITS.to_vec();
     draws.extend_from_slice(&SLOWER_HITS);
     let mut rng = SequenceRng::new(draws);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -148,7 +148,7 @@ fn a_fainted_poison_point_holder_still_rolls_and_poisons_the_attacker() {
     let enemy = nidoran(&dex, 5);
 
     let mut rng = script(&FASTER_HITS, POISON_POINT_TRIGGERS, &[]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -165,7 +165,7 @@ fn a_poison_typed_attacker_is_not_poisoned_but_still_spends_the_roll() {
     let enemy = nidoran(&dex, 5);
 
     let mut rng = script(&FASTER_HITS, POISON_POINT_TRIGGERS, &SLOWER_HITS);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -183,7 +183,7 @@ fn an_immunity_attacker_is_not_poisoned_but_still_spends_the_roll() {
     let enemy = nidoran(&dex, 5);
 
     let mut rng = script(&FASTER_HITS, POISON_POINT_TRIGGERS, &SLOWER_HITS);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -201,7 +201,7 @@ fn an_already_poisoned_attacker_spends_the_roll_without_a_second_poison() {
     let enemy = nidoran(&dex, 5);
 
     let mut rng = script(&FASTER_HITS, POISON_POINT_TRIGGERS, &SLOWER_HITS);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -238,7 +238,7 @@ fn a_multi_hit_contact_move_rolls_poison_point_after_every_hit() {
         DAMAGE_ROLL,
         DISCARDED_SECONDARY_EFFECT,
     ]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -256,7 +256,7 @@ fn a_synchronize_attacker_is_blocked_by_the_poison_typed_holder_when_reflecting(
     let enemy = nidoran(&dex, 10);
 
     let mut rng = script(&FASTER_HITS, POISON_POINT_TRIGGERS, &SLOWER_HITS);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -285,7 +285,7 @@ fn a_synchronize_attacker_reflects_poison_point_poison_onto_a_non_poison_holder(
     assert_eq!(enemy.ability(), AbilityId::POISON_POINT);
 
     let mut rng = script(&FASTER_HITS, POISON_POINT_TRIGGERS, &SLOWER_HITS);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();

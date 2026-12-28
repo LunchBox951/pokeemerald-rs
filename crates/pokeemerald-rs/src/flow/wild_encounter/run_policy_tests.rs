@@ -74,6 +74,7 @@ fn battle_against(player: BattlePokemon, enemy: BattlePokemon) -> Battle {
         player,
         enemy,
         false,
+        None,
         &mut SharedRng::new(&mut rng),
     )
     .expect("a wild battle starts")
@@ -247,6 +248,7 @@ fn a_held_reserve_sent_out_after_a_faint_fights_to_the_outcome() {
             vec![reserve],
             splasher(WOBBUFFET, 0),
             false,
+            None,
             &mut SharedRng::new(&mut rng),
         )
         .expect("a wild battle starts")
@@ -285,6 +287,7 @@ fn the_headless_driver_keeps_a_trapped_battle_going_through_a_replacement() {
         vec![aron()],
         splasher(WOBBUFFET, 0),
         false,
+        None,
         &mut SharedRng::new(&mut seed_rng),
     )
     .expect("a wild battle starts");

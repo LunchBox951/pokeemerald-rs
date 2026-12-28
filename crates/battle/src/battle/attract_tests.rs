@@ -45,6 +45,7 @@ fn trainer_battle(reserves: Vec<BattlePokemon>) -> Battle {
         reserves,
         MAY_ROUTE_103_MUDKIP,
         vec![mon(TREECKO, 50), mon(TORCHIC, 50)],
+        None,
         &mut ZeroRng,
     )
     .expect("a valid battle")

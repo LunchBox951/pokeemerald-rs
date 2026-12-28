@@ -29,7 +29,7 @@ fn wild_award(level: u8, traded: bool) -> (u32, u8) {
         max_iv_mon(&dex, TREECKO, level, vec![MoveId::SLASH]).with_traded_recipient(traded);
     let enemy = nearly_fainted_treecko(&dex);
     let mut rng = SequenceRng::new([0; 64]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -43,7 +43,7 @@ fn trainer_award(level: u8, traded: bool) -> (u32, u8) {
     let party = vec![nearly_fainted_treecko(&dex)];
     let mut rng = SequenceRng::new([0; 64]);
     let mut battle =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap();
+        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, None, &mut rng).unwrap();
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
@@ -108,7 +108,7 @@ fn the_award_event_reports_whether_the_traded_bonus_applied() {
             max_iv_mon(&dex, TREECKO, 50, vec![MoveId::SLASH]).with_traded_recipient(traded);
         let enemy = nearly_fainted_treecko(&dex);
         let mut rng = SequenceRng::new([0; 64]);
-        let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+        let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
         let events = battle
             .take_turn(PlayerAction::UseMove(0), &mut rng)
             .unwrap();

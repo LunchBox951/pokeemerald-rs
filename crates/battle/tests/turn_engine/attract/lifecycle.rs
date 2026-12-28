@@ -64,6 +64,7 @@ fn an_infatuated_oblivious_holder_is_refused_before_any_draw() {
         mon(MUDKIP, MALE, &[SPLASH]),
         holder,
         false,
+        None,
         &mut rng,
     );
 

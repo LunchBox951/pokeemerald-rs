@@ -69,7 +69,7 @@ fn run_with(
     values.extend_from_slice(gate_draws);
     values.extend([0; 32]);
     let mut rng = SequenceRng::new(values);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     if let Some(obedience) = obedience {
         battle = battle.with_player_obedience(obedience);
     }
@@ -131,7 +131,7 @@ fn a_same_id_but_different_name_pokemon_is_traded() {
         .with_original_trainer_name([0xBB, 0xCD, 0xC3, 0xFF, 0xFF, 0xFF, 0xFF]);
     let enemy = max_iv_mon(&dex, ZIGZAGOON, 5, vec![TACKLE]);
     let mut rng = SequenceRng::new(vec![0; 40]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng)
         .unwrap()
         .with_player_obedience(no_badges());
     battle
@@ -179,7 +179,7 @@ fn a_loafing_action_records_its_attacker_as_the_targets_last_hitter() {
     let mut values = vec![0, 0, 0, 255, 255, 255, 1];
     values.extend([0; 32]);
     let mut rng = SequenceRng::new(values);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng)
         .unwrap()
         .with_player_obedience(no_badges());
     let events = battle
@@ -273,7 +273,7 @@ fn a_depleted_slot_is_not_an_alternate_move() {
     let mut values = vec![0, 0, 0, 255, 0, 3];
     values.extend([0; 32]);
     let mut rng = SequenceRng::new(values);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng)
         .unwrap()
         .with_player_obedience(no_badges());
     let events = battle
@@ -358,7 +358,7 @@ fn disobedient_self_hit(
     let mut values = vec![0, 0, 0, 255, 255, 15, variance];
     values.extend([0; 32]);
     let mut rng = SequenceRng::new(values);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng)
         .unwrap()
         .with_player_obedience(no_badges());
     let events = battle
@@ -444,7 +444,7 @@ fn a_disobedient_explosion_is_unreachable_until_the_move_has_a_pipeline() {
         let player = max_iv_mon(&dex, GASTLY, 20, vec![move_id]).with_original_trainer_id(OTHER_ID);
         let enemy = max_iv_mon(&dex, ZIGZAGOON, 5, vec![TACKLE]);
         let mut rng = SequenceRng::new(vec![0; 40]);
-        let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+        let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng)
             .unwrap()
             .with_player_obedience(no_badges());
         let before = rng.draws();
@@ -467,7 +467,7 @@ fn an_ot_name_that_is_a_prefix_of_the_players_name_is_not_traded() {
         .with_original_trainer_name([0xBB, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
     let enemy = max_iv_mon(&dex, ZIGZAGOON, 5, vec![TACKLE]);
     let mut rng = SequenceRng::new(vec![0; 40]);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng)
         .unwrap()
         .with_player_obedience(no_badges());
     battle
@@ -510,7 +510,7 @@ fn legendary_run(
     values.extend_from_slice(gate_draws);
     values.extend([0; 32]);
     let mut rng = SequenceRng::new(values);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     if let Some(obedience) = obedience {
         battle = battle.with_player_obedience(obedience);
     }
@@ -668,7 +668,7 @@ fn alternate_move_turn(
     let mut values = vec![0, 0, 0, 255, 0, 0, 1, 0, 1];
     values.extend([0; 32]);
     let mut rng = SequenceRng::new(values);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng)
         .unwrap()
         .with_player_obedience(no_badges());
     let result = battle.take_turn(PlayerAction::UseMove(0), &mut rng);
@@ -689,7 +689,7 @@ fn an_alternate_move_with_an_unmodelled_ability_interaction_is_refused() {
     // Selecting Flame Wheel directly is refused before any draw.
     let player = max_iv_mon(&dex, GASTLY, 20, vec![TACKLE, MoveId::FLAME_WHEEL]);
     let mut rng = SequenceRng::new(vec![0; 8]);
-    let mut direct = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut direct = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     let draws_before = rng.draws();
     let refused = direct
         .take_turn(PlayerAction::UseMove(1), &mut rng)
@@ -788,7 +788,7 @@ fn locked_rollout_turns(
     values.extend_from_slice(turn_one_gate);
     values.extend([0; 64]);
     let mut rng = SequenceRng::new(values);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     if let Some(obedience) = obedience {
         battle = battle.with_player_obedience(obedience);
     }
@@ -902,7 +902,7 @@ fn history_run(
     let mut values = vec![0, 0, 0];
     values.extend_from_slice(script);
     let mut rng = SequenceRng::new(values);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng)
         .unwrap()
         .with_player_obedience(no_badges());
     let events = battle
@@ -1032,7 +1032,7 @@ fn a_lock_ended_mid_turn_runs_the_selected_slots_move_not_the_locked_one() {
     // The Gastly's gate obeys on A=0.
     values.push(0);
     let mut rng = SequenceRng::new(values);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng)
         .unwrap()
         .with_player_obedience(no_badges());
 
@@ -1103,7 +1103,7 @@ fn flail_turn(
     values.extend_from_slice(gate);
     values.extend_from_slice(post_gate);
     let mut rng = SequenceRng::new(values);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng)
         .unwrap()
         .with_player_obedience(no_badges());
     let events = battle
@@ -1248,7 +1248,7 @@ fn hurt_salt_turn(
     let mut values = vec![0, 0, 0];
     values.extend_from_slice(tail);
     let mut rng = SequenceRng::new(values);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng)
         .unwrap()
         .with_player_obedience(no_badges());
     let events = battle
@@ -1481,7 +1481,7 @@ fn an_endeavor_alternate_after_smellingsalt_cures_without_doubling() {
     let mut values = vec![0, 0, 0];
     values.extend_from_slice(&after_gate(&[0]));
     let mut rng = SequenceRng::new(values);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng)
         .unwrap()
         .with_player_obedience(no_badges());
     let failed = battle
@@ -1615,7 +1615,7 @@ fn hp_power_turn(
     values.extend_from_slice(gate);
     values.extend_from_slice(post_gate);
     let mut rng = SequenceRng::new(values);
-    let mut battle = Battle::new(dex, player, enemy, false, &mut rng)
+    let mut battle = Battle::new(dex, player, enemy, false, None, &mut rng)
         .unwrap()
         .with_player_obedience(no_badges());
     let events = battle
