@@ -744,7 +744,7 @@ fn treecko_award_across_seven_levels(moves: Vec<MoveId>) -> (Battle, SequenceRng
     let mut enemy = max_iv_mon(&dex, ZIGZAGOON, 100, vec![MoveId::GROWL]);
     enemy.apply_damage(enemy.stats().max_hp - 1);
     let mut rng = SequenceRng::new([MAX_ROLL; 12]);
-    let battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    let battle = Battle::new(dex, player, enemy, false, None, &mut rng).unwrap();
     (battle, rng)
 }
 
@@ -883,7 +883,8 @@ fn a_replacements_level_up_names_its_party_position() {
 
     let mut rng = SequenceRng::new([MAX_ROLL; 16]);
     let mut battle =
-        Battle::new_with_player_reserves(dex, lead, vec![reserve], enemy, false, &mut rng).unwrap();
+        Battle::new_with_player_reserves(dex, lead, vec![reserve], enemy, false, None, &mut rng)
+            .unwrap();
     let mut events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
