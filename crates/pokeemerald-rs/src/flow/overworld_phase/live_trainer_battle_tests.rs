@@ -423,6 +423,24 @@ fn a_trainer_replacement_waits_for_the_level_up_message() {
     assert_eq!(phase.save1.money, WALLET + DAISY_PRIZE);
 }
 
+/// A trainer battle's messages print through the same
+/// `BattlePutTextOnWindow` path as a wild battle's
+/// (`pokeemerald/src/battle_message.c:3007-3014`).
+#[test]
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn a_rival_battles_text_repairs_only_an_out_of_range_saved_text_speed() {
+    for (saved, expected) in (0..=7).zip([0, 1, 2, 1, 1, 1, 1, 1]) {
+        let mut phase = facing_the_rival(PackSource::Repo, overwhelming_treecko_lead());
+        phase.save2.options_text_speed = saved;
+
+        phase.step(pressed(Buttons::A));
+
+        assert!(phase.in_battle(), "{NEEDS_PACK}");
+        assert!(phase.battle_sequence.is_some(), "the battle plays its text");
+        assert_eq!(phase.save2.options_text_speed, expected, "saved {saved}");
+    }
+}
+
 /// A rejected battle-text setup starts nothing and draws nothing, so the
 /// repaired retry is a clean start.
 #[test]
@@ -434,6 +452,7 @@ fn a_rival_whose_text_cannot_load_draws_nothing_and_can_be_challenged_again() {
         (battle.enemy().personality(), phase.rng.state())
     };
     let mut phase = facing_the_rival(missing_pack(), overwhelming_treecko_lead());
+    phase.save2.options_text_speed = 5;
     let rng_before = phase.rng.state();
 
     phase.step(pressed(Buttons::A));
@@ -441,6 +460,7 @@ fn a_rival_whose_text_cannot_load_draws_nothing_and_can_be_challenged_again() {
     assert!(!phase.in_battle(), "setup failed, so no battle");
     assert!(phase.lead_for_test().is_some(), "the lead was restored");
     assert_eq!(phase.rng.state(), rng_before);
+    assert_eq!(phase.save2.options_text_speed, 5, "no text opened");
 
     phase.step(ButtonState::new());
     phase.battle_text = BattleText::Skipped;

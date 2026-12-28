@@ -409,21 +409,6 @@ impl ScoreableEffect {
         }
     }
 
-    /// None of the four still has an unported `AI_CheckViability` branch:
-    /// Confuse's (`data/battle_ai_scripts.s:687`), Paralyze's (`:704`) and Leech
-    /// Seed's (`:711`) are ported and Focus Energy has none. `AI_SetupFirstTurn`
-    /// rolls for all four (`:2667,2668,2685,2687`); only Leech Seed's roll is
-    /// not ported.
-    const fn supported_with_status_handler(self, flags: AiFlags) -> bool {
-        let viability_branch = !matches!(
-            self,
-            Self::FocusEnergy | Self::Confuse | Self::Paralyze | Self::LeechSeed
-        );
-        let unported_setup_roll = matches!(self, Self::LeechSeed);
-        !(flags.contains(AiFlags::SETUP_FIRST_TURN) && unported_setup_roll
-            || viability_branch && flags.contains(AiFlags::CHECK_VIABILITY))
-    }
-
     /// Ported `AI_SetupFirstTurn` list membership (`data/battle_ai_scripts.s:2649`-`:2705`).
     /// Other listed effects are refused under `SETUP_FIRST_TURN` by [`Self::supported_by`].
     fn rolls_first_turn_setup(self) -> bool {
@@ -436,6 +421,7 @@ impl ScoreableEffect {
                 | Self::Paralyze
                 | Self::Confuse
                 | Self::FocusEnergy
+                | Self::LeechSeed
                 | Self::StatLabel(
                     MoveEffect::SPEED_UP_2
                         | MoveEffect::SPECIAL_DEFENSE_DOWN_2
@@ -452,9 +438,6 @@ impl ScoreableEffect {
     /// Whether every enabled script has a ported branch for this effect.
     fn supported_by(self, flags: AiFlags) -> bool {
         match self {
-            Self::Paralyze | Self::Confuse | Self::FocusEnergy | Self::LeechSeed => {
-                self.supported_with_status_handler(flags)
-            }
             Self::StatLabel(effect, label) => {
                 (!flags.contains(AiFlags::SETUP_FIRST_TURN)
                     || Self::StatLabel(effect, label).rolls_first_turn_setup())
@@ -486,6 +469,10 @@ impl ScoreableEffect {
             | Self::AttackDown
             | Self::DefenseDown
             | Self::Tickle
+            | Self::Paralyze
+            | Self::Confuse
+            | Self::FocusEnergy
+            | Self::LeechSeed
             | Self::Attract
             | Self::SuperFang
             | Self::Flail
@@ -3426,6 +3413,8 @@ mod flail_viability_tests;
 mod focus_energy_setup_tests;
 #[cfg(test)]
 mod high_critical_viability_tests;
+#[cfg(test)]
+mod leech_seed_setup_first_turn_tests;
 #[cfg(test)]
 mod leech_seed_tests;
 #[cfg(test)]
