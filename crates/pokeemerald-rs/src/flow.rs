@@ -784,6 +784,8 @@ pub(crate) fn advance_scene_seeded(
             } else {
                 phase.step(buttons);
             }
+            // After the frame's work, which reads the frame before's.
+            phase.remember_held_buttons(buttons.held());
             let frame = phase.compose_frame();
             (AppScene::Overworld(phase), frame)
         }

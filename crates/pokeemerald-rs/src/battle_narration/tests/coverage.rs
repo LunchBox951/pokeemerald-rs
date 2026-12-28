@@ -322,6 +322,10 @@ fn party_events() -> Vec<BattleEvent> {
             amount: 10,
             boosted: false,
         },
+        BattleEvent::LevelGained {
+            party_slot: 0,
+            new_level: 6,
+        },
         BattleEvent::MoveLearned { move_id },
         BattleEvent::MoveLearnPrompt { move_id },
         BattleEvent::MoveReplaced {
@@ -351,7 +355,7 @@ fn party_events() -> Vec<BattleEvent> {
 }
 
 /// How many variants `BattleEvent` has.
-const VARIANTS: usize = 121;
+const VARIANTS: usize = 122;
 
 /// A variant's position in `BattleEvent`. The match has no wildcard, so a new
 /// variant stops this file compiling until it is listed here and in the
@@ -479,7 +483,8 @@ const fn variant(event: &BattleEvent) -> usize {
         BattleEvent::ElectricityWeakened { .. } => 117,
         BattleEvent::Identified { .. } => 118,
         BattleEvent::StatChangesEliminated { .. } => 119,
-        BattleEvent::UserTypeChanged { .. } => 120,
+        BattleEvent::LevelGained { .. } => 120,
+        BattleEvent::UserTypeChanged { .. } => 121,
     }
 }
 
@@ -487,14 +492,15 @@ const fn variant(event: &BattleEvent) -> usize {
 fn every_event_variant_maps_to_at_least_the_requests_upstream_prints() {
     let mut narrator = narrator(BattleKind::Trainer);
 
-    // A landed `Hit` and the seeder's `LeechSeedHealed` print nothing upstream.
+    // A landed `Hit` prints nothing upstream, and a Leech Seed sap leaves its
+    // line to the event that settles the seeder's side.
     for event in every_event() {
         let requests = narrator.requests(&AssetNames, &event);
         assert!(
             requests.is_ok_and(|requests| !requests.is_empty()
                 || matches!(
                     event,
-                    BattleEvent::Hit { .. } | BattleEvent::LeechSeedHealed { .. }
+                    BattleEvent::Hit { .. } | BattleEvent::SappedByLeechSeed { .. }
                 )),
             "{event:?} has no narration"
         );

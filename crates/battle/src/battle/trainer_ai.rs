@@ -409,21 +409,6 @@ impl ScoreableEffect {
         }
     }
 
-    /// None of the four still has an unported `AI_CheckViability` branch:
-    /// Confuse's (`data/battle_ai_scripts.s:687`), Paralyze's (`:704`) and Leech
-    /// Seed's (`:711`) are ported and Focus Energy has none. `AI_SetupFirstTurn`
-    /// rolls for Paralyze, Confuse and Leech Seed (`:2668,2685,2687`), none of
-    /// them ported; Focus Energy's setup roll (`:2667`) is ported.
-    const fn supported_with_status_handler(self, flags: AiFlags) -> bool {
-        let viability_branch = !matches!(
-            self,
-            Self::FocusEnergy | Self::Confuse | Self::Paralyze | Self::LeechSeed
-        );
-        let setup_roll = !matches!(self, Self::FocusEnergy);
-        !(flags.contains(AiFlags::SETUP_FIRST_TURN) && setup_roll
-            || viability_branch && flags.contains(AiFlags::CHECK_VIABILITY))
-    }
-
     /// Ported `AI_SetupFirstTurn` list membership (`data/battle_ai_scripts.s:2649`-`:2705`).
     /// Other listed effects are refused under `SETUP_FIRST_TURN` by [`Self::supported_by`].
     fn rolls_first_turn_setup(self) -> bool {
@@ -433,11 +418,15 @@ impl ScoreableEffect {
                 | Self::UnchangedAfterPrologue(MoveEffect::YAWN)
                 | Self::DefenseDown
                 | Self::Tickle
+                | Self::Paralyze
+                | Self::Confuse
                 | Self::FocusEnergy
+                | Self::LeechSeed
                 | Self::StatLabel(
                     MoveEffect::SPEED_UP_2
                         | MoveEffect::SPECIAL_DEFENSE_DOWN_2
                         | MoveEffect::EVASION_DOWN
+                        | MoveEffect::EVASION_UP
                         | MoveEffect::DEFENSE_UP
                         | MoveEffect::DEFENSE_UP_2
                         | MoveEffect::SPECIAL_DEFENSE_UP_2,
@@ -449,9 +438,6 @@ impl ScoreableEffect {
     /// Whether every enabled script has a ported branch for this effect.
     fn supported_by(self, flags: AiFlags) -> bool {
         match self {
-            Self::Paralyze | Self::Confuse | Self::FocusEnergy | Self::LeechSeed => {
-                self.supported_with_status_handler(flags)
-            }
             Self::StatLabel(effect, label) => {
                 (!flags.contains(AiFlags::SETUP_FIRST_TURN)
                     || Self::StatLabel(effect, label).rolls_first_turn_setup())
@@ -483,6 +469,10 @@ impl ScoreableEffect {
             | Self::AttackDown
             | Self::DefenseDown
             | Self::Tickle
+            | Self::Paralyze
+            | Self::Confuse
+            | Self::FocusEnergy
+            | Self::LeechSeed
             | Self::Attract
             | Self::SuperFang
             | Self::Flail
@@ -3429,6 +3419,8 @@ mod focus_energy_setup_tests;
 #[cfg(test)]
 mod high_critical_viability_tests;
 #[cfg(test)]
+mod leech_seed_setup_first_turn_tests;
+#[cfg(test)]
 mod leech_seed_tests;
 #[cfg(test)]
 mod leech_seed_viability_tests;
@@ -3460,6 +3452,8 @@ mod speed_raise_viability_tests;
 mod stat_drop_setup_first_turn_tests;
 #[cfg(test)]
 mod stat_stage_tests;
+#[cfg(test)]
+mod status_setup_first_turn_tests;
 #[cfg(test)]
 mod super_fang_viability_tests;
 #[cfg(test)]

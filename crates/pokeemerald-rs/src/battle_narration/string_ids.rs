@@ -2,6 +2,7 @@
 //! (`include/constants/battle_string_ids.h`).
 
 pub(super) const PKMNGAINEDEXP: u16 = 13;
+pub(super) const PKMNGREWTOLV: u16 = 14;
 pub(super) const PKMNLEARNEDMOVE: u16 = 15;
 pub(super) const TRYTOLEARNMOVE1: u16 = 16;
 pub(super) const TRYTOLEARNMOVE2: u16 = 17;
