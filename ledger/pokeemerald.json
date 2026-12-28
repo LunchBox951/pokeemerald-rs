@@ -31163,6 +31163,14 @@
       "status": "pending"
     },
     "src/battle_util2.c": {
+      "artifacts": {
+        "AdjustFriendshipOnBattleFaint": {
+          "reason": "Event selection only (src/battle_util2.c:77-107; caller src/battle_script_commands.c:3012; events include/constants/pokemon.h:180-182): a single battle measures the fainted battler against opposing-left, a double battle against the higher of the two opposing levels without an HP filter; the large event needs an opponent at least 30 levels above, every other case is the small one, and no RNG is drawn. The friendship write to the player party, its modifiers and the faint flow that calls the selection are not ported.",
+          "rust_target": "crates/battle/src/faint_friendship.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
