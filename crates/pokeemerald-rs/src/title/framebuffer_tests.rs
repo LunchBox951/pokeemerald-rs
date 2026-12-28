@@ -165,10 +165,14 @@ fn compose_with_palette_blends_palettes_before_the_title_alpha_blend() {
     assert_eq!(unfaded.pixel(0, 0), scene.compose(0).pixel(0, 0));
 
     let mut fade = NormalPaletteFade::begin(PaletteFadeTarget::White);
-    while fade.bg_blend().coefficient() < 8 {
+    for _ in 0..8 {
         fade.update();
     }
-    assert_eq!(fade.bg_blend().coefficient(), 8);
+    assert_eq!(
+        fade.bg_blend().coefficient(),
+        8,
+        "eight updates after `begin` bring the BG half to coefficient 8"
+    );
     let mid = scene.compose_with_palette(0, fade.palette_stage());
 
     // Title weights: 6/16 clouds over 15/16 Rayquaza, clamped to 255.
