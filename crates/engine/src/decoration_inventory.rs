@@ -24,10 +24,7 @@ mod tests {
     const RAGGED: DecorationId = DecorationId::RAGGED_DESK;
     const BRICK: DecorationId = DecorationId::BRICK_DESK;
 
-    fn assert_condenses<const N: usize>(
-        mut slots: [DecorationId; N],
-        expected: [DecorationId; N],
-    ) {
+    fn assert_condenses<const N: usize>(mut slots: [DecorationId; N], expected: [DecorationId; N]) {
         condense_decorations_in_category(&mut slots);
         assert_eq!(slots, expected);
         condense_decorations_in_category(&mut slots);
