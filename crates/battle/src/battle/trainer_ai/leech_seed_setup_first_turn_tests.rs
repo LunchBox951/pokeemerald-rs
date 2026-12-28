@@ -205,7 +205,7 @@ fn leech_seed_is_admitted_under_every_flag_combination() {
             "{flags:?}"
         );
         assert_eq!(
-            ensure_move_playable(&dex, MoveId::LEECH_SEED, flags),
+            ensure_move_playable(&dex, MoveId::LEECH_SEED, flags, None),
             Ok(()),
             "{flags:?}"
         );
