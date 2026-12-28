@@ -349,7 +349,7 @@ fn the_defense_roll_and_the_target_hp_penalty_stack() {
 }
 
 #[test]
-fn admission_widens_for_the_two_effects_under_check_viability_only() {
+fn the_two_effects_are_admitted_under_check_viability_and_setup_first_turn() {
     let dex = Dex::new();
     let viability = AiFlags::CHECK_VIABILITY;
     for move_id in ATTACK_DROPS.into_iter().chain(DEFENSE_DROPS) {
@@ -359,20 +359,12 @@ fn admission_widens_for_the_two_effects_under_check_viability_only() {
             viability
                 .union(AiFlags::CHECK_BAD_MOVE)
                 .union(AiFlags::TRY_TO_FAINT),
-        ] {
-            assert_eq!(
-                ensure_scoreable(&dex, move_id, flags),
-                Ok(()),
-                "{move_id:?}"
-            );
-        }
-        for flags in [
             AiFlags::SETUP_FIRST_TURN,
             viability.union(AiFlags::SETUP_FIRST_TURN),
         ] {
             assert_eq!(
                 ensure_scoreable(&dex, move_id, flags),
-                Err(BattleError::UnscoreableMoveEffect(move_id)),
+                Ok(()),
                 "{move_id:?}"
             );
         }
