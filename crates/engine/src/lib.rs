@@ -18,6 +18,7 @@
 pub mod bag_menu;
 pub mod daycare_compatibility;
 pub mod dewford_trend;
+pub mod dewford_trend_order;
 pub mod event_data;
 pub mod field_specials;
 pub mod frontier_daily;

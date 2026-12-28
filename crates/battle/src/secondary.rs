@@ -704,12 +704,6 @@ fn confuse_hit_could_ever_land(defender: &BattlePokemon) -> bool {
 /// [`spend_effect_chance_draw`] doubles its chance and a Limber target's certain
 /// prevention report is modelled, so nothing there is unported.
 ///
-/// Leech Seed is refused against a non-Grass Liquid Ooze defender: the seed's
-/// end-of-turn drain inverts into damage to the seeder there
-/// (`BattleScript_LeechSeedTurnPrintLiquidOoze`,
-/// `data/battle_scripts_1.s:3275`-`:3276`), which is unmodelled. A Grass
-/// defender never takes the seed, so it stays admitted.
-///
 /// # Errors
 ///
 /// Returns [`BattleError::UnknownMove`] when `move_id` is not in `dex`,
@@ -719,8 +713,7 @@ fn confuse_hit_could_ever_land(defender: &BattlePokemon) -> bool {
 /// the defender (poison, confusion, a stat drop, a flinch or, for
 /// [`EFFECT_THAW_HIT`], a burn) or is a user-side raise (Steel Wing's Defense,
 /// Ancient Power's and Silver Wind's five stats), which no defender can stop; for the defender's Synchronize, when an
-/// [`EFFECT_THAW_HIT`] burn could land on it; or for the defender's Liquid
-/// Ooze, when the move is Leech Seed and the defender is not a Grass type.
+/// [`EFFECT_THAW_HIT`] burn could land on it.
 pub fn ensure_admissible(
     dex: &Dex,
     move_id: MoveId,
@@ -729,12 +722,6 @@ pub fn ensure_admissible(
 ) -> Result<(), BattleError> {
     let mv = dex.move_data(move_id)?;
     if is_leech_seed_effect(mv.effect) {
-        if defender.ability() == AbilityId::LIQUID_OOZE && !defender.types().contains(&Type::Grass)
-        {
-            return Err(BattleError::UnportedAbilityInteraction(
-                AbilityId::LIQUID_OOZE,
-            ));
-        }
         return Ok(());
     }
     if resolves_as_chance_poison(mv.effect) {

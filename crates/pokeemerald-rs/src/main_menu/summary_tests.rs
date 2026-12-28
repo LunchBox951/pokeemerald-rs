@@ -288,3 +288,28 @@ fn an_undecodable_name_prints_no_name_but_keeps_the_other_lines() {
     assert!(lines[1].tokens.is_empty(), "no name is shown");
     assert_eq!(text_of(&lines[3].tokens), "3:07");
 }
+
+#[test]
+fn sound_effect_waits_in_a_saved_name_drop_no_glyph() {
+    let mut player_name = [engine::text::EOS; 8];
+    let wait = [
+        engine::text::EXT_CTRL_CODE_BEGIN,
+        engine::text::EXT_CTRL_CODE_WAIT_SE,
+    ];
+    let letters = engine::text::encode_str("ABC").unwrap();
+    let bytes = [&wait[..], &wait, &letters].concat();
+    player_name.copy_from_slice(&bytes);
+    let saved = SaveBlock2 {
+        player_name,
+        ..block2("", PlayerGender::Male, play_time(0, 0))
+    };
+    let loaded = SaveBlock2::from_bytes(&saved.to_bytes()).unwrap();
+    let name_run = |summary: &SaveSummary| {
+        runs(&compose_continue(summary), CONTINUE_TOP_PX + 17, MALE_BLUE)[1]
+    };
+
+    assert_eq!(
+        name_run(&SaveSummary::from_save(&SaveBlock1::default(), &loaded)),
+        name_run(&summary("ABC", PlayerGender::Male, play_time(0, 0), &[])),
+    );
+}

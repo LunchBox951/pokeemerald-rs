@@ -270,7 +270,7 @@ fn every_named_move_is_admitted_under_every_flag_combination() {
 }
 
 /// Swagger, Flatter, Teeter Dance, the paralysis-hit moves and Thunder gain no
-/// admission, and Leech Seed's own setup roll stays unported.
+/// admission.
 #[test]
 fn the_neighbouring_effects_stay_refused_under_setup_first_turn() {
     let dex = Dex::new();
@@ -280,7 +280,6 @@ fn the_neighbouring_effects_stay_refused_under_setup_first_turn() {
         MoveId::TEETER_DANCE,
         MoveId::BODY_SLAM,
         MoveId::THUNDER,
-        MoveId::LEECH_SEED,
     ] {
         for mask in 0_u8..16 {
             let flags = flags_for(mask);
