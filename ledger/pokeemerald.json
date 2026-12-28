@@ -36563,6 +36563,14 @@
       "status": "pending"
     },
     "src/palette_util.c": {
+      "artifacts": {
+        "RouletteFlash_FadePalette": {
+          "reason": "One active-phase update of RouletteFlash_FadePalette (src/palette_util.c:53-112) over an already selected span: per-channel 5-bit steps in range (phase 1) or without passing the unfaded channel (phase 2), then the signed 8-bit counter (include/palette_util.h:56-57) compared with the configured count (:46), reversing delta and phase on equality, including for an empty span. Colours are Bgr555, so the unused bit 15 is not carried; the returned switch flag, which the dispatcher (src/palette_util.c:147-150) discards, is not returned.",
+          "rust_target": "crates/rendering/src/roulette_flash.rs",
+          "spec": "S-2",
+          "status": "rewritten"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
