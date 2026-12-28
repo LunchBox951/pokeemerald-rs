@@ -576,7 +576,8 @@ impl fmt::Display for ImportError {
                 count,
             } => write!(
                 f,
-                "index {index} is past the end of table `{table}` ({count} entries)"
+                "index {index} is past the end of table `{}` ({count} entries)",
+                OneLineText(table)
             ),
             Self::StructMismatch { root, field } => write!(
                 f,
