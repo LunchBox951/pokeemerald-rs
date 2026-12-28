@@ -17,6 +17,7 @@ pub mod roamer;
 pub mod sector;
 pub mod storage;
 pub mod store;
+pub mod trader;
 
 pub use bag::{Bag, ItemSlot};
 pub use berry_tree::BerryTree;
@@ -42,3 +43,4 @@ pub use roamer::Roamer;
 pub use sector::{Sector, SECTOR_DATA_SIZE, SECTOR_SIGNATURE, SECTOR_SIZE};
 pub use storage::{BoxSlot, PokemonStorage, StorageError};
 pub use store::{BaseSnapshot, LoadOutcome, SaveStatus, SaveStore, StorageSource, FLASH_IMAGE_LEN};
+pub use trader::MauvilleOldManTrader;

@@ -22993,6 +22993,12 @@
           "spec": "S-5",
           "status": "rewritten"
         },
+        "MauvilleOldManTraderStruct": {
+          "reason": "Record-only codec for struct MauvilleOldManTrader (include/global.h:700-707; include/constants/global.h:119): keeps all 54 bytes in declaration order, the variant ID, four decoration IDs, four 11-byte player-name buffers, the already-traded byte and four language bytes. Unknown values, non-canonical flag bytes, unterminated names and name-buffer tails round-trip; short input is refused and trailing bytes are ignored. The default is all zero, not what TraderSetup writes (src/trader.c:34-48). The enclosing OldMan union, SaveBlock1 placement, the other variants, trader seeding and default names, record mixing, trades, inventory changes and UI are not modelled.",
+          "rust_target": "crates/engine/src/save/trader.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "MenuOwnedPlayerStateLayout": {
           "reason": "Typed lossless play time, button mode, five options fields with unmodeled option bits retained, and key-XOR gameStats words (#1760); persistence only, no counter producers or screens.",
           "rust_target": "crates/engine/src/save/block.rs",
