@@ -26,5 +26,6 @@ pub mod rng;
 pub mod roamer;
 pub mod save;
 pub mod script;
+pub mod script_menu;
 pub mod settings;
 pub mod text;

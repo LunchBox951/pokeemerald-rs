@@ -37568,6 +37568,20 @@
       "status": "pending"
     },
     "src/script_menu.c": {
+      "artifacts": {
+        "ConvertPixelWidthToTileWidth": {
+          "reason": "ConvertPixelWidthToTileWidth (src/script_menu.c:743-746; include/constants/script_menu.h:6) re-expressed as signed pixel-to-tile arithmetic: nine pixels of padding, division by eight toward zero, one more tile, capped at 28. Defined over every i32, saturating where the C addition would overflow. Text measurement is outside this artifact.",
+          "rust_target": "crates/engine/src/script_menu.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
+        "ScriptMenu_AdjustLeftCoordFromWidth": {
+          "reason": "ScriptMenu_AdjustLeftCoordFromWidth (src/script_menu.c:748-765; include/constants/script_menu.h:6) re-expressed with signed coordinates and widths: a right edge at most 28 keeps its left column, otherwise the menu moves to 28 minus its width, floored at zero. Grid widths are not byte-narrowed. Window creation and callers are outside this artifact.",
+          "rust_target": "crates/engine/src/script_menu.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
