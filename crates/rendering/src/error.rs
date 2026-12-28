@@ -63,6 +63,40 @@ pub enum RenderError {
         /// The first palette index found beyond the bit depth's range.
         index: u8,
     },
+
+    /// A tiled bitmap dimension is not a multiple of the tile side length.
+    BitmapDimensionsInvalid {
+        /// Supplied width in pixels.
+        width: u16,
+        /// Supplied height in pixels.
+        height: u16,
+    },
+
+    /// A tiled bitmap's backing length does not match its area.
+    BitmapSizeMismatch {
+        /// The bitmap's bit depth.
+        bit_depth: BitDepth,
+        /// Byte length required by the dimensions.
+        expected: usize,
+        /// Supplied byte length.
+        actual: usize,
+    },
+
+    /// A blit's requested source rectangle leaves its source bitmap.
+    BitmapSourceRectOutOfBounds {
+        /// Left edge of the rectangle in source pixels.
+        src_x: u16,
+        /// Top edge of the rectangle in source pixels.
+        src_y: u16,
+        /// Requested width in pixels.
+        width: u16,
+        /// Requested height in pixels.
+        height: u16,
+        /// Width of the source bitmap in pixels.
+        source_width: u16,
+        /// Height of the source bitmap in pixels.
+        source_height: u16,
+    },
 }
 
 impl fmt::Display for RenderError {
@@ -103,6 +137,31 @@ impl fmt::Display for RenderError {
             } => write!(
                 f,
                 "tile {tile} holds palette index {index}, which a {bit_depth:?} tileset cannot hold"
+            ),
+            Self::BitmapDimensionsInvalid { width, height } => write!(
+                f,
+                "bitmap dimensions {width}x{height} are not multiples of the {} pixel tile side",
+                BitDepth::TILE_DIM,
+            ),
+            Self::BitmapSizeMismatch {
+                bit_depth,
+                expected,
+                actual,
+            } => write!(
+                f,
+                "{bit_depth:?} bitmap expected {expected} bytes, got {actual}"
+            ),
+            Self::BitmapSourceRectOutOfBounds {
+                src_x,
+                src_y,
+                width,
+                height,
+                source_width,
+                source_height,
+            } => write!(
+                f,
+                "source rectangle {width}x{height} at ({src_x}, {src_y}) leaves the \
+                 {source_width}x{source_height} source bitmap"
             ),
         }
     }
@@ -157,5 +216,33 @@ mod tests {
         let msg = err.to_string();
         assert!(msg.contains(&usize::MAX.to_string()));
         assert!(msg.contains('2'));
+
+        let err = RenderError::BitmapDimensionsInvalid {
+            width: 9,
+            height: 16,
+        };
+        let msg = err.to_string();
+        assert!(msg.contains("9x16"));
+
+        let err = RenderError::BitmapSizeMismatch {
+            bit_depth: BitDepth::Bpp8,
+            expected: 256,
+            actual: 64,
+        };
+        let msg = err.to_string();
+        assert!(msg.contains("256"));
+        assert!(msg.contains("64"));
+
+        let err = RenderError::BitmapSourceRectOutOfBounds {
+            src_x: 7,
+            src_y: 3,
+            width: 9,
+            height: 5,
+            source_width: 16,
+            source_height: 24,
+        };
+        let msg = err.to_string();
+        assert!(msg.contains("9x5 at (7, 3)"));
+        assert!(msg.contains("16x24"));
     }
 }

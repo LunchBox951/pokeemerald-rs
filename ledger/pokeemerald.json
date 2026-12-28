@@ -31334,6 +31334,14 @@
       "status": "pending"
     },
     "src/blit.c": {
+      "artifacts": {
+        "BlitBitmapRect4BitTo8Bit": {
+          "reason": "blit_4bpp_to_8bpp models src/blit.c:106-182: tiled 4bpp-to-8bpp copying, clipping at the destination right and bottom edges, palette bank from the low four bits of the palette offset, transparency disabled by key 0xFF, and the key compared whole against low-nibble pixels but by its low four bits against high-nibble pixels. Modelled for fully backed, non-overlapping surfaces whose dimensions are both tile-aligned, with the requested source rectangle checked before any write. Surfaces that are not tile-aligned and overlapping blits are not modelled.",
+          "rust_target": "crates/rendering/src/bitmap.rs",
+          "spec": "S-2",
+          "status": "stubbed"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
