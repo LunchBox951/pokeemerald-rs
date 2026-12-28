@@ -322,6 +322,7 @@ pub mod escape;
 pub mod exp;
 pub mod exp_bar;
 pub mod factory_style;
+pub mod faint_friendship;
 pub mod fixed_damage;
 pub mod flag_move;
 pub mod flail;
