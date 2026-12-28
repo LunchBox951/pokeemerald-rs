@@ -31163,6 +31163,14 @@
       "status": "pending"
     },
     "src/battle_util2.c": {
+      "artifacts": {
+        "BattlePalace_TryEscapeStatus": {
+          "reason": "BattlePalace_TryEscapeStatus (src/battle_util2.c:124-215, called at src/battle_script_commands.c:6483-6486). Stubbed because only its decisions are modelled. Modelled: the three phases and the early return after an asleep or frozen result; the caller-supplied Uproar wake ahead of the counter; the sleep decrement of one, or two with Early Bird, without underflow; Nightmare (a caller-carried flag) cleared on waking; one full 16-bit draw modulo five to thaw, with no thaw-by-move exception; the selected script and message choice; and the controller status-update request on every sleep or freeze result, changed or not. Deferred: the Uproar scan, the battle-script cursor and stack, controller execution, and any Battle Palace caller.",
+          "rust_target": "crates/battle/src/palace_status.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
