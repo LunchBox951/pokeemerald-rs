@@ -33216,6 +33216,14 @@
       "status": "pending"
     },
     "src/decoration_inventory.c": {
+      "artifacts": {
+        "CondenseDecorationsInCategory": {
+          "reason": "CondenseDecorationsInCategory (src/decoration_inventory.c:114-132) re-expressed as condense_decorations_in_category over one category's slot slice: owned DECOR_* IDs sort ascending, DECOR_NONE slots follow, duplicates and the slot count are kept, and no RNG is drawn. The caller supplies the slice; the gDecorationInventories category table is not part of this function.",
+          "rust_target": "crates/engine/src/decoration_inventory.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
