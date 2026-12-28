@@ -424,12 +424,15 @@ impl ScoreableEffect {
                 | Self::LeechSeed
                 | Self::StatLabel(
                     MoveEffect::SPEED_UP_2
+                        | MoveEffect::ATTACK_DOWN_2
+                        | MoveEffect::DEFENSE_DOWN_2
                         | MoveEffect::SPECIAL_DEFENSE_DOWN_2
                         | MoveEffect::EVASION_DOWN
                         | MoveEffect::EVASION_UP
                         | MoveEffect::DEFENSE_UP
                         | MoveEffect::DEFENSE_UP_2
-                        | MoveEffect::SPECIAL_DEFENSE_UP_2,
+                        | MoveEffect::SPECIAL_DEFENSE_UP_2
+                        | MoveEffect::DEFENSE_CURL,
                     _
                 )
         )
@@ -3453,6 +3456,8 @@ mod status_setup_first_turn_tests;
 mod super_fang_viability_tests;
 #[cfg(test)]
 mod tickle_tests;
+#[cfg(test)]
+mod two_stage_drop_setup_first_turn_tests;
 #[cfg(test)]
 mod vital_throw_viability_tests;
 #[cfg(test)]

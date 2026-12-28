@@ -373,6 +373,9 @@ fn stat_labels_are_admitted_only_where_the_other_scripts_are_ported() {
                 | MoveEffect::DEFENSE_UP
                 | MoveEffect::DEFENSE_UP_2
                 | MoveEffect::SPECIAL_DEFENSE_UP_2
+                | MoveEffect::ATTACK_DOWN_2
+                | MoveEffect::DEFENSE_DOWN_2
+                | MoveEffect::DEFENSE_CURL
         );
         let expected_setup =
             if has_dedicated_stat_drop_handler || has_setup_roll || move_id == MoveId::AGILITY {

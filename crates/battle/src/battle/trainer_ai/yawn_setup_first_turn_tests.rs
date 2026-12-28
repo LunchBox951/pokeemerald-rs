@@ -201,7 +201,7 @@ fn yawn_is_admitted_under_all_sixteen_flag_combinations() {
 #[test]
 fn an_unported_setup_effect_beside_yawn_is_still_refused_before_any_draw() {
     let dex = Dex::new();
-    let refusal = Err(BattleError::UnscoreableMoveEffect(MoveId::DEFENSE_CURL));
+    let refusal = Err(BattleError::UnscoreableMoveEffect(MoveId::SWORDS_DANCE));
     for mask in 0_u8..16 {
         let flags = flags_for(mask);
         let expected = if flags.contains(AiFlags::SETUP_FIRST_TURN) {
@@ -210,7 +210,7 @@ fn an_unported_setup_effect_beside_yawn_is_still_refused_before_any_draw() {
             Ok(())
         };
         assert_eq!(
-            ensure_scoreable(&dex, MoveId::DEFENSE_CURL, flags),
+            ensure_scoreable(&dex, MoveId::SWORDS_DANCE, flags),
             expected,
             "mask {mask:#06b}"
         );
@@ -219,7 +219,7 @@ fn an_unported_setup_effect_beside_yawn_is_still_refused_before_any_draw() {
     let mut rng = SequenceRng::new(Vec::new());
     let action = choose_trainer_action(
         &dex,
-        &mon(MUDKIP, &[MoveId::YAWN, MoveId::DEFENSE_CURL]),
+        &mon(MUDKIP, &[MoveId::YAWN, MoveId::SWORDS_DANCE]),
         &mon(TREECKO, &[MoveId::SPLASH]),
         flags_for(0b1111),
         FIRST_TURN,
@@ -228,7 +228,7 @@ fn an_unported_setup_effect_beside_yawn_is_still_refused_before_any_draw() {
     );
     assert_eq!(
         action,
-        Err(BattleError::UnscoreableMoveEffect(MoveId::DEFENSE_CURL))
+        Err(BattleError::UnscoreableMoveEffect(MoveId::SWORDS_DANCE))
     );
     assert_eq!(rng.draws(), 0);
     rng.assert_exhausted();

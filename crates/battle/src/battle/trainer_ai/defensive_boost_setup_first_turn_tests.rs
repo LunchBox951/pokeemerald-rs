@@ -242,7 +242,7 @@ fn admission_and_playability_follow_the_enabled_scripts() {
     }
 }
 
-/// Defense Curl, Minimize, the two-stage evasion raise, one-stage Special
+/// Minimize, the two-stage evasion raise, one-stage Special
 /// Defense and the paired boosts are listed upstream but their setup rolls are
 /// not ported.
 #[test]
@@ -252,8 +252,12 @@ fn neighbouring_boosts_stay_refused_under_setup_first_turn() {
         AiFlags::SETUP_FIRST_TURN,
         AiFlags::CHECK_BAD_MOVE.union(AiFlags::SETUP_FIRST_TURN),
     ] {
+        assert_eq!(
+            ensure_scoreable(&dex, MoveId::DEFENSE_CURL, flags),
+            Ok(()),
+            "{flags:?}"
+        );
         for move_id in [
-            MoveId::DEFENSE_CURL,
             MoveId::MINIMIZE,
             MoveId::COSMIC_POWER,
             MoveId::BULK_UP,
