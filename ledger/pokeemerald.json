@@ -33228,6 +33228,12 @@
           "spec": "S-5",
           "status": "rewritten"
         },
+        "SeedTrendRng": {
+          "reason": "src/dewford_trend.c:369-383, called at :71-87 and :173-177. seed_trend_rng draws from a RandomSource and returns only the maximum trendiness, the trendiness and the saved random word: candidates reduce modulo 98, reroll strictly above 50 and then strictly above 80, the third standing, so 3, 4 or 5 draws are consumed. Phrase words and the gaining flag are neither inputs nor outputs. Unit tests pin both boundaries, the reduction, the draw counts, both trendiness formulas and the unreduced random word. Phrase selection, initial generation, sorting, daily updates, save decoding, scripts, TV and record mixing are not modelled; the parent file remains pending.",
+          "rust_target": "crates/engine/src/dewford_trend.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "SortTrendsNormal": {
           "reason": "Normal mode of SortTrends only (src/dewford_trend.c:209-224, called at :87 and :143): returns an index permutation using upstream pairwise compare-and-swap traversal and tie draws. Other modes, initialization, daily changes, insertion and persistence are not modelled.",
           "rust_target": "crates/engine/src/dewford_trend_order.rs",
