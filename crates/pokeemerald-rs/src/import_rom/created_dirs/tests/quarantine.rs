@@ -48,6 +48,56 @@ fn a_quarantine_whose_check_fails_is_reported_with_the_error() {
     assert!(dir.join(".undo-check").is_dir(), "the quarantine is left");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_quarantine_that_cannot_be_opened_is_reported_with_the_error() {
+    // The soft descriptor limit drops to 0 between `mkdirat` and `openat`, so
+    // the open fails with `EMFILE`: the warning gives that cause, and both the
+    // level and the quarantine are left. The limit is process-wide, so the
+    // body runs alone in a child.
+    if !in_rollback_stderr_child() {
+        let stderr = rerun_alone_for_stderr(
+            "import_rom::created_dirs::tests::quarantine::a_quarantine_that_cannot_be_opened_is_reported_with_the_error",
+        );
+        let cause = format!(
+            "/.undo-o: {}; it is left in place too",
+            std::io::Error::from(rustix::io::Errno::MFILE)
+        );
+        assert!(
+            stderr.lines().any(|line| {
+                line.contains("/new is left in place: could not open cleanup directory ")
+                    && line.ends_with(&cause)
+            }),
+            "stderr:\n{stderr}"
+        );
+        return;
+    }
+    let dir = TempDir::new("quarantine-open-fails");
+    let level = dir.join("new");
+    let created = super::create_directories(&level).unwrap();
+    let parent = created[0].parent.as_deref().unwrap();
+    let limits = rustix::process::getrlimit(rustix::process::Resource::Nofile);
+    let mut hook_ran = false;
+    let proceeded =
+        super::take_back::take_back_level_via(parent, &created[0], ".undo-o", &mut || {
+            // No descriptor number is below a soft limit of 0.
+            rustix::process::setrlimit(
+                rustix::process::Resource::Nofile,
+                rustix::process::Rlimit {
+                    current: Some(0),
+                    maximum: limits.maximum,
+                },
+            )
+            .unwrap();
+            hook_ran = true;
+        });
+    rustix::process::setrlimit(rustix::process::Resource::Nofile, limits).unwrap();
+    assert!(hook_ran, "the hook ran");
+    assert!(!proceeded, "rollback must not proceed");
+    assert!(level.is_dir(), "the level is left standing");
+    assert!(dir.join(".undo-o").is_dir(), "the quarantine is left");
+}
+
 #[cfg(unix)]
 // Rolls back levels it claimed; a target without a no-replace rename records none.
 #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
