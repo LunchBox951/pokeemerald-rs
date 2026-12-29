@@ -12,7 +12,8 @@
 //! matched on its own bytes.
 //!
 //! A pack missing any root of [`crate::extract::scope::TILESETS`], or any
-//! frame of their pinned animations, is refused.
+//! frame of their pinned animations, is refused, as is a pinned frame whose
+//! tile count the overworld does not load.
 
 use std::collections::BTreeMap;
 
@@ -28,6 +29,7 @@ use super::plan::{
     BlobPlan, ImagePlan, PalettePlan, ReportLine, Resolution, TileAnimPlan, TilesetPlan,
 };
 use super::Context;
+use crate::extract::scope::{TilesetSource, TILESETS};
 
 /// Offset of the `isCompressed` flag inside `struct Tileset`.
 const FIELD_IS_COMPRESSED: u32 = 0x00;
@@ -62,8 +64,8 @@ const TILE_BYTES: usize = 32;
 /// [`GenRomProfileError::MissingPackEntry`] if the pack lacks a fixed
 /// tileset root, or any other [`GenRomProfileError`] a
 /// locator raises: a missing pack entry, a root that matches nothing or
-/// matches twice, or a struct whose fields do not agree with the tables
-/// they should point at.
+/// matches twice, a struct whose fields do not agree with the tables
+/// they should point at, or a pinned animation frame of the wrong size.
 pub fn locate(
     ctx: &Context<'_>,
     report: &mut Vec<ReportLine>,
@@ -100,15 +102,8 @@ fn locate_one(
         ctx.pack.raw_payload(&metatiles_id)?.to_vec(),
         ctx.pack.raw_payload(&attributes_id)?.to_vec(),
     ];
-    let mut anim_shapes = Vec::new();
-    for (_, frames) in &anim_ids {
-        for id in frames {
-            let asset = ctx.pack.get(id)?;
-            let (width, height, _) = asset.image_shape(id)?;
-            anim_shapes.push((width, height));
-            needles.push(image_tiles(ctx.pack, id, 4, (1, 1))?);
-        }
-    }
+    let (anim_shapes, frame_needles) = anim_frames(ctx, name, &anim_ids)?;
+    needles.extend(frame_needles);
     let hits = ctx.raw.find_all(&needles);
 
     let metatiles_addr = exactly_one(&metatiles_id, &hits[0])?;
@@ -355,6 +350,58 @@ fn anim_frame_ids(ctx: &Context<'_>, name: &str) -> Vec<(String, Vec<String>)> {
     grouped.into_iter().collect()
 }
 
+/// Tiles the overworld requires of each frame of a pinned animation
+/// (`AnimatedTileset::load`, `crates/pokeemerald-rs/src/overworld/tileset_anims.rs`).
+fn runtime_frame_tiles(tileset: &str, anim: &str) -> Option<usize> {
+    match (tileset, anim) {
+        ("general", "flower") | ("building", "tv_turned_on") => Some(4),
+        ("general", "waterfall") => Some(6),
+        ("general", "land_water_edge" | "sand_water_edge") => Some(10),
+        ("general", "water") => Some(30),
+        _ => None,
+    }
+}
+
+/// Every frame's pixel size and ROM needle, both in `anim_ids` order.
+type AnimFrames = (Vec<(u32, u32)>, Vec<Vec<u8>>);
+
+/// Convert the animation frames, refusing a pinned one the overworld would
+/// reject. Frames outside the pinned inventory are never loaded, so their
+/// size is free.
+fn anim_frames(
+    ctx: &Context<'_>,
+    name: &str,
+    anim_ids: &[(String, Vec<String>)],
+) -> Result<AnimFrames, GenRomProfileError> {
+    let pinned = TILESETS
+        .into_iter()
+        .find(|tileset| tileset.name == name)
+        .map_or_else(Vec::new, TilesetSource::animation_ids);
+    let mut shapes = Vec::new();
+    let mut needles = Vec::new();
+    for (anim, frames) in anim_ids {
+        for id in frames {
+            let (width, height, _) = ctx.pack.get(id)?.image_shape(id)?;
+            let tiles = image_tiles(ctx.pack, id, 4, (1, 1))?;
+            if let Some(wanted) = runtime_frame_tiles(name, anim).filter(|_| pinned.contains(id)) {
+                let found = tiles.len() / TILE_BYTES;
+                if found != wanted {
+                    return Err(GenRomProfileError::EntryShape {
+                        id: id.clone(),
+                        reason: format!(
+                            "is {width}x{height} ({found} tiles): the overworld takes \
+                             {wanted} tiles"
+                        ),
+                    });
+                }
+            }
+            shapes.push((width, height));
+            needles.push(tiles);
+        }
+    }
+    Ok((shapes, needles))
+}
+
 /// The trailing frame number of an animation frame id, for ordering.
 fn frame_number(id: &str) -> u32 {
     id.rsplit('/')
@@ -409,6 +456,10 @@ fn build_anims(
 pub fn len32(payload: &[u8]) -> u32 {
     u32::try_from(payload.len()).expect("a pack payload fits in u32")
 }
+
+#[cfg(test)]
+#[path = "tilesets_anim_tests.rs"]
+mod anim_tests;
 
 #[cfg(test)]
 mod tests {

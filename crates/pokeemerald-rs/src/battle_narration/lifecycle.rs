@@ -1,5 +1,5 @@
-//! Messages for a battle's run attempts, send-outs, experience, move
-//! learning, and outcome.
+//! Messages for a battle's run attempts, send-outs, experience, level-ups,
+//! move learning, and outcome.
 
 use assets::AbilityId;
 use battle::{BattleEvent, BattleOutcome};
@@ -65,6 +65,9 @@ pub(super) fn requests(
 ) -> Result<Vec<NarrationRequest>, NarrationError> {
     if let Some(requests) = battle_flow(narrator, event) {
         return Ok(requests);
+    }
+    if let Some(request) = experience(narrator, event) {
+        return Ok(vec![request]);
     }
     party(narrator, names, event)
 }
@@ -151,7 +154,38 @@ fn trace_copy(narrator: &mut Narrator, by_player: bool, ability: AbilityId) -> N
     table(id::PKMNTRACED, context)
 }
 
-/// Send-outs, experience, and move learning.
+/// The experience award and the level-ups it brings. The recipient is the
+/// Pokémon on the field.
+fn experience(narrator: &Narrator, event: &BattleEvent) -> Option<NarrationRequest> {
+    let context = narrator
+        .context()
+        .with_buffer(0, mon_nick(&narrator.scene().player.name));
+    let number = |value, width| BattleBuffer::Program(vec![BufferOp::Number { value, width }]);
+    match *event {
+        BattleEvent::ExpGained { amount, boosted } => {
+            // `Cmd_getexp` buffers " a boosted" for a traded recipient's award
+            // and an empty string otherwise (`src/battle_script_commands.c:3381`-`:3397`).
+            let gained = if boosted {
+                id::ABOOSTED
+            } else {
+                id::EMPTYSTRING4
+            };
+            let context = context
+                .with_buffer(1, BattleBuffer::Program(vec![BufferOp::String(gained)]))
+                .with_buffer(2, number(amount, 5));
+            Some(table(id::PKMNGAINEDEXP, context))
+        }
+        BattleEvent::LevelGained { new_level, .. } => {
+            // `Cmd_getexp` buffers the recipient's nickname and the new level
+            // in three digits (`src/battle_script_commands.c:3450`-`:3463`).
+            let context = context.with_buffer(1, number(u32::from(new_level), 3));
+            Some(table(id::PKMNGREWTOLV, context))
+        }
+        _ => None,
+    }
+}
+
+/// Send-outs and move learning.
 fn party(
     narrator: &mut Narrator,
     names: &impl NarrationNames,
@@ -179,27 +213,6 @@ fn party(
         }
         BattleEvent::TracedAbility { by_player, ability } => {
             Ok(vec![trace_copy(narrator, by_player, ability)])
-        }
-        BattleEvent::ExpGained { amount, boosted } => {
-            // `Cmd_getexp` buffers " a boosted" for a traded recipient's award
-            // and an empty string otherwise (`src/battle_script_commands.c:3381`-`:3397`).
-            let gained = if boosted {
-                id::ABOOSTED
-            } else {
-                id::EMPTYSTRING4
-            };
-            let context = narrator
-                .context()
-                .with_buffer(0, mon_nick(&player_nick))
-                .with_buffer(1, BattleBuffer::Program(vec![BufferOp::String(gained)]))
-                .with_buffer(
-                    2,
-                    BattleBuffer::Program(vec![BufferOp::Number {
-                        value: amount,
-                        width: 5,
-                    }]),
-                );
-            Ok(vec![table(id::PKMNGAINEDEXP, context)])
         }
         BattleEvent::MoveLearned { move_id } => {
             // A free slot takes the move without a question: the script goes

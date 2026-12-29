@@ -17,8 +17,7 @@ use super::support::*;
 // `begin_sight_trainer_approach_if_seen` can never *reach* the approach with
 // a real party -- but the sequence it would run is real, and so is the
 // object event it runs on. `seed_approach` therefore builds the approach the
-// trigger would build, from Rhett's own real extracted object event, around
-// the same proven-constructible stand-in battle.
+// trigger would build, from Rhett's own real extracted object event.
 
 /// The approach's tile-by-tile timing, through the real
 /// [`OverworldPhase::step`], with a direction held down the whole way: the

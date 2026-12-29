@@ -17,8 +17,10 @@
 
 use super::start_wild_battle;
 use super::test_support::{
-    held, player_mon, route_101_phase, walk_east_and_land, ENCOUNTER_SEED, FRAMES_PER_STEP,
-    ROUTE_101, TEST_PLAYER_TRAINER_ID, WURMPLE,
+    held, player_mon, quiet_field_frames, route_101_phase, seed_reaching_the_encounter_seed_after,
+    seed_reaching_the_encounter_seed_at_the_landing_of, state_after_frames,
+    state_after_the_landing_roll, walk_east_and_land, walk_east_and_land_calls, ENCOUNTER_SEED,
+    FRAMES_PER_STEP, FRAME_DRAWS, ROUTE_101, TEST_PLAYER_TRAINER_ID, WURMPLE,
 };
 use crate::flow::lead_screen::loaded_holding;
 use crate::flow::overworld_phase::{ActiveBattle, OverworldPhase, WildBattle};
@@ -61,7 +63,12 @@ fn walking_in_route_101s_grass_fires_an_encounter_and_runs_a_battle() {
     // so the first four steps burn the post-transition immunity window on
     // ordinary ground and the fifth lands in the grass.
     let mut phase = route_101_phase(PlayerState::new((2, 5), 3, Direction::East), (7, 5));
-    phase.rng = Rng::new(ENCOUNTER_SEED);
+    // The seed whose stream stands at `ENCOUNTER_SEED` when the fifth landing call begins: the
+    // 84 frames before it (four landed steps of 17 calls each, and the fifth crossing) are field
+    // frames that draw only the per-frame `FRAME_DRAWS`.
+    let immune_frames = 4 * walk_east_and_land_calls(1);
+    let start = seed_reaching_the_encounter_seed_after(immune_frames + FRAMES_PER_STEP);
+    phase.rng = Rng::new(start);
     // A level-50 Treecko (species 277) knowing Pound (move 1) -- far faster than a level-2
     // Wurmple, so the driver's run attempt succeeds on the first turn.
     phase.set_fresh_lead_for_test(player_mon(277, 50, vec![MoveId::POUND]));
@@ -74,8 +81,8 @@ fn walking_in_route_101s_grass_fires_an_encounter_and_runs_a_battle() {
     }
     assert_eq!(
         phase.rng.state(),
-        Rng::new(ENCOUNTER_SEED).state(),
-        "the immunity window must not touch the RNG"
+        state_after_frames(start, FRAME_DRAWS, &quiet_field_frames(immune_frames)),
+        "the immunity window must draw nothing but the per-frame draw"
     );
     assert_eq!(
         phase.wild.immunity_steps(),
@@ -243,7 +250,7 @@ impl battle::BattleRng for ScriptedTurns<'_> {
 #[test]
 fn an_encounter_without_a_party_mon_starts_no_battle_and_does_not_wedge_the_player() {
     let mut phase = route_101_phase(PlayerState::new((2, 5), 3, Direction::East), (7, 5));
-    phase.rng = Rng::new(ENCOUNTER_SEED);
+    phase.rng = Rng::new(seed_reaching_the_encounter_seed_at_the_landing_of(5));
     assert!(
         phase.lead_for_test().is_none(),
         "a bare test phase has no party"
@@ -253,11 +260,10 @@ fn an_encounter_without_a_party_mon_starts_no_battle_and_does_not_wedge_the_play
     assert_eq!(phase.player.position(), (7, 5));
     assert!(!phase.is_wild_battle_active(), "no mon, no battle");
     // The roll consumed its four draws all the same.
-    let mut expected = Rng::new(ENCOUNTER_SEED);
-    for _ in 0..4 {
-        expected.next_u16();
-    }
-    assert_eq!(phase.rng.state(), expected.state());
+    assert_eq!(
+        phase.rng.state(),
+        state_after_the_landing_roll(ENCOUNTER_SEED, 4)
+    );
 
     // And the player can walk on: the next step still resolves normally.
     for _ in 0..FRAMES_PER_STEP {
@@ -275,15 +281,16 @@ fn walking_on_ordinary_ground_never_rolls_an_encounter() {
     phase.rng = Rng::new(ENCOUNTER_SEED);
     phase.set_fresh_lead_for_test(player_mon(277, 50, vec![MoveId::POUND]));
 
-    for _ in 0..(8 * FRAMES_PER_STEP) {
+    let frames = 8 * FRAMES_PER_STEP;
+    for _ in 0..frames {
         phase.step(held(Buttons::RIGHT));
     }
     assert_eq!(phase.player.position(), (9, 5));
     assert!(!phase.is_wild_battle_active());
     assert_eq!(
         phase.rng.state(),
-        Rng::new(ENCOUNTER_SEED).state(),
-        "a walk on ordinary ground must not draw at all"
+        state_after_frames(ENCOUNTER_SEED, FRAME_DRAWS, &quiet_field_frames(frames)),
+        "a walk on ordinary ground must draw nothing but the per-frame draw"
     );
 }
 
@@ -411,7 +418,8 @@ fn an_unfightable_map_table_disables_the_roll_without_drawing() {
     let immunity_before = phase.wild.immunity_steps();
     let behavior_before = phase.wild.prev_metatile_behavior();
 
-    for _ in 0..(6 * FRAMES_PER_STEP) {
+    let frames = 6 * FRAMES_PER_STEP;
+    for _ in 0..frames {
         phase.step(held(Buttons::RIGHT));
     }
     assert_eq!(
@@ -422,8 +430,8 @@ fn an_unfightable_map_table_disables_the_roll_without_drawing() {
     assert!(!phase.is_wild_battle_active(), "no battle may start");
     assert_eq!(
         phase.rng.state(),
-        Rng::new(ENCOUNTER_SEED).state(),
-        "a disabled table must not draw at all"
+        state_after_frames(ENCOUNTER_SEED, FRAME_DRAWS, &quiet_field_frames(frames)),
+        "a disabled table must draw nothing but the per-frame draw"
     );
     assert_eq!(phase.wild.immunity_steps(), immunity_before);
     assert_eq!(phase.wild.prev_metatile_behavior(), behavior_before);
@@ -628,9 +636,9 @@ fn no_lead_species_or_ability_slot_changes_a_map_tables_verdict() {
 /// as one it cannot (Run Away, Flying, Levitate).
 #[test]
 fn mirage_tower_rolls_and_counts_steps_for_every_kind_of_lead() {
-    // Zigzagoon: grounded, held. Aron: Steel, held. Rattata: Run Away. Pidgey: Flying.
+    // Zigzagoon: grounded, held. Aron: Steel, held. Rattata: Run Away. Taillow: Flying.
     // Haunter: Levitate.
-    for species in [SpeciesId::ZIGZAGOON.0, 382, 19, 16, 93] {
+    for species in [SpeciesId::ZIGZAGOON.0, 382, 19, SpeciesId::TAILLOW.0, 93] {
         let mut phase = OverworldPhase::for_test(
             crate::overworld::test_support::synthetic_scene_with_special_tiles(
                 10,
@@ -642,7 +650,11 @@ fn mirage_tower_rolls_and_counts_steps_for_every_kind_of_lead() {
             None,
         )
         .with_private_object_event_rng();
-        phase.rng = Rng::new(ENCOUNTER_SEED);
+        let first_step = walk_east_and_land_calls(1);
+        let start = seed_reaching_the_encounter_seed_after(
+            first_step + walk_east_and_land_calls(3) + FRAMES_PER_STEP,
+        );
+        phase.rng = Rng::new(start);
         phase.set_fresh_lead_for_test(player_mon(species, 100, vec![MoveId::TACKLE]));
         assert!(phase.wild_lead_admissible(), "species {species}");
 
@@ -655,8 +667,8 @@ fn mirage_tower_rolls_and_counts_steps_for_every_kind_of_lead() {
         );
         assert_eq!(
             phase.rng.state(),
-            Rng::new(ENCOUNTER_SEED).state(),
-            "the immune step draws nothing"
+            state_after_frames(start, FRAME_DRAWS, &quiet_field_frames(first_step)),
+            "the immune step draws nothing but the per-frame draw"
         );
         walk_east_and_land(&mut phase, 3);
         assert_eq!(phase.wild.immunity_steps(), 4, "species {species}");
@@ -676,7 +688,9 @@ fn mirage_tower_rolls_and_counts_steps_for_every_kind_of_lead() {
 #[test]
 fn a_run_onto_an_encounter_returns_from_battle_standing() {
     let mut phase = route_101_phase(PlayerState::new((2, 5), 3, Direction::East), (7, 5));
-    phase.rng = Rng::new(ENCOUNTER_SEED);
+    phase.rng = Rng::new(seed_reaching_the_encounter_seed_after(
+        4 * walk_east_and_land_calls(1) + engine::overworld::RUN_FRAMES_PER_TILE as usize,
+    ));
     phase.set_fresh_lead_for_test(player_mon(277, 50, vec![MoveId::POUND]));
     phase.save1.event_data.flag_set(0x8C0).unwrap();
     for _ in 1..=4 {
@@ -717,7 +731,7 @@ fn a_run_onto_an_encounter_returns_from_battle_standing() {
 #[test]
 fn an_inadmissible_lead_disables_the_roll_without_drawing() {
     let mut phase = route_101_phase(PlayerState::new((2, 5), 3, Direction::East), (7, 5));
-    phase.rng = Rng::new(ENCOUNTER_SEED);
+    phase.rng = Rng::new(seed_reaching_the_encounter_seed_at_the_landing_of(5));
     let mightyena = player_mon(SpeciesId::MIGHTYENA.0, 50, vec![MoveId::SCRATCH]);
     assert_eq!(
         battle::ensure_participant_admissible(&mightyena),
@@ -734,8 +748,8 @@ fn an_inadmissible_lead_disables_the_roll_without_drawing() {
     assert!(!phase.is_wild_battle_active(), "no battle may start");
     assert_eq!(
         phase.rng.state(),
-        Rng::new(ENCOUNTER_SEED).state(),
-        "an inadmissible lead must not draw at all"
+        state_after_the_landing_roll(ENCOUNTER_SEED, 0),
+        "an inadmissible lead must draw nothing but the per-frame draw"
     );
     assert_eq!(phase.wild.immunity_steps(), immunity_before);
     assert_eq!(phase.wild.prev_metatile_behavior(), behavior_before);
@@ -779,7 +793,7 @@ fn start_wild_battle_refuses_an_inadmissible_lead_before_any_draw() {
 #[test]
 fn a_loaded_lead_holding_a_battle_item_disables_the_roll_without_drawing() {
     let mut phase = route_101_phase(PlayerState::new((2, 5), 3, Direction::East), (7, 5));
-    phase.rng = Rng::new(ENCOUNTER_SEED);
+    phase.rng = Rng::new(seed_reaching_the_encounter_seed_at_the_landing_of(5));
     let treecko = player_mon(277, 50, vec![MoveId::POUND]);
     let lead = loaded_holding(&treecko, ItemId::SITRUS_BERRY);
     phase.set_fresh_lead_for_test(lead.clone());
@@ -791,8 +805,8 @@ fn a_loaded_lead_holding_a_battle_item_disables_the_roll_without_drawing() {
     assert!(!phase.is_wild_battle_active(), "no battle may start");
     assert_eq!(
         phase.rng.state(),
-        Rng::new(ENCOUNTER_SEED).state(),
-        "a refused item must not draw at all"
+        state_after_the_landing_roll(ENCOUNTER_SEED, 0),
+        "a refused item must draw nothing but the per-frame draw"
     );
     assert_eq!(phase.wild.immunity_steps(), immunity_before);
     assert_eq!(
@@ -831,7 +845,7 @@ fn taking_a_refused_item_lets_the_wild_roll_and_battle_proceed() {
 
     // The same grass walk the refused lead blocked now rolls and starts the
     // battle with that lead.
-    phase.rng = Rng::new(ENCOUNTER_SEED);
+    phase.rng = Rng::new(seed_reaching_the_encounter_seed_at_the_landing_of(5));
     walk_east_and_land(&mut phase, 5);
     assert_eq!(phase.player.position(), (7, 5));
     assert!(

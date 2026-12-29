@@ -4,9 +4,12 @@ use assets::MoveId;
 
 use crate::damage::BattleRng;
 use crate::error::BattleError;
-use crate::hit::{accuracy_roll, classify_accuracy_failure, damage_core_with_power, HitOutcome};
+use crate::hit::{
+    accuracy_roll, classify_accuracy_failure, damage_core_with_multiplier,
+    spend_effect_chance_draw_carrying, HitOutcome, ScriptedDamage,
+};
 use crate::rollout::next_attempt;
-use crate::secondary::spend_effect_chance_draw;
+use crate::secondary::SecondaryApplication;
 
 use super::pipelines::hit_failure_event;
 use super::{Battle, BattleEvent, BattlerSide};
@@ -25,7 +28,11 @@ impl Battle {
     /// series' power, reporting a super- or not-very-effective matchup after
     /// the hit as the ordinary pipeline does. The effect-chance draw is spent
     /// although the move has no secondary effect, as `Cmd_seteffectwithchance`
-    /// evaluates `Random()` first (`battle_script_commands.c:2923`).
+    /// evaluates `Random()` first (`battle_script_commands.c:2923`). The one
+    /// exception is a replacement Rollout that inherits `SmellingSalt`'s
+    /// certain cure (`Battle::script_carry`): the certain byte is applied
+    /// ahead of that `Random()` call (`:2917`-`:2921`), so the hit cures the
+    /// target's paralysis and spends no effect-chance draw.
     ///
     /// # Errors
     ///
@@ -71,10 +78,13 @@ impl Battle {
 
         let outcome = {
             let (attacker, defender) = self.battlers(attacker_is_player);
-            damage_core_with_power(
+            damage_core_with_multiplier(
                 &self.dex,
                 move_id,
-                attempt.power,
+                ScriptedDamage {
+                    power: attempt.power,
+                    multiplier: self.script_carry.multiplier,
+                },
                 attacker,
                 defender,
                 self.is_first_battle(),
@@ -101,14 +111,18 @@ impl Battle {
         // ahead of `seteffectwithchance` and `tryfaintmon`
         // (`data/battle_scripts_1.s:263`-`:266`).
         self.push_type_effectiveness(attacker_is_player, move_id, events);
-        spend_effect_chance_draw(
+        let secondary_effect = spend_effect_chance_draw_carrying(
             &self.dex,
             move_id,
             self.battlers(attacker_is_player).0.ability(),
             true,
             self.battlers(attacker_is_player).1,
+            self.script_carry,
             rng,
         )?;
+        if secondary_effect == SecondaryApplication::RemoveParalysis {
+            self.cure_surviving_target(attacker_is_player, move_id, events);
+        }
         self.settle_faint(!attacker_is_player, events);
         Ok(())
     }

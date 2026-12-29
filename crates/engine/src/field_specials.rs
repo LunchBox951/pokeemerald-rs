@@ -10,7 +10,8 @@
 //! `original_trainer`, the Day Care withdrawal fee ([`daycare_fee`]), the
 //! capped Frontier Battle Point award and charge in `frontier_battle_points`,
 //! the lead party slot selection ([`lead_mon_index()`]) and, in `fan_club`,
-//! the read side of the Trainer Fan Club word.
+//! the read side of the Trainer Fan Club word and the gain of new fans from
+//! its activity counter.
 //! Choosing the party
 //! Pokemon, resolving the starter, decoding and counting the party, reading
 //! the clock, dispatching the special and branching on its result belong to
@@ -29,7 +30,13 @@
 //! picks the abnormal-weather location from the random stream and returns it
 //! with the reset step counter. Reading the defeated flags and writing the two
 //! variables belong to callers.
+//!
+//! [`step_expiry`] models `AbnormalWeatherHasExpired`: it advances the step
+//! counter and decides whether the abnormal weather ends, is kept or is
+//! cleared on the current map. Reading and writing the three variables belong
+//! to callers.
 
+mod abnormal_weather;
 mod abnormal_weather_generation;
 mod contest_condition;
 mod daycare_cost;
@@ -42,6 +49,9 @@ mod original_trainer;
 mod party_types;
 mod week_count;
 
+pub use abnormal_weather::{
+    step_expiry, AbnormalWeatherError, AbnormalWeatherLocation, ExpiryStep,
+};
 pub use abnormal_weather_generation::{
     create_abnormal_weather_event, AbnormalWeatherEvent, ABNORMAL_WEATHER_NONE,
     MARINE_CAVE_LOCATIONS, MARINE_CAVE_LOCATIONS_START, TERRA_CAVE_LOCATIONS,
@@ -51,7 +61,9 @@ pub use contest_condition::is_condition_maxed;
 pub use daycare_cost::daycare_fee;
 pub use effort::evs_are_maxed_out;
 pub use fan_club::{
-    did_player_get_first_fans, fan_counter, is_fan_of_player, num_fans_of_player, FanClubMember,
+    did_player_get_first_fans, fan_counter, is_fan_of_player, num_fans_of_player,
+    player_gain_random_trainer_fan, try_gain_new_fan_from_counter, FanClubMember,
+    FanCounterActivity,
 };
 pub use frontier_battle_points::{give_frontier_battle_points, take_frontier_battle_points};
 pub use iv_rater::{rate_ivs, IvRating, IvStat};
