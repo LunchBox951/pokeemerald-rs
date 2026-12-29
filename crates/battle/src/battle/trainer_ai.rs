@@ -251,7 +251,7 @@ fn is_ignored_powerful_move_effect(effect: MoveEffect) -> bool {
 /// passes: none appears in its `if_effect` chain
 /// (`data/battle_ai_scripts.s:105-214`). `EFFECT_HIT` has its own variant. Any
 /// other effect is never an implicit no-op.
-const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 20] = [
+const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 21] = [
     MoveEffect::ABSORB,
     MoveEffect::POISON_HIT,
     MoveEffect::THAW_HIT,
@@ -272,6 +272,7 @@ const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 20] = [
     MoveEffect::ROLLOUT,
     MoveEffect::RECOIL,
     MoveEffect::SMELLINGSALT,
+    MoveEffect::YAWN,
 ];
 
 /// AI-only: effects `AI_CheckBadMove` routes to an `AI_CBM_*Up` / `*Down` label
@@ -361,8 +362,7 @@ enum ScoreableEffect {
     UnchangedAfterPrologue(MoveEffect),
     /// Any other shared stat-stage label (see [`ai_stat_label`]). Its
     /// `AI_CheckViability` and `AI_SetupFirstTurn` branches are not ported,
-    /// except that Agility (`EFFECT_SPEED_UP_2`), Special Defense Down 2 and
-    /// Evasion Down have their `AI_SetupFirstTurn` roll ported, Defense Curl has no viability branch, Attack-up has
+    /// except the rolls in [`Self::rolls_first_turn_setup`], Defense Curl has no viability branch, Attack-up has
     /// `AI_CV_AttackUp`, Evasion-down has `AI_CV_EvasionDown`, Accuracy-down
     /// has `AI_CV_AccuracyDown`, the Evasion raises have `AI_CV_EvasionUp`, the Speed raises and drops have
     /// `AI_CV_SpeedUp` and `AI_CV_SpeedDown`, the Special Attack raises have
@@ -409,37 +409,27 @@ impl ScoreableEffect {
         }
     }
 
-    /// None of the four still has an unported `AI_CheckViability` branch:
-    /// Confuse's (`data/battle_ai_scripts.s:687`), Paralyze's (`:704`) and Leech
-    /// Seed's (`:711`) are ported and Focus Energy has none. `AI_SetupFirstTurn`
-    /// rolls for Paralyze, Confuse and Leech Seed (`:2668,2685,2687`), none of
-    /// them ported; Focus Energy's setup roll (`:2667`) is ported.
-    const fn supported_with_status_handler(self, flags: AiFlags) -> bool {
-        let viability_branch = !matches!(
-            self,
-            Self::FocusEnergy | Self::Confuse | Self::Paralyze | Self::LeechSeed
-        );
-        let setup_roll = !matches!(self, Self::FocusEnergy);
-        !(flags.contains(AiFlags::SETUP_FIRST_TURN) && setup_roll
-            || viability_branch && flags.contains(AiFlags::CHECK_VIABILITY))
-    }
-
-    /// Whether `AI_SetupFirstTurn` takes its roll for this effect: the two
-    /// dedicated stat drops, Tickle (`:2700`), Focus Energy (`:2667`), Agility
-    /// (`EFFECT_SPEED_UP_2`, `data/battle_ai_scripts.s:2649`-`:2679`, `:2671`),
-    /// Special Defense Down 2 (`:2680`) and Evasion Down (`:2663`). Every other
-    /// listed effect is refused under `SETUP_FIRST_TURN` by [`Self::supported_by`].
+    /// Ported `AI_SetupFirstTurn` list membership (`data/battle_ai_scripts.s:2649`-`:2705`).
+    /// Other listed effects are refused under `SETUP_FIRST_TURN` by [`Self::supported_by`].
     fn rolls_first_turn_setup(self) -> bool {
         matches!(
             self,
             Self::AttackDown
+                | Self::UnchangedAfterPrologue(MoveEffect::YAWN)
                 | Self::DefenseDown
                 | Self::Tickle
+                | Self::Paralyze
+                | Self::Confuse
                 | Self::FocusEnergy
+                | Self::LeechSeed
                 | Self::StatLabel(
                     MoveEffect::SPEED_UP_2
                         | MoveEffect::SPECIAL_DEFENSE_DOWN_2
-                        | MoveEffect::EVASION_DOWN,
+                        | MoveEffect::EVASION_DOWN
+                        | MoveEffect::EVASION_UP
+                        | MoveEffect::DEFENSE_UP
+                        | MoveEffect::DEFENSE_UP_2
+                        | MoveEffect::SPECIAL_DEFENSE_UP_2,
                     _
                 )
         )
@@ -448,9 +438,6 @@ impl ScoreableEffect {
     /// Whether every enabled script has a ported branch for this effect.
     fn supported_by(self, flags: AiFlags) -> bool {
         match self {
-            Self::Paralyze | Self::Confuse | Self::FocusEnergy | Self::LeechSeed => {
-                self.supported_with_status_handler(flags)
-            }
             Self::StatLabel(effect, label) => {
                 (!flags.contains(AiFlags::SETUP_FIRST_TURN)
                     || Self::StatLabel(effect, label).rolls_first_turn_setup())
@@ -482,6 +469,10 @@ impl ScoreableEffect {
             | Self::AttackDown
             | Self::DefenseDown
             | Self::Tickle
+            | Self::Paralyze
+            | Self::Confuse
+            | Self::FocusEnergy
+            | Self::LeechSeed
             | Self::Attract
             | Self::SuperFang
             | Self::Flail
@@ -3409,6 +3400,8 @@ mod confuse_viability_tests;
 #[cfg(test)]
 mod defense_up_viability_tests;
 #[cfg(test)]
+mod defensive_boost_setup_first_turn_tests;
+#[cfg(test)]
 mod drain_viability_tests;
 #[cfg(test)]
 mod evasion_down_viability_tests;
@@ -3420,6 +3413,8 @@ mod flail_viability_tests;
 mod focus_energy_setup_tests;
 #[cfg(test)]
 mod high_critical_viability_tests;
+#[cfg(test)]
+mod leech_seed_setup_first_turn_tests;
 #[cfg(test)]
 mod leech_seed_tests;
 #[cfg(test)]
@@ -3453,8 +3448,12 @@ mod stat_drop_setup_first_turn_tests;
 #[cfg(test)]
 mod stat_stage_tests;
 #[cfg(test)]
+mod status_setup_first_turn_tests;
+#[cfg(test)]
 mod super_fang_viability_tests;
 #[cfg(test)]
 mod tickle_tests;
 #[cfg(test)]
 mod vital_throw_viability_tests;
+#[cfg(test)]
+mod yawn_setup_first_turn_tests;

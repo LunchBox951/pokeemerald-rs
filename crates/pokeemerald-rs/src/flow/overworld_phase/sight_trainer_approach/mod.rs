@@ -59,6 +59,7 @@
 //!   pre-battle overworld and simply replays the approach on reload.
 
 use assets::trainers::TrainerId;
+use assets::TrainerDefeatSpeechContext;
 use engine::overworld::{
     trainer_facing_movement_type, Direction, ObjectEventState, TilePos, WALK_FRAMES_PER_TILE,
 };
@@ -163,7 +164,8 @@ enum ApproachStage {
 /// screens, and the party is built at the handoff from the shared stream as it stands then --
 /// upstream's `CreateNPCTrainerParty` runs after the intro speech (see that trigger method's
 /// own docs). The handoff can still be refused, by the battle crate's whole-player-side Trace
-/// screen, which the pre-flight cannot run; the approach is then abandoned
+/// screen, which the pre-flight cannot run, or by battle text the pack cannot supply; the
+/// approach is then abandoned
 /// ([`crate::flow::overworld_phase::OverworldPhase::cancel_sight_handoff`]).
 #[derive(Debug)]
 pub(super) struct SightApproach {
@@ -189,6 +191,9 @@ pub(super) struct SightApproach {
     /// handoff, and the defeated flag
     /// [`crate::flow::overworld_phase::OverworldPhase::advance_sight_trainer_battle_frame`] sets on a win.
     trainer_id: TrainerId,
+    /// The script context naming this trainer's defeat speech, which the battle's text
+    /// prints. One trainer id can carry several speeches, so it travels with the approach.
+    defeat_speech: TrainerDefeatSpeechContext,
     /// Where in the sequence this approach currently is.
     stage: ApproachStage,
 }
@@ -204,6 +209,7 @@ impl SightApproach {
         walk_tiles: u8,
         intro: &'static str,
         trainer_id: TrainerId,
+        defeat_speech: TrainerDefeatSpeechContext,
     ) -> Self {
         Self {
             local_id,
@@ -211,6 +217,7 @@ impl SightApproach {
             walk_tiles,
             intro,
             trainer_id,
+            defeat_speech,
             stage: ApproachStage::LockHandoff {
                 frames_left: LOCK_HANDOFF_FRAMES_AT_REST,
             },

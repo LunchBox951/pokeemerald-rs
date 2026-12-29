@@ -7,8 +7,7 @@
 //! `:1170`, `src/battle_script_commands.c:6718`-`:6738`). The accuracy draw is
 //! therefore spent even when the target is already seeded or Grass. A seeded
 //! battler loses an eighth of its maximum HP at `ENDTURN_LEECH_SEED`
-//! (`src/battle_util.c:1509`-`:1523`). Substitute and Liquid Ooze are not
-//! modelled.
+//! (`src/battle_util.c:1509`-`:1523`). Substitute is not modelled.
 
 use assets::{MoveEffect, MoveId, Type};
 

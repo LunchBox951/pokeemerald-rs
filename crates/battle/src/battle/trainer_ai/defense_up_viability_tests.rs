@@ -185,7 +185,7 @@ fn for_each_defense_up_move(check: impl Fn(MoveId)) {
 }
 
 #[test]
-fn check_viability_admits_defense_up_but_other_scripts_keep_their_admission() {
+fn every_script_admits_defense_up() {
     let dex = Dex::new();
     for_each_defense_up_move(|move_id| {
         for flags in [
@@ -194,22 +194,13 @@ fn check_viability_admits_defense_up_but_other_scripts_keep_their_admission() {
             AiFlags::CHECK_VIABILITY.union(AiFlags::TRY_TO_FAINT),
             AiFlags::CHECK_BAD_MOVE,
             AiFlags::TRY_TO_FAINT,
+            AiFlags::SETUP_FIRST_TURN,
+            AiFlags::CHECK_VIABILITY.union(AiFlags::SETUP_FIRST_TURN),
             AiFlags::NONE,
         ] {
             assert_eq!(
                 ensure_scoreable(&dex, move_id, flags),
                 Ok(()),
-                "{move_id:?}"
-            );
-        }
-        // Raw first-turn setup lists these effects and that row is not ported.
-        for flags in [
-            AiFlags::SETUP_FIRST_TURN,
-            AiFlags::CHECK_VIABILITY.union(AiFlags::SETUP_FIRST_TURN),
-        ] {
-            assert_eq!(
-                ensure_scoreable(&dex, move_id, flags),
-                Err(BattleError::UnscoreableMoveEffect(move_id)),
                 "{move_id:?} {flags:?}"
             );
         }

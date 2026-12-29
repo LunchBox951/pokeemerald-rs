@@ -17,7 +17,7 @@ fn replacing_a_sounding_noise_voice_inherits_the_latch_its_width_only_write_leav
         assert!(mixer.add_cgb_voice(slow_noise_replacement(width)));
         assert_mixed(
             first_mixed_sample(&mut mixer),
-            expected_mixed(expected, FULL_VOLUME),
+            expected_mixed(expected),
             "a replacement starts on the latch the fast catch-up leaves (width {width})",
         );
     }
@@ -148,7 +148,7 @@ fn replacing_a_zero_volume_noise_voice_starts_low() {
     assert!(mixer.add_cgb_voice(slow_noise_replacement(WIDE_NOISE)));
     assert_mixed(
         first_mixed_sample(&mut mixer),
-        expected_mixed(0, 0),
+        expected_mixed(0),
         "a zero-volume predecessor's latch is zero",
     );
 }
@@ -285,7 +285,7 @@ fn a_cancelled_replacement_leaves_the_predecessors_hardware_unclocked() {
         assert!(mixer.add_cgb_voice(slow_noise_replacement(width)));
         assert_mixed(
             first_mixed_sample(&mut mixer),
-            expected_mixed(0, 0),
+            expected_mixed(0),
             "cancelled replacement width {width}",
         );
     }
