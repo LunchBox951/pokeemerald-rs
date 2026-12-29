@@ -30184,6 +30184,14 @@
       "status": "pending"
     },
     "src/battle_gfx_sfx_util.c": {
+      "artifacts": {
+        "GetBattlePalaceMoveGroup": {
+          "reason": "GetBattlePalaceMoveGroup (src/battle_gfx_sfx_util.c:296-318) as palace_move_group::classify_palace_move: reads only the move target and base power, matching the whole target value. Selected, user-or-selected, random, both and foes-and-ally are Support at power 0 and Attack otherwise; depends and opponents-field are Support; user is Defense; any other value is Attack. Draws no RNG.",
+          "rust_target": "crates/battle/src/palace_move_group.rs",
+          "spec": "S-6",
+          "status": "rewritten"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"

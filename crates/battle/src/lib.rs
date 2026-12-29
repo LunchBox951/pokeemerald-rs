@@ -333,6 +333,7 @@ mod move_gate;
 pub mod multi_hit;
 pub mod nature;
 pub mod obedience;
+pub mod palace_move_group;
 pub mod paralyze;
 pub mod poison_move;
 pub mod pokemon;
