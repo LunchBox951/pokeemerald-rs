@@ -286,6 +286,12 @@ impl MultiSequencer {
     /// left/right split (`m4a.c:775`), and the next frame's post-tick pass
     /// applies it to the sounding voices. No other player changes. An unknown
     /// `owner` is ignored.
+    ///
+    /// Written while a yielded tick holds the frame, the value waits for the
+    /// held mix if the frame had not finished `owner`'s song at the yield. A
+    /// player that already ran keeps it in its tracks until its next turn, and
+    /// a song started during the hold takes it along with its start. The pitch
+    /// and volume controls do the same.
     pub fn pan_control(&mut self, owner: TrackOwner, pan: i8) {
         if let Some(player) = self.players.get_mut(&owner) {
             player.set_pan_x(pan);
@@ -459,6 +465,7 @@ impl MultiSequencer {
             Self::FRAME_SAMPLES,
             "render_frame expects one frame of interleaved stereo",
         );
+        let mut yielded = false;
         for (&owner, player) in &mut self.players {
             if self.ran_this_frame.contains(&owner) {
                 continue;
@@ -473,15 +480,23 @@ impl MultiSequencer {
             }
             player.apply_turn_fade(&mut self.mixer);
             player.advance_frame(&mut self.mixer);
-            if player.holds_mix() {
-                out.fill(0.0);
-                return;
+            yielded = player.holds_mix();
+            if yielded {
+                break;
             }
             self.ran_this_frame.push(owner);
+        }
+        if yielded {
+            for (owner, player) in &mut self.players {
+                player.awaits_held_frame = !self.ran_this_frame.contains(owner);
+            }
+            out.fill(0.0);
+            return;
         }
         self.ran_this_frame.clear();
         self.mixer.mix_frame(out);
         for player in self.players.values_mut() {
+            player.awaits_held_frame = false;
             player.apply_pending_fade(&mut self.mixer);
         }
     }

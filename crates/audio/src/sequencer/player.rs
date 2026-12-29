@@ -36,6 +36,10 @@ pub(super) struct StatusLatch {
 /// Fields are visible to the `sequencer` module and its test modules only;
 /// the type is never named outside this crate.
 #[derive(Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent latches over one player, not a state machine"
+)]
 pub struct Player {
     /// The key namespace this player's tracks use in a shared mixer.
     pub(super) owner: TrackOwner,
@@ -77,7 +81,11 @@ pub struct Player {
     /// reaches this player, which may be in a later call if an earlier
     /// player's tick yields first; a later step replaces it.
     pub(super) turn_fade: Option<FadeStep>,
-    /// A `panX` write that arrived while a tick was suspended. The upstream
+    /// A [`MultiSequencer`](super::MultiSequencer) frame yielded before it
+    /// finished this player's turn, so a control written now belongs to the
+    /// next frame. It outlasts a stop that ends the yielding player's hold.
+    pub(super) awaits_held_frame: bool,
+    /// A `panX` write that arrived while a frame was held. The upstream
     /// control runs between whole `MPlayMain` passes, so it waits for the
     /// completed frame's mix, like [`Self::pending_fade`]; a later write
     /// replaces it.
@@ -125,6 +133,7 @@ impl Player {
             suspended_tick: None,
             pending_fade: None,
             turn_fade: None,
+            awaits_held_frame: false,
             pending_pan: None,
             pending_pitch: None,
             pending_volume: None,
@@ -154,6 +163,12 @@ impl Player {
     /// running player has not yet completed it.
     pub(super) fn holds_mix(&self) -> bool {
         self.suspended_tick.is_some() && !self.paused
+    }
+
+    /// Whether a control must wait: the frame it would change has begun and
+    /// not mixed.
+    fn defers_controls(&self) -> bool {
+        self.awaits_held_frame || self.holds_mix()
     }
 
     /// Stops every not-yet-ended track's voices outright and latches
@@ -293,15 +308,16 @@ impl Player {
     }
 
     /// Stages the fade step that waited on a suspended tick, or pauses on its
-    /// terminal step. Runs after the completed frame's mix.
+    /// terminal step, along with the controls that waited for the frame. Runs
+    /// after the completed frame's mix.
     ///
     /// A step still waiting when the player is stopped keeps waiting: a
     /// paused `MPlayMain` skips `FadeOutBody` and leaves the fade armed
     /// (`m4a_1.s:1154`..`:1163`, `m4a.c:698`), so it runs once the player
     /// continues. The controls queued around it wait with it and keep their
-    /// order.
+    /// order. With no step waiting, a stopped player takes its controls here.
     pub(super) fn apply_pending_fade(&mut self, mixer: &mut Mixer) {
-        if !self.takes_fade_step() {
+        if self.pending_fade.is_some() && !self.takes_fade_step() {
             return;
         }
         if let Some(volume) = self.volume_before_fade.take() {
@@ -398,7 +414,7 @@ impl Player {
     /// live track's `panX` becomes `pan` and its volume is recomputed by the
     /// next whole frame's propagation pass.
     pub(super) fn set_pan_x(&mut self, pan: i8) {
-        if self.holds_mix() {
+        if self.defers_controls() {
             self.pending_pan = Some(pan);
             return;
         }
@@ -415,7 +431,7 @@ impl Player {
     /// its `pitX` the low byte, and its pitch is recomputed by the next whole
     /// frame's propagation pass.
     pub(super) fn set_pitch_x(&mut self, pitch: i16) {
-        if self.holds_mix() {
+        if self.defers_controls() {
             self.pending_pitch = Some(pitch);
             return;
         }
@@ -433,7 +449,7 @@ impl Player {
     /// `m4aMPlayVolumeControl` over every track (`m4a.c:1245`..`:1277`): each
     /// live track's `volX` becomes `volume / 4` (a byte field).
     pub(super) fn set_volume_x(&mut self, volume: u16) {
-        if self.holds_mix() {
+        if self.defers_controls() {
             self.pending_volume = Some(volume);
             return;
         }
