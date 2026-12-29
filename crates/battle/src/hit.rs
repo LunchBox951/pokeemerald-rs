@@ -564,13 +564,17 @@ fn damage_before_roll_scaled(
     let input = damage_input(power, move_type, attacker, defender, is_critical);
 
     let base_damage = base_damage_with_flash_fire(&input, attacker.volatiles().flash_fire);
+    // `base_damage` saturates at `u32::MAX`, so these products saturate too: a
+    // power past a move's table value (an Eruption from an imported record
+    // whose HP exceeds its maximum) must not overflow them.
     let damage_after_critical = if is_critical {
-        base_damage * CRITICAL_DAMAGE_MULTIPLIER
+        base_damage.saturating_mul(CRITICAL_DAMAGE_MULTIPLIER)
     } else {
         base_damage
-    } * multiplier;
+    }
+    .saturating_mul(multiplier);
     let damage_after_charge = if attacker.volatiles().charged_up() && move_type == Type::Electric {
-        damage_after_critical * CHARGE_DAMAGE_MULTIPLIER
+        damage_after_critical.saturating_mul(CHARGE_DAMAGE_MULTIPLIER)
     } else {
         damage_after_critical
     };
