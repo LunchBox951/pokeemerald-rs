@@ -14,6 +14,22 @@ pub enum PalaceMoveGroup {
     Support,
 }
 
+/// The targets that settle a move's group whatever its base power.
+const GROUP_BY_TARGET_ALONE: [(MoveTarget, PalaceMoveGroup); 3] = [
+    (MoveTarget::DEPENDS, PalaceMoveGroup::Support),
+    (MoveTarget::USER, PalaceMoveGroup::Defense),
+    (MoveTarget::OPPONENTS_FIELD, PalaceMoveGroup::Support),
+];
+
+/// The targets whose moves leave the attack group when they have no base power.
+const SUPPORT_WITHOUT_POWER: [MoveTarget; 5] = [
+    MoveTarget::SELECTED,
+    MoveTarget::USER_OR_SELECTED,
+    MoveTarget::RANDOM,
+    MoveTarget::BOTH,
+    MoveTarget::FOES_AND_ALLY,
+];
+
 /// Classifies a move by its target and base power alone.
 ///
 /// [`MoveData::target`] is compared as a whole value, never bit by bit, so a
@@ -22,22 +38,16 @@ pub enum PalaceMoveGroup {
 /// deals damage.
 #[must_use]
 pub fn classify_palace_move(move_data: &MoveData) -> PalaceMoveGroup {
-    match move_data.target {
-        MoveTarget::SELECTED
-        | MoveTarget::USER_OR_SELECTED
-        | MoveTarget::RANDOM
-        | MoveTarget::BOTH
-        | MoveTarget::FOES_AND_ALLY => {
-            if move_data.power == 0 {
-                PalaceMoveGroup::Support
-            } else {
-                PalaceMoveGroup::Attack
-            }
-        }
-        MoveTarget::DEPENDS | MoveTarget::OPPONENTS_FIELD => PalaceMoveGroup::Support,
-        MoveTarget::USER => PalaceMoveGroup::Defense,
-        _ => PalaceMoveGroup::Attack,
-    }
+    let target = move_data.target;
+    let powerless_support = move_data.power == 0 && SUPPORT_WITHOUT_POWER.contains(&target);
+    GROUP_BY_TARGET_ALONE
+        .iter()
+        .find_map(|&(fixed, group)| (fixed == target).then_some(group))
+        .unwrap_or(if powerless_support {
+            PalaceMoveGroup::Support
+        } else {
+            PalaceMoveGroup::Attack
+        })
 }
 
 #[cfg(test)]
