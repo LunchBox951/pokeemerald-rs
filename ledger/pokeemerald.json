@@ -23016,6 +23016,12 @@
           "rust_target": "crates/engine/src/save/block.rs",
           "spec": "S-5",
           "status": "rewritten"
+        },
+        "WaldaPhraseStruct": {
+          "reason": "Record-only lossless 24-byte codec for struct WaldaPhrase (include/global.h:849-857): two little-endian colour words at 0x00 and 0x02 with all bits retained, 16 raw text bytes at 0x04, raw icon and pattern IDs at 0x14 and 0x15, the raw unlocked byte at 0x16 and the alignment padding byte at 0x17. Short input is rejected and bytes past the record are ignored. SaveBlock1 placement, default colours, wallpaper art, phrase validation and decoding, unlocking, PC storage flow and UI are not modelled; consumers (src/pokemon_storage_system.c:9661-9726) stay outside this artifact.",
+          "rust_target": "crates/engine/src/save/walda_phrase.rs",
+          "spec": "S-5",
+          "status": "rewritten"
         }
       },
       "category": "code.header",
