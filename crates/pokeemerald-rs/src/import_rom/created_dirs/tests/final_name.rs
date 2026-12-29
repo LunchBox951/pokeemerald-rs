@@ -12,6 +12,8 @@ use super::acquisition::{create_as_with, private_entries};
 use super::claim_seams::ClaimSeam;
 use super::*;
 
+mod durability;
+
 /// What makes a walk take the final-name path: the `EINVAL` seam, lent to
 /// the walk through `restorers()`, where the platform has a no-replace
 /// rename, and nothing at all everywhere else, where it does anyway.
