@@ -22987,6 +22987,12 @@
           "spec": "S-5",
           "status": "rewritten"
         },
+        "LilycoveLadyFavorStruct": {
+          "reason": "Record-only codec for struct LilycoveLadyFavor (include/global.h:813-826), preserving all 20 bytes: ID, state, liked-item byte, item count, eight-byte player name, favor ID, little-endian item and best-item IDs, language, and the padding bytes at offsets 13 and 19. No value is validated, name bytes past a terminator are kept, short input is refused and trailing input ignored. Field meanings follow src/lilycove_lady.c:128-292. The Quiz and Contest Lady records, the enclosing union, SaveBlock1 placement, Lady selection, favor requests, inventory, prizes, record mixing and name decoding are not modelled.",
+          "rust_target": "crates/engine/src/save/lilycove_favor.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "MailStruct": {
           "reason": "struct Mail (global.h:764-771) as engine::save::Mail and SaveBlock1::mail, the MAIL_COUNT (16) entry array at 0x2BE0 (global.h:1053), serialized at a 0x24-byte stride: the next field, unlockedTrendySayings, is at 0x2E20 (global.h:1054), and the 0x22 bytes of fields are rounded up by the APCS ABI upstream builds with, so the two trailing bytes are kept in Mail::padding. A slot is empty when itemId is ITEM_NONE; loaded zero bytes are kept as they are, and Mail::default is ClearMail's values (mail_data.c:19-34). Not modelled: ClearAllMail, ReadMail, GiveMailToMon and GiveMailToMonByItemId, mail composition.",
           "rust_target": "crates/engine/src/save/mail.rs",
