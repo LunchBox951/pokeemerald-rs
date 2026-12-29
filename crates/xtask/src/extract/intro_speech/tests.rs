@@ -1,6 +1,7 @@
 use super::super::owned_fixture::OwnedDir;
 use super::*;
 use assets::pack::AssetPack;
+use std::io::Write as _;
 
 /// An invented charmap: `a`..`h` stand for glyphs, and the control tokens carry
 /// the real shape (`\p`, `\l`, `\n`, `{PLAYER}`, `{KUN}`) with invented text.
@@ -378,10 +379,10 @@ fn the_source_error_names_the_file_and_line() {
 #[ignore = "needs a local `./init.sh`-fetched pokeemerald/ checkout"]
 fn intro_speeches_are_extracted_from_the_real_checkout() {
     assert!(super::super::upstream_present(), "run ./init.sh first");
-    let path = std::env::temp_dir().join(format!(
-        "pokeemerald-rs-extract-test-intro-speech-{}.pack",
-        std::process::id()
-    ));
+    // Publishing replaces any regular file at its destination, so the pack
+    // goes inside a directory this test claimed.
+    let dir = OwnedDir::create("pokeemerald-rs-extract-test-intro-speech").unwrap();
+    let path = dir.path().join("intro-speech.pack");
     super::super::extract_to(&path).expect("extraction should succeed against a real checkout");
     let pack = AssetPack::load(&path).unwrap();
     let table = pack.intro_speeches().unwrap();
@@ -394,7 +395,29 @@ fn intro_speeches_are_extracted_from_the_real_checkout() {
         assert!(speech.len() > 1, "{label}");
         assert_eq!(speech.last(), Some(&0xFF), "{label}");
     }
-    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+#[ignore = "needs a local `./init.sh`-fetched pokeemerald/ checkout"]
+fn the_checkout_test_leaves_a_preexisting_file_at_its_temp_name_intact() {
+    // A predictable name the checkout test does not own.
+    let occupied = std::env::temp_dir().join(format!(
+        "pokeemerald-rs-extract-test-intro-speech-{}.pack",
+        std::process::id()
+    ));
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&occupied)
+        .unwrap()
+        .write_all(b"keep me")
+        .unwrap();
+
+    intro_speeches_are_extracted_from_the_real_checkout();
+
+    let survived = std::fs::read(&occupied).ok();
+    let _ = std::fs::remove_file(&occupied);
+    assert_eq!(survived.as_deref(), Some(&b"keep me"[..]));
 }
 
 #[test]
