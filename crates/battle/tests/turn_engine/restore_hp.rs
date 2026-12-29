@@ -9,7 +9,7 @@
 
 use crate::common::{max_iv_mon, script, SequenceRng};
 use assets::{MoveId, SpeciesId};
-use battle::{Battle, BattleEvent, BattlePokemon, Dex, PlayerAction, Status1};
+use battle::{Battle, BattleEvent, BattleOutcome, BattlePokemon, Dex, PlayerAction, Status1};
 
 const RECOVER: MoveId = MoveId::RECOVER;
 const SLACK_OFF: MoveId = MoveId::SLACK_OFF;
@@ -356,4 +356,68 @@ fn soft_boiled_and_milk_drink_report_the_full_hp_failure_and_spend_pp() {
             rng.assert_exhausted();
         }
     }
+}
+
+/// A loaded record with `hp` above its maximum: the full-HP test is equality,
+/// so the move still heals.
+fn over_maximum(mon: BattlePokemon, hp: u32) -> BattlePokemon {
+    let stats = mon.stats();
+    mon.with_cached_stats(stats, hp)
+}
+
+/// `Cmd_datahpupdate` adds into a `u16` HP field before the maximum clamp
+/// (`src/battle_script_commands.c:1896-1901`): 65535 + 52 stores 51.
+#[test]
+fn a_restore_past_the_sixteen_bit_hp_field_wraps_before_the_maximum_clamp() {
+    for move_id in [RECOVER, SLACK_OFF, SOFT_BOILED, MILK_DRINK] {
+        for by_player in [true, false] {
+            let dex = Dex::new();
+            let healer = over_maximum(healer(&dex, vec![move_id]), u32::from(u16::MAX));
+            let pp = healer.moves()[0].pp;
+            let mut rng = rng_for(&[&C, &W]);
+            let (player, enemy) = if by_player {
+                (healer, slow(&dex, ZIGZAGOON))
+            } else {
+                (slow(&dex, ZIGZAGOON), healer)
+            };
+            let mut battle = start(player, enemy, &mut rng);
+
+            let events = battle
+                .take_turn(PlayerAction::UseMove(0), &mut rng)
+                .unwrap();
+
+            let user = if by_player {
+                battle.player()
+            } else {
+                battle.enemy()
+            };
+            let ctx = format!("{move_id:?}, player {by_player}");
+            assert!(
+                events.contains(&regained(by_player, move_id, 0)),
+                "{ctx}: {events:?}"
+            );
+            assert_eq!(user.current_hp(), 51, "{ctx}");
+            assert_eq!(user.moves()[0].pp, pp - 1, "{ctx}");
+            rng.assert_exhausted();
+        }
+    }
+}
+
+/// `BattleScript_EffectRestoreHp` has no `tryfaintmon`, so a user wrapped to
+/// no HP is settled by the deferred faint handling.
+#[test]
+fn a_restore_that_wraps_the_user_to_zero_loses_the_battle() {
+    let dex = Dex::new();
+    let player = over_maximum(healer(&dex, vec![RECOVER]), 65_536 - 52);
+    let mut rng = rng_for(&[&C, &W]);
+    let mut battle = start(player, slow(&dex, ZIGZAGOON), &mut rng);
+
+    let events = battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+
+    assert!(events.contains(&regained(true, RECOVER, 0)), "{events:?}");
+    assert_eq!(battle.player().current_hp(), 0);
+    assert_eq!(battle.outcome(), Some(BattleOutcome::PlayerLost));
+    rng.assert_exhausted();
 }

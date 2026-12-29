@@ -974,3 +974,26 @@ fn construction_keeps_a_single_ability_species_on_slot_zero() {
     assert_eq!(odd.ability_slot(), 0);
     assert_eq!(odd.ability(), crate::ability::OVERGROW);
 }
+
+/// `gBattleMons[].hp` is a `u16`: the heal is stored before the maximum
+/// compare (`src/battle_script_commands.c:1896-1901`).
+#[test]
+fn heal_hp_wraps_through_the_16_bit_field_before_the_maximum_clamp() {
+    let dex = Dex::new();
+    let mon = sample_mon(&dex);
+    let mut stats = mon.stats();
+    stats.max_hp = 105;
+    for (current, amount, expected) in [
+        (65_535, 15, 14),
+        (65_535, 1, 0),
+        (65_520, 15, 105),
+        (65_521, 15, 0),
+        (106, 15, 105),
+        (90, 15, 105),
+        (0, 15, 15),
+    ] {
+        let mut healed = mon.clone().with_cached_stats(stats, current);
+        healed.heal_hp(amount);
+        assert_eq!(healed.current_hp(), expected, "{current} + {amount}");
+    }
+}

@@ -335,3 +335,55 @@ fn a_zero_maximum_seeder_clamped_to_zero_by_the_heal_is_settled() {
         "{events:?}"
     );
 }
+
+/// `Cmd_datahpupdate` adds into a `u16` HP field before comparing it with the
+/// maximum (`src/battle_script_commands.c:1896-1901`), so a loaded HP near the
+/// field's limit wraps low and stays low.
+#[test]
+fn a_heal_past_the_sixteen_bit_hp_field_wraps_before_the_maximum_clamp() {
+    let seeder = mon(RATTATA, &[SPLASH]);
+    let stats = seeder.stats();
+    assert_eq!(stats.max_hp, 105);
+    let seeder = seeder.with_cached_stats(stats, u32::from(u16::MAX));
+    let enemy = seeded_by(mon(WURMPLE, &[SPLASH]), BattlerSide::Player);
+    assert_eq!(leech_seed_residual_damage(enemy.stats().max_hp), 15);
+
+    let (battle, events) = drain_turn(seeder, enemy);
+
+    assert!(
+        events.contains(&BattleEvent::LeechSeedHealed {
+            by_player: true,
+            healed: 0,
+        }),
+        "{events:?}"
+    );
+    assert_eq!(battle.player().current_hp(), 14);
+}
+
+/// A heal whose sum is exactly the field's modulus leaves no HP, and the
+/// script's `tryfaintmon` pair settles that faint behind the seeded one.
+#[test]
+fn a_heal_that_wraps_the_seeder_to_zero_faints_it() {
+    let seeder = mon(RATTATA, &[SPLASH]);
+    let stats = seeder.stats();
+    let seeder = seeder.with_cached_stats(stats, u32::from(u16::MAX));
+    let enemy = with_hp(seeded_by(mon(WURMPLE, &[SPLASH]), BattlerSide::Player), 1);
+
+    let (battle, events) = drain_turn(seeder, enemy);
+
+    let healed = position(
+        &events,
+        &BattleEvent::LeechSeedHealed {
+            by_player: true,
+            healed: 0,
+        },
+    );
+    let victim_fainted = position(&events, &BattleEvent::Fainted { by_player: false });
+    let receiver_down = position(&events, &BattleEvent::Fainted { by_player: true });
+    assert!(
+        healed < victim_fainted && victim_fainted < receiver_down,
+        "{events:?}"
+    );
+    assert_eq!(battle.player().current_hp(), 0);
+    assert_eq!(battle.outcome(), Some(BattleOutcome::PlayerLost));
+}

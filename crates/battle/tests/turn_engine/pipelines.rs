@@ -935,6 +935,57 @@ fn above_max_saved_hp_absorb_does_not_underflow() {
     assert!(battle.player().current_hp() <= stats.max_hp);
 }
 
+/// The drain heal adds into a `u16` HP field before the maximum clamp
+/// (`battle_script_commands.c:1896-1901`): 65535 plus a drain of 2 stores 1,
+/// and plus the minimum drain of 1 stores no HP, which faints the attacker
+/// ahead of the target (`data/battle_scripts_1.s:358`-`:359`).
+#[test]
+fn a_drain_past_the_sixteen_bit_hp_field_wraps_before_the_maximum_clamp() {
+    for (target_hp, attacker_hp, outcome) in [
+        (5, 1, BattleOutcome::PlayerWon),
+        (1, 0, BattleOutcome::PlayerLost),
+    ] {
+        let dex = Dex::new();
+        let probe = max_iv_mon(&dex, BULBASAUR, 50, vec![ABSORB]);
+        let stats = probe.stats();
+        let player = probe.with_cached_stats(stats, u32::from(u16::MAX));
+        let mut enemy = max_iv_mon(&dex, RATTATA, 2, vec![TACKLE]);
+        let enemy_max_hp = enemy.stats().max_hp;
+        enemy.apply_damage(enemy_max_hp - target_hp);
+        let mut rng = SequenceRng::new([0, 0, 0, 0, 1, 0]);
+        let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+
+        let events = battle
+            .take_turn(PlayerAction::UseMove(0), &mut rng)
+            .unwrap();
+
+        assert!(
+            events.contains(&BattleEvent::Drained {
+                by_player: true,
+                move_id: ABSORB,
+                healed: 0,
+            }),
+            "{events:?}"
+        );
+        assert_eq!(battle.player().current_hp(), attacker_hp);
+        assert_eq!(battle.outcome(), Some(outcome), "{events:?}");
+        let fainted: Vec<bool> = events
+            .iter()
+            .filter_map(|event| match event {
+                BattleEvent::Fainted { by_player } => Some(*by_player),
+                _ => None,
+            })
+            .collect();
+        let expected: &[bool] = if attacker_hp == 0 {
+            &[true, false]
+        } else {
+            &[false]
+        };
+        assert_eq!(fainted, expected, "{events:?}");
+        assert_eq!(rng.draws(), 6);
+    }
+}
+
 /// Psywave spends accuracy, its sample draws (a rejected sample still
 /// consumes a draw), and the discarded effect chance: no crit roll and no
 /// damage roll. Level 50 with sample 7 deals `50 * (7 * 10 + 50) / 100`.

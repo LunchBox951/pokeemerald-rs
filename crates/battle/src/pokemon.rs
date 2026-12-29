@@ -223,7 +223,8 @@ fn hp_after_recalculation(species: SpeciesId, current_hp: u32, old_max: u32, new
     u32::try_from(moved.rem_euclid(HP_FIELD_MODULUS)).unwrap_or(0)
 }
 
-/// The party record's HP field is a `u16` (`struct Pokemon::hp`).
+/// The HP field is a `u16` in both the party record (`struct Pokemon::hp`) and
+/// the battle one (`struct BattlePokemon::hp`).
 const HP_FIELD_MODULUS: i64 = 1 << 16;
 
 fn calc_max_hp(
@@ -950,14 +951,15 @@ impl BattlePokemon {
         self.current_hp = self.current_hp.saturating_sub(amount);
     }
 
-    /// Adds HP, saturating on overflow and clamping at maximum HP.
+    /// Adds HP through the 16-bit HP field, wrapping there, then clamps at
+    /// maximum HP.
     ///
     /// This can revive a fainted battler because upstream's HP-gain branch has
-    /// no fainted guard (`src/battle_script_commands.c:1896-1900`).
+    /// no fainted guard (`src/battle_script_commands.c:1896-1901`).
     pub fn heal_hp(&mut self, amount: u32) {
-        self.current_hp = self
-            .current_hp
-            .saturating_add(amount)
+        let sum = i64::from(self.current_hp) + i64::from(amount);
+        self.current_hp = u32::try_from(sum.rem_euclid(HP_FIELD_MODULUS))
+            .unwrap_or(0)
             .min(self.stats.max_hp);
     }
 
