@@ -30190,6 +30190,12 @@
     },
     "src/battle_interface.c": {
       "artifacts": {
+        "GetHPBarLevel": {
+          "reason": "src/battle_interface.c:2517-2549; include/battle_interface.h:18-25. hp_bar_level::hp_bar_level models signed 16-bit HP and maximum HP: equality returns Full before any division, 0 and 0 included; otherwise HP * 48 divides by the maximum toward zero and narrows to 8 bits, a narrowed zero becoming 1 only for positive HP. The level is Green above 24, Yellow above 9, Red above 0, else Empty, ordered Empty < Red < Yellow < Green < Full as the consumers compare them. An unequal pair with maximum HP zero has no defined upstream result and returns BattleError::ZeroHpBarMaximum carrying the HP. The consumers themselves (bar colour, low-HP sound, weak-cry selection, party and trade menus) are not part of this function and none calls it yet.",
+          "rust_target": "crates/battle/src/hp_bar_level.rs",
+          "spec": "S-6",
+          "status": "rewritten"
+        },
         "GetScaledExpFraction": {
           "reason": "src/battle_interface.c:2497-2515. exp_bar::exp_bar_pixel_distance models the function at the scale its only caller passes (8, the 64-pixel EXP bar; src/battle_interface.c:2252-2254): the signed received value subtracted from the old value, clamped to zero through the maximum, each end scaled to pixels with truncation, and the absolute difference returned, zero included. A zero maximum or an old value above it lies outside the caller's domain and returns zero. NOT modelled: the scale argument, so every other scale the upstream signature accepts, and the 8-bit narrowing of the scaled ends and the result, which cannot occur at 64 pixels within the caller's domain. The caller's substitution of one for a zero result (src/battle_interface.c:2255-2256) belongs to MoveBattleBar, not to this helper.",
           "rust_target": "crates/battle/src/exp_bar.rs",

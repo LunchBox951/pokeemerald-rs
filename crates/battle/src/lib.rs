@@ -25,6 +25,8 @@
 //! (`pokeemerald/src/pokemon.c`) and the STAB/type-effectiveness/random-roll
 //! battle-script steps around it.
 //!
+//! [`hp_bar_level`] classifies a battler's health bar from its HP.
+//!
 //! Move-effect breadth is the sharp edge of this crate, so it is enforced
 //! rather than assumed: a move is only executable if its `EFFECT_*` runs
 //! one of the battle scripts this crate reproduces — the pipelines
@@ -328,6 +330,7 @@ pub mod flag_move;
 pub mod flail;
 pub mod gender;
 pub mod hit;
+pub mod hp_bar_level;
 pub mod leech_seed;
 mod move_gate;
 pub mod multi_hit;
