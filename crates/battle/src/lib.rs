@@ -235,7 +235,7 @@
 //! mid-battle switching AI (`I-5`) — the *first* screen some Route 103
 //! sight-trainer parties hit, at `battle::trainer_ai::ensure_scoreable` —
 //! battle
-//! UI/animations (bar arithmetic such as [`exp_bar`] aside), overworld
+//! UI/animations (arithmetic such as [`exp_bar`] and [`animation_math`] aside), overworld
 //! transition, every ability but Overgrow, Liquid
 //! Ooze, Battle Armor, Shell Armor, Huge Power, Pure Power, Guts, Marvel
 //! Scale, Compound Eyes, Hustle, and Shed Skin (all eleven above), Rock Head (the
@@ -306,6 +306,7 @@
 
 pub mod ability;
 pub mod accuracy;
+pub mod animation_math;
 pub mod attract;
 pub mod badge_boosts;
 pub mod battle;
@@ -348,6 +349,7 @@ pub mod wild;
 mod script_rng;
 
 pub use ability::{inverts_drain, pinch_boosts_power, LIQUID_OOZE, OVERGROW};
+pub use animation_math::mul_q8_8;
 pub use attract::{
     draws_love_immobility, is_attract_effect, resolve_attract_move, AttractOutcome, EFFECT_ATTRACT,
 };
