@@ -117,6 +117,7 @@ fn a_trainer_replacement_copies_the_players_ability_after_its_send_out() {
             BattleEvent::Fainted { by_player: false },
             BattleEvent::TrainerSentOut {
                 species: SpeciesId::PORYGON2,
+                party_slot: 1,
                 bench_remaining: 0,
             },
             traced(false, AbilityId::LEVITATE),
@@ -153,6 +154,7 @@ fn a_simultaneous_double_faint_sends_both_out_before_either_copy() {
             },
             BattleEvent::TrainerSentOut {
                 species: SpeciesId::PORYGON2,
+                party_slot: 1,
                 bench_remaining: 0,
             },
             traced(true, AbilityId::TRACE),

@@ -74,7 +74,14 @@ fn a_landed_hit_returns_the_ordered_drops_without_a_draw_against_any_defender() 
         let defender = mon(&dex, species);
         let mut rng = SequenceRng::new([]);
         assert_eq!(
-            spend_effect_chance_draw(&dex, MoveId::SUPERPOWER, true, &defender, &mut rng),
+            spend_effect_chance_draw(
+                &dex,
+                MoveId::SUPERPOWER,
+                AbilityId::NONE,
+                true,
+                &defender,
+                &mut rng
+            ),
             Ok(ORDERED_DROPS),
             "{species}"
         );
@@ -92,7 +99,14 @@ fn a_no_effect_hit_spends_one_discarded_draw_and_applies_nothing() {
     for roll in [0, 99] {
         let mut rng = SequenceRng::new([roll]);
         assert_eq!(
-            spend_effect_chance_draw(&dex, MoveId::SUPERPOWER, false, &defender, &mut rng),
+            spend_effect_chance_draw(
+                &dex,
+                MoveId::SUPERPOWER,
+                AbilityId::NONE,
+                false,
+                &defender,
+                &mut rng
+            ),
             Ok(SecondaryApplication::None)
         );
         rng.assert_exhausted();

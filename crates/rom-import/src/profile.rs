@@ -129,6 +129,18 @@ mod tests {
     }
 
     #[test]
+    fn the_shipped_profile_records_exactly_the_start_menu_message_inventory() {
+        use assets::pack::StartMenuMessage;
+
+        let roots = EMERALD_US_REV0.roots.start_menu_messages;
+        assert_eq!(roots.len(), StartMenuMessage::ALL.len());
+        for (root, message) in roots.iter().zip(StartMenuMessage::ALL) {
+            assert_eq!(root.symbol, message.symbol());
+            assert_ne!(root.addr, crate::reader::GbaPtr::AT_BASE, "{message:?}");
+        }
+    }
+
+    #[test]
     fn the_shipped_profile_records_exactly_the_intro_speech_inventory() {
         use assets::INTRO_SPEECH_LABELS;
 
@@ -174,6 +186,15 @@ mod tests {
             assert_ne!(root.script, crate::reader::GbaPtr::AT_BASE, "{script}");
             assert_ne!(root.script, root.addr, "{script}");
         }
+    }
+
+    #[test]
+    fn the_shipped_profile_records_mom_fresh_save_message() {
+        let root = EMERALD_US_REV0.roots.mom_fresh_save_message;
+        let root = root.expect("the shipped profile locates Mom's message");
+        assert_ne!(root.addr, crate::reader::GbaPtr::AT_BASE);
+        assert_ne!(root.script, crate::reader::GbaPtr::AT_BASE);
+        assert_ne!(root.script, root.addr);
     }
 
     #[test]

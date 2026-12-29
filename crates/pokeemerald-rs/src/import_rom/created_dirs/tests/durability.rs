@@ -7,6 +7,7 @@ use super::*;
 /// refused, so the levels come back unsynced and the later shedding and
 /// recovery syncs are what the test exercises.
 #[cfg(unix)]
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 fn create_pinned_unsynced(
     target: &std::path::Path,
 ) -> Result<super::DirectoryCreation, (Vec<CreatedDirectory>, std::io::Error)> {
@@ -21,6 +22,10 @@ fn create_pinned_unsynced(
 }
 
 #[cfg(unix)]
+// Sheds claimed pins to retry a refused reopen; a final-name walk records none
+// and carries the parent instead:
+// `final_name::durability::a_final_name_parent_refused_a_descriptor_at_creation_is_synced_after_acquisition`.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_sync_out_of_descriptors_still_syncs_every_levels_parent() {
     // The outermost level's reopen is refused before anything is synced,
@@ -66,6 +71,10 @@ fn a_sync_out_of_descriptors_still_syncs_every_levels_parent() {
 }
 
 #[cfg(unix)]
+// Sheds a claimed level's own pin for the slot; a final-name level has none and
+// syncs its parent before it is opened:
+// `final_name::durability::two_free_descriptors_sync_a_final_name_parent_at_creation`.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn the_held_final_directory_does_not_cost_a_new_levels_parent_sync() {
     // With the table full after creation, the sync's only recovery is
@@ -127,6 +136,10 @@ fn a_destination_acquired_before_the_sync_survives_the_sync_shedding_its_level()
 }
 
 #[cfg(unix)]
+// Reaches the parent through a claimed level's record; a final-name level has
+// none, and its parent is carried:
+// `final_name::durability::a_final_name_parent_refused_a_descriptor_at_creation_is_synced_after_acquisition`.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn acquiring_the_destination_under_three_free_descriptors_keeps_the_parent_sync() {
     // Mirrors `import_to_with_hooks`: ROM open, one new level, acquire, then
@@ -150,7 +163,7 @@ fn acquiring_the_destination_under_three_free_descriptors_keeps_the_parent_sync(
             .expect("the destination opens through the pin");
     drop(creation.final_directory);
     let mut synced = Vec::new();
-    super::sync::sync_shed_parents_with(&mut created, &dest, &mut |parent| {
+    super::sync::sync_shed_parents_with(&mut created, &[], &dest, &mut |parent| {
         let stat = rustix::fs::fstat(parent).expect("parent stats");
         synced.push((stat.st_dev, stat.st_ino));
         true
@@ -168,6 +181,10 @@ fn acquiring_the_destination_under_three_free_descriptors_keeps_the_parent_sync(
 }
 
 #[cfg(unix)]
+// Sheds a claimed pin; a final-name walk has none, and finds each carried parent
+// by identity:
+// `final_name::durability::a_carried_parent_past_a_raced_level_is_synced_not_its_child`.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_shed_parent_past_a_raced_level_is_synced_not_its_child() {
     // `base/a/x/b`: this run makes `a` and `b`, another creator makes `x` in
@@ -203,7 +220,7 @@ fn a_shed_parent_past_a_raced_level_is_synced_not_its_child() {
     created[0].parent = None;
     created[0].own = None;
     let mut synced = Vec::new();
-    super::sync::sync_shed_parents_with(&mut created, &dest, &mut |parent| {
+    super::sync::sync_shed_parents_with(&mut created, &[], &dest, &mut |parent| {
         let stat = rustix::fs::fstat(parent).expect("parent stats");
         synced.push((stat.st_dev, stat.st_ino));
         true
@@ -217,6 +234,9 @@ fn a_shed_parent_past_a_raced_level_is_synced_not_its_child() {
 }
 
 #[cfg(unix)]
+// Sheds a claimed pin; a final-name walk carries parents, not levels:
+// `final_name::durability::a_carried_parent_past_a_dotdot_level_is_synced_once`.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_shed_level_off_the_destinations_ancestry_does_not_stop_the_parent_sync() {
     // `base/a/b/../c`: the walk up from `c` never passes `b`, which must not
@@ -234,7 +254,7 @@ fn a_shed_level_off_the_destinations_ancestry_does_not_stop_the_parent_sync() {
     created[0].parent = None;
     created[0].own = None;
     let mut synced = Vec::new();
-    super::sync::sync_shed_parents_with(&mut created, &dest, &mut |parent| {
+    super::sync::sync_shed_parents_with(&mut created, &[], &dest, &mut |parent| {
         let stat = rustix::fs::fstat(parent).expect("parent stats");
         synced.push((stat.st_dev, stat.st_ino));
         true
@@ -248,6 +268,10 @@ fn a_shed_level_off_the_destinations_ancestry_does_not_stop_the_parent_sync() {
 }
 
 #[cfg(unix)]
+// Releases claimed pins to climb with a full table; a final-name walk has none,
+// so its climb stops short:
+// `final_name::durability::a_full_table_limits_the_climb_to_the_carried_parents_it_can_reach`.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_full_table_after_acquisition_still_syncs_every_shed_parent() {
     // Every level's own pin but the last is shared with the next level's
@@ -281,7 +305,7 @@ fn a_full_table_after_acquisition_still_syncs_every_shed_parent() {
     }
     let fillers = fill_descriptor_table_leaving(0);
     let mut synced = Vec::new();
-    super::sync::sync_shed_parents_with(&mut created, &dest, &mut |parent| {
+    super::sync::sync_shed_parents_with(&mut created, &[], &dest, &mut |parent| {
         let stat = rustix::fs::fstat(parent).expect("parent stats");
         synced.push((stat.st_dev, stat.st_ino));
         true
@@ -302,6 +326,10 @@ fn a_full_table_after_acquisition_still_syncs_every_shed_parent() {
 }
 
 #[cfg(unix)]
+// Syncs through a claimed pin before shedding it; with no claim, a final-name
+// parent off the destination's ancestry stays unsynced:
+// `final_name::durability::a_carried_parent_off_the_destinations_ancestry_is_not_synced`.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_shed_parent_behind_a_symlinked_level_is_still_synced() {
     // `base/a/x/c`: this run makes `a`, another creator makes `x` a symlink
@@ -365,7 +393,7 @@ fn a_shed_parent_behind_a_symlinked_level_is_still_synced() {
     drop(pin);
     drop(creation.final_directory);
     assert!(created[0].parent.is_none(), "a was shed");
-    super::sync::sync_shed_parents_with(&mut created, &dest, &mut |parent| {
+    super::sync::sync_shed_parents_with(&mut created, &[], &dest, &mut |parent| {
         synced.push(record(parent));
         true
     });
@@ -381,6 +409,10 @@ fn a_shed_parent_behind_a_symlinked_level_is_still_synced() {
 }
 
 #[cfg(unix)]
+// Sheds a claimed pin to retry a refused open; an all-final-name walk has none
+// to shed. Its parent sync at creation:
+// `final_name::durability::two_free_descriptors_sync_a_final_name_parent_at_creation`.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn creation_syncs_a_parent_before_shedding_its_pin_behind_a_symlinked_level() {
     // `base/a/b/x/c`: this run makes `a` and `b`, another creator makes `x`
@@ -444,6 +476,10 @@ fn creation_syncs_a_parent_before_shedding_its_pin_behind_a_symlinked_level() {
 }
 
 #[cfg(unix)]
+// Shares and sheds claimed pins, which a final-name walk does not record. A
+// final-name parent no later pass can reach:
+// `final_name::durability::a_carried_parent_off_the_destinations_ancestry_is_not_synced`.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_shed_levels_entry_is_synced_when_no_slot_is_left_to_sync_it_at_shedding() {
     // `base/a/b/x/c` as above, but from the moment opening `x` runs out of
@@ -498,6 +534,7 @@ fn a_shed_levels_entry_is_synced_when_no_slot_is_left_to_sync_it_at_shedding() {
 }
 
 #[cfg(unix)]
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 fn reopen_to_an_unsyncable_descriptor(
     _parent: &std::os::fd::OwnedFd,
 ) -> std::io::Result<std::os::fd::OwnedFd> {
@@ -507,6 +544,10 @@ fn reopen_to_an_unsyncable_descriptor(
 }
 
 #[cfg(unix)]
+// Reads a shed claim's synced flag; a final-name level has no record, and a
+// failed sync carries its parent:
+// `final_name::durability::a_failed_final_name_fsync_is_retried_after_acquisition`.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_failed_shed_time_sync_leaves_the_entry_unsynced() {
     let dir = TempDir::new("shed-sync-fails");
@@ -530,6 +571,10 @@ fn a_failed_shed_time_sync_leaves_the_entry_unsynced() {
 }
 
 #[cfg(unix)]
+// Reads a claim's synced flag across the recovery pass, which skips a
+// final-name level; its retry is the climb after acquisition:
+// `final_name::durability::a_failed_final_name_fsync_is_retried_after_acquisition`.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_failed_recovery_sync_leaves_the_entry_unsynced_and_the_final_pass_retries() {
     let dir = TempDir::new("final-sync-fails");
@@ -546,6 +591,10 @@ fn a_failed_recovery_sync_leaves_the_entry_unsynced_and_the_final_pass_retries()
 }
 
 #[cfg(unix)]
+// Keeps a claim's synced flag, then rolls the claim back; a final-name level has
+// neither, and its synced parent is not carried:
+// `final_name::a_parent_synced_at_creation_is_not_synced_again_after_acquisition`.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_failed_final_sync_does_not_unsync_an_entry_synced_at_creation() {
     // `a/b`, both entries synced at creation. A redundant final-pass sync

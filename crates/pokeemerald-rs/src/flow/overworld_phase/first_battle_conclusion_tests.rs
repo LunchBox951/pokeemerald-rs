@@ -371,7 +371,14 @@ fn conclude_first_battle_never_halves_money_even_on_a_loss() {
         ROUTE_101_TRIGGER_ELEVATION,
         Direction::East,
     ));
-    phase.rng = Rng::new(LOSING_SEED);
+    // The trigger fires on the walk's landing call (`walk_one_tile`), a handoff that takes no
+    // frame draw, so the 16 crossing frames before it are the field frames to allow for: the
+    // stream must stand at `LOSING_SEED` when the trigger constructs the battle.
+    phase.rng = Rng::new(seed_before_frames(
+        LOSING_SEED,
+        FRAME_DRAWS,
+        &quiet_field_frames(usize::from(engine::overworld::WALK_FRAMES_PER_TILE)),
+    ));
     phase.set_fresh_lead_for_test(fragile_treecko_lead());
     phase.save1.money = STARTING_MONEY;
 

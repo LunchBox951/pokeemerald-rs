@@ -10,8 +10,13 @@ use crate::common::{
     admission_script, max_iv_mon, max_iv_mon_with_personality, script, SequenceRng,
     SECONDARY_ABILITY_PERSONALITY,
 };
+use assets::items::ItemId;
+use assets::trainers::TrainerId;
 use assets::{AbilityId, MoveId, SpeciesId};
-use battle::{Battle, BattleError, BattleEvent, BattlePokemon, Dex, PlayerAction, Status1};
+use battle::{
+    ensure_trainer_party_startable, Battle, BattleError, BattleEvent, BattlePokemon, Dex,
+    PlayerAction, Status1, TrainerPartyMon,
+};
 
 /// The constructor's turn-number seed; no Speed tie, so no order draw.
 const C: [u16; 1] = [0];
@@ -271,4 +276,157 @@ fn an_opposing_holder_can_relay_the_own_sides_ability_so_it_is_screened() {
         Some(BattleError::UnportedAbilityInteraction(AbilityId::LIMBER))
     );
     rng.assert_exhausted();
+}
+
+/// A Porygon2 that copied Huge Power in one battle and leaves it hurt, with a
+/// spent PP point and a status, still carrying the copy.
+fn porygon2_carrying_a_copy(dex: &Dex) -> BattlePokemon {
+    let holder = trace_holder(dex, SpeciesId::PORYGON2, 50, &[MoveId::TACKLE]);
+    let azumarill = mon(
+        dex,
+        SpeciesId::AZUMARILL,
+        50,
+        &[MoveId::SPLASH],
+        SECONDARY_ABILITY_PERSONALITY,
+    );
+    let mut rng = SequenceRng::new(admission_script(false));
+    let first = Battle::new(Dex::new(), holder, azumarill, false, &mut rng).unwrap();
+    let mut carried = first.player().clone();
+    assert_eq!(carried.ability(), AbilityId::HUGE_POWER);
+    carried.apply_damage(30);
+    carried.deduct_pp(0).unwrap();
+    carried.set_status1(Status1::Paralysed);
+    carried
+}
+
+fn gastly(dex: &Dex) -> BattlePokemon {
+    let gastly = max_iv_mon(dex, SpeciesId::GASTLY.0, 50, vec![MoveId::SPLASH]);
+    assert_eq!(gastly.ability(), AbilityId::LEVITATE);
+    gastly
+}
+
+/// What entering a battle may not change on a carried battler.
+fn assert_carried_state_kept(entered: &BattlePokemon, carried: &BattlePokemon) {
+    assert_eq!(entered.current_hp(), carried.current_hp());
+    assert_eq!(entered.moves(), carried.moves());
+    assert_eq!(entered.status1(), carried.status1());
+}
+
+#[test]
+fn a_carried_copy_is_replaced_by_the_new_wild_opponents_ability() {
+    let dex = Dex::new();
+    let carried = porygon2_carrying_a_copy(&dex);
+    let enemy = gastly(&dex);
+    let mut rng = SequenceRng::new(admission_script(false));
+    let battle = Battle::new(dex, carried.clone(), enemy, false, &mut rng).unwrap();
+    assert_eq!(battle.player().native_ability(), AbilityId::TRACE);
+    assert_eq!(battle.player().ability(), AbilityId::LEVITATE);
+    assert_carried_state_kept(battle.player(), &carried);
+    rng.assert_exhausted();
+}
+
+#[test]
+fn a_carried_copy_on_the_wild_enemy_side_is_replaced_by_the_players_ability() {
+    let dex = Dex::new();
+    let carried = porygon2_carrying_a_copy(&dex);
+    let player = gastly(&dex);
+    let mut rng = SequenceRng::new(admission_script(false));
+    let battle = Battle::new(dex, player, carried.clone(), false, &mut rng).unwrap();
+    assert_eq!(battle.enemy().ability(), AbilityId::LEVITATE);
+    assert_carried_state_kept(battle.enemy(), &carried);
+}
+
+#[test]
+fn a_carried_copy_is_replaced_by_the_new_trainer_opponents_ability() {
+    let dex = Dex::new();
+    let carried = porygon2_carrying_a_copy(&dex);
+    let party = vec![max_iv_mon(
+        &dex,
+        SpeciesId::GASTLY.0,
+        50,
+        vec![MoveId::LEER],
+    )];
+    let mut rng = SequenceRng::new([0]);
+    let battle =
+        Battle::new_trainer(dex, carried.clone(), TrainerId(529), party, &mut rng).unwrap();
+    assert_eq!(battle.player().ability(), AbilityId::LEVITATE);
+    assert_carried_state_kept(battle.player(), &carried);
+    assert_eq!(rng.draws(), 1);
+}
+
+#[test]
+fn a_carried_copy_on_a_reserve_is_gone_before_it_is_sent_out() {
+    let dex = Dex::new();
+    let carried = porygon2_carrying_a_copy(&dex);
+    let lead = mon(
+        &dex,
+        SpeciesId::AZUMARILL,
+        50,
+        &[MoveId::SPLASH],
+        SECONDARY_ABILITY_PERSONALITY,
+    );
+    let enemy = gastly(&dex);
+    let mut rng = SequenceRng::new(admission_script(false));
+    let battle =
+        Battle::new_with_player_reserves(dex, lead, vec![carried.clone()], enemy, false, &mut rng)
+            .unwrap();
+    let reserve = battle.player_members().nth(1).unwrap();
+    assert_eq!(reserve.ability(), AbilityId::TRACE);
+    assert_carried_state_kept(reserve, &carried);
+}
+
+#[test]
+fn a_carried_copy_on_a_trainer_battle_reserve_is_gone_before_it_is_sent_out() {
+    let dex = Dex::new();
+    let carried = porygon2_carrying_a_copy(&dex);
+    // Pickup is Meowth's only ability, so the trainer AI reads it unguessed.
+    let lead = max_iv_mon(&dex, SpeciesId::MEOWTH.0, 50, vec![MoveId::SPLASH]);
+    let party = vec![max_iv_mon(
+        &dex,
+        SpeciesId::GASTLY.0,
+        50,
+        vec![MoveId::LEER],
+    )];
+    let mut rng = SequenceRng::new([0]);
+    let battle = Battle::new_trainer_with_player_reserves(
+        dex,
+        lead,
+        vec![carried.clone()],
+        TrainerId(529),
+        party,
+        &mut rng,
+    )
+    .unwrap();
+    let reserve = battle.player_members().nth(1).unwrap();
+    assert_eq!(reserve.ability(), AbilityId::TRACE);
+    assert_carried_state_kept(reserve, &carried);
+}
+
+#[test]
+fn the_trainer_preflight_reads_the_lead_without_its_carried_copy() {
+    let dex = Dex::new();
+    let holder = trace_holder(&dex, SpeciesId::PORYGON, 50, &[MoveId::TACKLE]);
+    let tentacool = mon(
+        &dex,
+        SpeciesId::TENTACOOL,
+        50,
+        &[MoveId::SPLASH],
+        SECONDARY_ABILITY_PERSONALITY,
+    );
+    assert_eq!(tentacool.ability(), AbilityId::LIQUID_OOZE);
+    let mut rng = SequenceRng::new(admission_script(false));
+    let first = Battle::new(Dex::new(), holder, tentacool, false, &mut rng).unwrap();
+    let carried = first.player().clone();
+    assert_eq!(carried.ability(), AbilityId::LIQUID_OOZE);
+
+    // Leech Seed against a carried Liquid Ooze would be refused; the lead
+    // enters on its native Trace, so the preflight has nothing to refuse.
+    let party = [TrainerPartyMon {
+        species: SpeciesId::BULBASAUR,
+        level: 5,
+        moves: &[MoveId::LEECH_SEED],
+        personality: 0,
+        held_item: ItemId::NONE,
+    }];
+    ensure_trainer_party_startable(&dex, &carried, TrainerId(2), &party).unwrap();
 }

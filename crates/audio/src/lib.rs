@@ -13,12 +13,16 @@
 //! - [`cgb_pitch`], [`psg`], [`cgb_envelope`], and [`cgb_voice`] implement
 //!   the four CGB channels: two squares, programmable wave, and noise.
 //! - [`mixer`] allocates voices by priority and track, mixes DirectSound
-//!   and CGB output, and produces clipped interleaved stereo `f32` samples.
+//!   and CGB output, and produces interleaved stereo `f32` samples. The sum
+//!   saturates as on hardware with each PSG channel's midpoint restored, and the
+//!   midpoint stays in the output, as in mGBA (see [`mixer`]).
 //! - [`sequencer`] handles track timing, LFO modulation, pattern calls,
 //!   repeats, memory-accumulator mutations and conditional jumps, and the
 //!   `xIECV`/`xIECL` pseudo-echo commands. [`MultiSequencer`] advances
 //!   several independent songs into one shared [`Mixer`], so voices, CGB
 //!   slots, priority and reverb are common to all of them.
+//! - [`animation_pan`] holds the battle animation pan clamp and sweep-direction
+//!   helpers; nothing in the sequencer or mixer calls them yet.
 //!
 //! [`Sequencer::mix_into`] renders whole frames offline, deterministically
 //! and without an audio device or wall clock. Each frame contains
@@ -48,6 +52,7 @@
 // variables retain the driver's closely related names.
 #![allow(clippy::doc_markdown, clippy::similar_names)]
 
+pub mod animation_pan;
 pub mod cgb_envelope;
 pub mod cgb_pitch;
 pub mod cgb_voice;
@@ -74,7 +79,7 @@ pub use mixer::{Mixer, DEFAULT_MASTER_VOLUME, DEFAULT_MAX_VOICES};
 pub use pitch::{MIXER_RATE, SAMPLES_PER_FRAME};
 pub use sample::WaveData;
 pub use sequence::{decode_track, DecodeError, Event};
-pub use sequencer::{MultiSequencer, Sequencer};
+pub use sequencer::{FadeStep, MultiSequencer, PlayerStatus, Sequencer};
 pub use song::{
     rhythm_pan_from_pan_sweep, Instrument, KeySplit, Rhythm, RhythmChild, Song, ToneData, KEY_SLOTS,
 };

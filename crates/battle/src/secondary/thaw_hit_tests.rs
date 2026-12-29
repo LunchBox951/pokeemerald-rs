@@ -57,7 +57,14 @@ fn resolve(
     defender: &BattlePokemon,
 ) -> Result<SecondaryApplication, BattleError> {
     let mut rng = SequenceRng::new([roll]);
-    let result = spend_effect_chance_draw(&Dex::new(), move_id, hit_had_effect, defender, &mut rng);
+    let result = spend_effect_chance_draw(
+        &Dex::new(),
+        move_id,
+        AbilityId::NONE,
+        hit_had_effect,
+        defender,
+        &mut rng,
+    );
     assert_eq!(rng.draws(), 1, "exactly one chance draw");
     result
 }
@@ -151,6 +158,38 @@ fn a_burn_that_could_land_on_a_synchronize_holder_is_refused() {
         Ok(()),
         "a permanent status already blocks the burn"
     );
+}
+
+#[test]
+fn a_permanent_status_blocks_the_burn_only_while_the_holder_cannot_refresh() {
+    let dex = Dex::new();
+    let attacker = mon(&dex, ZIGZAGOON);
+    let mut holder = BattlePokemon::new(
+        &dex,
+        SpeciesId(RALTS),
+        10,
+        Ivs {
+            hp: 31,
+            attack: 31,
+            defense: 31,
+            speed: 31,
+            sp_attack: 31,
+            sp_defense: 31,
+        },
+        0,
+        vec![MoveId::TACKLE, MoveId::REFRESH],
+    )
+    .unwrap();
+    for status in [Status1::Paralysed, Status1::Poisoned, Status1::Burned] {
+        holder.set_status1(status);
+        assert_eq!(
+            ensure_admissible(&dex, FLAME_WHEEL, &attacker, &holder),
+            Err(BattleError::UnportedAbilityInteraction(
+                AbilityId::SYNCHRONIZE
+            )),
+            "{status:?}"
+        );
+    }
 }
 
 #[test]

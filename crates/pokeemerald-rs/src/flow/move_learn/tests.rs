@@ -136,6 +136,7 @@ fn settling_declines_the_prompt_before_releasing_the_deferred_send_out() {
             BattleEvent::MoveLearnDeclined { move_id: PECK },
             BattleEvent::TrainerSentOut {
                 species: TREECKO,
+                party_slot: 1,
                 bench_remaining: 0,
             },
         ]

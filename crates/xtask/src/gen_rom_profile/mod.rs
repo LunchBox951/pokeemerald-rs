@@ -41,6 +41,7 @@ mod layouts;
 mod locate;
 mod lz77_blobs;
 mod map_file;
+mod mom_fresh_save_message;
 mod naming_screen;
 mod opening_scene;
 mod pack_source;
@@ -51,6 +52,7 @@ mod poke_ball;
 mod search;
 mod sight_trainer_intro_speeches;
 mod sprites;
+mod start_menu_messages;
 mod starter_chooser;
 mod text_window;
 mod tilesets;
@@ -185,9 +187,11 @@ fn locate_profile(
         audio: audio::locate(ctx, lines)?,
         battle_messages: battle_messages::locate(ctx, lines)?,
         field_messages: field_messages::locate(ctx, lines)?,
+        start_menu_messages: start_menu_messages::locate(ctx, lines)?,
         intro_speeches: intro_speeches::locate(ctx, lines)?,
         trainer_defeat_speeches: trainer_defeat_speeches::locate(ctx, lines)?,
         sight_trainer_intro_speeches: sight_trainer_intro_speeches::locate(ctx, lines)?,
+        mom_fresh_save_message: mom_fresh_save_message::locate(ctx, lines)?,
         trainer_class_names: trainer_class_names::locate(ctx, lines)?,
         battle_anims: battle_anims::locate(ctx, lines)?,
         bag: bag::locate(ctx, lines)?,
@@ -555,6 +559,8 @@ mod field_message_tests;
 mod intro_speech_tests;
 #[cfg(test)]
 mod inventory_tests;
+#[cfg(test)]
+mod start_menu_message_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

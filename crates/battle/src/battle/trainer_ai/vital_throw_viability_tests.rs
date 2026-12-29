@@ -114,6 +114,7 @@ fn viability(user: &BattlePokemon, target: &BattlePokemon, tail: &[u16]) -> (i8,
         MoveId::VITAL_THROW,
         user,
         target,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     )
     .unwrap();
@@ -352,7 +353,15 @@ fn a_combined_script_trainer_scores_and_chooses_around_vital_throw() {
     let player = mon(MUDKIP, &[MoveId::POUND]);
     let mut rng = SequenceRng::new([0, 0, 0, 0, GATE_AT_THRESHOLD, PENALTY_AT_THRESHOLD, 0]);
     assert_eq!(
-        choose_trainer_action(&dex, &enemy, &player, flags, 0, &mut rng),
+        choose_trainer_action(
+            &dex,
+            &enemy,
+            &player,
+            flags,
+            0,
+            crate::pokemon::MOVE_NONE,
+            &mut rng
+        ),
         Ok(EnemyAction::Move(1))
     );
     assert_eq!(rng.draws(), INIT_DRAWS + 3);
@@ -367,7 +376,15 @@ fn a_combined_script_trainer_scores_and_chooses_around_vital_throw() {
     let player = mon(TREECKO, &[MoveId::POUND]);
     let mut rng = SequenceRng::new([0, 0, 0, 0, 0]);
     assert_eq!(
-        choose_trainer_action(&dex, &enemy, &player, flags, 0, &mut rng),
+        choose_trainer_action(
+            &dex,
+            &enemy,
+            &player,
+            flags,
+            0,
+            crate::pokemon::MOVE_NONE,
+            &mut rng
+        ),
         Ok(EnemyAction::Move(0))
     );
     assert_eq!(rng.draws(), INIT_DRAWS + 1);

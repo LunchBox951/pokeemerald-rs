@@ -1023,6 +1023,33 @@ fn a_color_change_override_does_not_reach_the_saved_party_bytes() {
     assert_eq!(changed_bytes, unchanged_bytes);
 }
 
+/// Mud Sport's flag (`STATUS3_MUDSPORT`) is battle scratch: neither save
+/// encoder writes it and a decode starts without it.
+#[test]
+fn an_active_mud_sport_flag_never_reaches_the_saved_bytes() {
+    let dex = Dex::new();
+    let plain = treecko_fixture();
+    let mut flagged = plain.clone();
+    assert!(flagged.volatiles_mut().activate_mud_sport());
+
+    assert_eq!(
+        to_save_pokemon(&dex, &flagged).to_bytes(),
+        to_save_pokemon(&dex, &plain).to_bytes(),
+    );
+    let base = to_save_pokemon(&dex, &plain);
+    assert_eq!(
+        super::super::merge_into_save_pokemon(&dex, &flagged, &base).to_bytes(),
+        super::super::merge_into_save_pokemon(&dex, &plain, &base).to_bytes(),
+    );
+    let saved = to_save_pokemon(&dex, &flagged);
+    assert!(
+        !from_save_pokemon(&dex, &saved)
+            .unwrap()
+            .volatiles()
+            .mud_sport
+    );
+}
+
 /// A saved single-ability species with `abilityNum == 1` decodes to
 /// `ABILITY_NONE` and none of the primary ability's effects, as upstream's
 /// `GetAbilityBySpecies` (`pokeemerald/src/pokemon.c:4546-4553`) selects

@@ -347,6 +347,15 @@ fn real_headless_app_reports_title_then_selected_main_menu() {
     run_title_init_from(&mut app, 1);
     assert_eq!(app.state(), AppState::Title);
 
+    // The first press `MainCB2` reads only skips the title's Phase 1; a
+    // release and a fresh press are what leave it (`title_screen.c:684-787`).
+    app.set_headless_buttons(Buttons::START)
+        .expect("headless input injection succeeds");
+    assert!(app.step().expect("headless step never errors"));
+    assert_eq!(app.state(), AppState::Title);
+    app.set_headless_buttons(Buttons::NONE)
+        .expect("headless input injection succeeds");
+    assert!(app.step().expect("headless step never errors"));
     app.set_headless_buttons(Buttons::START)
         .expect("headless input injection succeeds");
     assert!(app.step().expect("headless step never errors"));

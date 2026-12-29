@@ -15,8 +15,39 @@ const RESTING_SCROLL_Y_PX: i32 = 8;
 /// Pixels the scene moves over one tile step.
 const TILE_STEP_PX: i32 = 16;
 
+/// A saved name the identity default does not use.
+const SAVED_NAME: &str = "JUNIPER";
+
+/// Mom's message as the real pack and `phase`'s saved name expand it, checked for shape.
+fn packed_message_for_saved_name(phase: &OverworldPhase) -> Vec<engine::text::Token> {
+    let expected_tokens = crate::overworld::npc_scripts::script_text(
+        "PlayersHouse_1F_EventScript_Mom",
+        &phase.pack_source,
+        &phase.save2.player_name,
+    )
+    .expect("Mom's message must load from the pack")
+    .expect("Mom's script must be recognized against the real map data");
+    assert_eq!(
+        expected_tokens.last(),
+        Some(&engine::text::Token::End),
+        "the message ends at its end token"
+    );
+    assert!(
+        !expected_tokens.contains(&engine::text::Token::PromptClear),
+        "Mom's message must not contain a prompt-clear token"
+    );
+    let name_glyphs = SAVED_NAME.chars().map(engine::text::Token::Char);
+    assert!(
+        expected_tokens
+            .windows(SAVED_NAME.len())
+            .any(|window| window.iter().cloned().eq(name_glyphs.clone())),
+        "the saved name must appear in the packed message"
+    );
+    expected_tokens
+}
+
 /// Walks from spawn down the stair warp to Brendan's House 1F, faces Mom,
-/// and checks that A opens her real dialog, the text stays fully shown until
+/// and checks that A opens her dialog, the text stays fully shown until
 /// the confirm press, the confirm closes the dialog on that tick, and
 /// movement input then works again.
 #[test]
@@ -47,6 +78,10 @@ fn walking_downstairs_and_talking_to_mom_opens_and_closes_her_dialog() {
     // interaction and dialog wiring against the real Mom object.
     phase.player = PlayerState::new((2, 7), 3, Direction::North);
 
+    // The saved name, not a default, is what her message shows.
+    let name = engine::text::encode_str(SAVED_NAME).unwrap();
+    phase.save2.player_name[..name.len()].copy_from_slice(&name);
+
     // A facing Mom opens her dialog.
     phase.step(pressed(Buttons::A));
     assert!(
@@ -71,16 +106,14 @@ fn walking_downstairs_and_talking_to_mom_opens_and_closes_her_dialog() {
     // only the script-level `waitbuttonpress` wait needs one. The frame
     // budgets are generous because per-glyph timing belongs to
     // `engine::text::render::Printer`'s tests.
-    let expected_tokens =
-        crate::overworld::npc_scripts::script_text("PlayersHouse_1F_EventScript_Mom")
-            .expect("Mom's script must be recognized against the real map data");
+    let expected_tokens = packed_message_for_saved_name(&phase);
     let expected_glyph_count = expected_tokens
         .iter()
         .filter(|t| matches!(t, engine::text::Token::Char(_)))
         .count();
     assert!(
         expected_glyph_count > 0,
-        "the real upstream message must contain visible text"
+        "the packed message must contain visible text"
     );
 
     let mut fully_printed = false;
@@ -96,7 +129,7 @@ fn walking_downstairs_and_talking_to_mom_opens_and_closes_her_dialog() {
     }
     assert!(
         fully_printed,
-        "every glyph of the real upstream text must print within the frame budget"
+        "every glyph of the packed text must print within the frame budget"
     );
 
     // After the full print, the box keeps every glyph on screen and waits for

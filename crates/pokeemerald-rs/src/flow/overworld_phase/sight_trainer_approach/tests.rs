@@ -227,7 +227,7 @@ fn trainer_mut(objects: &mut ObjectEventCollection) -> &mut ObjectEventState {
 /// A trainer standing at `position`, facing `facing`, with `walk_tiles`
 /// tiles to walk, seeded into a live collection -- the shape
 /// [`OverworldPhase::begin_sight_trainer_approach_if_seen`] builds, with
-/// a stand-in battle (the sequence itself never looks at it).
+/// the trainer it would fight (the sequence itself never looks at it).
 fn approaching_from(
     position: (i16, i16),
     facing: Direction,
@@ -253,9 +253,8 @@ fn approaching_from(
         None,
         walk_tiles,
         "Whoa!",
-        stand_in_battle(),
         TrainerId(703),
-        PartyReserves::default(),
+        assets::TrainerDefeatSpeechContext::Route103Rhett,
     );
     // These tests drive the icon and the walk-up; the lock handoff in
     // front of them has its own coverage in `sight_trainer_tests`.
@@ -263,28 +262,6 @@ fn approaching_from(
         frames_left: ICON_STAGE_FRAMES,
     };
     (approach, ObjectEventCollection::from_templates(templates))
-}
-
-/// Any constructible fight: this module's own tests never start it, they
-/// only carry it to the handoff.
-fn stand_in_battle() -> battle::Battle {
-    let dex = battle::Dex::new();
-    let lead = battle::BattlePokemon::new(
-        &dex,
-        assets::SpeciesId(277), // SPECIES_TREECKO
-        50,
-        battle::fixed_ivs(31),
-        0,
-        vec![assets::MoveId::SLASH],
-    )
-    .expect("Treecko/Slash is a valid pairing");
-    let mut rng = engine::rng::Rng::new(1);
-    crate::flow::npc_trainer_battle::start_npc_trainer_battle(
-        lead,
-        TrainerId(532), // TRAINER_BRENDAN_ROUTE_103_TREECKO
-        &mut rng,
-    )
-    .expect("the stand-in trainer's party is constructible today")
 }
 
 /// `UpdateMovementNormal` ends every walked tile with
