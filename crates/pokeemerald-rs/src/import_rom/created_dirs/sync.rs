@@ -13,13 +13,19 @@ use super::{is_out_of_descriptors_io, same_directory_identity, shed_outermost_pi
 /// Syncs the parents that acquiring the destination shed before the sync
 /// could reach them, by walking up from the acquired `dest` handle; with the
 /// table full it releases the levels' own pins for the slot, which `dest`
-/// makes redundant.
+/// makes redundant. `unrecorded` are the parents of the levels made at their
+/// final name whose sync at creation failed (see
+/// [`DirectoryCreation::unsynced_parents`](super::DirectoryCreation)): no
+/// record holds them, so this climb is their only second attempt.
 #[cfg(unix)]
 pub(in crate::import_rom) fn sync_shed_parents(
     created: &mut [CreatedDirectory],
+    unrecorded: &[rustix::fs::Stat],
     dest: &dest::Dest,
 ) {
-    sync_shed_parents_with(created, dest, &mut |fd| rustix::fs::fsync(fd).is_ok());
+    sync_shed_parents_with(created, unrecorded, dest, &mut |fd| {
+        rustix::fs::fsync(fd).is_ok()
+    });
 }
 
 /// [`sync_shed_parents`] with the `fsync` injected, so a test can count it
@@ -32,13 +38,23 @@ pub(in crate::import_rom) fn sync_shed_parents(
 /// `..` above the next record. Under descriptor pressure it syncs the
 /// directory it stands in for the pinned levels whose entries are there,
 /// which frees their parent pins to release alongside the own pins.
+///
+/// An `unrecorded` parent is matched the same way, and counts as shed: no
+/// later pass reaches it. One off the destination's ancestry is out of
+/// reach and stays unsynced.
 #[cfg(unix)]
 pub(super) fn sync_shed_parents_with(
     created: &mut [CreatedDirectory],
+    unrecorded: &[rustix::fs::Stat],
     dest: &dest::Dest,
     fsync: &mut dyn FnMut(&std::os::fd::OwnedFd) -> bool,
 ) {
-    let mut synced: Vec<bool> = created.iter().map(|level| level.entry_synced).collect();
+    // The recorded levels' flags, then one per `unrecorded` parent.
+    let mut synced: Vec<bool> = created
+        .iter()
+        .map(|level| level.entry_synced)
+        .chain(unrecorded.iter().map(|_| false))
+        .collect();
     if !shed_parent_pending(created, &synced) {
         return;
     }
@@ -49,6 +65,7 @@ pub(super) fn sync_shed_parents_with(
     loop {
         sync_entries_in(
             created,
+            unrecorded,
             &mut synced,
             &here,
             true,
@@ -68,6 +85,7 @@ pub(super) fn sync_shed_parents_with(
                 Err(source) if is_out_of_descriptors_io(&source) => {
                     sync_entries_in(
                         created,
+                        unrecorded,
                         &mut synced,
                         &here,
                         false,
@@ -93,13 +111,17 @@ pub(super) fn sync_shed_parents_with(
     }
 }
 
-/// Whether a shed level's parent entry still waits on [`sync_shed_parents`].
+/// Whether a shed level's parent entry, or an unrecorded parent, still
+/// waits on [`sync_shed_parents`]. `synced` runs over `created`, then over
+/// the unrecorded parents.
 #[cfg(unix)]
 fn shed_parent_pending(created: &[CreatedDirectory], synced: &[bool]) -> bool {
+    let (recorded, unrecorded) = synced.split_at(created.len());
     created
         .iter()
-        .zip(synced)
+        .zip(recorded)
         .any(|(level, &synced)| level.parent.is_none() && !synced)
+        || unrecorded.iter().any(|&synced| !synced)
 }
 
 /// [`mark_entries_in`], then `fsync`s `directory` when any were marked; a
@@ -108,6 +130,7 @@ fn shed_parent_pending(created: &[CreatedDirectory], synced: &[bool]) -> bool {
 #[cfg(unix)]
 fn sync_entries_in(
     created: &[CreatedDirectory],
+    unrecorded: &[rustix::fs::Stat],
     synced: &mut [bool],
     here: &rustix::fs::Stat,
     shed_only: bool,
@@ -118,30 +141,54 @@ fn sync_entries_in(
         return;
     };
     let before = synced.to_vec();
-    if mark_entries_in(created, synced, here, shed_only) && !fsync(directory) {
+    if mark_entries_in(created, unrecorded, synced, here, shed_only) && !fsync(directory) {
         synced.copy_from_slice(&before);
     }
 }
 
-/// Marks the unsynced levels whose entries are in `here` as synced and
-/// answers whether `here` needs its `fsync` for them; with `shed_only`,
-/// only when one of them was shed, leaving pinned levels to the later pass.
+/// Marks the unsynced levels and unrecorded parents whose entries are in
+/// `here` as synced and answers whether `here` needs its `fsync` for them;
+/// with `shed_only`, only when one of them was shed or is unrecorded,
+/// leaving pinned levels to the later pass.
 #[cfg(unix)]
 fn mark_entries_in(
     created: &[CreatedDirectory],
+    unrecorded: &[rustix::fs::Stat],
     synced: &mut [bool],
     here: &rustix::fs::Stat,
     shed_only: bool,
 ) -> bool {
+    let (recorded_synced, unrecorded_synced) = synced.split_at_mut(created.len());
     let held = |(level, synced): &(&CreatedDirectory, &mut bool)| {
         !**synced && same_directory_identity(&level.parent_identity, here)
     };
-    let mut entries = created.iter().zip(synced.iter_mut()).filter(held);
-    if shed_only && !entries.any(|(level, _)| level.parent.is_none()) {
-        return false;
+    let held_unrecorded = |(parent, synced): &(&rustix::fs::Stat, &mut bool)| {
+        !**synced && same_directory_identity(parent, here)
+    };
+    if shed_only {
+        let shed_here = created
+            .iter()
+            .zip(recorded_synced.iter_mut())
+            .filter(held)
+            .any(|(level, _)| level.parent.is_none());
+        let unrecorded_here = unrecorded
+            .iter()
+            .zip(unrecorded_synced.iter_mut())
+            .any(|entry| held_unrecorded(&entry));
+        if !shed_here && !unrecorded_here {
+            return false;
+        }
     }
     let mut any = false;
-    for (_, synced) in created.iter().zip(synced.iter_mut()).filter(held) {
+    for (_, synced) in created.iter().zip(recorded_synced.iter_mut()).filter(held) {
+        *synced = true;
+        any = true;
+    }
+    for (_, synced) in unrecorded
+        .iter()
+        .zip(unrecorded_synced.iter_mut())
+        .filter(held_unrecorded)
+    {
         *synced = true;
         any = true;
     }
