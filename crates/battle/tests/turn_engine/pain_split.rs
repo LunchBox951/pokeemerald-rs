@@ -437,3 +437,39 @@ fn substitute_stays_refused_so_pain_split_never_meets_one() {
     );
     assert_eq!(rng.draws(), 1);
 }
+
+/// Pain Split's gain is `average - hp` over the two original `u16` values
+/// (`src/battle_script_commands.c:8053`-`:8063`), so the sum
+/// `Cmd_datahpupdate` stores is the average and cannot leave the field. A loss
+/// is not clamped to the maximum; a gain is.
+#[test]
+fn above_maximum_saved_hp_shares_without_wrapping() {
+    let top = u32::from(u16::MAX);
+    // (user hp, target hp, user after, target after), every maximum 105.
+    let cases = [
+        (top, 1, 32_768, 105),
+        (1, top, 105, 32_768),
+        (top - 2, top, 105, top - 1),
+        (top, top, top, top),
+    ];
+    for user_is_player in [true, false] {
+        for (user_hp, target_hp, user_after, target_after) in cases {
+            let result = turn(
+                user_is_player,
+                user(user_hp, 105),
+                target(ZIGZAGOON, target_hp, 105),
+            );
+
+            assert_eq!(
+                result.events[1..3],
+                [
+                    hp_event(user_is_player, user_is_player, user_hp, user_after),
+                    hp_event(user_is_player, !user_is_player, target_hp, target_after),
+                ],
+                "{user_hp} vs {target_hp}, player {user_is_player}"
+            );
+            assert_eq!(result.user(user_is_player).current_hp(), user_after);
+            assert_eq!(result.target(user_is_player).current_hp(), target_after);
+        }
+    }
+}

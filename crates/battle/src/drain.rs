@@ -4,8 +4,9 @@
 //! hits are suppressed, and a damage-variance draw in that order. It omits the
 //! ordinary hit pipeline's trailing effect-chance draw. After damage is clamped
 //! to the target's remaining HP, the drain magnitude is half of the HP removed,
-//! with a minimum of one. The caller clamps healing to missing HP or, for Liquid
-//! Ooze, clamps damage to the attacker's current HP.
+//! with a minimum of one. The caller heals through
+//! [`BattlePokemon::heal_hp`] or, for Liquid Ooze, clamps damage to the
+//! attacker's current HP.
 
 use assets::species::AbilityId;
 use assets::{MoveEffect, MoveId};

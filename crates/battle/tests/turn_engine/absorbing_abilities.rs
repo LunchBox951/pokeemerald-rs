@@ -5,7 +5,7 @@ use crate::common::{max_iv_mon, SequenceRng};
 use assets::trainers::TrainerId;
 use assets::MoveId;
 use battle::battle::{BattlerSide, LastLandedMove};
-use battle::{Battle, BattleEvent, BattlePokemon, Dex, PlayerAction};
+use battle::{Battle, BattleEvent, BattleOutcome, BattlePokemon, Dex, PlayerAction};
 
 const WATER_GUN: MoveId = MoveId::WATER_GUN;
 /// `EFFECT_ALWAYS_HIT`: consumes no accuracy draw.
@@ -273,4 +273,56 @@ fn absorbed_healing_on_above_max_saved_hp_clamps_and_reports_no_gain() {
         ability: assets::AbilityId::WATER_ABSORB,
     }));
     assert_eq!(battle.enemy().current_hp(), stats.max_hp);
+}
+
+/// The absorb heal adds into a `u16` HP field before the maximum clamp
+/// (`battle_script_commands.c:1896-1901`): at a maximum of 105 the quarter
+/// heal of 26 turns 65535 into 25, and 65510 into no HP, which the deferred
+/// faint handling settles.
+#[test]
+fn absorbed_healing_past_the_sixteen_bit_hp_field_wraps_before_the_maximum_clamp() {
+    for (start_hp, end_hp, outcome) in [
+        (u32::from(u16::MAX), 25, None),
+        (65_536 - 26, 0, Some(BattleOutcome::PlayerWon)),
+    ] {
+        for (species, attacker, move_id, ability, move_draws) in [
+            (
+                VAPOREON,
+                MUDKIP,
+                WATER_GUN,
+                assets::AbilityId::WATER_ABSORB,
+                &[ACCURACY_HIT][..],
+            ),
+            (
+                JOLTEON,
+                RATTATA,
+                SHOCK_WAVE,
+                assets::AbilityId::VOLT_ABSORB,
+                &[][..],
+            ),
+        ] {
+            let dex = Dex::new();
+            let probe = max_iv_mon(&dex, species, 5, vec![SWORDS_DANCE]);
+            let mut stats = probe.stats();
+            stats.max_hp = 105;
+            let defender = probe.with_cached_stats(stats, start_hp);
+
+            let (battle, events, rng) = run_wild_turn(attacker, move_id, defender, move_draws);
+
+            let ctx = format!("{ability:?} from {start_hp}: {events:?}");
+            assert!(
+                events.contains(&BattleEvent::AbilityHealed {
+                    by_player: true,
+                    move_id,
+                    healed: 0,
+                    ability,
+                }),
+                "{ctx}"
+            );
+            assert!(no_damage_event(&events), "{ctx}");
+            assert_eq!(battle.enemy().current_hp(), end_hp, "{ctx}");
+            assert_eq!(battle.outcome(), outcome, "{ctx}");
+            rng.assert_exhausted();
+        }
+    }
 }

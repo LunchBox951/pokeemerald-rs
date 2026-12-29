@@ -1551,17 +1551,17 @@ impl Battle {
             });
         } else {
             receiver.heal_hp(dealt);
-            // A loaded record keeps its HP byte-exact, so `before` can sit
-            // above the maximum the heal clamps to; that case healed nothing.
+            // A loaded record keeps its HP byte-exact, so the heal can lower
+            // HP by clamping or wrapping; that case healed nothing.
             events.push(BattleEvent::LeechSeedHealed {
                 by_player: receiver_is_player,
                 healed: receiver.current_hp().saturating_sub(before),
             });
         }
         // The script tries both faints, the seeded battler's first
-        // (`data/battle_scripts_1.s:3282`-`:3283`). A receiver whose loaded
-        // maximum is zero is clamped to no HP by its own heal, and that faint
-        // is settled like any other.
+        // (`data/battle_scripts_1.s:3282`-`:3283`). A receiver whose own heal
+        // leaves no HP, by a zero loaded maximum or a wrapped HP field, faints
+        // and is settled like any other.
         self.settle_faint(is_player, events);
         self.settle_faint(receiver_is_player, events);
         fainted

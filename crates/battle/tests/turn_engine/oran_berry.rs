@@ -331,3 +331,24 @@ fn a_faster_holder_heals_before_the_slower_seeded_battlers_drain_reaches_it() {
     assert_eq!(battle.player().current_hp(), hp + 10 + drain);
     assert_eq!(battle.player().held_item(), ItemId::NONE);
 }
+
+/// `HOLD_EFFECT_RESTORE_HP` requires `hp <= maxHP / 2` and caps its parameter
+/// at the missing HP before `datahpupdate` (`src/battle_util.c:3336`-`:3346`),
+/// so no holder reaches the 16-bit HP field's limit: an over-maximum record
+/// keeps its HP and its Berry.
+#[test]
+fn an_above_maximum_saved_hp_holder_does_not_trigger_or_wrap() {
+    for (is_player, faster) in ALL_ORDERS {
+        let probe = mon(species_for(faster), LEVEL, ItemId::ORAN_BERRY);
+        let stats = probe.stats();
+        let holder = probe.with_cached_stats(stats, u32::from(u16::MAX));
+
+        let (battle, events) = holder_turn(holder, is_player, faster);
+
+        assert!(!has_restore(&events), "{events:?}");
+        let kept = battler(&battle, is_player);
+        assert_eq!(kept.current_hp(), u32::from(u16::MAX));
+        assert_eq!(kept.held_item(), ItemId::ORAN_BERRY);
+        assert_eq!(battle.outcome(), None);
+    }
+}
