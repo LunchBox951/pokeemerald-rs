@@ -125,3 +125,44 @@ fn a_recreated_patrol_that_walks_in_place_still_holds_the_tile_its_interrupted_w
         Some(NpcCollision::ObjectEvent)
     );
 }
+
+/// `CreateSprite` copies a zeroed sprite and the face animation `StartSpriteAnim` begins seeks
+/// command 0 (`sprite.c:502-508,909-916`, `event_object_movement.c:1786-1787`), so
+/// `SetStepAnimHandleAlternation` leaves the next walk on command 0 (`:4582-4598`) however far
+/// the old sprite's walk cycle had run.
+#[test]
+fn a_recreated_sprite_starts_the_next_walk_on_the_first_foot() {
+    let mut patrol = template(1, 20, 20, MovementType::WalkUpAndDown, "0");
+    patrol.movement_range_x = 2;
+    patrol.movement_range_y = 2;
+    let mut rig = Rig::new(vec![patrol], (20, 25));
+    // The first leg starts on the first frame; the second starts on the other foot.
+    let mut starts = Vec::new();
+    while starts.len() < 2 {
+        rig.tick(1);
+        let step = rig.collection.get(1).unwrap().state().step();
+        if let Some(step) = step.filter(|step| step.frames_elapsed() == 1) {
+            starts.push(step.go_command());
+        }
+    }
+    assert_eq!(starts, [0, 2]);
+
+    rig.collection.recreate_sprites_on_return_to_field();
+    let state = *rig.collection.get(1).unwrap().state();
+    assert!(state.step().is_none());
+    assert_eq!(state.go_command(), 0);
+    let start = (0..64).find_map(|_| {
+        rig.tick(1);
+        rig.collection
+            .get(1)
+            .unwrap()
+            .state()
+            .step()
+            .map(|step| step.go_command())
+    });
+    assert_eq!(
+        start,
+        Some(0),
+        "the new sprite's first walk starts on command 0"
+    );
+}

@@ -51,7 +51,17 @@ fn viability(
     let mut rng = SequenceRng::new([0, 0, 0, 0, roll]);
     let mut scores = MoveScores::initialize(user, &mut rng);
     assert_eq!(rng.draws(), INIT_DRAWS);
-    score_viability(&Dex::new(), &mut scores, 0, move_id, user, target, &mut rng).unwrap();
+    score_viability(
+        &Dex::new(),
+        &mut scores,
+        0,
+        move_id,
+        user,
+        target,
+        crate::pokemon::MOVE_NONE,
+        &mut rng,
+    )
+    .unwrap();
     (scores.values[0], rng.draws() - INIT_DRAWS)
 }
 
@@ -169,6 +179,7 @@ fn the_chooser_spends_the_resisted_draw_between_initialisation_and_the_tie_break
             &player,
             AiFlags::CHECK_VIABILITY,
             1,
+            crate::pokemon::MOVE_NONE,
             &mut rng,
         )
         .unwrap();

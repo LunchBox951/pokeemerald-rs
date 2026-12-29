@@ -5,7 +5,6 @@ use super::{
 };
 use crate::battle::BattlerSide;
 use crate::dex::Dex;
-use crate::error::BattleError;
 use crate::pokemon::{BattlePokemon, Ivs, MAX_MON_MOVES};
 use crate::script_rng::SequenceRng;
 use assets::trainers::AiFlags;
@@ -107,19 +106,16 @@ fn a_seeded_grass_target_takes_the_penalty_once() {
 }
 
 #[test]
-fn only_check_bad_move_has_a_ported_leech_seed_branch() {
+fn leech_seed_is_admitted_with_and_without_the_first_turn_setup_script() {
     let dex = Dex::new();
-    assert_eq!(
-        ensure_scoreable(&dex, MoveId::LEECH_SEED, AiFlags::CHECK_BAD_MOVE),
-        Ok(())
-    );
     for flags in [
+        AiFlags::CHECK_BAD_MOVE,
         AiFlags::CHECK_BAD_MOVE | AiFlags::CHECK_VIABILITY,
         AiFlags::CHECK_BAD_MOVE | AiFlags::SETUP_FIRST_TURN,
     ] {
         assert_eq!(
             ensure_scoreable(&dex, MoveId::LEECH_SEED, flags),
-            Err(BattleError::UnscoreableMoveEffect(MoveId::LEECH_SEED)),
+            Ok(()),
             "{flags:?}"
         );
     }

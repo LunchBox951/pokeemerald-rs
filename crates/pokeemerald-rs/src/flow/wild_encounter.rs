@@ -31,11 +31,12 @@
 //! the party alone withholds no encounter. That fallback must last the whole battle, so a member a
 //! rollable trap holds needs every move with PP to be one the engine can execute against that
 //! trapper ([`ensure_wild_action_available`]): the lead screen refuses the roll for such a
-//! lead, and a reserve like it is left out of the roster, both before any draw, and only on a
-//! map whose land table ([`WildTableScreen`]) can roll a trapping opponent that holds the
-//! member. A wild Trace holder counts as the trapper it copies off the lead
-//! ([`rolled_trapper`]). Scripted and trainer battles use separate drivers because they require different
-//! legal actions. A rolled encounter without a party lead is logged and dropped before
+//! lead before any draw, and a reserve like it refuses the rolled encounter, judged against
+//! the opponent that rolled, since a healthy reserve left out of the roster would let the
+//! roster's exhaustion end the battle on a loss the party has not suffered. Both apply only
+//! where the trapping opponent that holds the member can roll. A wild Trace holder counts as
+//! the trapper it copies off the lead ([`rolled_trapper`]). Scripted and trainer battles use
+//! separate drivers because they require different legal actions. A rolled encounter without a party lead is logged and dropped before
 //! construction, so it spends no battle-construction draws.
 //!
 //! # Wild-battle loss
@@ -53,9 +54,8 @@
 //! Wild losses white out in their terminal frame, the scripted first-battle conclusion heals
 //! the lead after every outcome, and save loading heals the single-member Route 101 rescue
 //! state that can otherwise contain a fainted lead. A fainted lead that survives anyway (an
-//! imported save, or an undecodable reserve that keeps the party's HP total nonzero) is
-//! refused by the shared lead screen (`lead_screen::ensure_lead_can_battle`), which disables
-//! the encounter roll before any draw.
+//! imported or continued save) is refused by the shared lead screen
+//! (`lead_screen::ensure_lead_can_battle`), which disables the encounter roll before any draw.
 
 use battle::{
     Battle, BattleError, BattleEvent, BattlePokemon, BattleRng, Dex, Gender, Nature, PlayerAction,
@@ -513,8 +513,7 @@ pub(super) fn start_wild_battle_with_lead_effects(
 /// move after move as PP runs out, so the fallback lasts only while every move with PP is
 /// one the engine can execute against that trapper: with one it cannot, the turn after the
 /// executable moves are spent fails and ends the admitted encounter with no outcome. Such a
-/// member is kept out of the battle before any draw, as the other members the engine cannot
-/// play yet are.
+/// member refuses the encounter, as the other members the engine cannot play yet do.
 ///
 /// Only a trapper whose trap holds `member` ([`battle::escape::ensure_admissible`]) counts,
 /// which leaves a Run Away holder, a Flying or Levitate member against Arena Trap, and a

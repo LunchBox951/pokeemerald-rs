@@ -165,9 +165,16 @@ fn check_bad_move_chooser_ties_struggle_with_growl_against_a_ghost() {
     let ghost = mon(GASTLY, &[MoveId::POUND]);
     for (tie_break, expected) in [(0, 0), (1, 1)] {
         let mut rng = SequenceRng::new([MAX_DAMAGE_DRAW, 0, 0, 0, tie_break]);
-        let action =
-            choose_trainer_action(&dex, &enemy, &ghost, AiFlags::CHECK_BAD_MOVE, 0, &mut rng)
-                .unwrap();
+        let action = choose_trainer_action(
+            &dex,
+            &enemy,
+            &ghost,
+            AiFlags::CHECK_BAD_MOVE,
+            0,
+            crate::pokemon::MOVE_NONE,
+            &mut rng,
+        )
+        .unwrap();
         assert_eq!(action, EnemyAction::Move(expected), "draw {tie_break}");
         assert_eq!(rng.draws(), MAX_MON_MOVES + 1);
     }

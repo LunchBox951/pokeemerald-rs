@@ -36,12 +36,14 @@
 //! # What is not modelled
 //!
 //! - **Two approaching trainers.** `gNoOfApproachingTrainers` /
-//!   `TryPrepareSecondApproachingTrainer` (`trainer_see.c:666-687`) exist to
-//!   run this whole sequence a second time for a double battle's partner.
-//!   Route 103's only paired trainers are Amy & Liv, whose shared
-//!   `TRAINER_AMY_AND_LIV_1` is refused before any approach starts
-//!   ([`super::sight_trainer_trigger`]'s own `trainer_data_wants_double_battle`),
-//!   so a second approacher is unreachable here.
+//!   `TryPrepareSecondApproachingTrainer` (`trainer_see.c:666-687`) run this whole sequence a
+//!   second time for the second trainer of a two-trainer battle. That pair is reachable on
+//!   Route 103: with two usable party members, Rhett and Marcos both see `(67, 7)`, and
+//!   `CheckForTrainersWantingBattle` keeps scanning past the first trainer
+//!   (`trainer_see.c:197-217`). The battle crate has no doubles, so
+//!   [`super::sight_trainer_trigger`] refuses that encounter before any approach starts; the
+//!   sequence here therefore only ever runs for a lone trainer. With one usable member the
+//!   scan stops at the first trainer, who approaches and fights alone as upstream does.
 //! - **The disguise/buried reveal stages** (`TRSEE_REVEAL_DISGUISE`,
 //!   `TRSEE_REVEAL_BURIED`), for the same reason the trigger module gives:
 //!   only `TRAINER_TYPE_NORMAL` object events exist in this port's bundled
@@ -57,6 +59,7 @@
 //!   pre-battle overworld and simply replays the approach on reload.
 
 use assets::trainers::TrainerId;
+use assets::TrainerDefeatSpeechContext;
 use engine::overworld::{
     trainer_facing_movement_type, Direction, ObjectEventState, TilePos, WALK_FRAMES_PER_TILE,
 };
@@ -161,7 +164,8 @@ enum ApproachStage {
 /// screens, and the party is built at the handoff from the shared stream as it stands then --
 /// upstream's `CreateNPCTrainerParty` runs after the intro speech (see that trigger method's
 /// own docs). The handoff can still be refused, by the battle crate's whole-player-side Trace
-/// screen, which the pre-flight cannot run; the approach is then abandoned
+/// screen, which the pre-flight cannot run, or by battle text the pack cannot supply; the
+/// approach is then abandoned
 /// ([`crate::flow::overworld_phase::OverworldPhase::cancel_sight_handoff`]).
 #[derive(Debug)]
 pub(super) struct SightApproach {
@@ -187,6 +191,9 @@ pub(super) struct SightApproach {
     /// handoff, and the defeated flag
     /// [`crate::flow::overworld_phase::OverworldPhase::advance_sight_trainer_battle_frame`] sets on a win.
     trainer_id: TrainerId,
+    /// The script context naming this trainer's defeat speech, which the battle's text
+    /// prints. One trainer id can carry several speeches, so it travels with the approach.
+    defeat_speech: TrainerDefeatSpeechContext,
     /// Where in the sequence this approach currently is.
     stage: ApproachStage,
 }
@@ -202,6 +209,7 @@ impl SightApproach {
         walk_tiles: u8,
         intro: &'static str,
         trainer_id: TrainerId,
+        defeat_speech: TrainerDefeatSpeechContext,
     ) -> Self {
         Self {
             local_id,
@@ -209,6 +217,7 @@ impl SightApproach {
             walk_tiles,
             intro,
             trainer_id,
+            defeat_speech,
             stage: ApproachStage::LockHandoff {
                 frames_left: LOCK_HANDOFF_FRAMES_AT_REST,
             },
