@@ -303,6 +303,8 @@
 //! changing turn flow: `battle::Battle::act` cancels a paralysed mover
 //! ahead of PP, and [`pokemon::BattlePokemon::speed_for_turn_order`]
 //! quarters its Speed.
+//!
+//! [`substitute_animation`] names the table animations a Substitute does not suppress.
 
 pub mod ability;
 pub mod accuracy;
@@ -341,6 +343,7 @@ pub mod secondary;
 pub mod stat_change;
 pub mod stat_stage;
 pub mod status1;
+pub mod substitute_animation;
 pub mod turn_order;
 pub mod volatile;
 pub mod wild;
