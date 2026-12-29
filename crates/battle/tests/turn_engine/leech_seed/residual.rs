@@ -378,10 +378,10 @@ fn a_heal_that_wraps_the_seeder_to_zero_faints_it() {
             healed: 0,
         },
     );
-    let seeded_fainted = position(&events, &BattleEvent::Fainted { by_player: false });
-    let seeder_fainted = position(&events, &BattleEvent::Fainted { by_player: true });
+    let victim_fainted = position(&events, &BattleEvent::Fainted { by_player: false });
+    let receiver_down = position(&events, &BattleEvent::Fainted { by_player: true });
     assert!(
-        healed < seeded_fainted && seeded_fainted < seeder_fainted,
+        healed < victim_fainted && victim_fainted < receiver_down,
         "{events:?}"
     );
     assert_eq!(battle.player().current_hp(), 0);
