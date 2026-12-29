@@ -49,6 +49,7 @@
 //! | [`eruption`] | `BattleScript_EffectEruption` ([`eruption::is_eruption_effect`]) |
 //! | `battle::execute::tickle` | `BattleScript_EffectTickle` |
 //! | `battle::execute::yawn` | `BattleScript_EffectYawn` |
+//! | `battle::execute::sleep` | `BattleScript_EffectSleep` |
 //! | `battle::execute::restore_hp` | `BattleScript_EffectRestoreHp`, `BattleScript_EffectSoftboiled` |
 //! | `battle::execute::refresh` | `BattleScript_EffectRefresh` |
 //! | `battle::execute::psych_up` | `BattleScript_EffectPsychUp` |
@@ -230,16 +231,26 @@
 //! them in order, and [`battle::BattleEvent::LevelGained`] and
 //! [`battle::BattleEvent::MoveLearned`] announce them.
 //!
+//! Sleep comes from the direct sleep moves (`battle::execute::sleep`), Yawn's
+//! end-of-turn expiry, Effect Spore and a disobedient player mon's nap. Burn
+//! comes from Will-O-Wisp ([`burn_move`]), the [`secondary::EFFECT_THAW_HIT`]
+//! secondary, Flame Body, and Synchronize reflecting a Will-O-Wisp or Flame
+//! Body burn. No modelled move or ability inflicts bad poison or freeze: a
+//! caller loads either through [`pokemon::BattlePokemon::set_status1`], and a
+//! loaded bad poison ticks through [`status1::bad_poison_residual_damage`]
+//! between poison and burn (see [`status1`]'s module docs).
+//!
 //! Out of scope (see each module's own docs for exactly what is/isn't
 //! modelled): the *general* trainer AI beyond the four scripts above and
 //! mid-battle switching AI (`I-5`) — the *first* screen some Route 103
 //! sight-trainer parties hit, at `battle::trainer_ai::ensure_scoreable` —
 //! battle
 //! UI/animations (arithmetic such as [`exp_bar`] and [`animation_math`] aside), overworld
-//! transition, every ability but Overgrow, Liquid
-//! Ooze, Battle Armor, Shell Armor, Huge Power, Pure Power, Guts, Marvel
-//! Scale, Compound Eyes, Hustle, and Shed Skin (all eleven above), Rock Head (the
-//! recoil gate of Take Down and Submission in `Battle::execute_hit_move`), Speed Boost
+//! transition, every ability but the modelled ones, among them Overgrow,
+//! Liquid Ooze,Battle Armor, Shell Armor, Huge Power, Pure Power, Guts,
+//! Marvel Scale, Compound Eyes, Hustle, and Shed Skin (all above), Effect
+//! Spore, Flame Body, Synchronize, Rock Head (the recoil gate of Take Down and
+//! Submission in `Battle::execute_hit_move`), Speed Boost
 //! (its end-turn stage in `Battle::residual_effects`), Color Change (the
 //! on-damage seam, `battle::execute::color_change`), Run
 //! Away, Shadow Tag,
@@ -260,17 +271,10 @@
 //! and the secondary Speed drop) —
 //! the effect of any held item but Oran Berry's end-turn heal (a mon carries
 //! one, and [`ensure_held_item_playable`] refuses every other item that has
-//! an effect, except the Cleanse Tag, which has none in battle), every primary status but [`status1::Status1::Paralysed`],
-//! [`status1::Status1::Poisoned`], [`status1::Status1::BadPoisoned`],
-//! [`status1::Status1::Burned`],
-//! [`status1::Status1::Frozen`], and
-//! [`status1::Status1::Asleep`] (a loaded bad poison ticks through
-//! [`status1::bad_poison_residual_damage`] between poison and burn — see
-//! [`status1`]'s module docs; no modelled move inflicts toxic, sleep or freeze
-//! yet, and burn comes only from a burn secondary, so those arrive only
-//! through [`pokemon::BattlePokemon::set_status1`]), every
-//! `status2`/`gStatuses3` bit outside [`volatile::Volatiles`]'s tracked set
-//! (Substitute chief among them — see [`volatile`]'s module docs), weather,
+//! an effect, except the Cleanse Tag, which has none in battle), inflicting bad
+//! poison or freeze (above), every `status2`/`gStatuses3` bit outside
+//! [`volatile::Volatiles`]'s tracked set (Substitute chief among them — see
+//! [`volatile`]'s module docs), weather,
 //! multi/double battles, Mist/Substitute/Safeguard/Protect, and the
 //! attacker ability that still reaches an unported chance-doubling for a
 //! landed secondary effect — Serene Grace, which only
