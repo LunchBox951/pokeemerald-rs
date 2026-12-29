@@ -28,6 +28,7 @@ pub mod sprite;
 mod sprite_affine;
 pub mod tile;
 pub mod tilemap;
+pub mod tilemap_copy;
 pub mod window;
 
 pub use affine::AffineMatrix;

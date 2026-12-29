@@ -36577,6 +36577,14 @@
       "status": "pending"
     },
     "src/palette_util.c": {
+      "artifacts": {
+        "SetTilemapRect": {
+          "reason": "copy_tilemap_rect models SetTilemapRect (src/palette_util.c:456-470; Roulette callers src/roulette.c:1328-1342 and :2232) over raw u16 slices: the source row pitch is the rectangle width, destination row r starts at (top + r) * 32 + left, entries copy whole, nothing clips or wraps past column 31, a zero width or height writes nothing, and a short source or destination is rejected before any write. Not modelled: aliasing source and destination storage, which the separate Rust borrows rule out.",
+          "rust_target": "crates/rendering/src/tilemap_copy.rs",
+          "spec": "S-2",
+          "status": "stubbed"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"

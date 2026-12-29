@@ -35,6 +35,23 @@ pub enum RenderError {
         height_tiles: usize,
     },
 
+    /// A nonempty tilemap rectangle copy needs entries past the end of its
+    /// source or destination, or a range that overflows `usize`.
+    TilemapCopyOutOfBounds {
+        /// Destination column of the rectangle's first entry.
+        left: usize,
+        /// Destination row of the rectangle's first entry.
+        top: usize,
+        /// Rectangle width in entries.
+        width: usize,
+        /// Rectangle height in entries.
+        height: usize,
+        /// Supplied source entry count.
+        source_len: usize,
+        /// Supplied destination entry count.
+        destination_len: usize,
+    },
+
     /// An affine tilemap's tile area overflows `usize`, or a per-axis pixel
     /// extent (`width_tiles` or `height_tiles` times the tile side length)
     /// leaves the signed texture coordinates affine sampling addresses.
@@ -84,6 +101,18 @@ impl fmt::Display for RenderError {
                 f,
                 "tilemap dimensions {width_tiles}x{height_tiles} are not a valid single- or \
                  multi-screenblock size"
+            ),
+            Self::TilemapCopyOutOfBounds {
+                left,
+                top,
+                width,
+                height,
+                source_len,
+                destination_len,
+            } => write!(
+                f,
+                "{width}x{height} tilemap copy at ({left}, {top}) is out of bounds for source \
+                 length {source_len} and destination length {destination_len}"
             ),
             Self::AffineTilemapDimensionsInvalid {
                 width_tiles,
@@ -141,6 +170,20 @@ mod tests {
         let msg = err.to_string();
         assert!(msg.contains('6'));
         assert!(msg.contains('5'));
+
+        let err = RenderError::TilemapCopyOutOfBounds {
+            left: 5,
+            top: 2,
+            width: 3,
+            height: 2,
+            source_len: 5,
+            destination_len: 103,
+        };
+        let msg = err.to_string();
+        assert!(msg.contains("3x2"));
+        assert!(msg.contains("(5, 2)"));
+        assert!(msg.contains("source length 5"));
+        assert!(msg.contains("destination length 103"));
 
         let err = RenderError::TilemapDimensionsInvalid {
             width_tiles: 33,
