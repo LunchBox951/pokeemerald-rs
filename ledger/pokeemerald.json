@@ -31334,6 +31334,14 @@
       "status": "pending"
     },
     "src/blit.c": {
+      "artifacts": {
+        "BlitBitmapRect4Bit": {
+          "reason": "Keyed tiled 4bpp rectangle copy with destination clipping (src/blit.c:9-71) for separate, fully backed surfaces. Surface widths that are not a multiple of 8 and overlapping or aliased source and destination buffers are not modelled.",
+          "rust_target": "crates/rendering/src/bitmap_copy.rs",
+          "spec": "S-2",
+          "status": "stubbed"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
