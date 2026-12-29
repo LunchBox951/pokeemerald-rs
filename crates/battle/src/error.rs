@@ -136,6 +136,11 @@ pub enum BattleError {
 
     /// A trainer battle was constructed with an empty opponent party.
     EmptyTrainerParty(TrainerId),
+
+    /// [`hp_bar_level`](crate::hp_bar_level::hp_bar_level) was asked to
+    /// classify nonzero HP against a maximum HP of zero. The payload is the
+    /// HP.
+    ZeroHpBarMaximum(i16),
 }
 
 impl fmt::Display for BattleError {
@@ -236,6 +241,7 @@ impl fmt::Display for BattleError {
             Self::EmptyTrainerParty(id) => {
                 write!(f, "trainer `{}` has an empty party", id.0)
             }
+            Self::ZeroHpBarMaximum(hp) => write!(f, "HP `{hp}` has no bar level at maximum HP 0"),
         }
     }
 }
