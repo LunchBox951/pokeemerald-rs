@@ -24,6 +24,34 @@ pub enum RenderError {
         actual: usize,
     },
 
+    /// A 4bpp copy surface has a width that is not a multiple of the tile
+    /// side, or storage that ends before its last pixel.
+    BitmapCopySurfaceInvalid {
+        /// Declared surface width in pixels.
+        width: u16,
+        /// Declared surface height in pixels.
+        height: u16,
+        /// Supplied byte length.
+        len: usize,
+    },
+
+    /// The part of a 4bpp copy that the destination keeps reads outside the
+    /// source surface.
+    BitmapCopySourceRectOutOfBounds {
+        /// Left edge of the read rectangle in source pixels.
+        src_x: u16,
+        /// Top edge of the read rectangle in source pixels.
+        src_y: u16,
+        /// Width of the read rectangle, after destination clipping.
+        width: u16,
+        /// Height of the read rectangle, after destination clipping.
+        height: u16,
+        /// Source surface width in pixels.
+        source_width: u16,
+        /// Source surface height in pixels.
+        source_height: u16,
+    },
+
     /// A nonempty regular tilemap has unsupported dimensions or an area that
     /// overflows `usize`.
     ///
@@ -76,6 +104,24 @@ impl fmt::Display for RenderError {
             Self::TilemapSizeMismatch { expected, actual } => write!(
                 f,
                 "tilemap expected {expected} screen entries, got {actual}"
+            ),
+            Self::BitmapCopySurfaceInvalid { width, height, len } => write!(
+                f,
+                "4bpp copy surface {width}x{height} over {len} bytes needs a width that is a \
+                 multiple of {} and storage through its last pixel",
+                BitDepth::TILE_DIM,
+            ),
+            Self::BitmapCopySourceRectOutOfBounds {
+                src_x,
+                src_y,
+                width,
+                height,
+                source_width,
+                source_height,
+            } => write!(
+                f,
+                "source read rectangle {width}x{height} at ({src_x}, {src_y}) leaves the \
+                 {source_width}x{source_height} 4bpp copy surface"
             ),
             Self::TilemapDimensionsInvalid {
                 width_tiles,
