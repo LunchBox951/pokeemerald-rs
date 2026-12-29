@@ -353,27 +353,26 @@ mod tests {
         let mut state = ButtonState::new();
         state.update(Buttons::L);
         let mapped = state.with_l_equals_a();
-        assert!(mapped.is_newly_pressed(Buttons::A | Buttons::L));
-        assert!(mapped.is_held(Buttons::A) && mapped.is_held(Buttons::L));
+        assert_eq!(mapped.newly_pressed(), Buttons::A | Buttons::L);
+        assert_eq!(mapped.held(), Buttons::A | Buttons::L);
 
         // Held L: no new edge, but A stays held.
         state.update(Buttons::L);
         let mapped = state.with_l_equals_a();
-        assert!(!mapped.is_newly_pressed(Buttons::A));
-        assert!(!mapped.is_newly_pressed(Buttons::L));
-        assert!(mapped.is_held(Buttons::A));
+        assert_eq!(mapped.newly_pressed(), Buttons::NONE);
+        assert_eq!(mapped.held(), Buttons::A | Buttons::L);
 
         // A physical A press while L is held is a fresh A edge as usual.
         state.update(Buttons::L | Buttons::A);
         let mapped = state.with_l_equals_a();
-        assert!(mapped.is_newly_pressed(Buttons::A));
-        assert!(!mapped.is_newly_pressed(Buttons::L));
+        assert_eq!(mapped.newly_pressed(), Buttons::A);
+        assert_eq!(mapped.held(), Buttons::A | Buttons::L);
 
         // Without L, nothing is added.
         state.update(Buttons::B);
         let mapped = state.with_l_equals_a();
-        assert!(!mapped.is_held(Buttons::A));
-        assert!(!mapped.is_newly_pressed(Buttons::A));
+        assert_eq!(mapped.newly_pressed(), Buttons::B);
+        assert_eq!(mapped.held(), Buttons::B);
     }
 
     #[test]
