@@ -1,7 +1,6 @@
 //! Full-image geometry, save/load round trips, and sector rotation.
 
 use super::*;
-use crate::save::npc_objects::{SavedNpcObject, SavedNpcObjects};
 
 #[test]
 fn flash_image_keeps_full_physical_geometry() {
@@ -99,29 +98,6 @@ fn an_old_build_save_back_at_the_same_position_leaves_the_pair_untrusted() {
         !reopened.player_object_event.active,
         "a pair stamped by an earlier save must not be trusted"
     );
-}
-
-fn sample_npc_snapshot() -> SavedNpcObjects {
-    let tile = Coords16 { x: 16, y: 8 };
-    SavedNpcObjects::new(
-        0,
-        16,
-        vec![SavedNpcObject {
-            object_slot: 2,
-            map_group: 0,
-            map_num: 16,
-            local_id: 1,
-            movement_type: 1,
-            facing_direction: 3,
-            current_elevation: 0,
-            previous_elevation: 4,
-            initial: tile,
-            current: tile,
-            previous: tile,
-            direction_sequence_index: 1,
-        }],
-    )
-    .unwrap()
 }
 
 /// The non-player objects a save holds come back through the real sectors, and a later save

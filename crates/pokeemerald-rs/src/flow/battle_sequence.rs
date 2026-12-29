@@ -220,6 +220,9 @@ fn resolve(
 ///   (`:245-247`);
 /// - the faint text, returned from `BattleScript_FaintTarget` (`:2815-2823`);
 /// - the experience award, printed by `getexp` (`:2825-2828`);
+/// - the level-up line, which `BattleScript_LevelUp` follows with
+///   `drawlvlupbox` rather than a `waitmessage` (`:3155-3160`); its own page
+///   prompt is what waits. The fanfare and the stat box are not modelled;
 /// - the move-learning questions and answers, which wait on the yes/no box
 ///   (`:3164-3177`), and the forgetting lines ahead of the learned line
 ///   (`:3178-3187`);
@@ -240,6 +243,7 @@ fn script_hold(event: &BattleEvent, position: usize, count: usize) -> u16 {
         BattleEvent::UsedMove { .. }
         | BattleEvent::Fainted { .. }
         | BattleEvent::ExpGained { .. }
+        | BattleEvent::LevelGained { .. }
         | BattleEvent::MoveLearnPrompt { .. }
         | BattleEvent::MoveLearnDeclined { .. }
         | BattleEvent::PlayerSentOut { .. }

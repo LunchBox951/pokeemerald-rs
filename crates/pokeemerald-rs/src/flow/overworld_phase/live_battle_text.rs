@@ -65,12 +65,15 @@ impl OverworldPhase {
     /// the owners of the player's members after the lead, in the battle's order.
     /// `unplayable_member_remains` is [`WildBattle`]'s flag of that name.
     ///
+    /// Text that opens repairs an out-of-range saved text speed, as upstream's
+    /// message print does (`pokeemerald/src/battle_message.c:3007-3014`).
+    ///
     /// # Errors
     ///
     /// Returns [`SequenceError`] when the pack cannot supply the battle text
-    /// or an opening print does not expand.
+    /// or an opening print does not expand. The save is then untouched.
     pub(super) fn open_wild_battle_text(
-        &self,
+        &mut self,
         battle: &Battle,
         policy: TurnPolicy,
         reserves: &[LoadedLead],
@@ -93,7 +96,7 @@ impl OverworldPhase {
     /// As [`Self::open_wild_battle_text`], and [`SequenceError::Trainer`] when
     /// the pack cannot supply the trainer's class or defeat speech.
     pub(super) fn open_trainer_battle_text(
-        &self,
+        &mut self,
         battle: &Battle,
         reserves: &PartyReserves,
         trainer: impl FnOnce(&AssetPack, &str, PlayerGender) -> Result<Trainer, TrainerTextError>,
@@ -110,7 +113,7 @@ impl OverworldPhase {
     /// The sequencer both kinds of battle open. The pack is read once per battle
     /// from the phase's [`Self::pack_source`].
     fn open_battle_text(
-        &self,
+        &mut self,
         battle: &Battle,
         policy: TurnPolicy,
         reserves: &[LoadedLead],
@@ -140,15 +143,16 @@ impl OverworldPhase {
         let player_name = decode_to_string(&self.save2.player_name).unwrap_or_default();
         let trainer = trainer(&pack, &player_name, self.save2.player_gender)?;
         let scene = self.battle_scene(battle, player_name, trainer)?;
-        BattleSequence::begin(
+        let sequence = BattleSequence::begin(
             pack,
             self.save2.options_text_speed,
             scene,
             policy,
             replacements,
             unplayable_member_remains,
-        )
-        .map(Some)
+        )?;
+        self.repair_saved_text_speed();
+        Ok(Some(sequence))
     }
 
     /// The narrator's opening scene: the player's name, the lead's nickname and

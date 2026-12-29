@@ -723,6 +723,182 @@ fn a_fainted_player_gains_no_exp_or_evs_from_a_simultaneous_double_faint() {
     );
 }
 
+/// A level-5 Treecko knocks out a level-100 Zigzagoon at 1 HP: the wild award
+/// of 857 takes it from 135 experience to 992, past the Medium Slow thresholds
+/// of levels 6 through 12 (973) and short of level 13 (1261). Treecko's
+/// learnset gives Absorb at 6 and Quick Attack at 11.
+fn treecko_award_across_seven_levels(moves: Vec<MoveId>) -> (Battle, SequenceRng) {
+    const TREECKO: u16 = 277;
+    const ZIGZAGOON: u16 = 288;
+
+    let dex = Dex::new();
+    let player = max_iv_mon(&dex, TREECKO, 5, moves);
+    let mut enemy = max_iv_mon(&dex, ZIGZAGOON, 100, vec![MoveId::GROWL]);
+    enemy.apply_damage(enemy.stats().max_hp - 1);
+    let mut rng = SequenceRng::new([MAX_ROLL; 12]);
+    let battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+    (battle, rng)
+}
+
+/// The events from the experience line on.
+fn from_the_award(events: &[BattleEvent]) -> &[BattleEvent] {
+    let award = events
+        .iter()
+        .position(|event| matches!(event, BattleEvent::ExpGained { .. }))
+        .expect("the knockout awards experience");
+    &events[award..]
+}
+
+const fn gained(new_level: u8) -> BattleEvent {
+    BattleEvent::LevelGained {
+        party_slot: 0,
+        new_level,
+    }
+}
+
+/// `Cmd_getexp` runs `BattleScript_LevelUp` once per level
+/// (`src/battle_script_commands.c:3450`-`:3516`), so each level is reported
+/// ahead of the moves it teaches.
+#[test]
+fn each_level_of_an_award_is_reported_ahead_of_its_moves() {
+    let (mut battle, mut rng) = treecko_award_across_seven_levels(vec![MoveId::POUND]);
+
+    let events = battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+
+    assert_eq!(
+        from_the_award(&events),
+        [
+            BattleEvent::ExpGained {
+                amount: 857,
+                boosted: false
+            },
+            gained(6),
+            BattleEvent::MoveLearned {
+                move_id: MoveId::ABSORB
+            },
+            gained(7),
+            gained(8),
+            gained(9),
+            gained(10),
+            gained(11),
+            BattleEvent::MoveLearned {
+                move_id: MoveId::QUICK_ATTACK
+            },
+            gained(12),
+            BattleEvent::Ended(BattleOutcome::PlayerWon),
+        ]
+    );
+}
+
+/// An award paused at a question reports the levels it has yet to reach only
+/// once the answer releases them, and no level twice.
+#[test]
+fn a_move_learning_answer_releases_the_levels_behind_its_question() {
+    use battle::MoveLearnDecision;
+
+    let (mut battle, mut rng) = treecko_award_across_seven_levels(vec![
+        MoveId::POUND,
+        MoveId::LEER,
+        MoveId::SCRATCH,
+        MoveId::GROWL,
+    ]);
+
+    let events = battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+    assert_eq!(
+        from_the_award(&events),
+        [
+            BattleEvent::ExpGained {
+                amount: 857,
+                boosted: false
+            },
+            gained(6),
+            BattleEvent::MoveLearnPrompt {
+                move_id: MoveId::ABSORB
+            },
+        ]
+    );
+
+    let answered = battle
+        .resolve_move_learn(MoveLearnDecision::Decline, &mut rng)
+        .unwrap();
+    assert_eq!(
+        answered,
+        [
+            BattleEvent::MoveLearnDeclined {
+                move_id: MoveId::ABSORB
+            },
+            gained(7),
+            gained(8),
+            gained(9),
+            gained(10),
+            gained(11),
+            BattleEvent::MoveLearnPrompt {
+                move_id: MoveId::QUICK_ATTACK
+            },
+        ]
+    );
+
+    let answered = battle
+        .resolve_move_learn(MoveLearnDecision::Decline, &mut rng)
+        .unwrap();
+    assert_eq!(
+        answered,
+        [
+            BattleEvent::MoveLearnDeclined {
+                move_id: MoveId::QUICK_ATTACK
+            },
+            gained(12),
+            BattleEvent::Ended(BattleOutcome::PlayerWon),
+        ]
+    );
+}
+
+/// The level-up names the party position of the Pokémon that earned it, which a
+/// replacement moves off 0.
+#[test]
+fn a_replacements_level_up_names_its_party_position() {
+    let dex = Dex::new();
+    let mut lead = max_iv_mon(&dex, RATTATA, 2, vec![TACKLE]);
+    lead.apply_damage(lead.stats().max_hp - 1);
+    let mut reserve = max_iv_mon(&dex, RATTATA, 50, vec![TACKLE]);
+    let growth_rate = dex.species(reserve.species()).unwrap().growth_rate;
+    let level_51 = assets::experience_for_level(growth_rate, 51).unwrap();
+    assert!(reserve
+        .apply_experience(&dex, level_51 - 1 - reserve.experience())
+        .unwrap()
+        .is_none());
+    let enemy = max_iv_mon(&dex, RATTATA, 5, vec![TACKLE]);
+
+    let mut rng = SequenceRng::new([MAX_ROLL; 16]);
+    let mut battle =
+        Battle::new_with_player_reserves(dex, lead, vec![reserve], enemy, false, &mut rng).unwrap();
+    let mut events = battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+    events.extend(
+        battle
+            .take_turn(PlayerAction::UseMove(0), &mut rng)
+            .unwrap(),
+    );
+
+    let levels: Vec<&BattleEvent> = events
+        .iter()
+        .filter(|event| matches!(event, BattleEvent::LevelGained { .. }))
+        .collect();
+    assert_eq!(
+        levels,
+        [&BattleEvent::LevelGained {
+            party_slot: 1,
+            new_level: 51
+        }],
+        "{events:?}"
+    );
+}
+
 /// Upstream's `BattleScript_LearnedNewMove` prints PKMNLEARNEDMOVE when a
 /// free slot takes the level-up move, so the award must report it in event
 /// order: after the experience line, before the battle's end.
@@ -762,19 +938,23 @@ fn a_wild_knockouts_free_slot_learn_is_reported_as_an_event() {
             .any(|slot| slot.move_id == MoveId::PECK),
         "Peck fills the free fourth slot"
     );
-    let tail = &events[events.len() - 3..];
+    let tail = &events[events.len() - 4..];
     assert!(
         matches!(
             tail,
             [
                 BattleEvent::ExpGained { .. },
+                BattleEvent::LevelGained {
+                    party_slot: 0,
+                    new_level: PECK_LEARN_LEVEL
+                },
                 BattleEvent::MoveLearned {
                     move_id: MoveId::PECK
                 },
                 BattleEvent::Ended(BattleOutcome::PlayerWon),
             ]
         ),
-        "the learn follows the experience line and precedes the end: {events:?}"
+        "the level and its learn follow the experience line and precede the end: {events:?}"
     );
     assert!(
         !events
@@ -814,12 +994,16 @@ fn a_wild_knockouts_free_slot_learns_precede_the_prompt_in_learnset_order() {
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
 
-    let tail = &events[events.len() - 5..];
+    let tail = &events[events.len() - 6..];
     assert!(
         matches!(
             tail,
             [
                 BattleEvent::ExpGained { .. },
+                BattleEvent::LevelGained {
+                    party_slot: 0,
+                    new_level: 15
+                },
                 BattleEvent::MoveLearned { move_id: first },
                 BattleEvent::MoveLearned { move_id: second },
                 BattleEvent::MoveLearned { move_id: third },
