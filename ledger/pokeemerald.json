@@ -30184,6 +30184,14 @@
       "status": "pending"
     },
     "src/battle_gfx_sfx_util.c": {
+      "artifacts": {
+        "ShouldAnimBeDoneRegardlessOfSubstitute": {
+          "reason": "ShouldAnimBeDoneRegardlessOfSubstitute (src/battle_gfx_sfx_util.c:505-519) as battle::substitute_animation::plays_behind_substitute: true for exactly the general-table animation IDs 2 (Substitute fade), 10-13 (continuing rain, sun, sandstorm, hail) and 17 (Snatch move), named from include/constants/battle_anim.h:357-374, and false for every other 8-bit ID. The caller TryHandleLaunchBattleTableAnimation (:458-470) and the animations themselves are not ported.",
+          "rust_target": "crates/battle/src/substitute_animation.rs",
+          "spec": "S-6",
+          "status": "rewritten"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
