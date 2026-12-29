@@ -16,6 +16,18 @@ pub enum RenderError {
         len: usize,
     },
 
+    /// A surface handed to a 4bpp rectangle fill has a width that is not a
+    /// multiple of the tile side length, or backing that ends before its last
+    /// pixel.
+    BitmapFillSurfaceInvalid {
+        /// Supplied width in pixels.
+        width: u16,
+        /// Supplied height in pixels.
+        height: u16,
+        /// Supplied byte length.
+        len: usize,
+    },
+
     /// A regular tilemap's entry count does not match its area.
     TilemapSizeMismatch {
         /// Entry count required by the dimensions.
@@ -73,6 +85,12 @@ impl fmt::Display for RenderError {
                 "tile data length {len} is not a multiple of the {bit_depth:?} tile byte size ({})",
                 bit_depth.tile_byte_len(),
             ),
+            Self::BitmapFillSurfaceInvalid { width, height, len } => write!(
+                f,
+                "4bpp fill surface {width}x{height} over {len} bytes needs a width that is a \
+                 multiple of {} and backing through its last pixel",
+                BitDepth::TILE_DIM,
+            ),
             Self::TilemapSizeMismatch { expected, actual } => write!(
                 f,
                 "tilemap expected {expected} screen entries, got {actual}"
@@ -114,6 +132,18 @@ impl Error for RenderError {}
 mod tests {
     use super::RenderError;
     use crate::tile::BitDepth;
+
+    #[test]
+    fn fill_surface_message_mentions_the_geometry_and_length() {
+        let msg = RenderError::BitmapFillSurfaceInvalid {
+            width: 15,
+            height: 16,
+            len: 127,
+        }
+        .to_string();
+        assert!(msg.contains("15x16"));
+        assert!(msg.contains("127"));
+    }
 
     #[test]
     fn display_messages_are_non_empty_and_mention_the_numbers() {

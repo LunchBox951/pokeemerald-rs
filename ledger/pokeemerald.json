@@ -31334,6 +31334,14 @@
       "status": "pending"
     },
     "src/blit.c": {
+      "artifacts": {
+        "FillBitmapRect4Bit": {
+          "reason": "BitmapFill4bpp::fill_rect models src/blit.c:73-104: a tiled 4bpp rectangle fill that clips at the surface right and bottom edges and writes the low four bits of the fill byte, keeping the neighbouring pixel. Modelled for surfaces whose width is a multiple of 8, with backing through the last pixel checked before any write. Surfaces whose width is not a multiple of 8 are not modelled.",
+          "rust_target": "crates/rendering/src/bitmap_fill.rs",
+          "spec": "S-2",
+          "status": "stubbed"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
