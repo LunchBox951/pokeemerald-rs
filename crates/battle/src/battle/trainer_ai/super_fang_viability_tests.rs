@@ -69,6 +69,7 @@ fn viability(user: &BattlePokemon, target: &BattlePokemon) -> i8 {
         MoveId::SUPER_FANG,
         user,
         target,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     )
     .unwrap();
@@ -229,7 +230,15 @@ fn the_chooser_spends_one_tie_break_draw_after_initialisation() {
     let enemy = mon(TREECKO, &[MoveId::SUPER_FANG, MoveId::POUND]);
     let choose = |player: &BattlePokemon, tie_break: u16| {
         let mut rng = SequenceRng::new([0, 0, 0, 0, tie_break]);
-        let action = choose_trainer_action(&Dex::new(), &enemy, player, flags, 1, &mut rng);
+        let action = choose_trainer_action(
+            &Dex::new(),
+            &enemy,
+            player,
+            flags,
+            1,
+            crate::pokemon::MOVE_NONE,
+            &mut rng,
+        );
         rng.assert_exhausted();
         (action, rng.draws())
     };

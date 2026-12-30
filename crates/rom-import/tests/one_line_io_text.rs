@@ -1,10 +1,11 @@
-//! The one-line contract against I/O error text and profile names.
+//! The one-line contract against I/O error text, profile names, and table
+//! names.
 
 use std::error::Error;
 use std::io;
 use std::path::PathBuf;
 
-use rom_import::{ImportError, PartialFile};
+use rom_import::{GbaPtr, ImportError, PartialFile, RomReader};
 
 #[test]
 fn io_error_text_and_profile_name_stay_one_line() {
@@ -100,5 +101,24 @@ fn nested_pack_and_animation_error_text_stays_one_line() {
     assert!(
         bad.is_empty(),
         "multi-line or control-bearing diagnostics: {bad:#?}"
+    );
+}
+
+#[test]
+fn a_table_name_is_escaped_and_an_ordinary_one_prints_unchanged() {
+    let reader = RomReader::new(&[]);
+    let message = |table| {
+        reader
+            .table_entry(table, GbaPtr::AT_BASE, 0, 0, 1)
+            .unwrap_err()
+            .to_string()
+    };
+    assert_eq!(
+        message("a\nb\u{1b}[2K"),
+        r"index 0 is past the end of table `a\nb\u{1b}[2K` (0 entries)"
+    );
+    assert_eq!(
+        message("gMonFrontPicTable"),
+        "index 0 is past the end of table `gMonFrontPicTable` (0 entries)"
     );
 }

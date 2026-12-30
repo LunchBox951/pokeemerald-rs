@@ -12,6 +12,9 @@ use engine::overworld::{
 use engine::rng::Rng;
 use platform::{ButtonState, Buttons};
 
+pub(super) use crate::flow::shared_rng_test_support::{
+    advance_draws, quiet_field_frames, seed_before_frames, state_after_frames, FRAME_DRAWS,
+};
 pub(super) use crate::flow::tests::held;
 
 pub(super) use super::connections::warp_data_index;

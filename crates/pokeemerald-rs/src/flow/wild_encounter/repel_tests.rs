@@ -4,7 +4,9 @@
 //! before any construction draw.
 
 use super::test_support::{
-    held, player_mon, route_101_phase, walk_east_and_land, ENCOUNTER_SEED, FRAMES_PER_STEP, WURMPLE,
+    held, player_mon, route_101_phase, seed_reaching_the_encounter_seed_after, state_after_frames,
+    walk_east_and_land, walk_east_and_land_calls, FrameDraws, ENCOUNTER_SEED, FRAMES_PER_STEP,
+    FRAME_DRAWS, WURMPLE,
 };
 use crate::flow::overworld_phase::{ActiveBattle, OverworldPhase, WildBattle};
 use assets::MoveId;
@@ -40,7 +42,12 @@ fn phase_with(repel_steps: u16, slot: usize, level: u8) -> OverworldPhase {
 }
 
 fn roll_on_seeded_grass(mut phase: OverworldPhase) -> OverworldPhase {
-    phase.rng = Rng::new(ENCOUNTER_SEED);
+    // The stream stands at `ENCOUNTER_SEED` when the fifth landing call begins: the four tiles
+    // held without a break, their one landing call, and the fifth crossing are 81 field frames
+    // that draw only `FRAME_DRAWS`.
+    phase.rng = Rng::new(seed_reaching_the_encounter_seed_after(
+        walk_east_and_land_calls(4) + FRAMES_PER_STEP,
+    ));
     walk_east_and_land(&mut phase, 4);
     for _ in 0..FRAMES_PER_STEP {
         phase.step(held(Buttons::RIGHT));
@@ -49,12 +56,10 @@ fn roll_on_seeded_grass(mut phase: OverworldPhase) -> OverworldPhase {
     phase
 }
 
+/// The stream after the fifth landing call, a field frame whose callbacks drew `draws`: they come
+/// first, then the frame's own `FRAME_DRAWS`.
 fn rng_state_after(draws: usize) -> u32 {
-    let mut rng = Rng::new(ENCOUNTER_SEED);
-    for _ in 0..draws {
-        rng.next_u16();
-    }
-    rng.state()
+    state_after_frames(ENCOUNTER_SEED, FRAME_DRAWS, &[FrameDraws::field(draws)])
 }
 
 fn wild_level(phase: &OverworldPhase) -> Option<u8> {

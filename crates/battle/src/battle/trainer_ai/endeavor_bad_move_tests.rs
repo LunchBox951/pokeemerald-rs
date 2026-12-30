@@ -143,6 +143,7 @@ fn the_chooser_drops_endeavor_on_an_immune_target_and_spends_one_tie_break_draw(
             player,
             AiFlags::CHECK_BAD_MOVE,
             1,
+            crate::pokemon::MOVE_NONE,
             &mut rng,
         );
         rng.assert_exhausted();
@@ -181,6 +182,7 @@ fn the_chooser_drops_endeavor_on_an_immune_target_and_spends_one_tie_break_draw(
             &mudkip,
             AiFlags::CHECK_BAD_MOVE.union(AiFlags::CHECK_VIABILITY),
             1,
+            crate::pokemon::MOVE_NONE,
             &mut rng,
         ),
         Err(BattleError::UnscoreableMoveEffect(MoveId::ENDEAVOR)),

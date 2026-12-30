@@ -17,9 +17,11 @@
 //! trainer is not defeated), and the item is never stripped from the lead.
 //! Only the lead is screened here for the first-battle flow, which brings no
 //! reserves. The wild, rival and sight-trainer flows screen each saved
-//! reserve through the same function. The wild flow leaves out one it
-//! refuses, keeping its saved item; the rival and sight-trainer flows refuse
-//! the battle while such a reserve is healthy, and keep the item. A fainted
+//! reserve through the same function. The wild flow, like the rival and
+//! sight-trainer flows, refuses the battle while such a reserve is healthy,
+//! and keeps the item: the wild one after its roll's draws, before the
+//! opponent is built, since a roster without that member could be lost while
+//! the party's HP total is not. A fainted
 //! lead is refused the same way, before any
 //! draw and before any trigger state is spent: the Route 101 rescue stays
 //! armed and no encounter is rolled for a battle that cannot start.

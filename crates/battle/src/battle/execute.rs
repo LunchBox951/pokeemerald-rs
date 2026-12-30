@@ -14,10 +14,11 @@ use crate::defense_curl::is_defense_curl_effect;
 use crate::dex::Dex;
 use crate::drain::is_drain_effect;
 use crate::error::BattleError;
+use crate::eruption::is_eruption_effect;
 use crate::fixed_damage::is_fixed_damage_effect;
 use crate::flag_move::is_flag_move_effect;
 use crate::flail::is_flail_effect;
-use crate::hit::{resolve_hit_with_power, HitOutcome, HitResolution};
+use crate::hit::{resolve_hit_with_power, HitOutcome, HitResolution, ScriptedHit};
 use crate::leech_seed::{is_leech_seed_effect, resolve_leech_seed_move, LeechSeedOutcome};
 use crate::multi_hit::is_multi_hit_effect;
 use crate::paralyze::{
@@ -27,7 +28,7 @@ use crate::paralyze::{
 use crate::rollout::is_rollout_effect;
 use crate::secondary::{
     is_all_stats_up_hit_effect, is_overheat_effect, is_superpower_effect, poison_point_can_land,
-    resolve_synchronize_poison_reflection, SecondaryApplication,
+    resolve_synchronize_poison_reflection, RecoilFraction, SecondaryApplication,
     SynchronizePoisonReflectionOutcome, ALL_STATS_UP_ORDER, OVERHEAT_DROP, SUPERPOWER_DROPS,
 };
 use crate::stat_change::{
@@ -45,6 +46,7 @@ mod burn_move;
 mod color_change;
 mod cute_charm;
 mod effect_spore;
+mod eruption;
 mod fake_out;
 mod flail;
 mod foresight;
@@ -129,6 +131,7 @@ pub(super) enum MovePipeline {
     LeechSeed,
     Rollout,
     Flail,
+    Eruption,
     FakeOut,
     Attract,
     Yawn,
@@ -203,6 +206,8 @@ impl MovePipeline {
             (Self::Rollout, crate::rollout::ensure_resolvable)
         } else if is_flail_effect(effect) {
             (Self::Flail, crate::flail::ensure_resolvable)
+        } else if is_eruption_effect(effect) {
+            (Self::Eruption, crate::eruption::ensure_resolvable)
         } else if crate::secondary::is_fake_out_effect(effect) {
             (Self::FakeOut, fake_out::ensure_resolvable)
         } else if is_attract_effect(effect) {
@@ -644,6 +649,9 @@ impl Battle {
             MovePipeline::Flail => {
                 self.execute_flail_move(attacker_is_player, move_id, rng, events)
             }
+            MovePipeline::Eruption => {
+                self.execute_eruption_move(attacker_is_player, move_id, rng, events)
+            }
             MovePipeline::FakeOut => {
                 self.execute_fake_out_move(attacker_is_player, move_id, rng, events)
             }
@@ -750,7 +758,10 @@ impl Battle {
             resolve_hit_with_power(
                 &self.dex,
                 move_id,
-                power,
+                ScriptedHit {
+                    power,
+                    carry: self.script_carry,
+                },
                 attacker,
                 defender,
                 self.is_first_battle(),
@@ -821,15 +832,19 @@ impl Battle {
                     rng,
                     events,
                 );
-                // The certain `MOVE_EFFECT_RECOIL_25` fires from the same
-                // `seteffectwithchance` step, still ahead of the target's own
-                // `tryfaintmon` (`data/battle_scripts_1.s:265`-`:266`), so the
-                // attacker's faint is settled first. It acts on the attacker,
-                // so a target the hit just knocked out does not suppress it.
-                if move_id == STRUGGLE
-                    || resolution.secondary_effect == SecondaryApplication::Recoil
-                {
-                    self.apply_recoil(attacker_is_player, move_id, hp_lost, events);
+                // The certain `MOVE_EFFECT_RECOIL_25` or `_33` fires from the
+                // same `seteffectwithchance` step, still ahead of the target's
+                // own `tryfaintmon` (`data/battle_scripts_1.s:265`-`:266`), so
+                // the attacker's faint is settled first. It acts on the
+                // attacker, so a target the hit just knocked out does not
+                // suppress it. Struggle's recoil is always a quarter.
+                let recoil_fraction = match resolution.secondary_effect {
+                    SecondaryApplication::Recoil { fraction } => Some(fraction),
+                    _ if move_id == STRUGGLE => Some(RecoilFraction::Quarter),
+                    _ => None,
+                };
+                if let Some(fraction) = recoil_fraction {
+                    self.apply_recoil(attacker_is_player, move_id, fraction, hp_lost, events);
                 }
                 self.settle_faint(!attacker_is_player, events);
                 if !user_drop_floored {
@@ -867,7 +882,7 @@ impl Battle {
         let mut synchronize_reflection = None;
         match secondary_effect {
             // Recoil acts on the attacker, so `execute_hit_move` applies it.
-            SecondaryApplication::None | SecondaryApplication::Recoil => {}
+            SecondaryApplication::None | SecondaryApplication::Recoil { .. } => {}
             SecondaryApplication::UserAllStatsUp => {
                 self.apply_secondary_user_all_stats_up(attacker_is_player, move_id, events);
             }
@@ -891,6 +906,9 @@ impl Battle {
             SecondaryApplication::Paralyze => {
                 synchronize_reflection =
                     self.apply_secondary_paralysis(attacker_is_player, move_id, events);
+            }
+            SecondaryApplication::RemoveParalysis => {
+                self.cure_surviving_target(attacker_is_player, move_id, events);
             }
             SecondaryApplication::ParalysisPrevented => {
                 self.report_secondary_paralysis_prevented(attacker_is_player, move_id, events);
@@ -1240,15 +1258,16 @@ impl Battle {
         hp_lost
     }
 
-    /// `MOVE_EFFECT_RECOIL_25`: a quarter of the HP just dealt, floored to
-    /// one, applied to the user and capped at its remaining HP
-    /// (`battle_script_commands.c:2636`-`:2642`). The user's current Rock Head
-    /// prevents it unless the move is Struggle
-    /// (`data/battle_scripts_1.s:3938`-`:3940`).
+    /// `MOVE_EFFECT_RECOIL_25` or `MOVE_EFFECT_RECOIL_33`: a quarter or a third
+    /// of the HP just dealt, floored to one, applied to the user and capped at
+    /// its remaining HP (`battle_script_commands.c:2636`-`:2642`, `:2843`-
+    /// `:2850`). The user's current Rock Head prevents it unless the move is
+    /// Struggle (`data/battle_scripts_1.s:3938`-`:3940`).
     fn apply_recoil(
         &mut self,
         attacker_is_player: bool,
         move_id: MoveId,
+        fraction: RecoilFraction,
         target_hp_lost: u32,
         events: &mut Vec<BattleEvent>,
     ) {
@@ -1260,7 +1279,7 @@ impl Battle {
         if move_id != STRUGGLE && attacker.ability() == AbilityId::ROCK_HEAD {
             return;
         }
-        let recoil_damage = (target_hp_lost / 4).max(1);
+        let recoil_damage = requested_recoil_damage(target_hp_lost, fraction);
         let hp_lost = recoil_damage.min(attacker.current_hp());
         attacker.apply_damage(hp_lost);
         events.push(BattleEvent::Recoil {
@@ -1748,6 +1767,40 @@ impl Battle {
     }
 }
 
+/// The recoil a landed hit requests: the given fraction of the HP the target
+/// actually lost, floored to one (`battle_script_commands.c:2636`-`:2642`,
+/// `:2843`-`:2850`). The caller caps it at the user's remaining HP.
+fn requested_recoil_damage(target_hp_lost: u32, fraction: RecoilFraction) -> u32 {
+    (target_hp_lost / fraction.divisor()).max(1)
+}
+
+#[cfg(test)]
+mod recoil_damage_tests {
+    use super::*;
+
+    #[test]
+    fn a_third_of_the_hp_lost_is_floored_to_one() {
+        for (lost, expected) in [(1, 1), (2, 1), (3, 1), (8, 2), (9, 3)] {
+            assert_eq!(
+                requested_recoil_damage(lost, RecoilFraction::Third),
+                expected,
+                "lost {lost}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_quarter_keeps_its_arithmetic() {
+        for (lost, expected) in [(1, 1), (3, 1), (8, 2), (9, 2), (13, 3)] {
+            assert_eq!(
+                requested_recoil_damage(lost, RecoilFraction::Quarter),
+                expected,
+                "lost {lost}"
+            );
+        }
+    }
+}
+
 #[cfg(test)]
 mod pipeline_agreement_tests {
     use assets::{MoveId, MOVES_COUNT};
@@ -1779,6 +1832,7 @@ mod pipeline_agreement_tests {
         (&[84], MovePipeline::LeechSeed),
         (&[117], MovePipeline::Rollout),
         (&[99], MovePipeline::Flail),
+        (&[190], MovePipeline::Eruption),
         (&[158], MovePipeline::FakeOut),
         (&[120], MovePipeline::Attract),
         (&[187], MovePipeline::Yawn),
@@ -1796,8 +1850,8 @@ mod pipeline_agreement_tests {
         (
             &[
                 0, 2, 6, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 69, 70, 71,
-                73, 74, 76, 78, 96, 101, 103, 110, 125, 131, 138, 140, 141, 150, 163, 182, 204,
-                209,
+                73, 74, 76, 78, 96, 101, 103, 110, 125, 131, 138, 140, 141, 150, 163, 182, 198,
+                204, 209,
             ],
             MovePipeline::OrdinaryHit,
         ),
@@ -1835,6 +1889,7 @@ mod pipeline_agreement_tests {
                     || crate::leech_seed::ensure_resolvable(dex, move_id).is_ok()
                     || crate::rollout::ensure_resolvable(dex, move_id).is_ok()
                     || crate::flail::ensure_resolvable(dex, move_id).is_ok()
+                    || crate::eruption::ensure_resolvable(dex, move_id).is_ok()
                     || move_id == MoveId::FAKE_OUT
                     || crate::attract::ensure_resolvable(dex, move_id).is_ok()
                     || move_id == MoveId::TICKLE

@@ -16,7 +16,10 @@
 //!
 //! The initializer is the callback from S0 through S34, so nothing reads the
 //! buttons. `MainCB2` is installed on S34 but first runs on S35, which is
-//! the first frame a fresh press counts. The hand-off into S0 differs by
+//! the first frame a fresh press counts, as the press that skips the title
+//! task's Phase 1 (state 2 creates it, `:620-627`; [`super::title_task`]). The
+//! press that leaves the title is a later fresh A or Start in Phase 3, on S37
+//! at the earliest. The hand-off into S0 differs by
 //! entry: the boot's first [`App::step`](crate::app::App::step) is S0, and
 //! the menu's B return installs the initializer on its own hand-off frame
 //! (`main_menu.c:1109-1120`), so S0 is the frame after that.
@@ -29,13 +32,14 @@
 //!
 //! Not modelled: the VRAM/OAM/register work of states 0 to 2 and 4 (the assets
 //! decode when the scene is built, and each state is a frame slot), and
-//! the Phase 1/2 presentation (logo slide, zoom, lighten, banners) and
-//! `StartPokemonLogoShine`, so the fade runs over the settled title and the
+//! the Phase 1/2 presentation (logo slide, zoom, lighten, banners; only their
+//! input timing is modelled) and `StartPokemonLogoShine`, so the fade runs over the settled title and the
 //! scene hands over at tick 0.
 
 use platform::Frame;
 use rendering::{NormalPaletteFade, PaletteFadeStatus, PaletteFadeTarget};
 
+use super::title_task::TitleTask;
 use super::{boot_save, AnimatedTitle, AppScene};
 use crate::frame::to_platform_frame;
 use crate::game_save::{SaveSlot, SavedGame};
@@ -116,7 +120,9 @@ impl TitleInit {
     /// the white frame presented until it does: the boot's construction
     /// ([`TitleInit::boot`]) or the menu's B hand-off (the live session save).
     pub(crate) fn new(scene: TitleScene, saved: SavedGame) -> (Self, Box<Frame>) {
-        let title = Box::new(AnimatedTitle::new(scene, saved));
+        let mut title = Box::new(AnimatedTitle::new(scene, saved));
+        // State 2 creates the Phase 1 task (`title_screen.c:620-627`).
+        title.task = TitleTask::created();
         let init = Self {
             title,
             step: 0,

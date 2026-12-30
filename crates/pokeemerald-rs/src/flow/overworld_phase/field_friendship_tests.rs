@@ -129,20 +129,43 @@ fn rng_after_one_draw(draws: usize) -> (Rng, Rng) {
 #[test]
 fn a_two_member_party_draws_twice_on_the_128th_step() {
     let mut phase = phase_with_party(&[member(1, 70), member(2, 199)]);
-    let (start, reference) = rng_after_one_draw(2);
+    let (documented, reference) = rng_after_one_draw(2);
+    // Each completed step is `WALK_FRAMES_PER_TILE` crossing frames and one landing call, 17
+    // presented frames, and only the 128th step's landing call draws. The stream must stand at
+    // the documented state (one draw into seed 0) when that call begins, so the start allows for
+    // the 2175 field frames before it.
+    let frames_per_step = usize::from(WALK_FRAMES_PER_TILE) + 1;
+    let start = Rng::new(seed_before_frames(
+        documented.state(),
+        FRAME_DRAWS,
+        &quiet_field_frames(128 * frames_per_step - 1),
+    ));
     phase.rng = start.clone();
 
     for step in 1..128u16 {
         complete_step(&mut phase);
         assert_eq!(counter(&phase), step);
-        assert_eq!(phase.rng.state(), start.state(), "step {step}: no draw");
+        assert_eq!(
+            phase.rng.state(),
+            state_after_frames(
+                start.state(),
+                FRAME_DRAWS,
+                &quiet_field_frames(usize::from(step) * frames_per_step)
+            ),
+            "step {step}: no draw but the per-frame one"
+        );
         assert_eq!(&friendships(&phase)[..2], &[70, 199]);
     }
     complete_step(&mut phase);
 
     assert_eq!(counter(&phase), 0);
     assert_eq!(&friendships(&phase)[..2], &[71, 199]);
-    assert_eq!(phase.rng.state(), reference.state(), "exactly two draws");
+    // The wrap's two draws come in the callbacks, then the frame's own.
+    assert_eq!(
+        phase.rng.state(),
+        advance_draws(reference.state(), FRAME_DRAWS),
+        "exactly two draws"
+    );
 }
 
 /// An empty slot and an egg draw nothing, wherever they sit and whatever the

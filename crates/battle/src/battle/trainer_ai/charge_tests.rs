@@ -167,9 +167,16 @@ fn charge_flips_the_chosen_move_through_the_power_comparison_without_a_new_draw(
         // Four simulated-damage draws, then the one tie-break draw; the
         // quadruple-effectiveness roll is never reached against Torchic.
         let mut rng = rng_with_maximum_simulated_damage([SELECT_SECOND_TIED_MOVE]);
-        let action =
-            choose_trainer_action(&dex, enemy, &player, trainer_flags(), FIRST_TURN, &mut rng)
-                .unwrap();
+        let action = choose_trainer_action(
+            &dex,
+            enemy,
+            &player,
+            trainer_flags(),
+            FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
+            &mut rng,
+        )
+        .unwrap();
         (action, rng.draws())
     };
 
@@ -193,9 +200,16 @@ fn charge_moves_the_knockout_threshold_without_a_new_draw() {
 
     let choose = |enemy: &BattlePokemon, draws: Vec<u16>| {
         let mut rng = rng_with_maximum_simulated_damage(draws);
-        let action =
-            choose_trainer_action(&dex, enemy, &player, trainer_flags(), FIRST_TURN, &mut rng)
-                .unwrap();
+        let action = choose_trainer_action(
+            &dex,
+            enemy,
+            &player,
+            trainer_flags(),
+            FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
+            &mut rng,
+        )
+        .unwrap();
         (action, rng.draws())
     };
 
