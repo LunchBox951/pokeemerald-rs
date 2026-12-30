@@ -63,6 +63,38 @@ pub enum RenderError {
         /// The first palette index found beyond the bit depth's range.
         index: u8,
     },
+
+    /// A sprite tile copy was given a size index above 3.
+    SpriteTileCopySizeInvalid {
+        /// Supplied size index.
+        size: u8,
+    },
+
+    /// A sprite tile copy's tilemap ends before the footprint's last entry.
+    SpriteTileCopyTilemapTooShort {
+        /// Entry count through the footprint's last entry.
+        required: usize,
+        /// Supplied entry count.
+        actual: usize,
+    },
+
+    /// A sprite tile copy's source ends before a tile its tilemap selects.
+    SpriteTileCopyTilesTooShort {
+        /// The selected tile index.
+        tile_index: u16,
+        /// Byte count through the end of that tile.
+        required: usize,
+        /// Supplied byte count.
+        actual: usize,
+    },
+
+    /// A sprite tile copy's output cannot hold the footprint.
+    SpriteTileCopyOutputTooShort {
+        /// Byte count of the packed footprint.
+        required: usize,
+        /// Supplied byte count.
+        actual: usize,
+    },
 }
 
 impl fmt::Display for RenderError {
@@ -103,6 +135,26 @@ impl fmt::Display for RenderError {
             } => write!(
                 f,
                 "tile {tile} holds palette index {index}, which a {bit_depth:?} tileset cannot hold"
+            ),
+            Self::SpriteTileCopySizeInvalid { size } => {
+                write!(f, "sprite tile copy size {size} is outside 0..=3")
+            }
+            Self::SpriteTileCopyTilemapTooShort { required, actual } => write!(
+                f,
+                "sprite tile copy needs at least {required} tilemap entries, got {actual}"
+            ),
+            Self::SpriteTileCopyTilesTooShort {
+                tile_index,
+                required,
+                actual,
+            } => write!(
+                f,
+                "sprite tile copy tile {tile_index} needs at least {required} source bytes, \
+                 got {actual}"
+            ),
+            Self::SpriteTileCopyOutputTooShort { required, actual } => write!(
+                f,
+                "sprite tile copy needs at least {required} output bytes, got {actual}"
             ),
         }
     }
@@ -157,5 +209,38 @@ mod tests {
         let msg = err.to_string();
         assert!(msg.contains(&usize::MAX.to_string()));
         assert!(msg.contains('2'));
+    }
+
+    #[test]
+    fn sprite_tile_copy_messages_name_what_was_short() {
+        assert_eq!(
+            RenderError::SpriteTileCopySizeInvalid { size: 4 }.to_string(),
+            "sprite tile copy size 4 is outside 0..=3"
+        );
+        assert_eq!(
+            RenderError::SpriteTileCopyTilemapTooShort {
+                required: 34,
+                actual: 33,
+            }
+            .to_string(),
+            "sprite tile copy needs at least 34 tilemap entries, got 33"
+        );
+        assert_eq!(
+            RenderError::SpriteTileCopyTilesTooShort {
+                tile_index: 1,
+                required: 64,
+                actual: 63,
+            }
+            .to_string(),
+            "sprite tile copy tile 1 needs at least 64 source bytes, got 63"
+        );
+        assert_eq!(
+            RenderError::SpriteTileCopyOutputTooShort {
+                required: 128,
+                actual: 127,
+            }
+            .to_string(),
+            "sprite tile copy needs at least 128 output bytes, got 127"
+        );
     }
 }
