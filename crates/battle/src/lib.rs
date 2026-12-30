@@ -271,7 +271,8 @@
 //! through [`pokemon::BattlePokemon::set_status1`]), every
 //! `status2`/`gStatuses3` bit outside [`volatile::Volatiles`]'s tracked set
 //! (Substitute chief among them — see [`volatile`]'s module docs), weather,
-//! multi/double battles, Mist/Substitute/Safeguard/Protect, and the
+//! multi/double-battle execution ([`palace_target`] only selects a Battle
+//! Palace battler's target), Mist/Substitute/Safeguard/Protect, and the
 //! attacker ability that still reaches an unported chance-doubling for a
 //! landed secondary effect — Serene Grace, which only
 //! [`secondary::EFFECT_PARALYZE_HIT`] models (see
@@ -333,6 +334,7 @@ mod move_gate;
 pub mod multi_hit;
 pub mod nature;
 pub mod obedience;
+pub mod palace_target;
 pub mod paralyze;
 pub mod poison_move;
 pub mod pokemon;
