@@ -2118,7 +2118,7 @@ mod tests {
     use crate::battle::opponent_ai::EnemyAction;
     use crate::dex::Dex;
     use crate::error::BattleError;
-    use crate::pokemon::{BattlePokemon, Ivs, MAX_MON_MOVES};
+    use crate::pokemon::{BattlePokemon, Ivs, Stats, MAX_MON_MOVES};
     use crate::script_rng::SequenceRng;
     use assets::trainers::AiFlags;
     use assets::{MoveId, SpeciesId};
@@ -2807,6 +2807,35 @@ mod tests {
             estimated_damage(&dex, TACKLE, &attacker, &defender, PERCENT_SCALE).unwrap();
 
         assert_eq!(estimated_damage, real_damage);
+    }
+
+    /// A cache-adopted Attack of 32769 doubles to 2 in 16 bits, leaving the
+    /// 1-damage floor plus 2.
+    #[test]
+    fn a_wrapped_huge_power_attack_reaches_the_estimated_damage() {
+        let dex = Dex::new();
+        let attacker = BattlePokemon::new(
+            &dex,
+            MARILL,
+            ROUTE_103_LEVEL,
+            Ivs::default(),
+            DEFAULT_PERSONALITY,
+            vec![TACKLE],
+        )
+        .unwrap()
+        .with_ability_slot(HUGE_POWER_ABILITY_SLOT);
+        let stats = Stats {
+            attack: 32_769,
+            ..attacker.stats()
+        };
+        let current_hp = attacker.current_hp();
+        let attacker = attacker.with_cached_stats(stats, current_hp);
+        let defender = pokemon(SQUIRTLE, vec![TACKLE]);
+
+        assert_eq!(
+            estimated_damage(&dex, TACKLE, &attacker, &defender, PERCENT_SCALE),
+            Ok(3)
+        );
     }
 
     #[test]

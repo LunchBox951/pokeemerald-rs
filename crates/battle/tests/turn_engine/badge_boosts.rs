@@ -14,6 +14,7 @@ const ZIGZAGOON: u16 = SpeciesId::ZIGZAGOON.0;
 const MARILL: u16 = SpeciesId::MARILL.0;
 const CORSOLA: u16 = SpeciesId::CORSOLA.0;
 const MILOTIC: u16 = SpeciesId::MILOTIC.0;
+const MEDITITE: u16 = SpeciesId::MEDITITE.0;
 
 const NO_BADGES: [bool; 4] = [false; 4];
 const BADGE_1: [bool; 4] = [true, false, false, false];
@@ -173,6 +174,74 @@ fn the_attack_badge_applies_after_huge_power() {
     assert_eq!(damage(&dex, MoveId::MEGA_KICK, &attacker, &defender), 213);
     let boosted = with_badges(attacker, BADGE_1);
     assert_eq!(damage(&dex, MoveId::MEGA_KICK, &boosted, &defender), 234);
+}
+
+/// A level-50 Huge Power or Pure Power holder with a cache-adopted Attack.
+fn doubled_attacker(
+    dex: &Dex,
+    ability: AbilityId,
+    attack: u32,
+    moves: Vec<MoveId>,
+    speed: u32,
+) -> BattlePokemon {
+    let (species, slot) = if ability == AbilityId::HUGE_POWER {
+        (MARILL, 1)
+    } else {
+        (MEDITITE, 0)
+    };
+    let attacker =
+        planted(dex, species, 50, moves, (attack, 101), (101, 101), speed).with_ability_slot(slot);
+    assert_eq!(attacker.ability(), ability);
+    attacker
+}
+
+/// Upstream keeps the doubled Attack in 16 bits (`pokemon.c:3112`,
+/// `:3158`-`:3159`), so 32768 and above wrap before the damage formula.
+#[test]
+fn a_doubled_attack_wraps_at_sixteen_bits_in_damage() {
+    let dex = Dex::new();
+    let defender = planted(
+        &dex,
+        ZIGZAGOON,
+        50,
+        vec![MoveId::TACKLE],
+        (101, 101),
+        (101, 101),
+        50,
+    );
+    for ability in [AbilityId::HUGE_POWER, AbilityId::PURE_POWER] {
+        for (attack, expected) in [(32_767, 11_421), (32_768, 3), (32_769, 3)] {
+            let attacker = doubled_attacker(&dex, ability, attack, vec![MoveId::POUND], 50);
+            assert_eq!(
+                damage(&dex, MoveId::POUND, &attacker, &defender),
+                expected,
+                "{ability:?} {attack}"
+            );
+            assert_eq!(attacker.stats().attack, attack);
+            assert_eq!(attacker.cached_stats().attack, attack);
+        }
+    }
+}
+
+/// 32818 doubles to 100 after the wrap, and the badge then raises that to 110.
+#[test]
+fn the_attack_badge_applies_after_the_sixteen_bit_wrap() {
+    let dex = Dex::new();
+    let defender = planted(
+        &dex,
+        ZIGZAGOON,
+        50,
+        vec![MoveId::TACKLE],
+        (101, 101),
+        (101, 101),
+        50,
+    );
+    for ability in [AbilityId::HUGE_POWER, AbilityId::PURE_POWER] {
+        let attacker = doubled_attacker(&dex, ability, 32_818, vec![MoveId::POUND], 50);
+        assert_eq!(damage(&dex, MoveId::POUND, &attacker, &defender), 19);
+        let boosted = with_badges(attacker, BADGE_1);
+        assert_eq!(damage(&dex, MoveId::POUND, &boosted, &defender), 21);
+    }
 }
 
 /// Hustle follows the badge: 11 -> 12 -> 18 gives 5, not 16 -> 17 giving 4.
@@ -564,6 +633,44 @@ fn a_players_confusion_self_hit_reads_its_attack_and_defense_badges() {
             })
             .unwrap_or_else(|| panic!("no self-hit in {events:?}"));
         assert_eq!(self_hit, expected, "badges {badges:?}");
+    }
+}
+
+/// The self-hit shares the damage path, so its doubled Attack wraps too.
+#[test]
+fn a_confusion_self_hit_wraps_a_doubled_attack_at_sixteen_bits() {
+    for ability in [AbilityId::HUGE_POWER, AbilityId::PURE_POWER] {
+        let dex = Dex::new();
+        let mut player = doubled_attacker(&dex, ability, 32_769, vec![MoveId::TACKLE], 200);
+        player.volatiles_mut().set_confusion(3);
+        let enemy = planted(
+            &dex,
+            ZIGZAGOON,
+            50,
+            vec![MoveId::TACKLE],
+            (101, 101),
+            (101, 101),
+            5,
+        );
+        let mut rng = SequenceRng::new([
+            0, // Battle::new: turn number
+            0, 0, // turn number, wild pick
+            0, // confusion coin: even -> self-hit
+            0, // damage roll
+            0, 1, 0, 0, // the slower enemy's Tackle
+        ]);
+        let mut battle = Battle::new(dex, player, enemy, false, &mut rng).unwrap();
+        let events = battle
+            .take_turn(PlayerAction::UseMove(0), &mut rng)
+            .unwrap();
+        let self_hit = events.iter().find_map(|event| match event {
+            BattleEvent::ConfusionSelfHit {
+                by_player: true,
+                damage,
+            } => Some(*damage),
+            _ => None,
+        });
+        assert_eq!(self_hit, Some(3), "{ability:?} {events:?}");
     }
 }
 
