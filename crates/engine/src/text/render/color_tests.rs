@@ -91,11 +91,12 @@ fn a_highlight_paints_glyph_backgrounds_from_then_on_even_back_to_white() {
         TextSpeed::Instant,
     );
     let mut paint = Vec::new();
-    while !printer.is_finished() {
+    for _ in 0..64 {
         if let TickEvent::Glyph(g) = printer.tick(PrinterInput::none()) {
             paint.push((g.colors.background, g.raster_height));
         }
     }
+    assert!(printer.is_finished(), "the stream never finished");
     assert_eq!(paint, vec![(1, 15), (4, 15), (1, 15)]);
 }
 
@@ -199,7 +200,10 @@ fn short_hand_built_color_tokens_change_nothing() {
         TextSpeed::Instant,
         (0, 1),
     );
-    while printer.tick(PrinterInput::none()) != TickEvent::Finished {}
+    assert!(
+        (0..64).any(|_| printer.tick(PrinterInput::none()) == TickEvent::Finished),
+        "the stream never finished"
+    );
     assert_eq!(printer.colors(), TextColors::default());
 }
 

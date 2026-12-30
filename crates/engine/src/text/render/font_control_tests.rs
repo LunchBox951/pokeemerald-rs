@@ -353,7 +353,10 @@ fn restart_returns_to_the_initial_font_and_clear_height() {
             ],
         );
         let _ = printer.tick(PrinterInput::none());
-        while printer.tick(PrinterInput::none()) != TickEvent::Finished {}
+        assert!(
+            (0..64).any(|_| printer.tick(PrinterInput::none()) == TickEvent::Finished),
+            "the stream never finished"
+        );
         // The CLEAR comes before any glyph, so it reads the height `restart`
         // reset rather than one a restarted glyph would set.
         printer.restart(decode_tokens(&[
