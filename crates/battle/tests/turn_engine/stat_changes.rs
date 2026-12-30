@@ -498,3 +498,28 @@ fn deoxys_speed_forme_stats_pick_up_earned_evs_at_the_next_battle() {
     // ((95*2 + 31 + 4/4) * 50) / 100 + 5.
     assert_eq!(battle.player().stats().attack, 116);
 }
+
+/// Upstream's opponent copy reads through `GetMonData` too
+/// (`battle_controller_opponent.c:599`-`:606`), and no enemy-side refresh
+/// runs at [`Battle::new`], so the adopted battler must already be in Speed
+/// Forme.
+#[test]
+fn deoxys_enemy_with_only_an_adopted_cache_battles_in_speed_forme() {
+    let dex = Dex::new();
+    let fresh = max_iv_mon(&dex, 410, 50, vec![MoveId::TACKLE]);
+    let cache = fresh.cached_stats();
+    let enemy = fresh.with_cached_stats(cache, cache.max_hp);
+    let jolteon = max_iv_mon(&dex, 135, 60, vec![MoveId::TACKLE]);
+    let mut rng = SequenceRng::new([0]);
+    let battle = Battle::new(dex, jolteon, enemy, false, &mut rng).unwrap();
+
+    let live = battle.enemy().stats();
+    assert_eq!(
+        (live.attack, live.defense, live.speed),
+        (115, 110, 200),
+        "Speed Forme"
+    );
+    assert_eq!((live.sp_attack, live.sp_defense), (115, 110));
+    assert_eq!(battle.enemy().cached_stats(), cache);
+    rng.assert_exhausted();
+}
