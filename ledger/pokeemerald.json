@@ -30364,6 +30364,12 @@
     },
     "src/battle_pike.c": {
       "artifacts": {
+        "DoesTypePreventStatus": {
+          "reason": "DoesTypePreventStatus (src/battle_pike.c:841-869) is modelled whole as battle::does_type_prevent_status over the species base type pair and the raw status word (include/constants/battle.h:115-121): toxic poison is blocked by Steel or Poison, freeze by Ice, paralysis by Ground or Electric, burn by Fire, and every other word, sleep included, is never blocked. Only its callers are missing: the Pike status room (TryInflictRandomStatus, src/battle_pike.c:924-934 and :966-973) is not ported.",
+          "rust_target": "crates/battle/src/pike_status_types.rs",
+          "spec": "S-6",
+          "status": "rewritten"
+        },
         "PikeWildMon": {
           "reason": "src/battle_pike.c:35-40 struct PikeWildMon, modelled as PikeWildMon: a SpeciesId, a PikeLevelDecrement (levelDelta, the amount TryGenerateBattlePikeWildMon subtracts from the facility level at src/battle_pike.c:1117-1133, never a level) and four ordered MoveIds. Only this record shape is modelled; the rest of the file (TryGenerateBattlePikeWildMon and its RNG, level arithmetic, ability draws, the Keen Eye/Intimidate encounter check, rooms and NPCs) stays pending under the parent row.",
           "rust_target": "crates/assets/src/battle_pike_wild_mons.rs",

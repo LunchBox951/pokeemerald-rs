@@ -334,6 +334,7 @@ pub mod multi_hit;
 pub mod nature;
 pub mod obedience;
 pub mod paralyze;
+pub mod pike_status_types;
 pub mod poison_move;
 pub mod pokemon;
 pub mod rollout;
@@ -394,6 +395,7 @@ pub use multi_hit::{is_multi_hit_effect, roll_hit_count, MAX_HITS, MIN_HITS};
 pub use nature::{Nature, Stat};
 pub use obedience::{LoafMessage, PlayerObedience};
 pub use paralyze::{is_paralyze_effect, resolve_paralyze_move, ParalyzeOutcome};
+pub use pike_status_types::does_type_prevent_status;
 pub use poison_move::{is_poison_effect, resolve_poison_move, PoisonMoveOutcome, EFFECT_POISON};
 pub use pokemon::{
     calculate_pp_with_bonus, compute_stats_with_evs, BattlePokemon, Evs, ExperienceAward,
