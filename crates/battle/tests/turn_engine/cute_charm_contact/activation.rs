@@ -36,6 +36,37 @@ fn a_zero_roll_infatuates_an_opposite_gender_attacker_with_the_holders_slot() {
 }
 
 #[test]
+fn a_holder_that_already_acted_still_infatuates_the_attacker() {
+    // Ten levels up, the holder's Speed is 44 against the attacker's 40.
+    let holder =
+        max_iv_mon_with_personality(&Dex::new(), SKITTY.0, LEVEL + 10, vec![SPLASH], FEMALE);
+    let (battle, events) =
+        attacker_hits_enemy_holder(rattata_attacker(MALE, &[TACKLE]), holder, &[CHARM_TRIGGERS]);
+
+    let holder_acted = position(
+        &events,
+        &BattleEvent::NothingHappened {
+            by_player: false,
+            move_id: SPLASH,
+        },
+    );
+    let attacker_acted = position(
+        &events,
+        &BattleEvent::UsedMove {
+            by_player: true,
+            move_id: TACKLE,
+        },
+    );
+    assert!(holder_acted < attacker_acted, "{events:?}");
+    assert_eq!(
+        battle.player().volatiles().infatuated_by,
+        Some(BattlerSide::Enemy),
+        "{events:?}"
+    );
+    assert_eq!(cute_charm_events(&events), vec![&charmed_player(TACKLE)]);
+}
+
+#[test]
 fn a_female_attacker_is_infatuated_by_a_male_holder_too() {
     let (battle, events) = attacker_hits_enemy_holder(
         rattata_attacker(FEMALE, &[TACKLE]),

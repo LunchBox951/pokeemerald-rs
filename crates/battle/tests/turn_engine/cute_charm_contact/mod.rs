@@ -24,8 +24,9 @@ const SPLASH: MoveId = MoveId::SPLASH;
 const WATER_GUN: MoveId = MoveId::WATER_GUN;
 const LEVEL: u8 = 20;
 
-/// Cute Charm, mixed gender, base Speed 90: faster than [`RATTATA`] at the
-/// same level and IVs, so it has acted before the attacker hits it.
+/// Cute Charm, mixed gender, base Speed 50: slower than [`RATTATA`] at the
+/// same level and IVs (31 against 40 at [`LEVEL`]), so a Rattata attacker hits
+/// it before it acts.
 const SKITTY: SpeciesId = SpeciesId::SKITTY;
 /// Mixed gender, base Speed 72, ability slot 0 Run Away.
 const RATTATA: SpeciesId = SpeciesId::RATTATA;
@@ -95,8 +96,9 @@ fn player_turn(
     (battle, events)
 }
 
-/// The player's `attacker` hits a faster enemy [`SKITTY`] holder that spends
-/// its turn on Splash ahead of it, with `contact` drawn after the hit.
+/// The player's `attacker` hits an enemy [`SKITTY`] `holder` whose own move is
+/// Splash, with `contact` drawn after the hit. Speed decides which acts first;
+/// Splash draws nothing, so the script is the same either way.
 fn attacker_hits_enemy_holder(
     attacker: BattlePokemon,
     holder: BattlePokemon,
@@ -105,8 +107,8 @@ fn attacker_hits_enemy_holder(
     player_turn(attacker, holder, &script(&[&SETUP, &TACKLE_HITS, contact]))
 }
 
-/// The enemy's `attacker` hits a faster player [`SKITTY`] holder that Splashes
-/// ahead of it, with `contact` drawn after the hit.
+/// The enemy's `attacker` hits a player [`SKITTY`] `holder` whose own move is
+/// Splash, with `contact` drawn after the hit.
 fn enemy_attacker_hits_player_holder(
     attacker: BattlePokemon,
     holder: BattlePokemon,
