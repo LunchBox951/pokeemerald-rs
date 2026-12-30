@@ -91,16 +91,17 @@ impl BattlePokemon {
     ///
     /// Upstream copies a party record into battle without recalculating it
     /// (`src/load_save.c:160-178`), so the block may legitimately lag the
-    /// mon's current [`BattlePokemon::evs`]; neither value is recomputed,
-    /// clamped, or normalized here. Call this before
-    /// [`BattlePokemon::with_evs`] when both are loaded: `with_evs` then
-    /// derives Deoxys's Speed Forme live view from the adopted EVs, while the
-    /// stored block ([`BattlePokemon::cached_stats`]) stays as loaded.
+    /// mon's current [`BattlePokemon::evs`]; neither the stored block
+    /// ([`BattlePokemon::cached_stats`]) nor current HP is recomputed,
+    /// clamped, or normalized here. Only Deoxys's live Speed Forme stats are
+    /// derived from `evs`, so this and [`BattlePokemon::with_evs`] may be
+    /// called in either order.
     #[must_use]
     pub fn with_cached_stats(mut self, stats: Stats, current_hp: u32) -> Self {
         self.stats = stats;
         self.cached_stats = stats;
         self.current_hp = current_hp;
+        self.apply_speed_forme_evs();
         self
     }
 
@@ -109,8 +110,8 @@ impl BattlePokemon {
     /// Each stat's gain is limited by the remaining total capacity and then by
     /// that stat's capacity. Stats are processed in [`Evs::as_array`] order,
     /// and processing stops when the total reaches [`MAX_TOTAL_EVS`]. This does
-    /// not recompute live stats; Deoxys's Speed Forme stats pick the new EVs up
-    /// when the next battle is constructed.
+    /// not recompute live stats; battle construction refreshes the player
+    /// side's Deoxys Speed Forme stats from the new EVs.
     ///
     /// Battle reward settlement calls this before
     /// [`BattlePokemon::apply_experience`].

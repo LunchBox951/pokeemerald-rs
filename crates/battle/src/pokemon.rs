@@ -1290,9 +1290,10 @@ impl BattlePokemon {
     /// untouched: `GetDeoxysStat` never reads it. Only the live view changes;
     /// [`BattlePokemon::cached_stats`] stays the stored Normal Forme block.
     ///
-    /// [`BattlePokemon::gain_evs`] does not call this, so EVs earned in a
-    /// battle leave that battle's stats alone; each battle constructor calls
-    /// it on the player's side instead, where upstream's battle-start copy
+    /// Adopting EVs or a stat cache and levelling up call this.
+    /// [`BattlePokemon::gain_evs`] does not, so EVs earned in a battle leave
+    /// that battle's stats alone; each battle constructor calls it on the
+    /// player's side to pick them up, where upstream's battle-start copy
     /// re-reads the party member through `GetMonData`
     /// (`CopyPlayerMonData`, `battle_controller_player.c:1641`-`:1645`).
     pub(crate) fn apply_speed_forme_evs(&mut self) {

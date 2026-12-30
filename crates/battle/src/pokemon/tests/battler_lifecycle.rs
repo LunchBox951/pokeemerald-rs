@@ -848,6 +848,47 @@ fn deoxys_adopted_cache_is_stored_verbatim_while_the_live_view_reads_its_evs() {
 }
 
 #[test]
+fn adopting_evs_and_a_cache_in_either_order_gives_the_same_battler() {
+    let dex = Dex::new();
+    let loaded = Stats {
+        max_hp: 222,
+        attack: 99,
+        defense: 12,
+        speed: 13,
+        sp_attack: 14,
+        sp_defense: 15,
+    };
+    // `GetDeoxysStat` (`pokemon.c:2707-2711`) replaces the five non-HP stats;
+    // Attack is ((95*2 + 31 + 252/4) * 50) / 100 + 5, and max HP is the
+    // loaded block's own.
+    let speed_forme = Stats {
+        max_hp: 222,
+        attack: 147,
+        defense: 110,
+        speed: 200,
+        sp_attack: 115,
+        sp_defense: 110,
+    };
+    let deoxys = BattlePokemon::new(&dex, SPECIES_DEOXYS, 50, MAX_IVS, 0, vec![SCRATCH]).unwrap();
+
+    for (fresh, live) in [(deoxys, speed_forme), (sample_mon(&dex), loaded)] {
+        let evs_first = fresh
+            .clone()
+            .with_evs(DEOXYS_ATTACK_TRAINED)
+            .with_cached_stats(loaded, 223);
+        let cache_first = fresh
+            .with_cached_stats(loaded, 223)
+            .with_evs(DEOXYS_ATTACK_TRAINED);
+        for mon in [evs_first, cache_first] {
+            assert_eq!(mon.stats(), live);
+            assert_eq!(mon.cached_stats(), loaded);
+            assert_eq!(mon.current_hp(), 223);
+            assert_eq!(mon.evs(), DEOXYS_ATTACK_TRAINED);
+        }
+    }
+}
+
+#[test]
 fn other_species_live_stats_stay_zero_ev_after_adopting_evs() {
     let dex = Dex::new();
     let untrained = sample_mon(&dex);
