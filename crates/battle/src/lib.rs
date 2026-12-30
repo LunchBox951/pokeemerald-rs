@@ -341,6 +341,7 @@ pub mod secondary;
 pub mod stat_change;
 pub mod stat_stage;
 pub mod status1;
+pub mod tower_party_size;
 pub mod turn_order;
 pub mod volatile;
 pub mod wild;
@@ -419,6 +420,7 @@ pub use stat_change::{
 };
 pub use stat_stage::StatStage;
 pub use status1::Status1;
+pub use tower_party_size::battle_tower_party_size;
 pub use volatile::Volatiles;
 pub use wild::{
     build_pokemon_with_random_personality, build_wild_pokemon, ensure_wild_startable,
