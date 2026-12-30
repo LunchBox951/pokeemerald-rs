@@ -30,6 +30,10 @@ use super::Context;
 const TRIMMED_PALETTE: &str = "title/palette/pokemon_logo";
 /// The pack id of the palette stored immediately after it.
 const ADJACENT_PALETTE: &str = "title/palette/rayquaza_and_clouds";
+/// Bytes of a 32x32 regular tilemap, two per screen entry.
+const REGULAR_TILEMAP_BYTES: usize = 32 * 32 * 2;
+/// Bytes of the logo's 32x32 affine tilemap, one per screen entry.
+const AFFINE_TILEMAP_BYTES: usize = 32 * 32;
 
 /// Locate the whole title screen.
 ///
@@ -41,6 +45,7 @@ pub fn locate(
     report: &mut Vec<ReportLine>,
 ) -> Result<TitleScreenPlan, GenRomProfileError> {
     super::inventory::require_title(ctx.pack)?;
+    validate_tilemap_lengths(ctx)?;
     let queries: Vec<ImageQuery> = ctx
         .pack
         .ids_with_prefix("title/image/")
@@ -57,6 +62,28 @@ pub fn locate(
         palettes,
         bg_palettes,
     })
+}
+
+/// Refuse a tilemap whose length the runtime's `TitleScene::from_pack` rejects.
+///
+/// The search matches any whole stream, so it would otherwise record that
+/// length in a profile whose title screen fails at startup.
+fn validate_tilemap_lengths(ctx: &Context<'_>) -> Result<(), GenRomProfileError> {
+    for id in ctx.pack.ids_with_prefix("title/raw/") {
+        let expected = match id.as_str() {
+            "title/raw/clouds" | "title/raw/rayquaza" => REGULAR_TILEMAP_BYTES,
+            "title/raw/pokemon_logo" => AFFINE_TILEMAP_BYTES,
+            _ => continue,
+        };
+        let len = ctx.pack.raw_payload(&id)?.len();
+        if len != expected {
+            return Err(GenRomProfileError::EntryShape {
+                id,
+                reason: format!("is {len} bytes: this title tilemap is {expected}"),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Locate the `title/raw/*` tilemaps, all LZ77 streams.
@@ -203,13 +230,22 @@ mod tests {
             .collect()
     }
 
+    /// A `len`-byte tilemap that differs from every other `seed`'s.
+    fn seeded_map(len: usize, seed: u8) -> Vec<u8> {
+        (0..=u8::MAX)
+            .cycle()
+            .take(len)
+            .map(|n| n.wrapping_mul(seed * 2 + 11) ^ (seed * 17))
+            .collect()
+    }
+
     #[test]
     fn static_title_roots_survive_a_map_that_omits_locals() {
         // The production locators build every report line, so the test fails
         // if `assign`, `locate_tilemaps` or `palette_symbol` stops marking an
         // upstream `static` root as local.
         let images = [("rayquaza", 0x11), ("logo_shine", 0x22), ("clouds", 0x33)];
-        let tilemap: Vec<u8> = (0..64u8).map(|n| n.wrapping_mul(13) ^ 0x5a).collect();
+        let tilemap = seeded_map(2048, 1);
         let colors: Vec<u16> = (0..16u16).map(|n| n * 0x0421 + 0x0777).collect();
         let color_bytes: Vec<u8> = colors.iter().flat_map(|c| c.to_le_bytes()).collect();
         let mut fixture = RomFixture::new().emerald_header();
@@ -289,7 +325,11 @@ mod tests {
             ("press_start", 0x55),
             ("rayquaza", 0x66),
         ];
-        let tilemaps = [("clouds", 3u8), ("pokemon_logo", 5), ("rayquaza", 7)];
+        let tilemaps = [
+            ("clouds", 3u8, 2048),
+            ("pokemon_logo", 5, 1024),
+            ("rayquaza", 7, 2048),
+        ];
         let mut fixture = RomFixture::new().emerald_header();
         let mut entries = Vec::new();
         for (index, (name, seed)) in (0usize..).zip(images) {
@@ -300,10 +340,8 @@ mod tests {
                     .expect("image entry"),
             );
         }
-        for (index, (name, seed)) in (0usize..).zip(tilemaps) {
-            let map: Vec<u8> = (0..64u8)
-                .map(|n| n.wrapping_mul(seed * 2 + 11) ^ (seed * 17))
-                .collect();
+        for (index, (name, seed, len)) in (0usize..).zip(tilemaps) {
+            let map = seeded_map(len, seed);
             fixture = fixture.write(0x41_0000 + index * 0x1000, &lz77_literals(&map));
             entries.push(raw_entry(format!("title/raw/{name}"), map));
         }
@@ -452,6 +490,49 @@ mod tests {
             matches!(&err, GenRomProfileError::StructMismatch { id, .. } if id == TRIMMED_PALETTE),
             "{err:?}"
         );
+    }
+
+    /// Give the title fixture's `id` tilemap `len` bytes, planted as one whole
+    /// stream so the search alone would accept it, and expect the shape refusal.
+    /// A ROM holding no title asset must be refused the same way, so no search
+    /// runs before the length check.
+    fn assert_tilemap_length_refused(label: &str, id: &str, len: usize, expected: usize) {
+        let stream = lz77_literals(&seeded_map(len, 9));
+        for planted in [true, false] {
+            let (mut rom, mut entries) = title_fixture(&[]);
+            if planted {
+                rom[0x41_8000..0x41_8000 + stream.len()].copy_from_slice(&stream);
+            } else {
+                rom = RomFixture::new().emerald_header().finish();
+            }
+            let entry = entries.iter_mut().find(|e| e.id == id).expect("tilemap");
+            *entry = raw_entry(id.to_owned(), seeded_map(len, 9));
+
+            let label = format!("{label}-{planted}");
+            let result = with_context(&label, &rom, entries, |ctx| locate(ctx, &mut Vec::new()));
+            assert!(
+                matches!(&result, Err(GenRomProfileError::EntryShape { id: got, reason })
+                    if got == id
+                        && reason.contains(&format!("is {len} bytes"))
+                        && reason.contains(&expected.to_string())),
+                "planted {planted}: {result:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_rayquaza_tilemap_of_the_wrong_length_is_refused() {
+        assert_tilemap_length_refused("title-rayquaza-length", "title/raw/rayquaza", 1024, 2048);
+    }
+
+    #[test]
+    fn a_clouds_tilemap_of_the_wrong_length_is_refused() {
+        assert_tilemap_length_refused("title-clouds-length", "title/raw/clouds", 2050, 2048);
+    }
+
+    #[test]
+    fn a_logo_tilemap_of_the_wrong_length_is_refused() {
+        assert_tilemap_length_refused("title-logo-length", "title/raw/pokemon_logo", 2048, 1024);
     }
 
     #[test]
