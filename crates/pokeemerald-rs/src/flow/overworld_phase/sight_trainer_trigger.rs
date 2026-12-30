@@ -38,10 +38,11 @@
 //! (`TRSEE_REVEAL_DISGUISE`/`_BURIED`) are unreachable without one.
 
 use assets::trainers::TrainerId;
-use assets::TrainerType;
+use assets::{TrainerDefeatSpeechContext, TrainerType};
 use engine::event_data::EventData;
 use engine::overworld::object_event::{LiveObjectEvent, ObjectEventCollection};
 use engine::overworld::{trainer_can_see_player, ConnectedMapData, MapRuntime, PlayerState};
+use platform::ButtonState;
 
 use crate::flow::npc_trainer_battle;
 
@@ -70,7 +71,7 @@ use super::{ActiveBattle, OverworldPhase, PartyReserves};
 const TRAINER_FLAGS_START: u16 = 0x500;
 
 /// One row of [`SIGHT_TRAINERS`]: an object event's `script` name, the
-/// trainer it fights as, and the speech it opens with.
+/// trainer it fights as, and the speeches it opens and loses with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct SightTrainer {
     /// [`assets::ObjectEvent::script`], the key upstream would instead read
@@ -96,6 +97,9 @@ struct SightTrainer {
     /// intro stage opens through, so the text itself carries none of it --
     /// `npc_scripts`' own `MSGBOX_DEFAULT` line took the same migration.
     intro: &'static str,
+    /// The defeat speech the script's `trainerbattle_*` names
+    /// (`data/maps/Route103/scripts.inc`), printed by the battle's text.
+    defeat: TrainerDefeatSpeechContext,
 }
 
 /// Every one of Route 103's nine `TRAINER_TYPE_NORMAL` sight trainers, in
@@ -116,46 +120,55 @@ const SIGHT_TRAINERS: &[SightTrainer] = &[
         script: "Route103_EventScript_Daisy",
         id: TrainerId(36), // TRAINER_DAISY
         intro: "Did you feel the tug of our\nsoul-soothing fragrance?",
+        defeat: TrainerDefeatSpeechContext::Route103Daisy,
     },
     SightTrainer {
         script: "Route103_EventScript_Amy",
         id: TrainerId(481), // TRAINER_AMY_AND_LIV_1 (double)
         intro: "AMY: I'm AMY.\nAnd this is my little sister LIV.{L}We battle together!",
+        defeat: TrainerDefeatSpeechContext::Route103Amy,
     },
     SightTrainer {
         script: "Route103_EventScript_Liv",
         id: TrainerId(481), // TRAINER_AMY_AND_LIV_1 (double)
         intro: "LIV: We battle together as one\nteam.",
+        defeat: TrainerDefeatSpeechContext::Route103Liv,
     },
     SightTrainer {
         script: "Route103_EventScript_Andrew",
         id: TrainerId(336), // TRAINER_ANDREW
         intro: "Gah! My fishing line's all snarled up!\nI'm getting frustrated and mean!{L}That's it! Battle me!",
+        defeat: TrainerDefeatSpeechContext::Route103Andrew,
     },
     SightTrainer {
         script: "Route103_EventScript_Miguel",
         id: TrainerId(293), // TRAINER_MIGUEL_1 (Oran Berry held item)
         intro: "My POKéMON is delightfully adorable!\nDon't be shy--I'll show you!",
+        defeat: TrainerDefeatSpeechContext::Route103Miguel,
     },
     SightTrainer {
         script: "Route103_EventScript_Rhett",
         id: TrainerId(703), // TRAINER_RHETT
         intro: "Whoa!\nHow'd you get into a space this small?",
+        defeat: TrainerDefeatSpeechContext::Route103Rhett,
     },
     SightTrainer {
         script: "Route103_EventScript_Marcos",
         id: TrainerId(702), // TRAINER_MARCOS
         intro: "Did my guitar's wailing draw you in?",
+        defeat: TrainerDefeatSpeechContext::Route103Marcos,
     },
     SightTrainer {
         script: "Route103_EventScript_Isabelle",
         id: TrainerId(736), // TRAINER_ISABELLE
         intro: "Watch where you're going!\nWe're going to crash!",
+        defeat: TrainerDefeatSpeechContext::Route103Isabelle,
     },
     SightTrainer {
         script: "Route103_EventScript_Pete",
         id: TrainerId(735), // TRAINER_PETE
         intro: "This sort of distance…\nYou should just swim it!",
+        defeat: TrainerDefeatSpeechContext::Route103Pete,
     },
 ];
 
@@ -574,6 +587,7 @@ impl OverworldPhase {
                     walk_tiles,
                     entry.intro,
                     trainer_id,
+                    entry.defeat,
                 ));
                 SightTrainerOutcome::ApproachStarted
             }
@@ -609,13 +623,10 @@ impl OverworldPhase {
         battle: battle::Battle,
         trainer_id: TrainerId,
         reserves: PartyReserves,
+        buttons: ButtonState,
     ) -> Option<ActiveBattle> {
         let mut slot = Some(battle);
-        let end = npc_trainer_battle::advance_npc_trainer_party_battle(
-            &mut slot,
-            &mut self.save1.money,
-            &mut self.rng,
-        );
+        let end = self.advance_trainer_battle(&mut slot, buttons);
         let Some(end) = end else {
             // Ongoing: the whole variant stays, party included.
             return slot.map(|battle| ActiveBattle::SightTrainer {

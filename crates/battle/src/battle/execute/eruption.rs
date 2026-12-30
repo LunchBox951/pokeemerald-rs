@@ -4,7 +4,7 @@ use assets::MoveId;
 
 use crate::damage::BattleRng;
 use crate::error::BattleError;
-use crate::hit::resolve_hit_at_power;
+use crate::hit::{resolve_hit_at_power, ScriptedHit};
 
 use super::{Battle, BattleEvent};
 
@@ -36,7 +36,10 @@ impl Battle {
             resolve_hit_at_power(
                 &self.dex,
                 move_id,
-                power,
+                ScriptedHit {
+                    power,
+                    carry: self.script_carry,
+                },
                 attacker,
                 defender,
                 self.is_first_battle(),
