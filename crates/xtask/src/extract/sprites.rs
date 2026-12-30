@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use super::scope::{sprite_palette_ids, ObjectSheet, OBJECT_SHEETS, PEOPLE_SHEETS};
-use super::{push_palette_entry, push_png_entry, ExtractError};
+use super::{push_palette_bank_entry, push_png_entry, ExtractError};
 use pack_format::PackWriter;
 
 pub(super) const FIRST_GENERIC_NPC_PALETTE: u8 = 1;
@@ -57,7 +57,7 @@ pub(super) fn extract_sprites(
             .strip_prefix("sprite/palette/")
             .expect("sprite palette inventory uses the palette prefix");
         let path = palettes_dir.join(format!("{name}.pal"));
-        push_palette_entry(&path, id, writer)?;
+        push_palette_bank_entry(&path, id, writer)?;
     }
     Ok(())
 }
@@ -85,7 +85,7 @@ mod tests {
         for id in sprite_palette_ids() {
             let name = id.strip_prefix("sprite/palette/").expect("palette id");
             let pal = palettes.join(format!("{name}.pal"));
-            std::fs::write(pal, "JASC-PAL\r\n0100\r\n1\r\n0 0 0\r\n").expect("pal");
+            std::fs::write(pal, crate::extract::jasc_palette_text(16)).expect("pal");
         }
         for stem in PEOPLE_SHEETS {
             let path = people.join(format!("{stem}.png"));
@@ -150,7 +150,7 @@ mod tests {
         for id in sprite_palette_ids() {
             let name = id.strip_prefix("sprite/palette/").expect("palette id");
             let pal = palettes.join(format!("{name}.pal"));
-            std::fs::write(pal, "JASC-PAL\r\n0100\r\n1\r\n0 0 0\r\n").expect("pal");
+            std::fs::write(pal, crate::extract::jasc_palette_text(16)).expect("pal");
         }
         for stem in PEOPLE_SHEETS {
             let path = people.join(format!("{stem}.png"));
@@ -197,5 +197,38 @@ mod tests {
             matches!(&domain, ExtractError::ReadFailed(p, _) if p == &people.join(format!("{}.png", PEOPLE_SHEETS[0]))),
             "{domain:?}"
         );
+    }
+
+    #[test]
+    fn a_sprite_palette_that_is_not_a_whole_bank_is_refused() {
+        let palette_ids = sprite_palette_ids();
+        let id = palette_ids.first().expect("a sprite palette");
+        let name = id.strip_prefix("sprite/palette/").expect("palette id");
+        for count in [1usize, 15, 17, 32] {
+            let upstream = synthetic_sprite_checkout(&format!("sprite-palette-{count}"));
+            let pal = upstream
+                .join("graphics/object_events/palettes")
+                .join(format!("{name}.pal"));
+            std::fs::write(&pal, crate::extract::jasc_palette_text(count)).expect("pal");
+            let mut writer = PackWriter::new();
+            let result = extract_sprites(&upstream, &mut writer);
+            let _ = std::fs::remove_dir_all(&upstream);
+            let error = result.expect_err("a short or oversized bank is refused");
+            assert!(
+                matches!(
+                    &error,
+                    ExtractError::PaletteBankWrongColorCount { path, expected: 16, actual }
+                        if path == &pal && *actual == count
+                ),
+                "{count}: {error:?}"
+            );
+            let bytes = writer.finish().expect("finish");
+            let ids: Vec<String> = pack_format::parse_directory(&bytes)
+                .expect("pack parses")
+                .into_iter()
+                .map(|entry| entry.id)
+                .collect();
+            assert!(!ids.contains(id), "{count}: refused palette was queued");
+        }
     }
 }

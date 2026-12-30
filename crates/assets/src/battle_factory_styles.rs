@@ -8,9 +8,13 @@
 //! [`FactoryStyle::LISTED`] matters: `Snatch` sits in both the Preparation and
 //! the Slow-and-Steady list and is classified Preparation.
 //!
-//! Only the data is modelled here. The scan itself, the opponent analysis that
-//! compares a team's move count against [`FactoryStyle::required_move_count`]
-//! and rental generation are not.
+//! Only the data is modelled here. The scan and the opponent analysis live in
+//! the `battle` crate's `factory_style` module: `classify_move` re-expresses
+//! `GetMoveBattleStyle` and `classify_opponent_team` re-expresses
+//! `GetOpponentBattleStyle`, comparing a team's move count against
+//! [`FactoryStyle::required_move_count`]. Neither reads the party, assigns
+//! `gFacilityTrainerMons` or writes the result variable, and rental generation
+//! is not modelled anywhere yet.
 
 use crate::battle_moves::MoveId;
 

@@ -24,27 +24,53 @@ fn snapshot(data: &EventData) -> String {
     format!("{data:?}")
 }
 
+/// `sRegicePathCoords` (`src/braille_puzzles.c:17-55`) in full and in order, written out
+/// independently of [`PATH`] so a wrong production coordinate cannot agree with it.
+const UPSTREAM: [TilePos; 36] = [
+    (4, 21),
+    (5, 21),
+    (6, 21),
+    (7, 21),
+    (8, 21),
+    (9, 21),
+    (10, 21),
+    (11, 21),
+    (12, 21),
+    (12, 22),
+    (12, 23),
+    (13, 23),
+    (13, 24),
+    (13, 25),
+    (13, 26),
+    (13, 27),
+    (12, 27),
+    (12, 28),
+    (4, 29),
+    (5, 29),
+    (6, 29),
+    (7, 29),
+    (8, 29),
+    (9, 29),
+    (10, 29),
+    (11, 29),
+    (12, 29),
+    (4, 28),
+    (4, 27),
+    (3, 27),
+    (3, 26),
+    (3, 25),
+    (3, 24),
+    (3, 23),
+    (4, 23),
+    (4, 22),
+];
+
 #[test]
 fn path_matches_upstream_table() {
-    assert_eq!(PATH.len(), 36);
-    for (index, tile) in [
-        (0, (4, 21)),
-        (4, (8, 21)),
-        (8, (12, 21)),
-        (11, (13, 23)),
-        (15, (13, 27)),
-        (16, (12, 27)),
-        (17, (12, 28)),
-        (18, (4, 29)),
-        (26, (12, 29)),
-        (27, (4, 28)),
-        (29, (3, 27)),
-        (33, (3, 23)),
-        (34, (4, 23)),
-        (35, (4, 22)),
-    ] {
-        assert_eq!(PATH[index], tile, "index {index}");
+    for (index, (&actual, &expected)) in PATH.iter().zip(UPSTREAM.iter()).enumerate() {
+        assert_eq!(actual, expected, "index {index}");
     }
+    assert_eq!(PATH, UPSTREAM);
     for (i, tile) in PATH.iter().enumerate() {
         assert!(!PATH[..i].contains(tile), "duplicate {tile:?}");
     }
@@ -52,7 +78,7 @@ fn path_matches_upstream_table() {
 
 #[test]
 fn every_position_sets_exactly_its_bit() {
-    for (index, &pos) in PATH.iter().enumerate() {
+    for (index, &pos) in UPSTREAM.iter().enumerate() {
         let mut data = started();
         assert_eq!(
             should_do_braille_regice_puzzle(MAP, pos, &mut data),
@@ -239,7 +265,7 @@ fn completes_only_with_every_bit_set_at_the_finish() {
 #[test]
 fn a_full_lap_from_the_finish_completes_on_the_return() {
     let mut data = started();
-    let lap = (4..36).chain(0..4).map(|i| PATH[i]);
+    let lap = (4..36).chain(0..4).map(|i| UPSTREAM[i]);
     for pos in lap {
         assert_eq!(
             should_do_braille_regice_puzzle(MAP, pos, &mut data),
@@ -249,7 +275,7 @@ fn a_full_lap_from_the_finish_completes_on_the_return() {
     }
     assert_eq!(steps(&data), [0xFFFF, 0xFFFF, 0x000F]);
     assert_eq!(
-        should_do_braille_regice_puzzle(MAP, FINISH, &mut data),
+        should_do_braille_regice_puzzle(MAP, UPSTREAM[4], &mut data),
         Ok(true)
     );
 }

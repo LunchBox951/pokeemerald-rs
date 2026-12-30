@@ -53,10 +53,10 @@ const FIRST_BATTLE_TEXT_PERIOD_FRAMES: usize = 16;
 /// `Random()` stream, which the walk's object events advance, so this count is
 /// measured against that stream and moves with it.
 ///
-/// Nine object-event draws precede the trigger landing on script frame 4498:
+/// Nine object-event draws precede the trigger landing on script frame 4500:
 /// eight from Littleroot Town's two wanderers and one from the Birch's bag on
-/// Route 101. The battle slot first empties on frame 5319, so
-/// `5319 - 4498 - 1 = 820`.
+/// Route 101. The battle slot first empties on frame 5321, so
+/// `5321 - 4500 - 1 = 820`.
 const FIRST_BATTLE_TEXT_FRAMES: usize = 820;
 const FIRST_BATTLE_CONCLUDING_FRAMES: usize = 1;
 const FINAL_RELEASE_FRAMES: usize = 1;
@@ -88,9 +88,13 @@ const SEGMENTS: &[ScenarioBlock] = &[
     // I-2: the title's setup frames and white fade-in ignore input
     // (`TITLE_INIT_FRAMES`).
     held(AppButtons::NONE, TITLE_INIT_FRAMES, AppState::Title),
-    // I-3, issue #1329: Start lands in the white title fade-wait
-    // (`AppState::Title` throughout), settling on the main menu only once
-    // the fade reports done.
+    // The first Start only skips the title's Phase 1 and a release lets
+    // Phase 2 hand over to Phase 3 (`pokeemerald/src/title_screen.c:684-762`).
+    held(AppButtons::START, BUTTON_EDGE_FRAMES, AppState::Title),
+    held(AppButtons::NONE, BUTTON_EDGE_FRAMES, AppState::Title),
+    // I-3, issue #1329: a fresh Start (`:780-787`) lands in the white title
+    // fade-wait (`AppState::Title` throughout), settling on the main menu only
+    // once the fade reports done.
     held(AppButtons::START, BUTTON_EDGE_FRAMES, AppState::Title),
     held(AppButtons::NONE, FADE_WAIT_FRAMES, AppState::Title),
     held(
@@ -258,12 +262,18 @@ mod tests {
     use pokeemerald_rs::overworld::WALK_FRAMES_PER_TILE;
     use pokeemerald_rs::{AppButtons, AppState};
 
+    /// The title's skip press and the release after it, before the press that
+    /// leaves the title.
+    const EXPECTED_TITLE_SKIP_FRAMES: usize = 2;
     /// One press-frame, [`super::FADE_WAIT_FRAMES`] waiting frames, and one
     /// done-frame for each of the title and menu fade-waits (I-3, issue
     /// #1329), plus the menu's setup frames between them (I-6, issue #2763)
-    /// and the title's own before the first press (I-2, issue #2799).
-    const EXPECTED_TITLE_AND_MENU_FRAMES: usize =
-        super::TITLE_INIT_FRAMES + 2 * (2 + super::FADE_WAIT_FRAMES) + super::MENU_SETUP_FRAMES;
+    /// and the title's own before the first press (I-2, issue #2799), and the
+    /// skip press and release ahead of the title's confirming press.
+    const EXPECTED_TITLE_AND_MENU_FRAMES: usize = super::TITLE_INIT_FRAMES
+        + EXPECTED_TITLE_SKIP_FRAMES
+        + 2 * (2 + super::FADE_WAIT_FRAMES)
+        + super::MENU_SETUP_FRAMES;
     const EXPECTED_ROUTE_WALK_TILES: usize = 25;
     /// The three completed-step landings the route runs a field event on
     /// rather than a step, each costing the script a frame of its own
@@ -295,7 +305,8 @@ mod tests {
         // `FADE_WAIT_FRAMES`), settling on the next milestone only on the
         // frame after. I-6, issue #2763: the A press comes
         // `MENU_SETUP_FRAMES` after the menu first appears.
-        let title_press = super::TITLE_INIT_FRAMES;
+        let title_skip = super::TITLE_INIT_FRAMES;
+        let title_press = title_skip + EXPECTED_TITLE_SKIP_FRAMES;
         let title_wait_start = title_press + 1;
         let title_done = title_wait_start + super::FADE_WAIT_FRAMES;
         let menu_setup_start = title_done + 1;
@@ -304,10 +315,16 @@ mod tests {
         let menu_done = menu_wait_start + super::FADE_WAIT_FRAMES;
         assert_eq!(menu_done + 1, EXPECTED_TITLE_AND_MENU_FRAMES);
 
-        for frame in &frames[..title_press] {
+        for frame in &frames[..title_skip] {
             assert_eq!(frame.buttons, AppButtons::NONE);
             assert_eq!(frame.expected, AppState::Title);
         }
+        // S35 skips Phase 1, S36 releases, and S37 is the earliest frame a
+        // fresh press can leave the title.
+        assert_eq!(frames[title_skip].buttons, AppButtons::START);
+        assert_eq!(frames[title_skip].expected, AppState::Title);
+        assert_eq!(frames[title_skip + 1].buttons, AppButtons::NONE);
+        assert_eq!(frames[title_skip + 1].expected, AppState::Title);
         assert_eq!(frames[title_press].buttons, AppButtons::START);
         assert_eq!(frames[title_press].expected, AppState::Title);
         for frame in &frames[title_wait_start..title_done] {

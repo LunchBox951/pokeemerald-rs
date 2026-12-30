@@ -1874,6 +1874,7 @@ fn animated_tile_screen_rects(
         &primary_attrs,
         &secondary_attrs,
         scene.blank_tile_index,
+        None,
     );
 
     let is_animated = |entry: rendering::ScreenEntry| {

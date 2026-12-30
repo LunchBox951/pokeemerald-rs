@@ -57,7 +57,7 @@
 //! # Layout
 //!
 //! - `support`: the shared fixtures (Route 103 phase, stand-in battle and
-//!   approach seeds).
+//!   approach seeds; an approach carries no battle, the handoff builds it).
 //! - `real_parties`: the four fighting trainers, cone to conclusion.
 //! - `live_selection`: selection from the live object-event collection.
 //! - `live_writeback`: the approach's write-back to the live collection,
@@ -67,6 +67,7 @@
 //! - `battle`: frame ownership, win/loss outcomes, the defeated flag, abort.
 //! - `approach_timing`: the approach's tile timing, handoff and icon frames.
 //! - `approach_handoff`: the intro speech and the handoff into the battle.
+//! - `two_trainers`: two overlapping single cones against the party's usable-member count.
 
 mod approach_handoff;
 mod approach_timing;
@@ -77,3 +78,4 @@ mod party;
 mod real_parties;
 mod support;
 mod trigger;
+mod two_trainers;

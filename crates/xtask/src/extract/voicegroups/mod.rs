@@ -52,7 +52,8 @@ pub(crate) struct VoiceGroupSourceIndex {
 }
 
 /// One entry of `sound/voice_groups.inc`'s linked order: a parsed voicegroup
-/// (by label) or a foreign include, which bounds successor borrowing and
+/// (by label) or a foreign barrier (a non-voicegroup include or other
+/// possibly byte-emitting line), which bounds successor borrowing and
 /// predecessor aliasing alike.
 pub(super) enum IndexedLinkOrderItem {
     VoiceGroup(String),

@@ -456,3 +456,105 @@ fn claim_scratch_exclusive_leaves_a_foreign_single_link_occupant_intact() {
         "the claim must fail naming the occupied path, got {message:?}"
     );
 }
+
+/// The pack id Mom's fresh-save message record is stored under. Fixtures name
+/// it literally so a runtime lookup of a wrong id fails a test.
+pub(crate) const MOM_MESSAGE_PACK_ID: &str = "mom-fresh-save-message/table";
+
+/// The raw entry holding `payload` as Mom's fresh-save message record, with
+/// no validation, so a test can store damaged bytes.
+pub(crate) fn mom_message_raw_entry(payload: Vec<u8>) -> PackEntry {
+    pack_format::raw_entry(MOM_MESSAGE_PACK_ID.into(), payload)
+}
+
+/// The canonical record holding `tokens` (invented text; it must end in
+/// [`engine::text::Token::End`] and hold a player placeholder).
+pub(crate) fn mom_message_payload(tokens: &[engine::text::Token]) -> Vec<u8> {
+    let stream = engine::text::encode(tokens).expect("the invented message is Gen-3 encodable");
+    assets::pack::MomFreshSaveMessage::from_stream(&stream)
+        .expect("the invented message is a valid record")
+        .encode()
+}
+
+/// A valid record entry holding `tokens` ([`mom_message_payload`]).
+pub(crate) fn mom_message_entry(tokens: &[engine::text::Token]) -> PackEntry {
+    mom_message_raw_entry(mom_message_payload(tokens))
+}
+
+/// The entries the field message box loads, so the real `step` can open a
+/// dialog from a pack built with [`pack_bytes_with_fonts`].
+pub(crate) fn dialog_box_entries() -> Vec<PackEntry> {
+    vec![
+        image_entry("text-window/image/message_box", 56, 16, 4, 0),
+        palette_entry("text-window/palette/message_box", 16),
+    ]
+}
+
+/// A scratch pack on disk, removed on drop, usable as a
+/// [`crate::pack_source::PackSource`].
+pub(crate) struct ScratchPack {
+    claim: ScratchClaim,
+}
+
+impl ScratchPack {
+    /// Writes a pack of `entries` (completed with [`pack_bytes_with_fonts`])
+    /// under a path unique to this process, thread, and `label`.
+    pub(crate) fn new(label: &str, entries: Vec<PackEntry>) -> Self {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "pokeemerald-rs-scratch-{label}-{}-{:?}-{}.pack",
+            std::process::id(),
+            std::thread::current().id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        Self {
+            claim: ScratchClaim::claim_with(path, pack_bytes_with_fonts(entries)),
+        }
+    }
+
+    /// A pack with the dialog box assets and, when `message` is `Some`, that
+    /// entry as Mom's record.
+    pub(crate) fn with_dialog_box(label: &str, message: Option<PackEntry>) -> Self {
+        let mut entries = dialog_box_entries();
+        entries.extend(message);
+        Self::new(label, entries)
+    }
+
+    /// A source reading this pack. Valid while `self` lives.
+    pub(crate) fn source(&self) -> crate::pack_source::PackSource {
+        crate::pack_source::PackSource::Explicit(self.claim.path().into())
+    }
+}
+
+/// Invented message text for Mom's record: `Hi {PLAYER}!`, a line break, `Go.`
+pub(crate) fn invented_mom_message() -> Vec<engine::text::Token> {
+    use engine::text::Token;
+    let mut tokens: Vec<Token> = "Hi ".chars().map(Token::Char).collect();
+    tokens.push(Token::Placeholder(engine::text::PLACEHOLDER_PLAYER));
+    tokens.push(Token::Char('!'));
+    tokens.push(Token::Newline);
+    tokens.extend("Go.".chars().map(Token::Char));
+    tokens.push(Token::End);
+    tokens
+}
+
+/// [`invented_mom_message`] as it shows for a saved `name`.
+pub(crate) fn invented_mom_message_for(name: &str) -> Vec<engine::text::Token> {
+    use engine::text::Token;
+    let mut tokens: Vec<Token> = "Hi ".chars().map(Token::Char).collect();
+    tokens.extend(name.chars().map(Token::Char));
+    tokens.push(Token::Char('!'));
+    tokens.push(Token::Newline);
+    tokens.extend("Go.".chars().map(Token::Char));
+    tokens.push(Token::End);
+    tokens
+}
+
+/// A saved `SaveBlock2` name buffer: the glyphs of `name`, then terminators.
+pub(crate) fn saved_name_bytes(name: &str) -> [u8; engine::save::block::PLAYER_NAME_BUF_LEN] {
+    let mut buf = [0xFF; engine::save::block::PLAYER_NAME_BUF_LEN];
+    let encoded = engine::text::encode_str(name).expect("the invented name is encodable");
+    let glyphs = &encoded[..encoded.len() - 1];
+    buf[..glyphs.len()].copy_from_slice(glyphs);
+    buf
+}

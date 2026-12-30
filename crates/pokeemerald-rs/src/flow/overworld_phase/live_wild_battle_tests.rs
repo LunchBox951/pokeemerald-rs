@@ -17,6 +17,7 @@ use super::test_support::*;
 use super::{ActiveBattle, OverworldPhase};
 use crate::battle_narration::{NarrationError, TemplateId};
 use crate::pack_source::PackSource;
+use crate::pack_test_support::ScratchPack;
 use crate::party;
 use assets::{MapId, MoveId, SpeciesId};
 use battle::{BattleOutcome, BattlePokemon, Dex, Ivs, MAX_IV};
@@ -177,20 +178,30 @@ fn the_opening_text_holds_a_random_wild_battles_first_turn_until_its_prompt_is_a
         _ => unreachable!(),
     };
     assert_eq!(enemy, WURMPLE);
-    let rng_at_start = phase.rng.state();
+    assert_eq!(phase.battle_engine_advances_for_test(), Some(0));
 
     wait_without_answering(&mut phase);
 
+    assert_eq!(
+        phase.battle_engine_advances_for_test(),
+        Some(0),
+        "no turn has run"
+    );
     assert!(phase.is_wild_battle_active());
-    assert_eq!(phase.rng.state(), rng_at_start, "no turn has run");
     assert_eq!(engine_outcome(&phase), None);
 
     let mut frame = 0;
-    while engine_outcome(&phase).is_none() {
+    while phase.battle_engine_advances_for_test() == Some(0) {
         phase.step(tapping(frame));
         frame += 1;
         assert!(frame < FRAME_LIMIT, "an answered prompt lets the turn run");
     }
+    assert_eq!(
+        phase.battle_engine_advances_for_test(),
+        Some(1),
+        "the first turn ran, not an aborted battle"
+    );
+    assert_eq!(engine_outcome(&phase), Some(BattleOutcome::PlayerRan));
 }
 
 #[test]
@@ -316,6 +327,7 @@ fn a_rejected_wild_battle_text_setup_restores_the_lead_and_drops_the_encounter()
     let lead = frail_shuckle();
     let records = [saved(&lead), saved(&spent_treecko())];
     let mut phase = phase_before_the_grass(PackSource::Test(missing), &records, lead);
+    phase.save2.options_text_speed = 5;
 
     walk_into_the_grass(&mut phase);
 
@@ -326,6 +338,7 @@ fn a_rejected_wild_battle_text_setup_restores_the_lead_and_drops_the_encounter()
     assert_eq!(phase.save1.player_party[..2], records);
     assert_eq!(phase.save1.player_party_count, 2);
     assert_eq!(phase.save1.money, 2001);
+    assert_eq!(phase.save2.options_text_speed, 5, "no text opened");
 
     // A later encounter lends the lead again.
     phase.begin_wild_battle(Some(WildEncounter {
@@ -367,36 +380,42 @@ fn an_encounter_after_a_rejected_setup_starts_with_its_own_text() {
 const PLAYER_WHITE_OUT: TemplateId = TemplateId::Table(31);
 const PLAYER_WHITE_OUT_2: TemplateId = TemplateId::Table(32);
 
-/// A lead faint that leaves only a healthy, unplayable member out of the roster
-/// is no defeat (`complete_wild_battle`), so the text must not say the player
-/// is out of usable POKEMON or whited out
-/// (`BattleScript_LocalBattleLost`, `data/battle_scripts_1.s:2945-2955`, runs
-/// only for a `B_OUTCOME_LOST` that `Cmd_checkteamslost` reports once the whole
-/// party's HP is zero, `src/battle_script_commands.c:3534-3564`).
+/// A healthy member the battle cannot play refuses the encounter before any battle text
+/// opens, and the party is untouched. Upstream's `Cmd_checkteamslost` reports a loss only
+/// once the whole party's HP total is zero (`src/battle_script_commands.c:3534-3577`), so a
+/// roster without that member could be lost while the party is not, and the player would
+/// leave a wild battle that was never won, caught or escaped. Without a pack the text setup
+/// would also leave no battle, so the pack-free
+/// `an_unplayable_healthy_reserve_refuses_the_encounter` is the regression that fails
+/// without the refusal; this one proves the refusal under the real text.
 #[test]
 #[ignore = "needs a local pack: run `cargo xtask extract` first"]
-fn a_loss_with_an_unplayable_healthy_member_left_out_plays_no_white_out_text() {
+fn a_healthy_member_the_battle_cannot_play_refuses_the_encounter() {
     let lead = frail_shuckle();
     let mightyena = mon(SpeciesId::MIGHTYENA, 50);
     let records = [saved(&lead), saved(&mightyena)];
-    let mut phase = phase_in_battle(&records, lead);
-    let mut queued = Vec::new();
-    let mut frame = 0;
-    while phase.is_wild_battle_active() {
-        if let Some(sequence) = &phase.battle_sequence {
-            queued.extend(sequence.queued_templates());
-        }
-        phase.step(tapping(frame));
-        frame += 1;
-        assert!(frame < FRAME_LIMIT * 4, "the battle ends");
-    }
+    let mut phase = phase_before_the_grass(PackSource::Repo, &records, lead);
+    let rng_before = phase.rng.state();
+
+    walk_into_the_grass(&mut phase);
+
+    assert!(!phase.is_wild_battle_active(), "{NEEDS_PACK}");
+    assert!(phase.battle_sequence.is_none(), "no battle text opened");
+    assert_eq!(phase.lead_slot_for_test(), Some(0));
+    assert_eq!(
+        decoded(&phase.save1.player_party[0]).current_hp(),
+        1,
+        "the lead never fought"
+    );
+    assert_eq!(phase.save1.player_party[..2], records);
     assert_eq!(phase.save1.money, 2001, "nothing whited out");
-    assert_eq!(phase.lead_slot_for_test(), Some(1));
-    for white_out in [PLAYER_WHITE_OUT, PLAYER_WHITE_OUT_2] {
-        assert!(
-            !queued.contains(&white_out),
-            "the text said the player was out of usable POKéMON though no white-out ran"
-        );
+    assert_ne!(phase.rng.state(), rng_before, "the encounter rolled");
+}
+
+/// Adds the templates queued behind the print on screen to `queued`.
+fn note_queued_templates(phase: &OverworldPhase, queued: &mut Vec<TemplateId>) {
+    if let Some(sequence) = &phase.battle_sequence {
+        queued.extend(sequence.queued_templates());
     }
 }
 
@@ -419,7 +438,9 @@ fn a_lost_wild_battle_whites_out_only_after_its_last_prompt_and_hold() {
     // battle ends, and the battle ends only a full hold after the last answer.
     let idle_after_last_answer;
     let mut presses = 0;
+    let mut queued = Vec::new();
     'outer: loop {
+        note_queued_templates(&phase, &mut queued);
         phase.step(pressed(Buttons::B));
         presses += 1;
         assert!(presses < 50, "the loss's prompts end");
@@ -429,6 +450,7 @@ fn a_lost_wild_battle_whites_out_only_after_its_last_prompt_and_hold() {
         }
         assert_still_in_battle_on_loan(&phase);
         for idle in 1..=IDLE_FRAMES {
+            note_queued_templates(&phase, &mut queued);
             phase.step(ButtonState::new());
             if !phase.is_wild_battle_active() {
                 idle_after_last_answer = idle;
@@ -442,6 +464,10 @@ fn a_lost_wild_battle_whites_out_only_after_its_last_prompt_and_hold() {
         "the battle ended {idle_after_last_answer} frames after the last answer"
     );
     assert!(phase.battle_sequence.is_none());
+    assert!(
+        queued.contains(&PLAYER_WHITE_OUT) || queued.contains(&PLAYER_WHITE_OUT_2),
+        "a lost battle's text says the player whited out"
+    );
     assert_eq!(phase.save1.money, 1000, "the white-out halves the money");
     let lead = phase.lead_for_test().expect("the lead is handed back");
     assert_eq!(
@@ -453,6 +479,59 @@ fn a_lost_wild_battle_whites_out_only_after_its_last_prompt_and_hold() {
         lead.moves()[0].pp,
         Dex::new().move_data(MoveId::POUND).unwrap().pp
     );
+}
+
+/// The saved text speed once a wild battle's text has opened over `saved`.
+fn text_speed_after_a_wild_battle_opens(saved: u8) -> u8 {
+    let mut phase = phase_before_the_grass(PackSource::Repo, &[], treecko(50, vec![MoveId::POUND]));
+    phase.save2.options_text_speed = saved;
+    walk_into_the_grass(&mut phase);
+    assert!(phase.is_wild_battle_active(), "{NEEDS_PACK}");
+    assert!(phase.battle_sequence.is_some(), "the battle plays its text");
+    phase.save2.options_text_speed
+}
+
+/// `BattlePutTextOnWindow` paces an ordinary battle message by
+/// `GetPlayerTextSpeedDelay` (`pokeemerald/src/battle_message.c:3014`), which
+/// writes MID over an `optionsTextSpeed` above FAST
+/// (`pokeemerald/src/menu.c:481-488`).
+#[test]
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn a_wild_battles_text_repairs_an_out_of_range_saved_text_speed() {
+    for saved in 3..=7 {
+        assert_eq!(
+            text_speed_after_a_wild_battle_opens(saved),
+            1,
+            "saved {saved}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn a_wild_battles_text_leaves_a_valid_saved_text_speed_untouched() {
+    for saved in 0..=2 {
+        assert_eq!(text_speed_after_a_wild_battle_opens(saved), saved);
+    }
+}
+
+/// A pack that loads but lacks the battle interface fails inside the text's
+/// own setup, which has not opened, so the save is left as it was.
+#[test]
+fn a_wild_battle_text_setup_that_fails_after_loading_leaves_the_saved_text_speed() {
+    let pack = ScratchPack::new("no-battle-interface", Vec::new());
+    let lead = frail_shuckle();
+    let records = [saved(&lead), saved(&spent_treecko())];
+    let mut phase = phase_before_the_grass(pack.source(), &records, lead);
+    phase.save2.options_text_speed = 5;
+
+    walk_into_the_grass(&mut phase);
+
+    assert!(!phase.is_wild_battle_active(), "setup failed, so no battle");
+    assert!(phase.battle_sequence.is_none());
+    phase.assert_lead_at_slot_for_test(0);
+    assert_eq!(phase.save1.player_party[..2], records);
+    assert_eq!(phase.save2.options_text_speed, 5);
 }
 
 /// A saved nickname that does not decode is reported, never replaced by the

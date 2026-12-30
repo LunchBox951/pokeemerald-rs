@@ -3,6 +3,7 @@ use assets::MovementType;
 use crate::overworld::direction::Direction;
 use crate::overworld::object_event::NpcCollision;
 use crate::overworld::object_event::StepKind;
+use crate::overworld::object_event::NORMAL_STEP_FRAMES;
 use crate::overworld::object_event_harness::{template, Rig, ScriptedRng};
 
 use super::Lifecycle;
@@ -70,7 +71,10 @@ fn a_walk_in_place_after_a_recreated_sprite_keeps_the_interrupted_source_tile() 
 
     let state = rig.collection.get_mut(1).unwrap().state_mut();
     state.begin_normal_walk_in_place(Direction::East);
-    while !state.advance_step() {}
+    assert!(
+        (1..=NORMAL_STEP_FRAMES).any(|_| state.advance_step()),
+        "the walk in place finishes within a normal step's {NORMAL_STEP_FRAMES} frames"
+    );
     assert_eq!(state.position(), (21, 20));
     assert_eq!(state.previous_position(), (20, 20));
 }
@@ -100,9 +104,16 @@ fn a_recreated_patrol_that_walks_in_place_still_holds_the_tile_its_interrupted_w
         state.step().map(|step| step.kind()),
         Some(StepKind::WalkInPlace)
     );
-    while rig.collection.get(1).unwrap().state().step().is_some() {
+    for _ in 0..NORMAL_STEP_FRAMES {
+        if rig.collection.get(1).unwrap().state().step().is_none() {
+            break;
+        }
         rig.tick(1);
     }
+    assert!(
+        rig.collection.get(1).unwrap().state().step().is_none(),
+        "the blocked leg's walk in place finishes within a normal step's {NORMAL_STEP_FRAMES} frames"
+    );
 
     let state = *rig.collection.get(1).unwrap().state();
     assert_eq!(state.position(), (20, 19));
@@ -112,5 +123,46 @@ fn a_recreated_patrol_that_walks_in_place_still_holds_the_tile_its_interrupted_w
         rig.collection
             .collision_in_direction(neighbour_id, Direction::North, None, &rig.context()),
         Some(NpcCollision::ObjectEvent)
+    );
+}
+
+/// `CreateSprite` copies a zeroed sprite and the face animation `StartSpriteAnim` begins seeks
+/// command 0 (`sprite.c:502-508,909-916`, `event_object_movement.c:1786-1787`), so
+/// `SetStepAnimHandleAlternation` leaves the next walk on command 0 (`:4582-4598`) however far
+/// the old sprite's walk cycle had run.
+#[test]
+fn a_recreated_sprite_starts_the_next_walk_on_the_first_foot() {
+    let mut patrol = template(1, 20, 20, MovementType::WalkUpAndDown, "0");
+    patrol.movement_range_x = 2;
+    patrol.movement_range_y = 2;
+    let mut rig = Rig::new(vec![patrol], (20, 25));
+    // The first leg starts on the first frame; the second starts on the other foot.
+    let mut starts = Vec::new();
+    while starts.len() < 2 {
+        rig.tick(1);
+        let step = rig.collection.get(1).unwrap().state().step();
+        if let Some(step) = step.filter(|step| step.frames_elapsed() == 1) {
+            starts.push(step.go_command());
+        }
+    }
+    assert_eq!(starts, [0, 2]);
+
+    rig.collection.recreate_sprites_on_return_to_field();
+    let state = *rig.collection.get(1).unwrap().state();
+    assert!(state.step().is_none());
+    assert_eq!(state.go_command(), 0);
+    let start = (0..64).find_map(|_| {
+        rig.tick(1);
+        rig.collection
+            .get(1)
+            .unwrap()
+            .state()
+            .step()
+            .map(|step| step.go_command())
+    });
+    assert_eq!(
+        start,
+        Some(0),
+        "the new sprite's first walk starts on command 0"
     );
 }

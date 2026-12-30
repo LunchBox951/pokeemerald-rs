@@ -789,6 +789,20 @@ fn record_is_egg_or_bad_egg(record: &Pokemon) -> bool {
         })
 }
 
+/// How many of `party`'s records `GetMonsStateToDoubles_2` counts as usable: a validated
+/// species that is neither an egg nor a Bad Egg, with HP left
+/// (`pokeemerald/src/pokemon.c:4527-4544`, which walks all six slots).
+pub(crate) fn usable_member_count(party: &[Pokemon]) -> usize {
+    party
+        .iter()
+        .filter(|record| {
+            record.hp != 0
+                && record_has_validated_species(record)
+                && !record_is_egg_or_bad_egg(record)
+        })
+        .count()
+}
+
 /// Species, personality and ability of party slot 0 when it is not an egg:
 /// `CreateWildMon`, `PickWildMonNature` and `ChooseWildMonLevel` check
 /// `gPlayerParty[0]` -- not an egg by the unencrypted header's `isEgg` bit
@@ -942,6 +956,22 @@ pub(crate) fn first_repel_qualifying_level(
         }
     }
     None
+}
+
+/// The level party slot 0 brings to `IsAbilityAllowingEncounter`
+/// (`pokeemerald/src/wild_encounter.c:897-913`): `GetMonData(&gPlayerParty[0], MON_DATA_LEVEL)`
+/// of the saved first record, whatever its HP, egg flag or place in the battle. `None` for an
+/// empty `party`.
+///
+/// `lead` overlays the live lead's level when it occupies slot 0, as
+/// [`first_repel_qualifying_level`] does for its own slot: the owned lead may have changed
+/// since its record was last merged. A lead standing in another slot never supplies it.
+pub(crate) fn slot_zero_level(party: &[Pokemon], lead: Option<&LoadedLead>) -> Option<u8> {
+    let saved = party.first()?;
+    Some(
+        lead.filter(|lead| lead.slot() == 0 && !lead.is_lent())
+            .map_or(saved.level, |lead| lead.battler().level()),
+    )
 }
 
 /// Selects which saved slot is the active battler on continue: the first

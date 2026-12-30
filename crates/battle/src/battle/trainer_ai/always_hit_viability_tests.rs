@@ -83,6 +83,7 @@ fn viability_score(
         MoveId::SWIFT,
         user,
         target,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     )
     .unwrap();
@@ -290,6 +291,7 @@ fn the_chooser_spends_the_viability_draws_before_selection() {
         &player,
         AiFlags::CHECK_VIABILITY,
         FIRST_TURN,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     );
     assert_eq!(action, Ok(EnemyAction::Move(1)));
@@ -309,6 +311,7 @@ fn ordinary_stages_leave_the_chooser_tied_without_a_viability_draw() {
         &player,
         AiFlags::CHECK_VIABILITY,
         FIRST_TURN,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     );
     assert_eq!(action, Ok(EnemyAction::Move(0)));
