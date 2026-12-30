@@ -38391,6 +38391,12 @@
           "rust_target": "crates/rendering/src/palette_fade.rs",
           "spec": "S-2",
           "status": "rewritten"
+        },
+        "CopySpriteTiles": {
+          "reason": "copy_sprite_tiles reimplements CopySpriteTiles (src/util.c:157-206) over packed 4bpp source bytes and u16 screen entries, with the twelve shape/size footprints of src/util.c:54-79: one 32-byte tile per entry packed row by row, rows 32 entries apart with no clipping or wrapping at column 31, the ten-bit tile index and both flip bits honoured, palette bits ignored, zero pixels written. The upstream start pointer is a tilemap subslice. Sizes above 3 and short tilemap, output or referenced source ranges return RenderError before any write.",
+          "rust_target": "crates/rendering/src/sprite_tile_copy.rs",
+          "spec": "S-2",
+          "status": "rewritten"
         }
       },
       "category": "code.source",
