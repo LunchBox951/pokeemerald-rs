@@ -46,7 +46,10 @@ pub(super) const TEXT_COLORS: TextColors = TextColors {
 const BACKGROUND_INDEX: u8 = 15;
 
 const TILE_PX: i32 = 8;
-const TEXTBOX_MAP_SIDE_TILES: (usize, usize) = (64, 32);
+/// Width and height of the textbox map: 32x64 tiles, BG0's `.screenSize = 2`
+/// (`src/battle_bg.c:125`-`:129`), so the second screenblock sits below the
+/// first. BG0 composites unscrolled here, so only the first screenblock shows.
+const TEXTBOX_MAP_SIDE_TILES: (usize, usize) = (32, 64);
 const BYTES_PER_MAP_ENTRY: usize = 2;
 const TILE_DIM: usize = 8;
 
@@ -63,7 +66,7 @@ pub(super) struct BattleTextbox {
 
 impl BattleTextbox {
     /// Decodes the pack's battle textbox: the 128x128 4bpp tile sheet, the two
-    /// palette banks, and the 64x32 tilemap. `icons` is the pack's validated
+    /// palette banks, and the 32x64 tilemap. `icons` is the pack's validated
     /// keypad-icon sheet.
     pub(super) fn from_handle(
         handle: BattleTextboxHandle<'_>,
@@ -95,6 +98,12 @@ impl BattleTextbox {
             tilemap,
             icons: textbox::test_keypad_icons(&[]),
         }
+    }
+
+    /// The built textbox map, for crate tests.
+    #[cfg(test)]
+    pub(super) fn tilemap(&self) -> &Tilemap {
+        &self.tilemap
     }
 
     /// Draws the textbox, blanks the message window to its background, and

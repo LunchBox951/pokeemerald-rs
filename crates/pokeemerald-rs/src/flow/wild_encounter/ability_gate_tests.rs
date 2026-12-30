@@ -5,7 +5,9 @@
 //! is fainted behind another battle lead.
 
 use super::test_support::{
-    held, player_mon, route_101_phase, walk_east_and_land, ENCOUNTER_SEED, FRAMES_PER_STEP, WURMPLE,
+    held, player_mon, quiet_field_frames, route_101_phase, seed_before_frames,
+    state_after_the_landing_roll, walk_east_and_land, walk_east_and_land_calls, ENCOUNTER_SEED,
+    FRAMES_PER_STEP, FRAME_DRAWS, WURMPLE,
 };
 use super::SharedRng;
 use crate::flow::overworld_phase::{ActiveBattle, OverworldPhase, WildBattle};
@@ -44,12 +46,25 @@ fn grass_phase() -> OverworldPhase {
     route_101_phase(PlayerState::new((2, 5), 3, Direction::East), (7, 5))
 }
 
+/// Walks onto the grass and through its landing roll, which draws from `seed` whatever
+/// [`FRAME_DRAWS`] is: the stream starts where the field frames before the roll leave it at
+/// `seed`.
 fn roll_on_seeded_grass(mut phase: OverworldPhase, seed: u32) -> OverworldPhase {
-    phase.rng = Rng::new(seed);
+    let frames_before_the_roll = walk_east_and_land_calls(4) + FRAMES_PER_STEP;
+    phase.rng = Rng::new(seed_before_frames(
+        seed,
+        FRAME_DRAWS,
+        &quiet_field_frames(frames_before_the_roll),
+    ));
     walk_east_and_land(&mut phase, 4);
     for _ in 0..FRAMES_PER_STEP {
         phase.step(held(Buttons::RIGHT));
     }
+    assert_eq!(
+        phase.rng.state(),
+        seed,
+        "the landing roll starts from its seed"
+    );
     phase.step(ButtonState::new());
     phase
 }
@@ -65,14 +80,7 @@ fn encounter_behind(slot_zero: engine::save::Pokemon, seed: u32) -> OverworldPha
     roll_on_seeded_grass(phase, seed)
 }
 
-fn rng_state_after(seed: u32, draws: usize) -> u32 {
-    let mut rng = Rng::new(seed);
-    for _ in 0..draws {
-        rng.next_u16();
-    }
-    rng.state()
-}
-
+/// The roll spent `draws` draws from `seed`, then the landing frame took only its own.
 fn assert_rejected(phase: &OverworldPhase, seed: u32, draws: usize) {
     assert!(
         phase.active_battle.is_none(),
@@ -80,8 +88,8 @@ fn assert_rejected(phase: &OverworldPhase, seed: u32, draws: usize) {
     );
     assert_eq!(
         phase.rng.state(),
-        rng_state_after(seed, draws),
-        "no nature, personality or IV draw follows the rejection"
+        state_after_the_landing_roll(seed, draws),
+        "no nature, personality or IV draw follows the rejection, only the frame's"
     );
 }
 

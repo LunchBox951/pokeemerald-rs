@@ -7,8 +7,8 @@
 //! `object_event_graphics_info.h`, `object_event_pic_tables.h` and
 //! `object_event_anims.h` declare them. A sheet may also carry a [`WalkCycle`],
 //! the cells of `sAnimTable_Standard`'s four normal-speed `Go*` animations.
-//! Bowing, cutting, berry-growth and the faster walking animations are not
-//! modelled.
+//! Bowing, cutting and berry-growth animations are not modelled. A sheet's fast walk in place
+//! shows the same cells as its normal one, four frames a command instead of eight.
 
 use assets::pack::AssetPack;
 use engine::overworld::Direction;
@@ -93,6 +93,15 @@ impl WalkCycle {
         south: [1, 0, 2, 0],
         north: [1, 0, 2, 0],
         west: [1, 0, 2, 0],
+    };
+
+    /// `sPicTable_VigorothFacingAway` shows source cell 3 for pic indices 0 to 2 and cell 4 for
+    /// 3 to 8, so every direction's `Go*` cycle is `4, 3, 4, 3`
+    /// (`object_event_pic_tables.h:940-950`).
+    pub(super) const VIGOROTH_FACING_AWAY: Self = Self {
+        south: [4, 3, 4, 3],
+        north: [4, 3, 4, 3],
+        west: [4, 3, 4, 3],
     };
 
     /// Bit `n` set for every sheet cell `n` some command of some direction shows.
@@ -234,13 +243,15 @@ pub(super) fn object_sheet(graphics_id: &str) -> Option<ObjectSheet> {
                 north: 3,
                 west: 3,
             },
-        ),
+        )
+        .walking(WalkCycle::VIGOROTH_FACING_AWAY),
         "OBJ_EVENT_GFX_ZIGZAGOON_1" => sheet(
             "pokemon/enemy_zigzagoon",
             (32, 32, 9),
             ZIGZAGOON_BANK,
             Facing::PEOPLE,
-        ),
+        )
+        .walking(WalkCycle::PEOPLE),
         _ => return None,
     })
 }

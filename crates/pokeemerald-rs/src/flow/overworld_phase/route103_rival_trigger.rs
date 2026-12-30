@@ -1,6 +1,6 @@
 //! The Route 103 rival battle's overworld trigger (I-5): rival sprite setup
 //! on map entry, the A-press interaction that starts the fight, and the
-//! headless per-frame driver -- the reachability half of
+//! per-frame driver -- the reachability half of
 //! [`crate::flow::route103_rival`]'s battle construction. Mirrors
 //! [`super::first_battle_trigger`]'s shape (module split,
 //! doc style, trigger-then-driver pair) with one structural difference: the
@@ -156,6 +156,7 @@ use assets::{
 };
 use engine::event_data::EventData;
 use engine::save::PlayerGender;
+use platform::ButtonState;
 
 use crate::battle_narration::{Trainer, TrainerTextError};
 use crate::flow::npc_trainer_battle;
@@ -306,20 +307,10 @@ const fn rival_defeat_speech(rival: Rival) -> TrainerDefeatSpeechContext {
 /// [`route103_rival::route103_rival_for`]`(rival, starter)`, ready to be the
 /// `trainer` of a battle scene (S-6).
 ///
-/// The live trainer sequencer (#3180) consumes this when it opens the rival
-/// battle's text; nothing in the overworld reads it yet.
-///
 /// # Errors
 ///
 /// [`TrainerTextError`] for a trainer identity or stream the tables cannot
 /// supply.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the live trainer sequencer (#3180) is the production caller"
-    )
-)]
 pub(super) fn route103_rival_narration_trainer_from_tables(
     classes: &TrainerClassNameTable<'_>,
     speeches: &TrainerDefeatSpeechTable<'_>,
@@ -348,13 +339,6 @@ pub(super) fn route103_rival_narration_trainer_from_tables(
 ///
 /// [`TrainerTextError::Pack`] when the pack cannot supply a table, and the
 /// errors of [`route103_rival_narration_trainer_from_tables`].
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the live trainer sequencer (#3180) is the production caller"
-    )
-)]
 pub(super) fn route103_rival_narration_trainer(
     pack: &AssetPack,
     rival: Rival,
@@ -467,14 +451,29 @@ impl OverworldPhase {
                 return;
             }
         };
+        // Committed only with the battle's text, so a setup the pack rejects draws nothing.
+        let mut staged_rng = self.rng.clone();
         match npc_trainer_battle::start_npc_trainer_battle_with_reserves(
             lead.clone(),
             player_reserves,
             trainer,
-            &mut self.rng,
+            &mut staged_rng,
         ) {
             Ok(battle) => {
                 let battle = battle.with_player_obedience(self.player_obedience());
+                match self.open_trainer_battle_text(&battle, &reserves, |pack, name, gender| {
+                    route103_rival_narration_trainer(pack, rival, starter, name, gender)
+                }) {
+                    Ok(sequence) => {
+                        self.battle_sequence = sequence;
+                        self.rng = staged_rng;
+                    }
+                    Err(error) => {
+                        eprintln!("route 103 rival: can't play its text ({error})");
+                        self.restore_lead_battler(lead);
+                        return;
+                    }
+                }
                 self.active_battle = Some(ActiveBattle::Rival {
                     battle,
                     trainer_id: trainer,
@@ -510,14 +509,11 @@ impl OverworldPhase {
         battle: battle::Battle,
         trainer_id: assets::trainers::TrainerId,
         reserves: PartyReserves,
+        buttons: ButtonState,
     ) -> Option<ActiveBattle> {
         self.take_field_lock();
         let mut slot = Some(battle);
-        let end = npc_trainer_battle::advance_npc_trainer_party_battle(
-            &mut slot,
-            &mut self.save1.money,
-            &mut self.rng,
-        );
+        let end = self.advance_trainer_battle(&mut slot, buttons);
         let Some(end) = end else {
             // Ongoing: the whole variant stays, party included.
             return slot.map(|battle| ActiveBattle::Rival {

@@ -254,6 +254,7 @@ fn approaching_from(
         walk_tiles,
         "Whoa!",
         TrainerId(703),
+        assets::TrainerDefeatSpeechContext::Route103Rhett,
     );
     // These tests drive the icon and the walk-up; the lock handoff in
     // front of them has its own coverage in `sight_trainer_tests`.

@@ -1,4 +1,5 @@
-//! Checkpoint wanderers and patrollers walking on real maps, through the production frame.
+//! Checkpoint wanderers, patrollers and in-place walkers moving on real maps, through the
+//! production frame.
 //!
 //! Each test steps [`crate::flow::advance_scene`], so one presented frame is `step` then
 //! `compose_frame`, and reads the object's OBJ from the retained scene, its live tile, and what
@@ -28,6 +29,11 @@ impl Run {
     /// `map` with the player standing on `player`. `unhide` clears a hide flag and re-admits the
     /// map's object events, as a map load with the flag already clear would.
     fn on(map: &'static str, player: (i32, i32), unhide: Option<&str>) -> Self {
+        Self::on_unhiding(map, player, unhide.as_slice())
+    }
+
+    /// [`Self::on`] with every flag of `unhide` cleared.
+    fn on_unhiding(map: &'static str, player: (i32, i32), unhide: &[&str]) -> Self {
         let map = MapId(map);
         let mut phase = OverworldPhase::for_test_with_source(
             crate::overworld::load_room_from_source(
@@ -42,9 +48,11 @@ impl Run {
             None,
             crate::pack_source::PackSource::Repo,
         );
-        if let Some(flag) = unhide {
-            let flag = assets::object_event_flags::resolve(flag).unwrap();
-            phase.save1.event_data.flag_clear(flag).unwrap();
+        if !unhide.is_empty() {
+            for flag in unhide {
+                let flag = assets::object_event_flags::resolve(flag).unwrap();
+                phase.save1.event_data.flag_clear(flag).unwrap();
+            }
             let events = assets::MapEventsTable::new().resolve(map).unwrap();
             phase.object_events =
                 admitted_objects(events.object_events, &phase.player, &phase.save1.event_data);
@@ -356,4 +364,150 @@ fn the_carrying_vigoroth_patrols_east_flipped_then_on_the_other_foot() {
         run.objs("OBJ_EVENT_GFX_VIGOROTH_CARRYING_BOX"),
         [(57, 8, 176, true)]
     );
+}
+
+/// An object animating on its tile: the OBJ tile each of its commands shows, and how long a
+/// command lasts.
+struct InPlace {
+    map: &'static str,
+    graphics: &'static str,
+    id: u8,
+    player: (i32, i32),
+    unhide: &'static [&'static str],
+    tile: (i32, i32),
+    /// A player tile and facing that steps onto the object's tile, and selects the object when
+    /// it has a script.
+    probe: ((i32, i32), Direction),
+    scripted: bool,
+    command_frames: usize,
+    /// The OBJ `(x, y, h_flip)` it keeps, and the tile of each of the four commands.
+    drawn_at: (i16, u8, bool),
+    command_tiles: [u16; 4],
+}
+
+fn assert_in_place(object: &InPlace) {
+    let mut run = Run::on_unhiding(object.map, object.player, object.unhide);
+    let id = object.id;
+    let tile = object.tile;
+    let (x, y, h_flip) = object.drawn_at;
+    let mut pixels = Vec::new();
+    for frame in 1..=64 {
+        let shown = run.tick();
+        let state = *run.phase().object_events.get(id).unwrap().state();
+        assert_eq!(
+            (state.position(), state.previous_position()),
+            (tile, tile),
+            "frame {frame}: the object stays on its tile"
+        );
+        let command = ((frame - 1) / object.command_frames) % 4;
+        assert_eq!(
+            run.objs(object.graphics),
+            [(x, y, object.command_tiles[command], h_flip)],
+            "frame {frame}: command {command}"
+        );
+        assert_eq!(run.occupancy(tile), (Some(id), Some(id)), "frame {frame}");
+        if object.scripted {
+            assert_eq!(
+                run.selects(object.probe.0, object.probe.1),
+                Some(id),
+                "frame {frame}"
+            );
+        }
+        assert!(
+            !run.player_can_step(object.probe.0, object.probe.1),
+            "frame {frame}: the tile stays blocked"
+        );
+        pixels.push(shown);
+    }
+    assert!(
+        *pixels[0] != *pixels[object.command_frames],
+        "the animation changes the pixels drawn"
+    );
+}
+
+/// Brendan's house's Vigoroth facing away (`WALK_IN_PLACE_UP`) alternates cells 4 and 3, eight
+/// frames each, from the first frame.
+#[test]
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn brendans_houses_vigoroth_walks_in_place_for_eight_frames_a_command() {
+    assert_in_place(&InPlace {
+        map: "MAP_LITTLEROOT_TOWN_BRENDANS_HOUSE_1F",
+        graphics: "OBJ_EVENT_GFX_VIGOROTH_FACING_AWAY",
+        id: 3,
+        player: (5, 7),
+        unhide: &["FLAG_HIDE_LITTLEROOT_TOWN_PLAYERS_HOUSE_VIGOROTH_1"],
+        tile: (4, 5),
+        probe: ((4, 6), Direction::North),
+        scripted: true,
+        command_frames: 8,
+        drawn_at: (88, 24, false),
+        // Cell 4, then cell 3 (tile 192), twice.
+        command_tiles: [208, 192, 208, 192],
+    });
+}
+
+/// May's house's Vigoroth (`WALK_IN_PLACE_UP`) does the same on its own tile.
+#[test]
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn mays_houses_vigoroth_walks_in_place_for_eight_frames_a_command() {
+    assert_in_place(&InPlace {
+        map: "MAP_LITTLEROOT_TOWN_MAYS_HOUSE_1F",
+        graphics: "OBJ_EVENT_GFX_VIGOROTH_FACING_AWAY",
+        id: 2,
+        player: (5, 7),
+        unhide: &["FLAG_HIDE_LITTLEROOT_TOWN_PLAYERS_HOUSE_VIGOROTH_1"],
+        tile: (6, 5),
+        probe: ((6, 6), Direction::North),
+        scripted: true,
+        command_frames: 8,
+        drawn_at: (120, 24, false),
+        command_tiles: [160, 144, 160, 144],
+    });
+}
+
+/// Route 101's Professor Birch (`JOG_IN_PLACE_RIGHT`) jogs facing east, flipped, four frames a
+/// command.
+#[test]
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn route_101s_birch_jogs_in_place_facing_east_four_frames_a_command() {
+    assert_in_place(&InPlace {
+        map: "MAP_ROUTE101",
+        graphics: "OBJ_EVENT_GFX_PROF_BIRCH",
+        id: 2,
+        player: (9, 15),
+        unhide: &[
+            "FLAG_HIDE_ROUTE_101_BIRCH_ZIGZAGOON_BATTLE",
+            "FLAG_HIDE_ROUTE_101_ZIGZAGOON",
+        ],
+        tile: (9, 13),
+        probe: ((9, 14), Direction::North),
+        scripted: false,
+        command_frames: 4,
+        drawn_at: (112, 24, true),
+        // The west cells 7, 2, 8, 2 of a sheet whose cell 0 is tile 144, flipped.
+        command_tiles: [200, 160, 208, 160],
+    });
+}
+
+/// Route 101's Zigzagoon (`JOG_IN_PLACE_LEFT`) jogs facing west, unflipped, four frames a command.
+#[test]
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn route_101s_zigzagoon_jogs_in_place_facing_west_four_frames_a_command() {
+    assert_in_place(&InPlace {
+        map: "MAP_ROUTE101",
+        graphics: "OBJ_EVENT_GFX_ZIGZAGOON_1",
+        id: 4,
+        player: (10, 15),
+        unhide: &[
+            "FLAG_HIDE_ROUTE_101_BIRCH_ZIGZAGOON_BATTLE",
+            "FLAG_HIDE_ROUTE_101_ZIGZAGOON",
+        ],
+        tile: (10, 13),
+        probe: ((10, 14), Direction::North),
+        scripted: false,
+        command_frames: 4,
+        drawn_at: (104, 24, false),
+        // The west cells 7, 2, 8, 2 of a sheet whose cell 0 is tile 220.
+        command_tiles: [332, 252, 348, 252],
+    });
 }
