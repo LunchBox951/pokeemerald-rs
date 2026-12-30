@@ -326,6 +326,7 @@ pub mod factory_style;
 pub mod fixed_damage;
 pub mod flag_move;
 pub mod flail;
+pub mod frontier_trainer_ivs;
 pub mod gender;
 pub mod hit;
 pub mod leech_seed;
@@ -384,6 +385,7 @@ pub use factory_style::{
 pub use fixed_damage::{is_fixed_damage_effect, resolve_fixed_damage_move, FixedDamage};
 pub use flag_move::{is_flag_move_effect, resolve_flag_move, FlagMoveOutcome};
 pub use flail::{flail_power, is_flail_effect, EFFECT_FLAIL};
+pub use frontier_trainer_ivs::frontier_trainer_fixed_iv;
 pub use gender::Gender;
 pub use hit::{accuracy_roll, damage_core, ensure_resolvable, is_ordinary_hit_effect, HitOutcome};
 pub use leech_seed::{
