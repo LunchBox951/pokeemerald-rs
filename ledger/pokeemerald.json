@@ -23011,6 +23011,12 @@
           "spec": "S-5",
           "status": "rewritten"
         },
+        "TrainerNameRecordStruct": {
+          "reason": "struct TrainerNameRecord (include/global.h:859-863) as engine::save::TrainerNameRecord, a byte-preserving codec for the 12-byte record with no padding: little-endian 32-bit trainerId at 0x00 and the trainerName buffer of PLAYER_NAME_LENGTH + 1 = 8 bytes (include/constants/global.h:97) at 0x04. SaveBlock1 holds 20 records from 0x3B98 up to 0x3C88 (include/global.h:1073-1074), which confirms 12 bytes each. All ID bits and every name byte, terminated or not, are kept as stored, and an input shorter than 12 bytes is refused. Record layout only: the 20-entry trainerNameRecords array and its placement in SaveBlock1, insertion, reordering and deduplication, lookup, emptiness rules, wiping, wireless transport and name decoding (src/link_rfu_3.c:888-985) are not modelled and the codec is not wired into the save block.",
+          "rust_target": "crates/engine/src/save/trainer_name_record.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "TrainerRematchStepCounterLayout": {
           "reason": "global.h:1013-1018. SaveBlock1 stores the unencrypted little-endian trainerRematchStepCounter at 0x9C8 (0xA30 objectEvents - 2 padding - 100 trainerRematches - 2); patching writes only those two bytes and preserves the unused bytes and the rematch array beside it.",
           "rust_target": "crates/engine/src/save/block.rs",
