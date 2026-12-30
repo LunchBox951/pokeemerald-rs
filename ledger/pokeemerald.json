@@ -30184,6 +30184,14 @@
       "status": "pending"
     },
     "src/battle_gfx_sfx_util.c": {
+      "artifacts": {
+        "GetBattlePalaceTarget": {
+          "reason": "GetBattlePalaceTarget (src/battle_gfx_sfx_util.c:320-358) is reimplemented whole over a caller-resolved active battler ID, personality and, for a double battle, the two opposing battler IDs with their HP. A single battle flips the active ID side bit without a draw; equal HP, zero included, takes the random branch before the nature is read; unequal HP follows the nature Stronger, Weaker or Random preference. The random branch takes one 16-bit draw and builds the ID from the opposite side bit and draw bit 1; the other double-battle branches return the supplied ID. No Palace caller is modelled yet, nor is battler position resolution.",
+          "rust_target": "crates/battle/src/palace_target.rs",
+          "spec": "S-6",
+          "status": "rewritten"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
