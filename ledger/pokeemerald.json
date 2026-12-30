@@ -31280,6 +31280,12 @@
     },
     "src/bg.c": {
       "artifacts": {
+        "CopyTileMapEntry": {
+          "reason": "src/bg.c:1169-1190 (CopyTileMapEntry), called at :972 and :1053. copy_tilemap_entry models all three palette-mode rules on raw entries: modes 0-15 replace the palette over the low 12 bits of source plus tile offset, mode 16 keeps destination bits 10-15, every other mode offsets the whole entry; signed 16-bit tile offsets and 16-bit narrowing included. Not modelled: palette offsets outside 0-15, which the helper (s32) and CopyRectToBgTilemapBufferRect (s16) signatures admit (the function panics on an unsigned value above 15 and cannot take a negative one), and helper modes or tile offsets wider than its u8 and i16 parameters. The background rectangle copies that call it are not ported.",
+          "rust_target": "crates/rendering/src/tilemap_entry_copy.rs",
+          "spec": "S-2",
+          "status": "stubbed"
+        },
         "affine_tile_layer": {
           "reason": "AffineTilemap/AffineBgLayer port SetBgAffine/SetBgAffineInternal-driven mode 1/2 affine BG semantics: 8bpp-only flat single-byte tile indices (no per-tile flip/palette bank), P/Q matrix (AffineMatrix, affine.rs) + 20.8 fixed-point reference-point texture-space sampling, and wrap (overflow=1) vs transparent (overflow=0) out-of-bounds handling, verified against mgba's GBAVideoSoftwareRendererDrawBackgroundMode2 and MODE_2_COORD_OVERFLOW/NO_OVERFLOW macros (software-bg.c). AffineBgLayer::sample_column_with_mosaic_hold adds the stateful transparent-overflow mosaic path: an off-map column is retried on the next column instead of blanking the rest of its block, an accepted column holds for the whole block (a palette-index-0 texel included), decoded horizontal block sizes 1 and 2 hold nothing, and a span reopening mid-block seeds its hold from the snapped block origin -- gated on the column before the span, yet fetched with wrapping rather than bounds-tested. The per-scanline sx/sy accumulation mgba's renderer performs collapses into one static per-frame closed-form sample under pokeemerald's observed once-per-frame BG2X/Y/PA..PD write pattern (bg.c:244-282); a game that rewrote the reference point mid-frame would observe different behavior, out of scope here. Slots into compose_frame via BgSlot::new_affine (issue #98, issue #872).",
           "rust_target": "crates/rendering/src/bg_affine.rs",
