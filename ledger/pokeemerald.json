@@ -22987,6 +22987,12 @@
           "spec": "S-5",
           "status": "rewritten"
         },
+        "LilycoveLadyQuizStruct": {
+          "reason": "Lossless 48-byte record codec for struct LilycoveLadyQuiz (include/global.h:797-811; include/constants/global.h:81,97,102): the ID and state, nine little-endian question words, both answer words, all eight player-name bytes, four little-endian u16 trainer-ID elements, the prize item, the waiting byte, both question IDs, the language and both trailing padding bytes are kept as stored. SaveBlock1 placement, the enclosing union, the Favor and Contest Lady records and the src/lilycove_lady.c activity are not modelled.",
+          "rust_target": "crates/engine/src/save/lilycove_quiz.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "MailStruct": {
           "reason": "struct Mail (global.h:764-771) as engine::save::Mail and SaveBlock1::mail, the MAIL_COUNT (16) entry array at 0x2BE0 (global.h:1053), serialized at a 0x24-byte stride: the next field, unlockedTrendySayings, is at 0x2E20 (global.h:1054), and the 0x22 bytes of fields are rounded up by the APCS ABI upstream builds with, so the two trailing bytes are kept in Mail::padding. A slot is empty when itemId is ITEM_NONE; loaded zero bytes are kept as they are, and Mail::default is ClearMail's values (mail_data.c:19-34). Not modelled: ClearAllMail, ReadMail, GiveMailToMon and GiveMailToMonByItemId, mail composition.",
           "rust_target": "crates/engine/src/save/mail.rs",
