@@ -22,7 +22,7 @@ use crate::eruption::{eruption_power, is_eruption_effect};
 use crate::escape::{ensure_admissible, try_run_from_battle};
 use crate::exp::{trainer_faint_exp, wild_faint_exp};
 use crate::flail::{flail_power, is_flail_effect};
-use crate::hit::{smellingsalt_carry, ScriptCarry};
+use crate::hit::{recoil_carry, smellingsalt_carry, ScriptCarry};
 use crate::leech_seed::leech_seed_residual_damage;
 use crate::pokemon::{
     BattlePokemon, ExperienceStep, MoveLearnDecision, PendingMoveLearn, MAX_LEVEL, MOVE_NONE,
@@ -2096,8 +2096,11 @@ impl Battle {
     /// is set (`battle_script_commands.c:9379`-`:9389`), so a disobedient
     /// battler's replacement Eruption keeps the selected Flail's power.
     /// `SmellingSalt` carries its certain paralysis cure and, against a
-    /// paralysed target, `sDMG_MULTIPLIER` of two (`:2268`-`:2275`). Every
-    /// other supported script leaves both untouched.
+    /// paralysed target, `sDMG_MULTIPLIER` of two (`:2268`-`:2275`). Take
+    /// Down, Submission, Double-Edge and Volt Tackle carry their certain
+    /// recoil (`:897`-`:899`, `:2567`-`:2569`), so a disobedient battler's
+    /// replacement move that sets no effect of its own deals that recoil.
+    /// Every other supported script leaves both untouched.
     fn prepare_move_script(
         &mut self,
         player_is_attacker: bool,
@@ -2111,6 +2114,8 @@ impl Battle {
                 &self.player
             };
             self.script_carry = smellingsalt_carry(target);
+        } else if let Some(fraction) = secondary::recoil_fraction(data.effect) {
+            self.script_carry = recoil_carry(self.script_carry, fraction);
         }
         let attacker = if player_is_attacker {
             &self.player
