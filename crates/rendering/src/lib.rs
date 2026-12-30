@@ -15,6 +15,7 @@
 pub mod affine;
 pub mod bg;
 pub mod bg_affine;
+pub mod bitmap_fill_8bpp;
 pub mod compositor;
 pub mod effects;
 pub mod error;

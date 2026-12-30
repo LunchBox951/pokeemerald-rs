@@ -31334,6 +31334,14 @@
       "status": "pending"
     },
     "src/blit.c": {
+      "artifacts": {
+        "FillBitmapRect8Bit": {
+          "reason": "BitmapFill8bpp::fill_rect models src/blit.c:184-209 for tiled 8bpp surfaces whose width is a multiple of 8: right and bottom clipping without 16-bit end-sum wrap, empty and off-surface no-ops, and whole-byte replacement without a color key. Surface widths that are not a multiple of 8 are not modelled.",
+          "rust_target": "crates/rendering/src/bitmap_fill_8bpp.rs",
+          "spec": "S-2",
+          "status": "stubbed"
+        }
+      },
       "category": "code.source",
       "kind": "file",
       "status": "pending"
