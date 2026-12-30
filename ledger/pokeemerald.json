@@ -30101,6 +30101,12 @@
           "spec": "S-6",
           "status": "rewritten"
         },
+        "GetNumPastRentalsRank": {
+          "reason": "Modelled (src/battle_factory.c:868-887) as past_rentals_rank: the 16-bit saved past-rental count is narrowed to its low byte and ranked 0 below 15, 1 below 22, 2 below 29, 3 below 36, 4 below 43 and 5 from 43 to 255, so 256 ranks 0. Not modelled: reading the count from gSaveBlock2Ptr->frontier.factoryRentsCount at the battleMode and lvlMode indices (u16, include/global.h:425); the caller passes the count and no Factory save model holds it.",
+          "rust_target": "crates/battle/src/factory_rental_rank.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
         "GetOpponentBattleStyle": {
           "reason": "GetOpponentBattleStyle (src/battle_factory.c:657-690) is partly modelled: battle::classify_opponent_team re-expresses the classification over a bounded 3-Pokemon by 4-slot move array. Every slot is classified by classify_move and counted (repeats count), each listed style qualifies at its own required_move_count, one or two qualifying styles return the last in scan order, more than two return OpponentStyle::NoSingularStyle, none returns OpponentStyle::None. Not modelled: the party read from gFrontierTempParty and the Frontier mon lookup it drives, the gFacilityTrainerMons assignment (:663), and the gSpecialVar_Result write; the caller supplies the move slots and receives the result as a value. Pure and RNG-free.",
           "rust_target": "crates/battle/src/factory_style.rs",
