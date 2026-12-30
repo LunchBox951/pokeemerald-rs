@@ -378,17 +378,21 @@ pub(super) fn open_quarantine_through<'a>(
         Ok(Some(fd)) => Dir::new(fd),
         Err(err) => Err(err),
     };
-    let Ok(mut held) = opened else {
+    let mut held = match opened {
+        Ok(held) => held,
         // Without a descriptor nothing proves the name still denotes the
         // directory just made, so it is not unlinked by name.
-        warn_left_standing(
-            dir,
-            format_args!(
-                "could not open cleanup directory {}, which is left in place too",
-                OneLinePath(&path)
-            ),
-        );
-        return None;
+        Err(err) => {
+            warn_left_standing(
+                dir,
+                format_args!(
+                    "could not open cleanup directory {}: {}; it is left in place too",
+                    OneLinePath(&path),
+                    std::io::Error::from(err)
+                ),
+            );
+            return None;
+        }
     };
     match vouch(&mut held) {
         Ok(true) => {}
