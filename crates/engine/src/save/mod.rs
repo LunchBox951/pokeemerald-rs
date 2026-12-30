@@ -9,6 +9,7 @@ pub mod contest_winner;
 pub mod dewford_trend;
 pub mod file;
 pub mod game_stats;
+pub mod lilycove_quiz;
 pub mod mail;
 pub mod npc_objects;
 pub mod play_time;
@@ -31,6 +32,7 @@ pub use file::{
     default_save_path, SaveFile, SaveFileError, SaveFileGuard, LOCK_FILE_NAME, SAVE_PATH_ENV,
 };
 pub use game_stats::{GameStat, GameStats};
+pub use lilycove_quiz::LilycoveLadyQuiz;
 pub use mail::{item_is_mail, Mail, MAIL_COUNT, MAIL_NONE, MAIL_PARTY_SLOTS};
 pub use npc_objects::{SavedNpcObject, SavedNpcObjects, NPC_OBJECT_CAPACITY};
 pub use play_time::PlayTimeCounter;
