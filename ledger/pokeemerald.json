@@ -31033,6 +31033,12 @@
     },
     "src/battle_tower.c": {
       "artifacts": {
+        "GetFrontierTrainerFixedIvs": {
+          "reason": "src/battle_tower.c:3288-3310 GetFrontierTrainerFixedIvs, the whole function, re-expressed as frontier_trainer_fixed_iv over assets::FrontierTrainerId: indices 0-99 give 3, 100-119 give 6, 120-139 give 9, 140-159 give 12, 160-179 give 15, 180-199 give 18, 200-219 give 21 and every index from 220 up, including those past the last trainer, gives 31. The bounds are the FRONTIER_TRAINER_* values of include/constants/battle_frontier_trainers.h. Pinned at both sides of every boundary and by a walk of all 65,536 indices. NOT ported: its callers (src/battle_tower.c:1647 and :3006), which build a Frontier opponent's or partner's party; the six-stat IV set, Pokemon generation and trainer selection.",
+          "rust_target": "crates/battle/src/frontier_trainer_ivs.rs",
+          "spec": "S-6",
+          "status": "rewritten"
+        },
         "gBattleFrontierHeldItems": {
           "reason": "gBattleFrontierHeldItems (src/battle_tower.c:82-147), the 63-entry table from a BATTLE_FRONTIER_ITEM_* index (itemTableId, include/battle_tower.h:31) to an ITEM_* id, re-expressed as frontier_held_item over the distinct FrontierItemIndex type, resolving to items::ItemId. Index 0 is the no-item entry (ItemId::NONE) and 62 is Ganlon Berry; an index past 62 is FrontierHeldItemError::InvalidIndex. Facility party generation, the duplicate held-item check (src/battle_factory.c:365-373) and held-item effects are not ported.",
           "rust_target": "crates/assets/src/frontier_held_items.rs",
