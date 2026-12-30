@@ -22987,6 +22987,12 @@
           "spec": "S-5",
           "status": "rewritten"
         },
+        "LilycoveLadyContestStruct": {
+          "reason": "struct LilycoveLadyContest (include/global.h:828-838) as engine::save::LilycoveLadyContest, a lossless 0x10-byte record codec: id 0x00, givenPokeblock 0x01, numGoodPokeblocksGiven 0x02, numOtherPokeblocksGiven 0x03, the 8-byte playerName 0x04-0x0B, maxSheen 0x0C, category 0x0D, language 0x0E and one trailing padding byte at 0x0F. Unknown ids, categories and languages, any count, a non-canonical givenPokeblock byte (upstream compares it with TRUE, src/lilycove_lady.c:739-744), name bytes after a terminator and padding are kept as stored; short input is refused. Record layout only: the Favor and Quiz Lady variants, the LilycoveLady union, its place in SaveBlock1 and the Contest Lady activity (src/lilycove_lady.c:598-693,769-785) are not modelled. The fields end at 0x0F; the APCS ABI upstream builds with rounds a struct up to a multiple of four, byte-only ones included: 40 seven-byte struct Pokeblock entries span 0x848-0x988 (include/global.h:596-605,1011-1012).",
+          "rust_target": "crates/engine/src/save/lilycove_contest.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "MailStruct": {
           "reason": "struct Mail (global.h:764-771) as engine::save::Mail and SaveBlock1::mail, the MAIL_COUNT (16) entry array at 0x2BE0 (global.h:1053), serialized at a 0x24-byte stride: the next field, unlockedTrendySayings, is at 0x2E20 (global.h:1054), and the 0x22 bytes of fields are rounded up by the APCS ABI upstream builds with, so the two trailing bytes are kept in Mail::padding. A slot is empty when itemId is ITEM_NONE; loaded zero bytes are kept as they are, and Mail::default is ClearMail's values (mail_data.c:19-34). Not modelled: ClearAllMail, ReadMail, GiveMailToMon and GiveMailToMonByItemId, mail composition.",
           "rust_target": "crates/engine/src/save/mail.rs",
