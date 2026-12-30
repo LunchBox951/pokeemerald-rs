@@ -13,6 +13,7 @@ pub mod mail;
 pub mod npc_objects;
 pub mod play_time;
 pub mod pokemon;
+pub mod record_mixing_gift;
 pub mod roamer;
 pub mod sector;
 pub mod storage;
@@ -38,6 +39,7 @@ pub use pokemon::{
     BoxPokemon, Pokemon, PokemonError, PokemonSubstructures, BOX_NICKNAME_LEN, BOX_OT_NAME_LEN,
     SUBSTRUCTURE_LEN,
 };
+pub use record_mixing_gift::RecordMixingGift;
 pub use roamer::Roamer;
 pub use sector::{Sector, SECTOR_DATA_SIZE, SECTOR_SIGNATURE, SECTOR_SIZE};
 pub use storage::{BoxSlot, PokemonStorage, StorageError};

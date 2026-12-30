@@ -22999,6 +22999,12 @@
           "spec": "I-6",
           "status": "rewritten"
         },
+        "RecordMixingGiftStruct": {
+          "reason": "struct RecordMixingGift with its nested struct RecordMixingGiftData (include/global.h:738-750) as engine::save::RecordMixingGift, a lossless 0x10-byte codec for the one record: little-endian signed checksum 0x00, unk0 0x04, quantity 0x05, little-endian itemId 0x06 and eight filler bytes 0x08-0x0F. The members leave no padding, and SaveBlock1 places the record at 0x3B14 and the next member at 0x3B24 (include/global.h:1070-1071). Every byte is kept as stored, the checksum is never recomputed and short input is refused. Modelled: the record layout only. Missing: checksum calculation and validation, clearing an invalid record, quantity decrement, giving the item (src/mystery_event_script.c:103-170), the setrecordmixinggift Mystery Event command (src/mystery_event_script.c:302-309), record-mixing transport (src/record_mixing.c) and SaveBlock1 placement: the codec is not wired into the save block.",
+          "rust_target": "crates/engine/src/save/record_mixing_gift.rs",
+          "spec": "S-5",
+          "status": "stubbed"
+        },
         "RoamerStruct": {
           "reason": "struct Roamer (global.h:607-622) as engine::save::Roamer, a byte-preserving codec for the 0x1C-byte record: little-endian ivs 0x00, personality 0x04, species 0x08 and hp 0x0A, then the byte fields level 0x0C, status 0x0D, cool 0x0E, beauty 0x0F, cute 0x10, smart 0x11, tough 0x12 and active 0x13, and eight filler bytes at 0x14-0x1B. The status byte, a non-canonical active byte and the filler are kept as stored, and an input shorter than 0x1C bytes is refused. Record layout only: SaveBlock1::roamer at 0x31DC (global.h:1061-1065) is not modelled and the codec is not wired into the save block.",
           "rust_target": "crates/engine/src/save/roamer.rs",
