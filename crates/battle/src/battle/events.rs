@@ -292,15 +292,22 @@ pub enum BattleEvent {
         /// Whether the hit was critical.
         is_critical: bool,
     },
-    /// The certain quarter-HP recoil of Struggle, Take Down or Submission,
-    /// after its [`BattleEvent::Hit`] and before either battler's
-    /// [`BattleEvent::Fainted`] (`MOVE_EFFECT_RECOIL_25`,
-    /// `data/battle_scripts_1.s:897-901`, `:3938-3949`). A Rock Head user
-    /// emits none for Take Down or Submission.
+    /// The certain recoil of Struggle, Take Down, Submission (a quarter of the
+    /// HP lost, `MOVE_EFFECT_RECOIL_25`), Double-Edge or Volt Tackle (a third,
+    /// `MOVE_EFFECT_RECOIL_33`), after its [`BattleEvent::Hit`] and before
+    /// either battler's [`BattleEvent::Fainted`]
+    /// (`data/battle_scripts_1.s:897-901`, `:2567-2569`, `:3938-3949`). A Rock
+    /// Head user emits none except for Struggle. A disobedient battler's
+    /// replacement move inherits the recoil of the Take Down, Submission,
+    /// Double-Edge or Volt Tackle it replaced unless it prepares an effect of
+    /// its own, and then emits this event for the replacement move.
     Recoil {
-        /// Whether the player used the recoil move.
+        /// Whether the player used the move.
         by_player: bool,
-        /// The move that caused the recoil: Struggle, Take Down or Submission.
+        /// The move that executed and dealt the damage the recoil is taken
+        /// from: Struggle, Take Down, Submission, Double-Edge or Volt Tackle,
+        /// or any damaging move that replaced one of the last four under
+        /// disobedience.
         move_id: MoveId,
         /// HP removed from the user, capped at its HP before the recoil.
         damage: u32,
