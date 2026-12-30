@@ -16,6 +16,18 @@ pub enum RenderError {
         len: usize,
     },
 
+    /// A surface handed to an 8bpp rectangle fill has a width that is not a
+    /// multiple of the tile side length, or backing that ends before its last
+    /// pixel.
+    BitmapFill8bppSurfaceInvalid {
+        /// Supplied width in pixels.
+        width: u16,
+        /// Supplied height in pixels.
+        height: u16,
+        /// Supplied byte length.
+        len: usize,
+    },
+
     /// A regular tilemap's entry count does not match its area.
     TilemapSizeMismatch {
         /// Entry count required by the dimensions.
@@ -72,6 +84,11 @@ impl fmt::Display for RenderError {
                 f,
                 "tile data length {len} is not a multiple of the {bit_depth:?} tile byte size ({})",
                 bit_depth.tile_byte_len(),
+            ),
+            Self::BitmapFill8bppSurfaceInvalid { width, height, len } => write!(
+                f,
+                "8bpp bitmap surface {width}x{height} needs a width in whole tiles and backing \
+                 through its last pixel, got {len} bytes"
             ),
             Self::TilemapSizeMismatch { expected, actual } => write!(
                 f,
@@ -133,6 +150,16 @@ mod tests {
         let msg = err.to_string();
         assert!(msg.contains('3'));
         assert!(msg.contains("16"));
+
+        let err = RenderError::BitmapFill8bppSurfaceInvalid {
+            width: 24,
+            height: 9,
+            len: 199,
+        };
+        let msg = err.to_string();
+        assert!(msg.contains("8bpp"));
+        assert!(msg.contains("24x9"));
+        assert!(msg.contains("199"));
 
         let err = RenderError::TilemapSizeMismatch {
             expected: 6,
