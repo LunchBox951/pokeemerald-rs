@@ -943,11 +943,28 @@ fn a_level_up_that_zeroes_the_last_members_hp_loses_after_the_move_learn_answer(
     let events = battle
         .take_turn(PlayerAction::UseMove(0), &mut rng)
         .unwrap();
-    assert!(
-        events.contains(&BattleEvent::MoveLearnPrompt {
-            move_id: MoveId::PECK
-        }),
-        "{events:?}"
+    assert_eq!(
+        events,
+        vec![
+            BattleEvent::UsedMove {
+                by_player: true,
+                move_id: MoveId::SCRATCH
+            },
+            BattleEvent::Hit {
+                by_player: true,
+                move_id: MoveId::SCRATCH,
+                damage: 13,
+                is_critical: true,
+            },
+            BattleEvent::Fainted { by_player: false },
+            BattleEvent::ExpGained {
+                amount: 16,
+                boosted: false
+            },
+            BattleEvent::MoveLearnPrompt {
+                move_id: MoveId::PECK
+            },
+        ]
     );
     assert_eq!(battle.outcome(), None, "the question defers the outcome");
     assert_eq!(battle.player().current_hp(), 0, "the level-up zeroed HP");
