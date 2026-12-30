@@ -1697,3 +1697,26 @@ fn an_alternate_move_after_double_edge_inherits_its_recoil() {
     assert_eq!(recoil, Some(tackle / 3), "{events:?}");
     assert_eq!(draws, 3 + 6 + 3, "the certain effect spends no chance draw");
 }
+
+/// A fixed-damage alternate consumes the carried recoil byte as well: Sonic
+/// Boom's 20 damage returns a third, and its trailing chance draw is not
+/// spent.
+#[test]
+fn a_fixed_damage_alternate_after_double_edge_inherits_its_recoil() {
+    let (events, _, pps, draws) = salt_turn(
+        vec![MoveId::DOUBLE_EDGE, MoveId::SONIC_BOOM],
+        0,
+        OTHER_ID,
+        Status1::Healthy,
+        &after_gate(&[0]),
+    );
+    assert_eq!(events[0], BattleEvent::IgnoredOrders);
+    assert_eq!(pps, vec![15, 19], "only the alternate spends PP");
+    assert_eq!(flail_hit_damage(&events, MoveId::SONIC_BOOM), 20);
+    let recoil = events.iter().find_map(|event| match event {
+        BattleEvent::Recoil { damage, .. } => Some(*damage),
+        _ => None,
+    });
+    assert_eq!(recoil, Some(6), "{events:?}");
+    assert_eq!(draws, 3 + 6 + 1, "the certain effect spends no chance draw");
+}

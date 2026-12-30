@@ -179,7 +179,7 @@ impl Battle {
             resolve_fixed_damage_move_carrying(
                 &self.dex,
                 move_id,
-                self.script_carry.certain_paralysis_cure,
+                self.script_carry.has_certain_effect(),
                 attacker,
                 defender,
                 rng,
@@ -206,7 +206,7 @@ impl Battle {
             resolve_endeavor_move_carrying(
                 &self.dex,
                 move_id,
-                self.script_carry.certain_paralysis_cure,
+                self.script_carry.has_certain_effect(),
                 attacker,
                 defender,
                 rng,
@@ -254,6 +254,10 @@ impl Battle {
         // the same `seteffectwithchance` step, ahead of `tryfaintmon`.
         if self.script_carry.certain_paralysis_cure {
             self.cure_surviving_target(attacker_is_player, move_id, events);
+        }
+        // A replaced recoil script's certain recoil fires from that step too.
+        if let Some(fraction) = self.script_carry.certain_recoil {
+            self.apply_recoil(attacker_is_player, move_id, fraction, hp_lost, events);
         }
         self.settle_faint(!attacker_is_player, events);
     }

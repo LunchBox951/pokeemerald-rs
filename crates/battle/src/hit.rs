@@ -470,6 +470,15 @@ pub(crate) struct ScriptCarry {
     pub(crate) certain_recoil: Option<crate::secondary::RecoilFraction>,
 }
 
+impl ScriptCarry {
+    /// Whether the effect byte holds a certain effect, which
+    /// `Cmd_seteffectwithchance` applies on an effective hit in place of the
+    /// chance draw (`battle_script_commands.c:2917`-`:2921`).
+    pub(crate) fn has_certain_effect(self) -> bool {
+        self.certain_paralysis_cure || self.certain_recoil.is_some()
+    }
+}
+
 /// A move's base power with the [`ScriptCarry`] its script entered with: what
 /// a hit resolution needs from the script that ran ahead of it.
 #[derive(Debug, Clone, Copy)]
