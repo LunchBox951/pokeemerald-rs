@@ -789,7 +789,7 @@ fn a_stopped_squares_final_pitch_store_leaves_its_elapsed_time_for_a_later_sweep
         voice.square_oscillator().expect("a square voice")
     }
     let one = f64::from(SquareChannel::STEP_PHASE);
-    let rate = |frequency: u16| f64::from(SquareChannel::step_delta_at(frequency));
+    let rate = SquareChannel::step_delta_at;
     let catch_up = |index: &mut u32, elapsed: &mut f64, frequency: u16| {
         let steps = (*elapsed * rate(frequency) / one).floor();
         *index += steps as u32;

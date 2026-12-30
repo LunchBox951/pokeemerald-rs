@@ -1,15 +1,23 @@
-use super::common::{
-    phase_delta, register_frequency_hz, FREQUENCY_REGISTER_RANGE, MAX_FREQUENCY_REGISTER, PHASE_ONE,
-};
+use super::common::{PhaseRate, PHASE_ONE};
+use crate::pitch::MIXER_RATE;
 
-const WAVE_CLOCK_HZ: f64 = 65_536.0;
-const WAVE_STEPS_PER_CYCLE: f64 = 32.0;
+const WAVE_CLOCK_HZ: u32 = 65_536;
+const WAVE_STEPS_PER_CYCLE: u32 = 32;
 const WAVE_RAM_BYTES: usize = 16;
 const WAVE_SAMPLES: usize = WAVE_RAM_BYTES * 2;
 const NIBBLE_ZERO: i8 = 8;
 const GAIN_BITS: u32 = 8;
-const FIRST_CLOCK_DELAY_CYCLES: f64 = 6.0;
-const CYCLES_PER_REGISTER_STEP: f64 = 2.0;
+const FIRST_CLOCK_DELAY_CYCLES: u64 = 6;
+const CYCLES_PER_REGISTER_STEP: u64 = 2;
+/// The six extra cycles before a first clock as a [`PhaseRate`] numerator:
+/// `6 / (2 * period)` of a step over a denominator of `period * MIXER_RATE`,
+/// so the same at every register.
+const FIRST_CLOCK_DELAY: u64 =
+    FIRST_CLOCK_DELAY_CYCLES / CYCLES_PER_REGISTER_STEP * PHASE_ONE as u64 * MIXER_RATE as u64;
+
+fn wave_rate(freq_reg: u16) -> PhaseRate {
+    PhaseRate::new(freq_reg, WAVE_CLOCK_HZ * WAVE_STEPS_PER_CYCLE)
+}
 
 /// CGB channel 3 generator over 32 decoded wave-RAM samples.
 ///
@@ -20,10 +28,12 @@ const CYCLES_PER_REGISTER_STEP: f64 = 2.0;
 pub struct WaveChannel {
     samples: [i8; WAVE_SAMPLES],
     phase: u32,
-    step_delta: u32,
-    /// Phase still owed before the first clock after a start or retune, from
-    /// the six extra cycles in `mgba/src/gb/audio.c:331-335`.
-    first_clock_delay: u32,
+    /// The fraction of a phase unit `phase` has not taken up ([`PhaseRate`]).
+    carry: u64,
+    rate: PhaseRate,
+    /// The part of [`FIRST_CLOCK_DELAY`] still owed after a start or retune,
+    /// from the six extra cycles in `mgba/src/gb/audio.c:331-335`.
+    first_clock_delay: u64,
     /// The held output, shifted by the NR32 gain it was latched under and
     /// centered on zero. `None` until the first `sample`, since creation does
     /// not know the volume.
@@ -55,7 +65,8 @@ impl WaveChannel {
         let mut chan = Self {
             samples,
             phase: 0,
-            step_delta: 0,
+            carry: 0,
+            rate: wave_rate(0),
             first_clock_delay: 0,
             latch: None,
             latch_midpoint: 0,
@@ -68,23 +79,10 @@ impl WaveChannel {
     /// index and starting a fresh period that lasts six cycles longer than
     /// later ones (`mgba/src/gb/audio.c:331-335`).
     pub fn set_frequency(&mut self, freq_reg: u16) {
-        let hz = register_frequency_hz(freq_reg, WAVE_CLOCK_HZ);
-        self.step_delta = phase_delta(hz, WAVE_STEPS_PER_CYCLE);
+        self.rate = wave_rate(freq_reg);
         self.phase &= !(PHASE_ONE - 1);
-        let period_cycles = CYCLES_PER_REGISTER_STEP
-            * (f64::from(FREQUENCY_REGISTER_RANGE)
-                - f64::from(freq_reg.min(MAX_FREQUENCY_REGISTER)));
-        // Rounded up: `step_delta` is truncated, so a truncated delay could
-        // let the delayed clock land one sample early (register 0x0AA).
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "the delay is a positive fraction of at most three phase steps"
-        )]
-        {
-            self.first_clock_delay =
-                (FIRST_CLOCK_DELAY_CYCLES / period_cycles * f64::from(PHASE_ONE)).ceil() as u32;
-        }
+        self.carry = 0;
+        self.first_clock_delay = FIRST_CLOCK_DELAY;
     }
 
     /// Carries `previous`'s wave-RAM head and latch onto a freshly triggered
@@ -92,6 +90,7 @@ impl WaveChannel {
     pub(crate) fn continue_rotation_from(&mut self, previous: &Self) {
         self.samples = previous.samples;
         self.phase = previous.phase & !(PHASE_ONE - 1);
+        self.carry = 0;
         self.latch = previous.latch;
         self.latch_midpoint = previous.latch_midpoint;
     }
@@ -155,9 +154,13 @@ impl WaveChannel {
         self.latch = Some(output.0);
         self.latch_midpoint = output.1;
         let old_clock = self.phase / PHASE_ONE;
-        let absorbed = self.first_clock_delay.min(self.step_delta);
+        let absorbed = self.first_clock_delay.min(self.rate.per_sample);
         self.first_clock_delay -= absorbed;
-        self.phase = self.phase.wrapping_add(self.step_delta - absorbed);
+        self.rate.advance(
+            &mut self.phase,
+            &mut self.carry,
+            u128::from(self.rate.per_sample - absorbed),
+        );
         if self.phase / PHASE_ONE != old_clock {
             let outgoing = (self.head() + self.samples.len() - 1) % self.samples.len();
             self.latch = Some(Self::resolve(self.samples[outgoing], gain_256));
@@ -170,6 +173,7 @@ impl WaveChannel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pitch::MIXER_RATE;
 
     const FULL: u32 = 256;
 
@@ -258,6 +262,68 @@ mod tests {
         );
     }
 
+    /// Rising edges over `samples` more samples.
+    fn rising_edges(wave: &mut WaveChannel, previous: &mut i32, samples: u32) -> u32 {
+        (0..samples)
+            .map(|_| {
+                let next = wave.sample(FULL);
+                let rose = *previous < 0 && next > 0;
+                *previous = next;
+                u32::from(rose)
+            })
+            .sum()
+    }
+
+    /// A held tone stays within one alternation of the hardware sample clock,
+    /// 2097152 / (2048 - register) Hz; wave RAM `0xF0` alternates every clock.
+    #[test]
+    fn a_sustained_wave_tone_does_not_drift_from_the_hardware_clock() {
+        let ram = WaveChannel::decode_wave_ram(&[0xF0; WAVE_RAM_BYTES]);
+        for (register, alternations) in [(0x000, 512), (0x400, 1024)] {
+            let mut wave = WaveChannel::new(ram, register);
+            let mut previous = wave.sample(FULL);
+            let (mut rendered, mut edges) = (0, 0);
+            for seconds in [1, 10, 60, 600] {
+                edges += rising_edges(&mut wave, &mut previous, (seconds - rendered) * MIXER_RATE);
+                rendered = seconds;
+                assert_eq!(
+                    edges,
+                    alternations * seconds,
+                    "{register:#x} after {seconds}s"
+                );
+            }
+        }
+    }
+
+    /// The fraction runs on across a buffer split; a retune alone drops it and
+    /// delays the next clock again (`mgba/src/gb/audio.c:331-335`).
+    #[test]
+    fn wave_fractional_clock_restarts_only_on_retune_not_buffer_splits() {
+        let ram = WaveChannel::decode_wave_ram(&[0xF0; WAVE_RAM_BYTES]);
+        let mut wave = WaveChannel::new(ram, 0);
+        for (buffer, clock) in [(13, (65_111, 22_075_392)), (4, (85_175, 20_436_992))] {
+            for _ in 0..buffer {
+                wave.sample(FULL);
+            }
+            assert_eq!((wave.phase, wave.carry), clock);
+        }
+        assert_eq!(wave.head(), 1);
+
+        wave.set_frequency(0x400);
+        assert_eq!((wave.phase, wave.carry), (PHASE_ONE, 0));
+        assert_eq!(wave.first_clock_delay, FIRST_CLOCK_DELAY);
+        assert_eq!(wave.latch, Some(i32::from(ram[0])));
+
+        // The retained positive latch leaves one alternation fewer than a cold start.
+        let mut previous = wave.sample(FULL);
+        let (mut rendered, mut edges) = (0, 0);
+        for seconds in [1, 10, 60, 600] {
+            edges += rising_edges(&mut wave, &mut previous, (seconds - rendered) * MIXER_RATE);
+            rendered = seconds;
+            assert_eq!(edges, 1024 * seconds - 1, "retuned, after {seconds}s");
+        }
+    }
+
     #[test]
     fn a_held_output_neither_clocks_nor_changes_the_latch() {
         let wave_ram = WaveChannel::decode_wave_ram(&[0xF0; WAVE_RAM_BYTES]);
@@ -289,7 +355,10 @@ mod tests {
     fn wave_channel_emits_raw_decoded_nibbles() {
         let full_amplitude_wave = WaveChannel::decode_wave_ram(&[0xF0; WAVE_RAM_BYTES]);
         let mut wave = WaveChannel::new(full_amplitude_wave, 0);
-        wave.step_delta = PHASE_ONE;
+        wave.rate = PhaseRate {
+            per_sample: u64::from(PHASE_ONE),
+            denominator: 1,
+        };
         wave.first_clock_delay = 0;
         wave.sample(FULL);
         assert_eq!(wave.sample(FULL), 7);
@@ -338,7 +407,7 @@ mod tests {
             last_step_index,
             "the retune must keep the sample index",
         );
-        let retuned_period = f64::from(PHASE_ONE) / f64::from(wave.step_delta);
+        let retuned_period = f64::from(PHASE_ONE) / wave.rate.units_per_sample();
 
         let next_step = f64::from(samples_until_next_wave_step(wave));
         assert!(
@@ -351,7 +420,10 @@ mod tests {
     fn wave_holds_the_nibble_removed_by_the_last_clock() {
         let wave_ram = WaveChannel::decode_wave_ram(&[0xF0; WAVE_RAM_BYTES]);
         let mut wave = WaveChannel::new(wave_ram, 0);
-        wave.step_delta = PHASE_ONE;
+        wave.rate = PhaseRate {
+            per_sample: u64::from(PHASE_ONE),
+            denominator: 1,
+        };
         wave.first_clock_delay = 0;
         // The cold latch holds a zero nibble (-8); the first clock removes the
         // head (7), and only the second clock reaches the low nibble (-8).
@@ -409,7 +481,7 @@ mod tests {
         next.continue_rotation_from(&previous);
         assert_eq!(next.head(), 1);
         assert_eq!(next.latch, Some(i32::from(wave_ram[0])));
-        assert_eq!(next.phase % PHASE_ONE, 0);
+        assert_eq!((next.phase % PHASE_ONE, next.carry), (0, 0));
     }
 
     /// Only the next wave clock latches under a new volume (`mgba/src/gba/io.c:633-637`).

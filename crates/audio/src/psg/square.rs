@@ -1,10 +1,10 @@
-use super::common::{phase_delta, register_frequency_hz, MAX_FREQUENCY_REGISTER, PHASE_ONE};
+use super::common::{PhaseRate, MAX_FREQUENCY_REGISTER, PHASE_ONE};
 use super::sweep::{Sweep, SweepResult};
 
 const FREQUENCY_LOW_BYTE: u16 = 0x00FF;
 const FREQUENCY_HIGH_BITS: u16 = 0x0700;
-const SQUARE_CLOCK_HZ: f64 = 131_072.0;
-const SQUARE_STEPS_PER_CYCLE: f64 = 8.0;
+const SQUARE_CLOCK_HZ: u32 = 131_072;
+const SQUARE_STEPS_PER_CYCLE: u32 = 8;
 
 // CGB duty patterns in register order (mgba/src/gb/audio.c:47-52).
 const DUTY_TABLE: [[bool; 8]; 4] = [
@@ -43,21 +43,16 @@ impl SquareDuty {
     }
 }
 
-/// Re-expresses the phase remainder accumulated at `from_delta` per sample at
-/// `to_delta`, advancing the duty index by any whole steps it now covers
-/// (`mgba/src/gb/audio.c:493-510`).
-fn retime_step_remainder(phase: u32, from_delta: u32, to_delta: u32) -> u32 {
-    let index = phase & !(PHASE_ONE - 1);
-    let remainder = u64::from(phase & (PHASE_ONE - 1));
-    let retimed = (remainder * u64::from(to_delta))
-        .checked_div(u64::from(from_delta))
-        .unwrap_or(0);
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "the phase accumulator wraps modulo 2^32, a whole number of duty cycles"
-    )]
-    let phase = (u64::from(index) + retimed) as u32;
-    phase
+/// Re-expresses the time since the last duty step, held in `(phase, carry)` at
+/// `from`, at `to`, advancing the duty index by any whole steps it now covers
+/// (`mgba/src/gb/audio.c:493-510`). Every register has the same `per_sample`,
+/// so that time carries over exactly as one numerator.
+fn retime_step_remainder((phase, carry): (u32, u64), from: PhaseRate, to: PhaseRate) -> (u32, u64) {
+    let elapsed = u64::from(phase & (PHASE_ONE - 1)) * from.denominator + carry;
+    let mut index = phase & !(PHASE_ONE - 1);
+    let mut carry = 0;
+    to.advance(&mut index, &mut carry, u128::from(elapsed));
+    (index, carry)
 }
 
 /// The register between a pitch write's `NR13` and `NR14` stores: the new low
@@ -67,11 +62,8 @@ fn intermediate_frequency(old: u16, new: u16) -> u16 {
     (old & FREQUENCY_HIGH_BITS) | (new & FREQUENCY_LOW_BYTE)
 }
 
-fn frequency_step_delta(freq_reg: u16) -> u32 {
-    phase_delta(
-        register_frequency_hz(freq_reg, SQUARE_CLOCK_HZ),
-        SQUARE_STEPS_PER_CYCLE,
-    )
+fn square_rate(freq_reg: u16) -> PhaseRate {
+    PhaseRate::new(freq_reg, SQUARE_CLOCK_HZ * SQUARE_STEPS_PER_CYCLE)
 }
 
 /// The frequency register and duty clock a slot's hardware holds, kept apart
@@ -81,9 +73,10 @@ struct HardwareClock {
     frequency: u16,
     note_high_bits: u16,
     phase: u32,
-    step_delta: u32,
-    idle_samples: u32,
-    idle_step_delta: Option<u32>,
+    carry: u64,
+    rate: PhaseRate,
+    idle_samples: u64,
+    idle_rate: Option<PhaseRate>,
 }
 
 /// CGB channel 1 or 2 square-wave generator.
@@ -91,7 +84,9 @@ struct HardwareClock {
 pub struct SquareChannel {
     duty: SquareDuty,
     phase: u32,
-    step_delta: u32,
+    /// The fraction of a phase unit `phase` has not taken up ([`PhaseRate`]).
+    carry: u64,
+    rate: PhaseRate,
     /// The played 11-bit frequency, which a sweep write-back replaces
     /// (`mgba/src/gb/audio.c:160-171,978-979`).
     frequency: u16,
@@ -101,12 +96,12 @@ pub struct SquareChannel {
     sweep: Option<Sweep>,
     disabled_at_trigger: bool,
     /// Idle samples since `phase` was last settled ([`Self::defer_idle_samples`]).
-    idle_samples: u32,
-    /// The step rate `phase`'s remainder was encoded at when the deferral
-    /// began. While set, sweep retunes leave `phase` untouched
-    /// (`mgba/src/gb/audio.c:493-503,975-979`) and [`Self::settled_phase`]
-    /// retimes it once.
-    idle_step_delta: Option<u32>,
+    idle_samples: u64,
+    /// The rate `phase` and `carry` were encoded at when the deferral began.
+    /// While set, sweep retunes leave both untouched
+    /// (`mgba/src/gb/audio.c:493-503,975-979`) and [`Self::settled_clock`]
+    /// retimes them once.
+    idle_rate: Option<PhaseRate>,
     /// The replaced note's hardware, held until the first pass shows whether
     /// the pitch block runs ([`Self::commit_initial_writes`]).
     predecessor: Option<HardwareClock>,
@@ -120,13 +115,14 @@ impl SquareChannel {
         let mut chan = Self {
             duty: SquareDuty::from_register(duty),
             phase: 0,
-            step_delta: 0,
+            carry: 0,
+            rate: square_rate(0),
             frequency: 0,
             note_high_bits: 0,
             sweep,
             disabled_at_trigger,
             idle_samples: 0,
-            idle_step_delta: None,
+            idle_rate: None,
             predecessor: None,
         };
         chan.set_frequency(freq_reg);
@@ -163,7 +159,7 @@ impl SquareChannel {
 
     #[cfg(test)]
     pub(crate) fn duty_phase(&self) -> u32 {
-        self.settled_phase()
+        self.settled_clock().0
     }
 
     /// Phase units in one duty step, for an oracle outside this module.
@@ -172,8 +168,8 @@ impl SquareChannel {
 
     /// The phase units per sample at `freq_reg`, for an oracle outside this module.
     #[cfg(test)]
-    pub(crate) fn step_delta_at(freq_reg: u16) -> u32 {
-        frequency_step_delta(freq_reg)
+    pub(crate) fn step_delta_at(freq_reg: u16) -> f64 {
+        square_rate(freq_reg).units_per_sample()
     }
 
     /// The bipolar level of duty step `index` in this channel's pattern.
@@ -187,35 +183,36 @@ impl SquareChannel {
         }
     }
 
-    /// The duty position with deferred idle samples rated at the current frequency.
-    fn settled_phase(&self) -> u32 {
-        self.idle_step_delta
-            .map_or(self.phase, |from_delta| {
-                retime_step_remainder(self.phase, from_delta, self.step_delta)
-            })
-            .wrapping_add(self.step_delta.wrapping_mul(self.idle_samples))
+    /// The duty phase and carry with deferred idle samples rated at the
+    /// current frequency.
+    fn settled_clock(&self) -> (u32, u64) {
+        let Some(from) = self.idle_rate else {
+            return (self.phase, self.carry);
+        };
+        let (mut phase, mut carry) =
+            retime_step_remainder((self.phase, self.carry), from, self.rate);
+        self.rate
+            .advance_samples(&mut phase, &mut carry, self.idle_samples);
+        (phase, carry)
     }
 
     /// Catches the duty position up as a register write does (`mgba/src/gb/audio.c:162-171`).
     fn settle_idle_samples(&mut self) {
-        self.phase = self.settled_phase();
+        (self.phase, self.carry) = self.settled_clock();
         self.idle_samples = 0;
-        self.idle_step_delta = None;
+        self.idle_rate = None;
     }
 
     /// Continues the duty index and time since the last step of `previous`,
     /// the note this one replaces on the slot (`mgba/src/gb/audio.c:168-194,493-510`).
     pub(crate) fn continue_duty_from(&mut self, previous: &Self) {
         let intermediate = intermediate_frequency(previous.frequency, self.frequency);
-        let intermediate_delta = frequency_step_delta(intermediate);
-        let phase = retime_step_remainder(
-            previous.settled_phase(),
-            previous.step_delta,
-            intermediate_delta,
-        );
-        self.phase = retime_step_remainder(phase, intermediate_delta, self.step_delta);
+        let intermediate_rate = square_rate(intermediate);
+        let clock =
+            retime_step_remainder(previous.settled_clock(), previous.rate, intermediate_rate);
+        (self.phase, self.carry) = retime_step_remainder(clock, intermediate_rate, self.rate);
         self.idle_samples = 0;
-        self.idle_step_delta = None;
+        self.idle_rate = None;
     }
 
     /// Inherits the replaced note's duty clock and keeps its register state
@@ -226,9 +223,10 @@ impl SquareChannel {
             frequency: previous.frequency,
             note_high_bits: previous.note_high_bits,
             phase: previous.phase,
-            step_delta: previous.step_delta,
+            carry: previous.carry,
+            rate: previous.rate,
             idle_samples: previous.idle_samples,
-            idle_step_delta: previous.idle_step_delta,
+            idle_rate: previous.idle_rate,
         });
     }
 
@@ -248,9 +246,10 @@ impl SquareChannel {
         self.frequency = hardware.frequency;
         self.note_high_bits = hardware.note_high_bits;
         self.phase = hardware.phase;
-        self.step_delta = hardware.step_delta;
+        self.carry = hardware.carry;
+        self.rate = hardware.rate;
         self.idle_samples = hardware.idle_samples;
-        self.idle_step_delta = hardware.idle_step_delta;
+        self.idle_rate = hardware.idle_rate;
     }
 
     /// Settles the first pass's writes: a retiring pass jumps past the
@@ -270,19 +269,18 @@ impl SquareChannel {
     /// `mgba/src/gb/audio.c:493-510`) until the next register write
     /// (`:162-171`).
     pub(crate) fn defer_idle_samples(&mut self, samples: usize) {
-        let samples = u32::try_from(samples).unwrap_or(u32::MAX);
-        self.idle_step_delta.get_or_insert(self.step_delta);
-        self.idle_samples = self.idle_samples.wrapping_add(samples);
+        let samples = u64::try_from(samples).unwrap_or(u64::MAX);
+        self.idle_rate.get_or_insert(self.rate);
+        self.idle_samples = self.idle_samples.saturating_add(samples);
     }
 
     /// Advances the duty position through `samples` of silence; a disabled
     /// channel's index still catches up (`mgba/src/gb/audio.c:140-141,493-501`).
     pub(crate) fn advance_silently(&mut self, samples: usize) {
         self.settle_idle_samples();
-        let samples = u32::try_from(samples).unwrap_or(u32::MAX);
-        self.phase = self
-            .phase
-            .wrapping_add(self.step_delta.wrapping_mul(samples));
+        let samples = u64::try_from(samples).unwrap_or(u64::MAX);
+        self.rate
+            .advance_samples(&mut self.phase, &mut self.carry, samples);
     }
 
     /// Applies an idling slot's `NR14`/`NR24` off-write, which clears the
@@ -330,9 +328,9 @@ impl SquareChannel {
     /// catch-up retimes it, at whatever rate a sweep has left by then
     /// (`mgba/src/gb/audio.c:168-171,493-501,657-669,975-979`).
     fn store_frequency_without_catch_up(&mut self, freq_reg: u16) {
-        self.idle_step_delta.get_or_insert(self.step_delta);
+        self.idle_rate.get_or_insert(self.rate);
         self.frequency = freq_reg;
-        self.step_delta = frequency_step_delta(freq_reg);
+        self.rate = square_rate(freq_reg);
     }
 
     /// A sweep write-back retune, with no `NR13`/`NR14` intermediate step.
@@ -345,12 +343,12 @@ impl SquareChannel {
     /// the time since its last step (`mgba/src/gb/audio.c:162-171,493-510,648-668`).
     fn play_frequency(&mut self, freq_reg: u16) {
         self.frequency = freq_reg;
-        let hz = register_frequency_hz(freq_reg, SQUARE_CLOCK_HZ);
-        let step_delta = phase_delta(hz, SQUARE_STEPS_PER_CYCLE);
-        if self.idle_step_delta.is_none() {
-            self.phase = retime_step_remainder(self.phase, self.step_delta, step_delta);
+        let rate = square_rate(freq_reg);
+        if self.idle_rate.is_none() {
+            (self.phase, self.carry) =
+                retime_step_remainder((self.phase, self.carry), self.rate, rate);
         }
-        self.step_delta = step_delta;
+        self.rate = rate;
     }
 
     /// Applies a volume-only trigger: `NR14` restores the note's high bits over
@@ -407,7 +405,8 @@ impl SquareChannel {
         self.settle_idle_samples();
         let pattern = self.duty.pattern();
         let step = (self.phase / PHASE_ONE) as usize % pattern.len();
-        self.phase = self.phase.wrapping_add(self.step_delta);
+        self.rate
+            .advance_samples(&mut self.phase, &mut self.carry, 1);
         if pattern[step] {
             1
         } else {
@@ -421,13 +420,17 @@ mod tests {
     use super::super::common::{FREQUENCY_REGISTER_RANGE, MAX_FREQUENCY_REGISTER};
     use super::super::sweep::{test_support::*, SweepDirection};
     use super::*;
+    use crate::pitch::MIXER_RATE;
 
     const HALF_DUTY_REGISTER: u8 = 2;
 
     #[test]
     fn duty_pattern_matches_the_hardware_table() {
         let mut square = SquareChannel::new(HALF_DUTY_REGISTER, 0, None);
-        square.step_delta = PHASE_ONE;
+        square.rate = PhaseRate {
+            per_sample: u64::from(PHASE_ONE),
+            denominator: 1,
+        };
         let steps: Vec<bool> = (0..DUTY_TABLE[0].len())
             .map(|_| square.sample() > 0)
             .collect();
@@ -441,7 +444,7 @@ mod tests {
     fn higher_frequency_register_raises_pitch() {
         let low = SquareChannel::new(HALF_DUTY_REGISTER, 0, None);
         let high = SquareChannel::new(HALF_DUTY_REGISTER, 1900, None);
-        assert!(high.step_delta > low.step_delta);
+        assert!(high.rate.units_per_sample() > low.rate.units_per_sample());
     }
 
     #[test]
@@ -650,9 +653,9 @@ mod tests {
         assert_eq!(outgoing.phase / PHASE_ONE, last_step_index);
 
         let mut replacement = SquareChannel::new(HALF_DUTY_REGISTER, REPLACEMENT_FREQUENCY, None);
-        let replacement_period = f64::from(PHASE_ONE) / f64::from(replacement.step_delta);
+        let replacement_period = f64::from(PHASE_ONE) / replacement.rate.units_per_sample();
         let elapsed =
-            f64::from(ELAPSED_SAMPLES) + f64::from(overshoot) / f64::from(outgoing.step_delta);
+            f64::from(ELAPSED_SAMPLES) + f64::from(overshoot) / outgoing.rate.units_per_sample();
         assert!(
             elapsed > 2.0 * replacement_period,
             "the case must cover whole replacement periods",
@@ -692,7 +695,7 @@ mod tests {
             outgoing.sample();
         }
         let last_step_index = outgoing.phase / PHASE_ONE;
-        let overshoot = f64::from(outgoing.phase % PHASE_ONE) / f64::from(outgoing.step_delta);
+        let overshoot = f64::from(outgoing.phase % PHASE_ONE) / outgoing.rate.units_per_sample();
         for _ in 0..SAMPLES_BEFORE_RETUNE {
             outgoing.sample();
         }
@@ -704,7 +707,7 @@ mod tests {
         let elapsed =
             overshoot + f64::from(SAMPLES_BEFORE_RETUNE) + f64::from(SAMPLES_AFTER_RETUNE);
 
-        let retuned_period = f64::from(PHASE_ONE) / f64::from(outgoing.step_delta);
+        let retuned_period = f64::from(PHASE_ONE) / outgoing.rate.units_per_sample();
         let outgoing_next = f64::from(samples_until_next_duty_step(outgoing.clone()));
         assert!(
             (outgoing_next - (retuned_period - elapsed)).abs() <= 1.0,
@@ -713,7 +716,7 @@ mod tests {
         );
 
         let mut replacement = SquareChannel::new(HALF_DUTY_REGISTER, REPLACEMENT_FREQUENCY, None);
-        let replacement_period = f64::from(PHASE_ONE) / f64::from(replacement.step_delta);
+        let replacement_period = f64::from(PHASE_ONE) / replacement.rate.units_per_sample();
         replacement.continue_duty_from(&outgoing);
         assert_eq!(replacement.phase / PHASE_ONE, last_step_index);
         let first_step = f64::from(samples_until_next_duty_step(replacement));
@@ -752,7 +755,10 @@ mod tests {
             OLD_FREQUENCY & FREQUENCY_HIGH_BITS | (NEW_FREQUENCY & FREQUENCY_LOW_BYTE),
         );
         two_step.play_frequency(NEW_FREQUENCY);
-        assert_eq!(channel.phase, two_step.phase);
+        assert_eq!(
+            (channel.phase, channel.carry),
+            (two_step.phase, two_step.carry)
+        );
         assert_ne!(
             channel.phase / PHASE_ONE,
             direct.phase / PHASE_ONE,
@@ -776,7 +782,10 @@ mod tests {
         replacement.continue_duty_from(&outgoing);
         let mut retuned = outgoing;
         retuned.set_frequency(NEW_FREQUENCY);
-        assert_eq!(replacement.phase, retuned.phase);
+        assert_eq!(
+            (replacement.phase, replacement.carry),
+            (retuned.phase, retuned.carry)
+        );
     }
 
     #[test]
@@ -801,7 +810,10 @@ mod tests {
             OLD_FREQUENCY & FREQUENCY_HIGH_BITS | (NEW_FREQUENCY & FREQUENCY_LOW_BYTE),
         );
         two_step.play_frequency(NEW_FREQUENCY);
-        assert_eq!(replacement.phase, two_step.phase);
+        assert_eq!(
+            (replacement.phase, replacement.carry),
+            (two_step.phase, two_step.carry)
+        );
         assert_ne!(replacement.phase / PHASE_ONE, direct.phase / PHASE_ONE);
     }
 
@@ -828,9 +840,75 @@ mod tests {
             None,
         );
         assert_eq!(
-            square.step_delta, truncated.step_delta,
+            square.rate, truncated.rate,
             "the off-write must rate the channel as if only its low frequency byte survived",
         );
+    }
+
+    /// Rising edges over `samples` more samples.
+    fn rising_edges(square: &mut SquareChannel, previous: &mut i8, samples: u32) -> u32 {
+        (0..samples)
+            .map(|_| {
+                let next = square.sample();
+                let rose = *previous < 0 && next > 0;
+                *previous = next;
+                u32::from(rose)
+            })
+            .sum()
+    }
+
+    /// A held tone stays within one duty cycle of the hardware clock,
+    /// 131072 / (2048 - register) Hz.
+    #[test]
+    fn a_sustained_square_tone_does_not_drift_from_the_hardware_clock() {
+        for (register, hz) in [(0x000, 64), (0x400, 128)] {
+            let mut square = SquareChannel::new(HALF_DUTY_REGISTER, register, None);
+            let mut previous = square.sample();
+            let (mut rendered, mut cycles) = (0, 0);
+            for seconds in [1, 10, 60, 600] {
+                cycles += rising_edges(
+                    &mut square,
+                    &mut previous,
+                    (seconds - rendered) * MIXER_RATE,
+                );
+                rendered = seconds;
+                assert_eq!(cycles, hz * seconds, "{register:#x} after {seconds}s");
+            }
+        }
+    }
+
+    /// Register zero advances 33554432 / 13379 = 2507.99 phase units per
+    /// sample. The fraction survives a split into two silent buffers, and a
+    /// retune keeps the time since the last duty step.
+    #[test]
+    fn square_fractional_clock_is_preserved_across_a_buffer_split_and_retune() {
+        let mut played = SquareChannel::new(HALF_DUTY_REGISTER, 0, None);
+        let mut silent = played.clone();
+        for (buffer, clock) in [(13, (32_603, 24_737_792)), (4, (42_635, 23_918_592))] {
+            for _ in 0..buffer {
+                played.sample();
+            }
+            silent.advance_silently(buffer);
+            assert_eq!((played.phase, played.carry), clock);
+            assert_eq!((silent.phase, silent.carry), clock);
+        }
+
+        played.set_frequency(0x400);
+        silent.set_frequency(0x400);
+        assert_eq!((played.phase, played.carry), (85_271, 10_218_496));
+        assert_eq!((silent.phase, silent.carry), (85_271, 10_218_496));
+
+        let mut previous = played.sample();
+        let (mut rendered, mut cycles) = (0, 0);
+        for seconds in [1, 10, 60, 600] {
+            cycles += rising_edges(
+                &mut played,
+                &mut previous,
+                (seconds - rendered) * MIXER_RATE,
+            );
+            rendered = seconds;
+            assert_eq!(cycles, 128 * seconds, "retuned, after {seconds}s");
+        }
     }
 
     #[test]
@@ -841,14 +919,17 @@ mod tests {
         let old = 0x02C;
         let new = 0x705;
         let mut square = SquareChannel::new(HALF_DUTY_REGISTER, old, None);
-        let old_delta = square.step_delta;
-        let mid_delta = frequency_step_delta(intermediate_frequency(old, new));
-        let final_delta = frequency_step_delta(new);
-        let samples = PHASE_ONE.div_ceil(final_delta) + 1;
-        assert!(old_delta * samples < PHASE_ONE);
-        assert!(mid_delta * samples < PHASE_ONE);
-        assert!(final_delta * samples >= PHASE_ONE);
-        square.defer_idle_samples(samples as usize);
+        let old_rate = square.rate;
+        let mid_rate = square_rate(intermediate_frequency(old, new));
+        let final_rate = square_rate(new);
+        let step = u64::from(PHASE_ONE) * final_rate.denominator;
+        let samples = step.div_ceil(final_rate.per_sample) + 1;
+        let covers_a_step =
+            |rate: PhaseRate| rate.per_sample * samples >= u64::from(PHASE_ONE) * rate.denominator;
+        assert!(!covers_a_step(old_rate));
+        assert!(!covers_a_step(mid_rate));
+        assert!(covers_a_step(final_rate));
+        square.defer_idle_samples(usize::try_from(samples).unwrap());
         let latched = square.set_frequency_latching(new);
         assert_eq!(latched, 1, "phase index {}", square.phase / PHASE_ONE);
     }
@@ -874,7 +955,7 @@ mod deferred_idle_settlement_tests {
         deferred.set_frequency(0x700);
         eager.set_frequency(0x700);
         assert_eq!(deferred.idle_samples, 0);
-        assert_eq!(deferred.phase, eager.phase);
+        assert_eq!((deferred.phase, deferred.carry), (eager.phase, eager.carry));
     }
 
     #[test]
@@ -883,7 +964,7 @@ mod deferred_idle_settlement_tests {
         let _ = deferred.retrigger();
         let _ = eager.retrigger();
         assert_eq!(deferred.idle_samples, 0);
-        assert_eq!(deferred.phase, eager.phase);
+        assert_eq!((deferred.phase, deferred.carry), (eager.phase, eager.carry));
     }
 
     #[test]
@@ -893,7 +974,7 @@ mod deferred_idle_settlement_tests {
         let b: Vec<i8> = (0..64).map(|_| eager.sample()).collect();
         assert_eq!(a, b);
         assert_eq!(deferred.idle_samples, 0);
-        assert_eq!(deferred.phase, eager.phase);
+        assert_eq!((deferred.phase, deferred.carry), (eager.phase, eager.carry));
     }
 
     #[test]
@@ -902,13 +983,16 @@ mod deferred_idle_settlement_tests {
         const FINAL_FREQUENCY: u16 = 0x640;
         const FIRST_SPAN: usize = 8;
         const SECOND_SPAN: usize = 9;
-        const TOTAL_SAMPLES: u32 = 17;
+        const TOTAL_SAMPLES: u64 = 17;
+        // The exact clock: each register's denominator is its period times the
+        // mixer rate, and a sample adds 1_048_576 steps of 65_536 units.
+        const INHERITED_DENOMINATOR: u64 = (2048 - 0x400) * 13_379;
+        const FINAL_DENOMINATOR: u64 = (2048 - 0x640) * 13_379;
+        const PER_SAMPLE: u64 = 1_048_576 * 65_536;
 
         let sweep = Sweep::from_byte((1 << 4) | 2, FIRST_FREQUENCY);
         let mut square = SquareChannel::new(2, FIRST_FREQUENCY, Some(sweep));
         square.phase = PHASE_ONE - 1;
-        let inherited_phase = square.phase;
-        let inherited_delta = square.step_delta;
 
         square.defer_idle_samples(FIRST_SPAN);
         assert!(square.step_sweep_tick());
@@ -917,8 +1001,12 @@ mod deferred_idle_settlement_tests {
         assert!(square.step_sweep_tick());
         assert_eq!(square.frequency, FINAL_FREQUENCY);
 
-        let expected = retime_step_remainder(inherited_phase, inherited_delta, square.step_delta)
-            .wrapping_add(square.step_delta.wrapping_mul(TOTAL_SAMPLES));
+        let elapsed = u64::from(PHASE_ONE - 1) * INHERITED_DENOMINATOR;
+        let units_after = |samples: u64| {
+            u32::try_from((elapsed + samples * PER_SAMPLE) / FINAL_DENOMINATOR).unwrap()
+        };
+        let expected = units_after(TOTAL_SAMPLES);
+        assert_eq!(expected, 344_701);
         assert_eq!(expected / PHASE_ONE, 5);
         assert_eq!(square.duty_phase() / PHASE_ONE, expected / PHASE_ONE);
         assert_eq!(square.duty_phase(), expected);
@@ -927,7 +1015,7 @@ mod deferred_idle_settlement_tests {
         assert_eq!(square.idle_samples, 0);
         assert_eq!(square.phase, expected);
         let _ = square.sample();
-        assert_eq!(square.phase, expected.wrapping_add(square.step_delta));
+        assert_eq!(square.phase, units_after(TOTAL_SAMPLES + 1));
     }
 }
 
@@ -962,8 +1050,8 @@ mod retiring_first_pass_tests {
         retiring.commit_initial_writes(true);
 
         assert_eq!(retiring.frequency, PREDECESSOR_FREQUENCY);
-        assert_eq!(retiring.step_delta, previous.step_delta);
-        assert_eq!(retiring.settled_phase(), previous.settled_phase());
+        assert_eq!(retiring.rate, previous.rate);
+        assert_eq!(retiring.settled_clock(), previous.settled_clock());
         assert_eq!(retiring.duty as usize, usize::from(INCOMING_DUTY));
 
         assert!(retiring.apply_hardware_off_write());
@@ -982,7 +1070,7 @@ mod retiring_first_pass_tests {
         active.commit_initial_writes(false);
 
         assert_eq!(active.frequency, INCOMING_FREQUENCY);
-        assert_eq!(active.settled_phase(), oracle.settled_phase());
+        assert_eq!(active.settled_clock(), oracle.settled_clock());
         assert!(active.predecessor.is_none());
     }
 
@@ -1032,7 +1120,7 @@ mod stopped_final_store_tests {
         // (`mgba/src/gb/audio.c:168-171,493-501`); a stopped channel's sweep
         // changes only the frequency (`:657-669,965-979`).
         let one = f64::from(PHASE_ONE);
-        let delta = |frequency: u16| f64::from(frequency_step_delta(frequency));
+        let delta = |frequency: u16| square_rate(frequency).units_per_sample();
         let catch_up = |index: &mut u32, elapsed: &mut f64, delta: f64| {
             let steps = (*elapsed * delta / one).floor();
             *index += steps as u32;
