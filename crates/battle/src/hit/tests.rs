@@ -1306,6 +1306,7 @@ fn hustle_raises_a_physical_attackers_landed_damage() {
         weather: Weather::None,
         is_solar_beam: false,
         attacker_pinch_boost: false,
+        type_power_halved: false,
     });
     assert!(
         expected_hustle_damage > control_damage,
@@ -1508,6 +1509,7 @@ fn thick_fat_halves_raw_special_attack_before_stage_scaling_in_the_raw_damage_in
         weather: Weather::None,
         is_solar_beam: false,
         attacker_pinch_boost: false,
+        type_power_halved: false,
     });
     let mut rng = SequenceRng::new([ORDINARY_NO_CRIT_DRAW]);
 
@@ -1680,6 +1682,7 @@ fn a_latched_flash_fire_boosts_ember_before_the_final_plus_two() {
             weather: Weather::None,
             is_solar_beam: false,
             attacker_pinch_boost: false,
+            type_power_halved: false,
         };
         crate::damage::base_damage_with_flash_fire(&input, boost)
     };
@@ -1738,6 +1741,7 @@ fn plus_minus_expected_damage(
         weather: Weather::None,
         is_solar_beam: false,
         attacker_pinch_boost: false,
+        type_power_halved: false,
     });
     apply_dual_type_effectiveness(expected_base, Type::Water, defender.types())
 }

@@ -7,8 +7,7 @@
 //! `:1170`, `src/battle_script_commands.c:6718`-`:6738`). The accuracy draw is
 //! therefore spent even when the target is already seeded or Grass. A seeded
 //! battler loses an eighth of its maximum HP at `ENDTURN_LEECH_SEED`
-//! (`src/battle_util.c:1509`-`:1523`). Substitute and Liquid Ooze are not
-//! modelled.
+//! (`src/battle_util.c:1509`-`:1523`). Substitute is not modelled.
 
 use assets::{MoveEffect, MoveId, Type};
 
@@ -16,6 +15,7 @@ use crate::accuracy::accuracy_check;
 use crate::damage::BattleRng;
 use crate::dex::Dex;
 use crate::error::BattleError;
+use crate::hit::defender_evasion_stage;
 use crate::move_gate::ensure_resolvable_effect;
 use crate::pokemon::BattlePokemon;
 
@@ -84,7 +84,7 @@ pub fn resolve_leech_seed_move(
         move_data.move_type,
         attacker.ability(),
         attacker.stages().accuracy,
-        defender.stages().evasion,
+        defender_evasion_stage(defender),
         rng,
     ) {
         return Ok(LeechSeedOutcome::Miss);

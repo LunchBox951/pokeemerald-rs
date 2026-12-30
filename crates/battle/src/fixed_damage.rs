@@ -164,6 +164,26 @@ pub fn resolve_fixed_damage_move(
     defender: &BattlePokemon,
     rng: &mut impl BattleRng,
 ) -> Result<HitOutcome, BattleError> {
+    resolve_fixed_damage_move_carrying(dex, move_id, false, attacker, defender, rng)
+}
+
+/// [`resolve_fixed_damage_move`] for a move that inherits a certain effect
+/// byte from the script it replaced (`certain_cure`): a landed move with an
+/// effect spends no trailing chance draw, because `Cmd_seteffectwithchance`
+/// applies the certain effect instead (`battle_script_commands.c:2917`-
+/// `:2921`). The caller applies the effect.
+///
+/// # Errors
+///
+/// Returns the errors of [`resolve_fixed_damage_move`].
+pub(crate) fn resolve_fixed_damage_move_carrying(
+    dex: &Dex,
+    move_id: MoveId,
+    certain_cure: bool,
+    attacker: &BattlePokemon,
+    defender: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) -> Result<HitOutcome, BattleError> {
     ensure_resolvable(dex, move_id)?;
 
     let move_data = dex.move_data(move_id)?;
@@ -179,7 +199,16 @@ pub fn resolve_fixed_damage_move(
     }
 
     let damage = damage_source.amount(attacker.level(), defender.current_hp(), rng);
-    resolve_landed_fixed_damage(dex, move_id, move_type, damage, attacker, defender, rng)
+    resolve_landed_fixed_damage(
+        dex,
+        move_id,
+        move_type,
+        damage,
+        certain_cure,
+        attacker,
+        defender,
+        rng,
+    )
 }
 
 /// The result of one Endeavor attempt.
@@ -237,6 +266,23 @@ pub fn resolve_endeavor_move(
     defender: &BattlePokemon,
     rng: &mut impl BattleRng,
 ) -> Result<EndeavorOutcome, BattleError> {
+    resolve_endeavor_move_carrying(dex, move_id, false, attacker, defender, rng)
+}
+
+/// [`resolve_endeavor_move`] for a move that inherits a certain effect byte;
+/// see [`resolve_fixed_damage_move_carrying`].
+///
+/// # Errors
+///
+/// Returns the errors of [`resolve_endeavor_move`].
+pub(crate) fn resolve_endeavor_move_carrying(
+    dex: &Dex,
+    move_id: MoveId,
+    certain_cure: bool,
+    attacker: &BattlePokemon,
+    defender: &BattlePokemon,
+    rng: &mut impl BattleRng,
+) -> Result<EndeavorOutcome, BattleError> {
     ensure_endeavor_resolvable(dex, move_id)?;
 
     let move_type = dex
@@ -254,17 +300,31 @@ pub fn resolve_endeavor_move(
         return classify_accuracy_failure(dex, move_id, defender).map(EndeavorOutcome::Resolved);
     }
 
-    resolve_landed_fixed_damage(dex, move_id, move_type, damage, attacker, defender, rng)
-        .map(EndeavorOutcome::Resolved)
+    resolve_landed_fixed_damage(
+        dex,
+        move_id,
+        move_type,
+        damage,
+        certain_cure,
+        attacker,
+        defender,
+        rng,
+    )
+    .map(EndeavorOutcome::Resolved)
 }
 
 /// The tail every fixed-damage script shares once accuracy has passed: the
 /// type verdict, the trailing effect-chance draw, then the assigned damage.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the shared tail takes the verdict inputs both fixed-damage entry points already resolved"
+)]
 fn resolve_landed_fixed_damage(
     dex: &Dex,
     move_id: MoveId,
     move_type: Type,
     damage: u32,
+    certain_cure: bool,
     attacker: &BattlePokemon,
     defender: &BattlePokemon,
     rng: &mut impl BattleRng,
@@ -278,14 +338,18 @@ fn resolve_landed_fixed_damage(
     let hit_had_effect = !defender_is_immune && !defender_wonder_guard_blocked;
     // No `FIXED_DAMAGE_EFFECTS` entry is `EFFECT_POISON_HIT`, so the poison
     // signal is always `false` here.
-    spend_effect_chance_draw(
-        dex,
-        move_id,
-        attacker.ability(),
-        hit_had_effect,
-        defender,
-        rng,
-    )?;
+    // A carried certain effect applies on an effective hit instead of the
+    // draw; no fixed-damage move prepares an effect of its own.
+    if !(certain_cure && hit_had_effect) {
+        spend_effect_chance_draw(
+            dex,
+            move_id,
+            attacker.ability(),
+            hit_had_effect,
+            defender,
+            rng,
+        )?;
+    }
 
     if defender_wonder_guard_blocked {
         // Wonder Guard's `B_MSG_AVOIDED_DMG` (index 3) outranks the ordinary

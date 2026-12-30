@@ -194,6 +194,7 @@ fn check_viability_and_setup_first_turn_leave_the_score_and_spend_no_draw() {
             move_id,
             &user,
             &target,
+            crate::pokemon::MOVE_NONE,
             &mut rng,
         )
         .unwrap();
@@ -263,8 +264,15 @@ fn the_chooser_spends_only_the_initialisation_and_tie_break_draws_under_every_co
         for move_id in TWO_HIT_MOVES {
             let enemy = mon(TREECKO, &[move_id]);
             let mut rng = SequenceRng::new([FULL_DAMAGE_DRAW; MAX_MON_MOVES + 1]);
-            let action =
-                choose_trainer_action(&Dex::new(), &enemy, &player, flags, FIRST_TURN, &mut rng);
+            let action = choose_trainer_action(
+                &Dex::new(),
+                &enemy,
+                &player,
+                flags,
+                FIRST_TURN,
+                crate::pokemon::MOVE_NONE,
+                &mut rng,
+            );
             assert_eq!(action, Ok(EnemyAction::Move(0)), "{move_id:?} {flags:?}");
             assert_eq!(rng.draws(), MAX_MON_MOVES + 1, "{move_id:?} {flags:?}");
             rng.assert_exhausted();

@@ -12,6 +12,7 @@ use crate::accuracy::accuracy_check;
 use crate::damage::BattleRng;
 use crate::dex::Dex;
 use crate::error::BattleError;
+use crate::hit::defender_evasion_stage;
 use crate::move_gate::ensure_resolvable_effect;
 use crate::pokemon::BattlePokemon;
 use crate::status1::{draw_sleep_duration, Status1};
@@ -71,7 +72,7 @@ fn resolve_sleep_move(
         move_data.move_type,
         attacker.ability(),
         attacker.stages().accuracy,
-        defender.stages().evasion,
+        defender_evasion_stage(defender),
         rng,
     ) {
         return Ok(SleepOutcome::Missed);

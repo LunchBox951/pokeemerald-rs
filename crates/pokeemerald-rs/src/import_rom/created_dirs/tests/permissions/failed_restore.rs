@@ -18,7 +18,7 @@ use std::path::Path;
 
 use rustix::thread::{CapabilitySet, CapabilitySets, UnshareFlags};
 
-use super::super::{dest, entry_names, fs, Restorers, TempDir};
+use super::super::{dest, entry_names, fs, Restorers, TempDir, REAL_RESTORERS};
 
 /// `nobody`, which root hands the level to.
 const NOBODY: u32 = 65_534;
@@ -98,6 +98,7 @@ fn assert_failed_restore_is_rolled_back(label: &'static str, mask: u32) {
                     }
                     dest::open_readable_created_at(parent, name)
                 },
+                ..REAL_RESTORERS
             },
         );
         let held = match induced.unwrap() {

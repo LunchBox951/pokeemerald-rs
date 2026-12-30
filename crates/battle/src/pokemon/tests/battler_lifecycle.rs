@@ -669,6 +669,19 @@ fn a_temporary_type_is_battle_scratch_apart_from_species_typing() {
     );
 }
 
+/// `FaintClearSetData` zeroes `status2` (`battle_main.c:3272`), so the faint
+/// itself drops `STATUS2_FORESIGHT`, before any battle-end cleanup runs.
+#[test]
+fn a_faint_clears_the_foresight_flag_before_battle_end() {
+    let dex = Dex::new();
+    let mut mon = sample_mon(&dex);
+    mon.volatiles_mut().set_foresight();
+    assert!(mon.volatiles().foresight);
+
+    mon.clear_fainted_scratch();
+    assert!(!mon.volatiles().foresight);
+}
+
 #[test]
 fn ivs_validate_zero_through_max_iv() {
     assert!(Ivs::default().is_valid());
@@ -960,4 +973,37 @@ fn construction_keeps_a_single_ability_species_on_slot_zero() {
     let odd = BattlePokemon::new(&dex, BULBASAUR, 5, Ivs::default(), 1, vec![TACKLE]).unwrap();
     assert_eq!(odd.ability_slot(), 0);
     assert_eq!(odd.ability(), crate::ability::OVERGROW);
+}
+
+#[test]
+fn the_getexp_clear_hides_the_battle_copy_but_never_the_party_record() {
+    let dex = Dex::new();
+    let mut mon = sample_mon(&dex).with_held_item(assets::items::ItemId::NUGGET);
+    let native = mon.native_ability();
+    mon.trace_ability(AbilityId::TRACE);
+    let untouched = mon.clone();
+
+    mon.clear_fainted_scratch();
+    assert_eq!(
+        mon.ability(),
+        AbilityId::TRACE,
+        "FaintClearSetData leaves gBattleMons[].ability (battle_main.c:3269-3289)"
+    );
+
+    mon.clear_reward_identity();
+    mon.clear_reward_identity();
+    assert_eq!(mon.ability(), AbilityId::NONE);
+    assert_eq!(mon.battle_held_item(), assets::items::ItemId::NONE);
+    assert_eq!(mon.native_ability(), native);
+    assert_eq!(mon.held_item(), assets::items::ItemId::NUGGET);
+    assert_ne!(mon, untouched, "the clear is battle state");
+
+    mon.clear_battle_scratch();
+    assert_eq!(mon.ability(), native);
+    assert_eq!(mon.battle_held_item(), assets::items::ItemId::NUGGET);
+
+    mon.clear_reward_identity();
+    mon.reload_battle_identity();
+    assert_eq!(mon.ability(), native);
+    assert_eq!(mon.battle_held_item(), assets::items::ItemId::NUGGET);
 }

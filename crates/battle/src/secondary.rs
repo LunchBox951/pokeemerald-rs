@@ -34,7 +34,7 @@
 
 use assets::{AbilityId, Effectiveness, MoveEffect, MoveId, Type};
 
-use crate::damage::{aggregate_type_effectiveness, BattleRng, STRUGGLE};
+use crate::damage::{aggregate_type_effectiveness_for, BattleRng, STRUGGLE};
 use crate::dex::Dex;
 use crate::error::BattleError;
 use crate::leech_seed::is_leech_seed_effect;
@@ -553,7 +553,8 @@ fn poison_can_land_ignoring_status(move_type: Type, defender: &BattlePokemon) ->
     let types = defender.types();
     let is_poison_or_steel_type = types.contains(&Type::Poison) || types.contains(&Type::Steel);
     let wonder_guard_blocks = defender.ability() == AbilityId::WONDER_GUARD
-        && aggregate_type_effectiveness(move_type, types) != Effectiveness::SuperEffective;
+        && aggregate_type_effectiveness_for(move_type, types, defender.volatiles().foresight)
+            != Effectiveness::SuperEffective;
     !is_poison_or_steel_type
         && !wonder_guard_blocks
         && defender.ability() != AbilityId::IMMUNITY
@@ -597,34 +598,38 @@ pub(crate) fn flame_body_can_land(attacker: &BattlePokemon) -> bool {
         && attacker.ability() != AbilityId::WATER_VEIL
 }
 
-/// The result of reflecting a Synchronize attacker's burn back onto the
-/// Flame Body holder.
+/// The result of reflecting a Synchronize holder's burn onto the battler its
+/// burn came from: the Flame Body holder of a contact burn, or the attacker
+/// of a direct burn move.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum SynchronizeBurnReflectionOutcome {
-    /// The holder's Fire typing protected it.
+    /// The recipient's Water Veil protected it.
+    WaterVeilProtected,
+    /// The recipient's Fire typing protected it.
     TypeProtected,
-    /// The holder already carries a primary status, so the reflection writes
-    /// nothing.
+    /// The recipient already carries a primary status, so the reflection
+    /// writes nothing.
     AlreadyStatused,
-    /// The holder must be burned.
+    /// The recipient must be burned.
     Applied,
 }
 
-/// Resolves a Synchronize burn reflection against `holder`, the Flame Body
-/// holder a contact burn just reflected onto: `SetMoveEffect`'s `STATUS1_BURN`
-/// case reached through `seteffectprimary` with `HITMARKER_STATUS_ABILITY_EFFECT`
-/// set, so a Fire-typed holder earns the prevention message ahead of the
-/// existing-status no-op (`battle_util.c:2987`-`:3001`,
-/// `battle_script_commands.c:2341`-`:2379`). A Water Veil holder would be
-/// protected the same way, but a Flame Body holder cannot carry it.
+/// Resolves a Synchronize burn reflection against `recipient`: `SetMoveEffect`'s
+/// `STATUS1_BURN` case reached through `seteffectprimary` with
+/// `HITMARKER_STATUS_ABILITY_EFFECT` set, so Water Veil and a Fire type earn
+/// their prevention messages ahead of the existing-status no-op, in that order
+/// (`battle_util.c:2971`-`:3001`, `battle_script_commands.c:2341`-`:2379`).
 #[must_use]
 pub(crate) fn resolve_synchronize_burn_reflection(
-    holder: &BattlePokemon,
+    recipient: &BattlePokemon,
 ) -> SynchronizeBurnReflectionOutcome {
-    if holder.types().contains(&Type::Fire) {
+    if recipient.ability() == AbilityId::WATER_VEIL {
+        return SynchronizeBurnReflectionOutcome::WaterVeilProtected;
+    }
+    if recipient.types().contains(&Type::Fire) {
         return SynchronizeBurnReflectionOutcome::TypeProtected;
     }
-    if !holder.status1().is_healthy() {
+    if !recipient.status1().is_healthy() {
         return SynchronizeBurnReflectionOutcome::AlreadyStatused;
     }
     SynchronizeBurnReflectionOutcome::Applied
@@ -699,12 +704,6 @@ fn confuse_hit_could_ever_land(defender: &BattlePokemon) -> bool {
 /// [`spend_effect_chance_draw`] doubles its chance and a Limber target's certain
 /// prevention report is modelled, so nothing there is unported.
 ///
-/// Leech Seed is refused against a non-Grass Liquid Ooze defender: the seed's
-/// end-of-turn drain inverts into damage to the seeder there
-/// (`BattleScript_LeechSeedTurnPrintLiquidOoze`,
-/// `data/battle_scripts_1.s:3275`-`:3276`), which is unmodelled. A Grass
-/// defender never takes the seed, so it stays admitted.
-///
 /// # Errors
 ///
 /// Returns [`BattleError::UnknownMove`] when `move_id` is not in `dex`,
@@ -714,8 +713,7 @@ fn confuse_hit_could_ever_land(defender: &BattlePokemon) -> bool {
 /// the defender (poison, confusion, a stat drop, a flinch or, for
 /// [`EFFECT_THAW_HIT`], a burn) or is a user-side raise (Steel Wing's Defense,
 /// Ancient Power's and Silver Wind's five stats), which no defender can stop; for the defender's Synchronize, when an
-/// [`EFFECT_THAW_HIT`] burn could land on it; or for the defender's Liquid
-/// Ooze, when the move is Leech Seed and the defender is not a Grass type.
+/// [`EFFECT_THAW_HIT`] burn could land on it.
 pub fn ensure_admissible(
     dex: &Dex,
     move_id: MoveId,
@@ -724,12 +722,6 @@ pub fn ensure_admissible(
 ) -> Result<(), BattleError> {
     let mv = dex.move_data(move_id)?;
     if is_leech_seed_effect(mv.effect) {
-        if defender.ability() == AbilityId::LIQUID_OOZE && !defender.types().contains(&Type::Grass)
-        {
-            return Err(BattleError::UnportedAbilityInteraction(
-                AbilityId::LIQUID_OOZE,
-            ));
-        }
         return Ok(());
     }
     if resolves_as_chance_poison(mv.effect) {
@@ -850,6 +842,12 @@ pub enum SecondaryApplication {
     /// 100% effective chance the same guard is silent and returns
     /// [`SecondaryApplication::None`] instead.
     ParalysisPrevented,
+    /// The caller must cure the defender's paralysis, subject to the same
+    /// post-damage faint check (`battle_script_commands.c:2261`-`:2264`,
+    /// `:2822`-`:2838`). It is the certain effect a disobedient `SmellingSalt`'s
+    /// replacement inherits (`battle_scripts_1.s:2268`-`:2275`), so no chance
+    /// draw was spent (`battle_script_commands.c:2917`-`:2921`).
+    RemoveParalysis,
     /// The caller must draw a duration
     /// (`crate::confuse::draw_confusion_duration`) and write it to the
     /// defender's confusion volatile, subject to that same post-damage faint

@@ -41,19 +41,22 @@
 //! | [`defense_curl`] | `_EffectDefenseCurl` ([`defense_curl::is_defense_curl_effect`]) |
 //! | [`paralyze`] | `BattleScript_EffectParalyze` ([`paralyze::is_paralyze_effect`]) |
 //! | [`poison_move`] | `BattleScript_EffectPoison` ([`poison_move::is_poison_effect`]) |
+//! | [`burn_move`] | `BattleScript_EffectWillOWisp` ([`burn_move::is_burn_move_effect`]) |
 //! | [`confuse`] | `BattleScript_EffectConfuse` ([`confuse::is_confuse_effect`]) |
 //! | [`leech_seed`] | `BattleScript_EffectLeechSeed` ([`leech_seed::is_leech_seed_effect`]) |
 //! | [`rollout`] | `BattleScript_EffectRollout` ([`rollout::is_rollout_effect`]) |
 //! | [`flail`] | `BattleScript_EffectFlail` ([`flail::is_flail_effect`]) |
+//! | [`eruption`] | `BattleScript_EffectEruption` ([`eruption::is_eruption_effect`]) |
 //! | `battle::execute::tickle` | `BattleScript_EffectTickle` |
 //! | `battle::execute::yawn` | `BattleScript_EffectYawn` |
-//! | `battle::execute::restore_hp` | `BattleScript_EffectRestoreHp` |
+//! | `battle::execute::restore_hp` | `BattleScript_EffectRestoreHp`, `BattleScript_EffectSoftboiled` |
 //! | `battle::execute::refresh` | `BattleScript_EffectRefresh` |
 //! | `battle::execute::psych_up` | `BattleScript_EffectPsychUp` |
 //! | `battle::execute::pain_split` | `BattleScript_EffectPainSplit` |
 //! | `battle::execute::smellingsalt` | `BattleScript_EffectSmellingsalt` |
 //! | `battle::execute::snore` | `BattleScript_EffectSnore` |
 //! | `battle::execute::spite` | `BattleScript_EffectSpite` |
+//! | `battle::execute::sport` | `BattleScript_EffectMudSport` |
 //!
 //! The screen is guarded at a two-sided boundary. [`battle::Battle::new`]
 //! rejects a battle whose **opposing** mon knows anything else (its
@@ -151,7 +154,10 @@
 //! `MOVE_EFFECT_*` byte whose infliction is not ported. [`volatile`] carries the two `status2`/`gStatuses3` bits
 //! the flag-only moves set, read by [`critical::crit_stage`] (Focus
 //! Energy's `+2` crit stages) and [`hit::damage_core`] (Charge's Electric
-//! doubling), and ticked down at end of turn.
+//! doubling), and ticked down at end of turn. Mud Sport's flag is the one
+//! battle-only bit that never ticks: it stays until its owner switches or
+//! faints, and [`damage::DamageInput::type_power_halved`] carries it into the
+//! base-damage arithmetic (`CalculateBaseDamage`, `pokemon.c:3215`).
 //!
 //! Abilities are modelled with the move family that exposes them rather
 //! than as a speculative ability layer: [`ability::pinch_boosts_power`] — Overgrow's `x1.5` power boost
@@ -218,17 +224,19 @@
 //! move, which is refused the way `IsHMMove2` refuses it
 //! ([`error::BattleError::HmMoveCantBeForgotten`]). What this crate still
 //! does not own is the *asking* — there is no message layer or summary
-//! screen here, and there is deliberately no default answer baked in. A move
-//! a free slot takes without asking is reported too:
-//! [`pokemon::BattlePokemon::apply_experience_reporting`] lists it and
-//! [`battle::BattleEvent::MoveLearned`] announces it, in learning order.
+//! screen here, and there is deliberately no default answer baked in. Each
+//! level an award reaches and each move a free slot takes without asking are
+//! reported too: [`pokemon::BattlePokemon::apply_experience_reporting`] lists
+//! them in order, and [`battle::BattleEvent::LevelGained`] and
+//! [`battle::BattleEvent::MoveLearned`] announce them.
 //!
 //! Out of scope (see each module's own docs for exactly what is/isn't
 //! modelled): the *general* trainer AI beyond the four scripts above and
 //! mid-battle switching AI (`I-5`) — the *first* screen some Route 103
 //! sight-trainer parties hit, at `battle::trainer_ai::ensure_scoreable` —
 //! battle
-//! UI/animations, overworld transition, every ability but Overgrow, Liquid
+//! UI/animations (arithmetic such as [`exp_bar`] and [`animation_math`] aside), overworld
+//! transition, every ability but Overgrow, Liquid
 //! Ooze, Battle Armor, Shell Armor, Huge Power, Pure Power, Guts, Marvel
 //! Scale, Compound Eyes, Hustle, and Shed Skin (all eleven above), Rock Head (the
 //! recoil gate of Take Down and Submission in `Battle::execute_hit_move`), Speed Boost
@@ -243,9 +251,9 @@
 //! Arena Trap immunity), Wonder Guard's block of any powered hit other than
 //! Struggle that is not strictly super effective
 //! ([`hit::damage_before_roll`], propagated
-//! through drain, multi-hit, and fixed damage — Foresight and the
-//! two-turn-move distinction upstream's `AttacksThisTurn` check makes are not
-//! modelled, so the block is unconditional wherever it applies), and the four
+//! through drain, multi-hit, and fixed damage — the two-turn-move distinction
+//! upstream's `AttacksThisTurn` check makes is not modelled, so the block is
+//! unconditional wherever it applies; Foresight does not lift it), and the four
 //! stat-drop guards — Clear Body, White Smoke, Keen Eye,
 //! Hyper Cutter ([`stat_change`]'s module docs; Shield Dust is the one
 //! guard left unmodelled there; [`secondary`] models it for poison, confusion
@@ -263,15 +271,15 @@
 //! through [`pokemon::BattlePokemon::set_status1`]), every
 //! `status2`/`gStatuses3` bit outside [`volatile::Volatiles`]'s tracked set
 //! (Substitute chief among them — see [`volatile`]'s module docs), weather,
-//! multi/double battles, Mist/Substitute/Safeguard/Protect, and the
+//! multi/double-battle execution ([`palace_target`] only selects a Battle
+//! Palace battler's target), Mist/Substitute/Safeguard/Protect, and the
 //! attacker ability that still reaches an unported chance-doubling for a
 //! landed secondary effect — Serene Grace, which only
 //! [`secondary::EFFECT_PARALYZE_HIT`] models (see
 //! [`secondary::ensure_admissible`], which screens the *defender*'s primary
 //! status for a poison or burn landing and the *defender*'s Own
 //! Tempo and Shield Dust — never a primary status — for a confusion
-//! landing, and Leech Seed's defender against Liquid Ooze, whose inverted
-//! drain is unmodelled) —
+//! landing) —
 //! and the move effects the twelve
 //! pipelines still do not cover — the secondary-effect trampolines
 //! ([`secondary::SECONDARY_TRAMPOLINES`] lists them all, of which
@@ -299,9 +307,11 @@
 
 pub mod ability;
 pub mod accuracy;
+pub mod animation_math;
 pub mod attract;
 pub mod badge_boosts;
 pub mod battle;
+pub mod burn_move;
 pub mod confuse;
 pub mod critical;
 pub mod damage;
@@ -309,8 +319,10 @@ pub mod defense_curl;
 pub mod dex;
 pub mod drain;
 pub mod error;
+pub mod eruption;
 pub mod escape;
 pub mod exp;
+pub mod exp_bar;
 pub mod factory_style;
 pub mod fixed_damage;
 pub mod flag_move;
@@ -322,6 +334,7 @@ mod move_gate;
 pub mod multi_hit;
 pub mod nature;
 pub mod obedience;
+pub mod palace_target;
 pub mod paralyze;
 pub mod poison_move;
 pub mod pokemon;
@@ -338,6 +351,7 @@ pub mod wild;
 mod script_rng;
 
 pub use ability::{inverts_drain, pinch_boosts_power, LIQUID_OOZE, OVERGROW};
+pub use animation_math::mul_q8_8;
 pub use attract::{
     draws_love_immobility, is_attract_effect, resolve_attract_move, AttractOutcome, EFFECT_ATTRACT,
 };
@@ -349,6 +363,7 @@ pub use battle::trainer::{
     shiny_value, trainer_data, trainer_money, TrainerContext, TrainerPartyMon, SHINY_ODDS,
 };
 pub use battle::{Battle, BattleEvent, BattleOutcome, PlayerAction, TurnError};
+pub use burn_move::{is_burn_move_effect, resolve_burn_move, BurnMoveOutcome, EFFECT_WILL_O_WISP};
 pub use confuse::{is_confuse_effect, resolve_confuse_move, ConfuseOutcome, EFFECT_CONFUSE};
 pub use damage::{
     apply_damage_roll, apply_dual_type_effectiveness, apply_stab, apply_type_effectiveness,
@@ -361,7 +376,9 @@ pub use defense_curl::{
 pub use dex::Dex;
 pub use drain::{drain_amount, is_drain_effect, resolve_drain, DrainOutcome};
 pub use error::BattleError;
+pub use eruption::{eruption_power, is_eruption_effect, EFFECT_ERUPTION};
 pub use exp::{trainer_faint_exp, wild_faint_exp};
+pub use exp_bar::exp_bar_pixel_distance;
 pub use factory_style::{
     classify_move, classify_opponent_team, FactoryTeamMoves, OpponentStyle, FACTORY_MOVE_SLOTS,
     FACTORY_TEAM_SIZE,
@@ -381,10 +398,10 @@ pub use obedience::{LoafMessage, PlayerObedience};
 pub use paralyze::{is_paralyze_effect, resolve_paralyze_move, ParalyzeOutcome};
 pub use poison_move::{is_poison_effect, resolve_poison_move, PoisonMoveOutcome, EFFECT_POISON};
 pub use pokemon::{
-    calculate_pp_with_bonus, compute_stats_with_evs, BattlePokemon, Evs, ExperienceAward, Ivs,
-    LearnedMove, MoveLearnDecision, MoveLearnResolution, MoveSlot, PendingMoveLearn, PpBonuses,
-    StatStages, Stats, MAX_IV, MAX_LEVEL, MAX_MON_MOVES, MAX_PP_UPS, MIN_LEVEL, MOVE_NONE,
-    SPECIES_NONE, SPECIES_SHEDINJA,
+    calculate_pp_with_bonus, compute_stats_with_evs, BattlePokemon, Evs, ExperienceAward,
+    ExperienceStep, Ivs, LearnedMove, MoveLearnDecision, MoveLearnResolution, MoveSlot,
+    PendingMoveLearn, PpBonuses, StatStages, Stats, MAX_IV, MAX_LEVEL, MAX_MON_MOVES, MAX_PP_UPS,
+    MIN_LEVEL, MOVE_NONE, SPECIES_NONE, SPECIES_SHEDINJA,
 };
 pub use rollout::{
     is_rollout_effect, next_attempt, RolloutAttempt, EFFECT_ROLLOUT, SERIES_ATTEMPTS,

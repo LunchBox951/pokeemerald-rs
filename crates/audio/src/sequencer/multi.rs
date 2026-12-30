@@ -35,14 +35,22 @@
 //! the way [`Sequencer::render_frame_with_fade`] does, without touching any
 //! other player.
 //!
+//! # The MEMACC area
+//!
+//! Upstream has one `gMPlayMemAccArea` that every table player reads and
+//! writes (`m4a.c:20`, `:83`..`:89`), and `MPlayStart` never clears it
+//! (`m4a.c:611`..`:666`). A [`MultiSequencer`] owns one area, zeroed when it
+//! is built, shared by all its players and kept across [`MultiSequencer::start`]
+//! replacing a song; two separate `MultiSequencer` values never share cells.
+//!
 //! # Not modelled
 //!
-//! Every player keeps its own `MEMACC` cell array; upstream's four table
-//! players share one (`m4a.c:88`). Tempo multipliers and the admission
-//! decision itself are policy over this seam and left to the caller.
+//! Tempo multipliers and the admission decision itself are policy over this
+//! seam and left to the caller.
 
 use std::collections::BTreeMap;
 
+use super::mem_acc::SharedMemAcc;
 use super::{FadeStep, Player, MAX_REVERB_LEVEL};
 use crate::mixer::TrackOwner;
 use crate::pitch::SAMPLES_PER_FRAME;
@@ -125,6 +133,8 @@ pub struct MultiSequencer {
     mixer: Mixer,
     /// Keyed by rank, so iteration is upstream's execution order.
     players: BTreeMap<TrackOwner, Player>,
+    /// The one `MEMACC` area every player shares; outlives each song.
+    mem_acc: SharedMemAcc,
     /// Players that already ran the frame being rendered. A tick that yields
     /// holds the whole frame, exactly as it holds the later tracks of one
     /// player: the players behind it neither run nor mix until it completes,
@@ -158,6 +168,7 @@ impl MultiSequencer {
             mixer: Mixer::new(master_volume, max_voices)
                 .with_reverb_level(reverb_level.min(MAX_REVERB_LEVEL)),
             players: BTreeMap::new(),
+            mem_acc: SharedMemAcc::default(),
             ran_this_frame: Vec::new(),
         }
     }
@@ -177,7 +188,10 @@ impl MultiSequencer {
         if let Some(level) = song.reverb_override() {
             self.mixer.set_reverb_level(level.min(MAX_REVERB_LEVEL));
         }
-        self.players.insert(owner, Player::new(song, owner));
+        self.players.insert(
+            owner,
+            Player::with_mem_acc(song, owner, self.mem_acc.clone()),
+        );
     }
 
     /// Stops `owner`'s song: its sounding tracks vacate their voices and the
@@ -189,6 +203,21 @@ impl MultiSequencer {
             return false;
         };
         player.pause(&mut self.mixer);
+        true
+    }
+
+    /// Clears `owner`'s pause bit, so its song carries on from the position
+    /// [`Self::stop`] left it at (`m4aMPlayContinue`, `m4a.c:48`..`:55`,
+    /// `:186`..`:189`). Nothing else changes: no track restarts, no tempo,
+    /// wait or volume resets, and the voices the stop vacated stay vacant
+    /// until later notes allocate new ones. A running or finished player is
+    /// unaffected, and a song a terminal fade ended stays ended. Returns
+    /// whether `owner` held a song.
+    pub fn resume(&mut self, owner: TrackOwner) -> bool {
+        let Some(player) = self.players.get_mut(&owner) else {
+            return false;
+        };
+        player.resume();
         true
     }
 
@@ -260,6 +289,22 @@ impl MultiSequencer {
     pub fn pan_control(&mut self, owner: TrackOwner, pan: i8) {
         if let Some(player) = self.players.get_mut(&owner) {
             player.set_pan_x(pan);
+        }
+    }
+
+    /// `m4aMPlayPitchControl` with every track selected
+    /// (`m4a.c:1279`..`:1312`): every live track of `owner`'s song takes the
+    /// signed high byte of `pitch` as its coarse `keyShiftX` and the low byte
+    /// as its fine `pitX`, so the track pitch gains `pitch` in 1/256-key
+    /// units on top of its tune, bend, key shift and pitch modulation
+    /// (`m4a.c:791`..`:805`). The next frame's post-tick pass retunes the
+    /// sounding voices without retriggering them. A song still waiting for
+    /// its first tick loses the value to that tick unless
+    /// [`Self::init_immediately`] ran first (`m4a_1.s:1214`..`:1227`). No
+    /// other player changes. An unknown `owner` is ignored.
+    pub fn pitch_control(&mut self, owner: TrackOwner, pitch: i16) {
+        if let Some(player) = self.players.get_mut(&owner) {
+            player.set_pitch_x(pitch);
         }
     }
 
@@ -353,6 +398,11 @@ impl MultiSequencer {
     /// [`Sequencer::render_frame_with_fade`]. A step for an owner with no song
     /// is ignored.
     ///
+    /// A step handed to a stopped player is ignored, as its `MPlayMain`
+    /// returns before `FadeOutBody` (`m4a_1.s:1154`..`:1157`). A step that
+    /// was already waiting when [`Self::stop`] paused the player is kept, and
+    /// applies once [`Self::resume`] lets the player run again.
+    ///
     /// # Panics
     ///
     /// Panics if `out.len() != Self::FRAME_SAMPLES`.
@@ -364,7 +414,7 @@ impl MultiSequencer {
         if let Some((owner, step)) = fade {
             let step = step.into();
             let ran = self.ran_this_frame.contains(&owner);
-            if let Some(player) = self.players.get_mut(&owner) {
+            if let Some(player) = self.players.get_mut(&owner).filter(|p| p.takes_fade_step()) {
                 if step == FadeStep::Idle {
                     // Nothing to apply, and no earlier step to replace.
                 } else if ran || player.holds_mix() {
@@ -469,3 +519,7 @@ mod fade_tests;
 #[cfg(test)]
 #[path = "fade_turn_tests.rs"]
 mod fade_turn_tests;
+
+#[cfg(test)]
+#[path = "pitch_control_tests.rs"]
+mod pitch_control_tests;
