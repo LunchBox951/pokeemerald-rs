@@ -6,22 +6,25 @@ use assets::{MoveData, MoveTarget};
 /// The group a move belongs to when a Battle Palace Pokémon picks its own move.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PalaceMoveGroup {
-    /// The attack group.
+    /// A [`MoveTarget::SELECTED`], [`MoveTarget::USER_OR_SELECTED`],
+    /// [`MoveTarget::RANDOM`], [`MoveTarget::BOTH`] or
+    /// [`MoveTarget::FOES_AND_ALLY`] move with base power, or a move of any
+    /// power whose target is a combined or unnamed value.
     Attack,
-    /// The defense group.
+    /// Exactly the [`MoveTarget::USER`] moves, damaging ones included.
     Defense,
-    /// The support group.
+    /// A [`MoveTarget::DEPENDS`] or [`MoveTarget::OPPONENTS_FIELD`] move of any
+    /// power, or a zero-power move with one of the five targets that
+    /// [`Self::Attack`] names.
     Support,
 }
 
-/// The targets that settle a move's group whatever its base power.
 const GROUP_BY_TARGET_ALONE: [(MoveTarget, PalaceMoveGroup); 3] = [
     (MoveTarget::DEPENDS, PalaceMoveGroup::Support),
     (MoveTarget::USER, PalaceMoveGroup::Defense),
     (MoveTarget::OPPONENTS_FIELD, PalaceMoveGroup::Support),
 ];
 
-/// The targets whose moves leave the attack group when they have no base power.
 const SUPPORT_WITHOUT_POWER: [MoveTarget; 5] = [
     MoveTarget::SELECTED,
     MoveTarget::USER_OR_SELECTED,
@@ -32,10 +35,7 @@ const SUPPORT_WITHOUT_POWER: [MoveTarget; 5] = [
 
 /// Classifies a move by its target and base power alone.
 ///
-/// [`MoveData::target`] is compared as a whole value, never bit by bit, so a
-/// combined or unnamed value is [`PalaceMoveGroup::Attack`] at any power.
-/// A [`MoveTarget::USER`] move is [`PalaceMoveGroup::Defense`] even when it
-/// deals damage.
+/// [`MoveData::target`] is compared as a whole value, never bit by bit.
 #[must_use]
 pub fn classify_palace_move(move_data: &MoveData) -> PalaceMoveGroup {
     let target = move_data.target;
