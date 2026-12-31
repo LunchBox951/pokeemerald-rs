@@ -31189,6 +31189,12 @@
     },
     "src/berry.c": {
       "artifacts": {
+        "BerryTypeToItemId": {
+          "reason": "berry_type_item::berry_type_to_item reimplements BerryTypeToItemId (src/berry.c:1161-1169): types 1 to 43 give item ids 133 to 175 (include/constants/items.h:155,197-200), and every other 16-bit input, 0 included, gives the Cheri Berry. The input is not narrowed to a byte. Picking a berry tree, the upstream caller (src/berry.c:1310), is not ported.",
+          "rust_target": "crates/engine/src/berry_type_item.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "GetBerryInfo": {
           "reason": "BerryTable::get (strict item lookup) and BerryTable::by_type (the BERRY_NONE / past-last fallback to Cheri, src/berry.c:986-990) model the canonical-table branch only; the save-provided Enigma Berry override branch (src/berry.c:982-985, IsEnigmaBerryValid) is not modelled",
           "rust_target": "crates/assets/src/berries.rs",

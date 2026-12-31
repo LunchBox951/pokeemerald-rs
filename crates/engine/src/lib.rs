@@ -8,7 +8,8 @@
 //! a Dewford trend's numbers ([`dewford_trend`]),
 //! overworld rules ([`overworld`]), the Battle Frontier's daily rotations
 //! ([`frontier_daily`]), Pokéblock nature preference
-//! ([`pokeblock_gain`]), and the roaming Pokémon's map movement ([`roamer`]).
+//! ([`pokeblock_gain`]), a berry type's bag item ([`berry_type_item`]), and the
+//! roaming Pokémon's map movement ([`roamer`]).
 //!
 //! Typed game assets come from `assets`; shared data-directory resolution
 //! comes from `pack-format`. Callers supply script hosts, input, and frame
@@ -16,6 +17,7 @@
 //! outside this crate.
 
 pub mod bag_menu;
+pub mod berry_type_item;
 pub mod daycare_compatibility;
 pub mod dewford_trend;
 pub mod dewford_trend_order;
