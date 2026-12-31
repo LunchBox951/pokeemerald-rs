@@ -102,8 +102,12 @@ const SAND_ATTACK: MoveId = MoveId::SAND_ATTACK;
 const FIRE_SPIN: MoveId = MoveId::FIRE_SPIN;
 const QUICK_ATTACK: MoveId = MoveId::QUICK_ATTACK;
 const SLASH: MoveId = MoveId::SLASH;
+const FLAIL: MoveId = MoveId::FLAIL;
+const REVERSAL: MoveId = MoveId::REVERSAL;
+const SUPER_FANG: MoveId = MoveId::SUPER_FANG;
 const SUPERSONIC: MoveId = MoveId::SUPERSONIC;
 const LEECH_SEED: MoveId = MoveId::LEECH_SEED;
+const AMNESIA: MoveId = MoveId::AMNESIA;
 /// `MOVE_MEGA_KICK` (`include/constants/moves.h:25`): a plain-hit Normal
 /// move with far more power than Tackle's.
 const MEGA_KICK: MoveId = MoveId::MEGA_KICK;
@@ -395,6 +399,7 @@ fn a_fainted_trainer_mon_is_replaced_by_the_next_one_in_party_order() {
     assert!(
         events.contains(&BattleEvent::TrainerSentOut {
             species: SpeciesId(TORCHIC),
+            party_slot: 1,
             bench_remaining: 1,
         }),
         "the second party member comes out, not the third: {events:?}"
@@ -419,6 +424,7 @@ fn a_fainted_trainer_mon_is_replaced_by_the_next_one_in_party_order() {
     assert!(
         events.contains(&BattleEvent::TrainerSentOut {
             species: SpeciesId(MUDKIP),
+            party_slot: 2,
             bench_remaining: 0,
         }),
         "the third party member comes out: {events:?}"
@@ -473,6 +479,7 @@ fn a_fainted_trainer_mon_is_replaced_by_the_most_suitable_bench_member() {
     assert!(
         events.contains(&BattleEvent::TrainerSentOut {
             species: SpeciesId(MUDKIP),
+            party_slot: 2,
             bench_remaining: 1,
         }),
         "the super-effective Mudkip comes out, not the party-order Treecko: {events:?}"
@@ -517,6 +524,7 @@ fn a_fainted_trainer_mon_is_replaced_by_the_stab_boosted_bench_member_out_of_par
     assert!(
         events.contains(&BattleEvent::TrainerSentOut {
             species: SpeciesId(PICHU),
+            party_slot: 2,
             bench_remaining: 1,
         }),
         "Tackle's STAB from the Normal-type Zigzagoon sends out Pichu, not the party-order Mudkip: {events:?}"
@@ -558,6 +566,7 @@ fn tied_move_types_send_out_the_earlier_bench_member_regardless_of_base_power() 
     assert!(
         events.contains(&BattleEvent::TrainerSentOut {
             species: SpeciesId(PICHU),
+            party_slot: 1,
             bench_remaining: 1,
         }),
         "Mega Kick's power cannot outscore Tackle when both are Normal: {events:?}"
@@ -1106,6 +1115,7 @@ fn a_prompts_deferred_send_out_arrives_with_the_answer_and_the_battle_plays_on()
             BattleEvent::MoveLearnDeclined { move_id: PECK },
             BattleEvent::TrainerSentOut {
                 species: SpeciesId(TREECKO),
+                party_slot: 1,
                 bench_remaining: 0,
             },
         ]
@@ -1460,9 +1470,9 @@ fn a_healthy_player_reserve_survives_a_trainer_battle_lead_faint_and_is_itself_e
     rng.assert_exhausted();
 }
 
-/// `AI_CheckViability` routes `EFFECT_LEECH_SEED`, a move the turn engine
-/// executes ([`battle::is_leech_seed_effect`]), to `AI_CV_Toxic`
-/// (`data/battle_ai_scripts.s:711`), an unmodelled branch that draws RNG;
+/// `AI_CheckViability` routes `EFFECT_SPECIAL_DEFENSE_UP_2`, a move the turn
+/// engine executes ([`battle::is_stat_change_effect`]), to `AI_CV_SpDefUp`
+/// (`data/battle_ai_scripts.s:663`, `:692`), an unmodelled branch that draws RNG;
 /// admitting it would desynchronise the shared stream rather than merely
 /// mis-score it.
 #[test]
@@ -1470,15 +1480,15 @@ fn an_unscoreable_party_moveset_is_rejected_before_any_draw() {
     let dex = Dex::new();
     let player = max_iv_mon(&dex, MUDKIP, 5, vec![TACKLE]);
     assert!(
-        battle::is_leech_seed_effect(dex.move_data(LEECH_SEED).unwrap().effect),
-        "Leech Seed must be executable, or this test proves nothing"
+        battle::is_stat_change_effect(dex.move_data(AMNESIA).unwrap().effect),
+        "Amnesia must be executable, or this test proves nothing"
     );
-    let party = vec![max_iv_mon(&dex, TORCHIC, 34, vec![SCRATCH, LEECH_SEED])];
+    let party = vec![max_iv_mon(&dex, TORCHIC, 34, vec![SCRATCH, AMNESIA])];
 
     let mut rng = SequenceRng::new([]);
     let error =
         Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, party, &mut rng).unwrap_err();
-    assert_eq!(error, BattleError::UnscoreableMoveEffect(LEECH_SEED));
+    assert_eq!(error, BattleError::UnscoreableMoveEffect(AMNESIA));
 }
 
 /// `TRAINER_GRUNT_AQUA_HIDEOUT_1` scores with `AI_SCRIPT_CHECK_BAD_MOVE` alone
@@ -1521,15 +1531,165 @@ fn a_check_bad_move_only_trainer_scores_slash_with_four_damage_draws_and_a_tie_b
     rng.assert_exhausted();
 }
 
+/// `AI_CheckBadMove` routes `EFFECT_FLAIL` to `AI_CBM_HighRiskForDamage`
+/// (`data/battle_ai_scripts.s:160`), whose power-1 handler adds no draw, so the
+/// grunt scores Flail and Scratch alike and the tie-break picks Flail.
 #[test]
-fn a_leech_seed_party_is_refused_for_a_check_viability_trainer_before_any_draw() {
+fn a_check_bad_move_only_trainer_is_admitted_with_flail_and_picks_it() {
+    let dex = Dex::new();
+    let player = max_iv_mon(&dex, MEOWTH, 50, vec![GROWL]);
+    let enemy = max_iv_mon(&dex, TORCHIC, 34, vec![SCRATCH, FLAIL]);
+    let mut rng = SequenceRng::new(script(&[
+        CONSTRUCTION_SEED,           // battle_main.c:3140
+        TURN_SEED,                   // battle_main.c:3923 / :4013
+        AI_SIMULATED_DAMAGE,         // battle_ai_script_commands.c:341, one per slot
+        &[1],                        // battle_ai_script_commands.c:445, Flail over tied Scratch
+        ACCURACY_ONLY,               // the faster player's Growl
+        ACC_CRIT_VARIANCE_SECONDARY, // the enemy's Flail
+    ]));
+    let mut battle =
+        Battle::new_trainer(dex, player, GRUNT_AQUA_HIDEOUT_1, vec![enemy], &mut rng).unwrap();
+
+    let events = battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+
+    assert!(events.iter().any(|event| matches!(
+        event,
+        BattleEvent::Hit {
+            by_player: false,
+            move_id: FLAIL,
+            ..
+        }
+    )));
+    assert_eq!(rng.draws(), 12, "exact scripted draw stream is consumed");
+    rng.assert_exhausted();
+}
+
+/// `AI_CV_Flail` (`data/battle_ai_scripts.s:1817`-`:1838`): against a faster
+/// target a user at 40% HP or less rolls `if_random_less_than 100`, and 100 or
+/// more adds one, so Reversal outscores Scratch. The Route 103 rival scores
+/// with `CHECK_BAD_MOVE`, `TRY_TO_FAINT` and `CHECK_VIABILITY`, so this also
+/// pins that admission no longer refuses the party before any draw.
+#[test]
+fn a_check_viability_trainer_is_admitted_with_reversal_and_a_wounded_user_picks_it() {
+    let dex = Dex::new();
+    let player = max_iv_mon(&dex, MEOWTH, 50, vec![GROWL]);
+    let mut enemy = max_iv_mon(&dex, TORCHIC, 34, vec![SCRATCH, REVERSAL]);
+    let max_hp = enemy.stats().max_hp;
+    enemy.apply_damage(max_hp - max_hp * 3 / 10);
+    assert!(100 * enemy.current_hp() / max_hp <= 40);
+    let mut rng = SequenceRng::new(script(&[
+        CONSTRUCTION_SEED,           // battle_main.c:3140
+        TURN_SEED,                   // battle_main.c:3923 / :4013
+        AI_SIMULATED_DAMAGE,         // battle_ai_script_commands.c:341, one per slot
+        &[100],                      // AI_CV_Flail3's if_random_less_than 100, :1832
+        &[0],                        // battle_ai_script_commands.c:445, tie-break over one slot
+        ACCURACY_ONLY,               // the faster player's Growl
+        ACC_CRIT_VARIANCE_SECONDARY, // the enemy's Reversal
+    ]));
+    let mut battle =
+        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, vec![enemy], &mut rng).unwrap();
+
+    let events = battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+
+    assert!(events.iter().any(|event| matches!(
+        event,
+        BattleEvent::Hit {
+            by_player: false,
+            move_id: REVERSAL,
+            ..
+        }
+    )));
+    assert_eq!(rng.draws(), 13, "exact scripted draw stream is consumed");
+    rng.assert_exhausted();
+}
+
+/// `AI_CheckBadMove` routes `EFFECT_SUPER_FANG` to `AI_CBM_HighRiskForDamage`
+/// (`data/battle_ai_scripts.s:129`), whose power-1 handler adds no draw, so the
+/// grunt scores Super Fang and Scratch alike and the tie-break picks Super Fang.
+#[test]
+fn a_check_bad_move_only_trainer_is_admitted_with_super_fang_and_picks_it() {
+    let dex = Dex::new();
+    let player = max_iv_mon(&dex, MEOWTH, 50, vec![GROWL]);
+    let enemy = max_iv_mon(&dex, TORCHIC, 34, vec![SCRATCH, SUPER_FANG]);
+    let mut rng = SequenceRng::new(script(&[
+        CONSTRUCTION_SEED,   // battle_main.c:3140
+        TURN_SEED,           // battle_main.c:3923 / :4013
+        AI_SIMULATED_DAMAGE, // battle_ai_script_commands.c:341, one per slot
+        &[1],                // battle_ai_script_commands.c:445, Super Fang over tied Scratch
+        ACCURACY_ONLY,       // the faster player's Growl
+        &[0, 0],             // the enemy's Super Fang: accuracy, effect chance
+    ]));
+    let mut battle =
+        Battle::new_trainer(dex, player, GRUNT_AQUA_HIDEOUT_1, vec![enemy], &mut rng).unwrap();
+
+    let events = battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+
+    assert!(events.iter().any(|event| matches!(
+        event,
+        BattleEvent::Hit {
+            by_player: false,
+            move_id: SUPER_FANG,
+            ..
+        }
+    )));
+    assert_eq!(rng.draws(), 10, "exact scripted draw stream is consumed");
+    rng.assert_exhausted();
+}
+
+/// `AI_CV_SuperFang` (`data/battle_ai_scripts.s:1430`-`:1433`): a target at or
+/// below half HP costs Super Fang one point and no draw, so the Route 103
+/// rival (`CHECK_BAD_MOVE`, `TRY_TO_FAINT`, `CHECK_VIABILITY`) picks Scratch
+/// outright, and admission no longer refuses the party before any draw.
+#[test]
+fn a_check_viability_trainer_is_admitted_with_super_fang_and_a_wounded_target_picks_scratch() {
+    let dex = Dex::new();
+    let mut player = max_iv_mon(&dex, MEOWTH, 50, vec![GROWL]);
+    let max_hp = player.stats().max_hp;
+    player.apply_damage(max_hp - max_hp / 2);
+    assert!(100 * player.current_hp() / max_hp <= 50);
+    let enemy = max_iv_mon(&dex, TORCHIC, 34, vec![SUPER_FANG, SCRATCH]);
+    let mut rng = SequenceRng::new(script(&[
+        CONSTRUCTION_SEED,           // battle_main.c:3140
+        TURN_SEED,                   // battle_main.c:3923 / :4013
+        AI_SIMULATED_DAMAGE,         // battle_ai_script_commands.c:341, one per slot
+        &[0],          // battle_ai_script_commands.c:445, tie-break over Scratch alone
+        ACCURACY_ONLY, // the faster player's Growl
+        ACC_CRIT_VARIANCE_SECONDARY, // the enemy's Scratch
+    ]));
+    let mut battle =
+        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, vec![enemy], &mut rng).unwrap();
+
+    let events = battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+
+    assert!(events.iter().any(|event| matches!(
+        event,
+        BattleEvent::Hit {
+            by_player: false,
+            move_id: SCRATCH,
+            ..
+        }
+    )));
+    assert_eq!(rng.draws(), 12, "exact scripted draw stream is consumed");
+    rng.assert_exhausted();
+}
+
+/// `AI_CV_Toxic` is ported for Leech Seed, so a `CHECK_VIABILITY` trainer admits it.
+#[test]
+fn a_leech_seed_party_is_admitted_for_a_check_viability_trainer() {
     let dex = Dex::new();
     let player = max_iv_mon(&dex, MEOWTH, 50, vec![GROWL]);
     let enemy = max_iv_mon(&dex, TORCHIC, 34, vec![SCRATCH, LEECH_SEED]);
-    let mut rng = SequenceRng::new([]);
-    let error =
-        Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, vec![enemy], &mut rng).unwrap_err();
-    assert_eq!(error, BattleError::UnscoreableMoveEffect(LEECH_SEED));
+    let mut rng = SequenceRng::new(script(&[MAX_CONSTRUCTION_SEED]));
+    Battle::new_trainer(dex, player, MAY_ROUTE_103_MUDKIP, vec![enemy], &mut rng).unwrap();
+    assert_eq!(rng.draws(), 1);
 }
 
 /// `AI_CV_Confuse` is ported, so a `CHECK_VIABILITY` trainer admits Supersonic.
@@ -1741,6 +1901,7 @@ fn a_residual_poison_knockout_scores_replacements_with_no_move_resolving() {
         events[sent_out_index],
         BattleEvent::TrainerSentOut {
             species: SpeciesId(PICHU),
+            party_slot: 1,
             bench_remaining: BENCH_REMAINING_AFTER_SEND_OUT,
         },
         "a cleared gCurrentMove scores every candidate off the floor base, \

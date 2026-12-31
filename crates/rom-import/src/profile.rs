@@ -129,6 +129,18 @@ mod tests {
     }
 
     #[test]
+    fn the_shipped_profile_records_exactly_the_start_menu_message_inventory() {
+        use assets::pack::StartMenuMessage;
+
+        let roots = EMERALD_US_REV0.roots.start_menu_messages;
+        assert_eq!(roots.len(), StartMenuMessage::ALL.len());
+        for (root, message) in roots.iter().zip(StartMenuMessage::ALL) {
+            assert_eq!(root.symbol, message.symbol());
+            assert_ne!(root.addr, crate::reader::GbaPtr::AT_BASE, "{message:?}");
+        }
+    }
+
+    #[test]
     fn the_shipped_profile_records_exactly_the_intro_speech_inventory() {
         use assets::INTRO_SPEECH_LABELS;
 

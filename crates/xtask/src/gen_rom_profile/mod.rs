@@ -52,6 +52,7 @@ mod poke_ball;
 mod search;
 mod sight_trainer_intro_speeches;
 mod sprites;
+mod start_menu_messages;
 mod starter_chooser;
 mod text_window;
 mod tilesets;
@@ -186,6 +187,7 @@ fn locate_profile(
         audio: audio::locate(ctx, lines)?,
         battle_messages: battle_messages::locate(ctx, lines)?,
         field_messages: field_messages::locate(ctx, lines)?,
+        start_menu_messages: start_menu_messages::locate(ctx, lines)?,
         intro_speeches: intro_speeches::locate(ctx, lines)?,
         trainer_defeat_speeches: trainer_defeat_speeches::locate(ctx, lines)?,
         sight_trainer_intro_speeches: sight_trainer_intro_speeches::locate(ctx, lines)?,
@@ -557,6 +559,8 @@ mod field_message_tests;
 mod intro_speech_tests;
 #[cfg(test)]
 mod inventory_tests;
+#[cfg(test)]
+mod start_menu_message_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

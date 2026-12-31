@@ -32,7 +32,7 @@ use super::plan::{
 };
 use super::tilesets::len32;
 use super::Context;
-use crate::extract::scope::BATTLERS;
+use crate::extract::scope::{BATTLERS, BATTLER_SIDE};
 
 /// One table row, in bytes.
 const RECORD_BYTES: u32 = 8;
@@ -48,6 +48,37 @@ const PIC_SIZE_FIELD: u32 = 4;
 const PIC_TAG_FIELD: u32 = 6;
 /// Offset of a palette row's `tag` field.
 const PALETTE_TAG_FIELD: u32 = 4;
+
+/// The bit depth the runtime takes every species battler image at
+/// (`crates/assets/src/pack/battler.rs`).
+const IMAGE_BIT_DEPTH: u8 = 4;
+
+/// Refuse a pack image whose dimensions or depth `AssetPack::species_battler`
+/// rejects, before the images are located: the search would otherwise plan
+/// the entry's own width, height, and depth for a ROM that holds the right
+/// tiles. The runtime takes every image `BATTLER_SIDE` wide at the stored
+/// height ([`BATTLERS`]' `front_height` for a front, `BATTLER_SIDE` for a
+/// back) and 4 bits per pixel.
+fn check_image_shapes(ctx: &Context<'_>) -> Result<(), GenRomProfileError> {
+    for battler in &BATTLERS {
+        for (id, want_height) in [
+            (battler.front_id(), battler.front_height()),
+            (battler.back_id(), BATTLER_SIDE),
+        ] {
+            let (width, height, depth) = ctx.pack.get(&id)?.image_shape(&id)?;
+            if (width, height, depth) != (BATTLER_SIDE, want_height, IMAGE_BIT_DEPTH) {
+                return Err(GenRomProfileError::EntryShape {
+                    id,
+                    reason: format!(
+                        "is {width}x{height} at {depth} bits: the runtime takes \
+                         {BATTLER_SIDE}x{want_height} at {IMAGE_BIT_DEPTH} bits"
+                    ),
+                });
+            }
+        }
+    }
+    Ok(())
+}
 
 /// What a table's row for one species must carry besides the pointer.
 #[derive(Clone, Copy)]
@@ -77,6 +108,8 @@ impl Row {
 /// # Errors
 ///
 /// [`GenRomProfileError::MissingPackEntry`] for an absent pack entry;
+/// [`GenRomProfileError::EntryShape`] for an image whose dimensions or depth
+/// the runtime rejects;
 /// [`GenRomProfileError::NotFound`] for art the ROM does not hold;
 /// [`GenRomProfileError::StructMismatch`] if a table cannot be pinned to
 /// exactly one base.
@@ -85,6 +118,7 @@ pub fn locate(
     report: &mut Vec<ReportLine>,
 ) -> Result<BattlerPlan, GenRomProfileError> {
     inventory::require_battlers(ctx.pack)?;
+    check_image_shapes(ctx)?;
 
     let queries: Vec<ImageQuery> = BATTLERS
         .iter()
@@ -285,7 +319,8 @@ fn find_table(
 
 #[cfg(test)]
 mod tests {
-    use pack_format::{image_entry_from_tiles, palette_entry, PackEntry};
+    use assets::pack::{AssetPack, BattlerDirection, PaletteVariant};
+    use pack_format::{image_entry, image_entry_from_tiles, palette_entry, PackEntry, PackWriter};
     use rom_import::fixture::RomFixture;
     use rom_import::Encoding;
 
@@ -293,7 +328,7 @@ mod tests {
     use crate::extract::scope::BATTLERS;
     use crate::gen_rom_profile::error::GenRomProfileError;
     use crate::gen_rom_profile::plan::Resolution;
-    use crate::gen_rom_profile::tests::with_context;
+    use crate::gen_rom_profile::tests::{scratch, with_context};
 
     const FRONT_TABLE: u32 = 0x10_0000;
     const BACK_TABLE: u32 = 0x11_0000;
@@ -517,34 +552,141 @@ mod tests {
         });
     }
 
+    /// Load `entries` as the runtime's pack, so a case can be held against
+    /// `AssetPack::species_battler` itself.
+    fn runtime_pack(name: &str, entries: Vec<PackEntry>) -> AssetPack {
+        let dir = scratch(name);
+        let path = dir.join("runtime.pack");
+        let mut writer = PackWriter::new();
+        for entry in entries {
+            writer.push(entry);
+        }
+        std::fs::write(&path, writer.finish().expect("pack")).expect("write pack");
+        let pack = AssetPack::load(&path).expect("load pack");
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir(&dir);
+        pack
+    }
+
+    /// Whether the runtime accepts every battler image of `entries`.
+    fn runtime_accepts(name: &str, entries: Vec<PackEntry>) -> bool {
+        let pack = runtime_pack(name, entries);
+        BATTLERS.iter().all(|battler| {
+            [BattlerDirection::Front, BattlerDirection::Back]
+                .into_iter()
+                .all(|direction| {
+                    pack.species_battler(battler.species, direction, PaletteVariant::Normal)
+                        .is_ok()
+                })
+        })
+    }
+
+    /// `entries()` with image `id` replaced by `replacement`.
+    fn with_image(id: &str, replacement: PackEntry) -> Vec<PackEntry> {
+        let mut pack = entries();
+        pack.retain(|entry| entry.id != id);
+        pack.push(replacement);
+        pack
+    }
+
     #[test]
-    fn a_front_sheet_the_pack_holds_cropped_is_not_found() {
-        let poochyena = BATTLERS
+    fn the_runtime_shapes_are_still_located() {
+        // Poochyena's 64x256 front sheet and every 64x64 image: the pack the
+        // fixture holds is the one the runtime accepts, so the generator's
+        // shapes cannot drift from `AssetPack::species_battler`.
+        assert!(runtime_accepts("battlers-runtime-ok", entries()));
+        let rom = rom(0);
+        with_context("battlers-shapes-ok", &rom, entries(), |ctx| {
+            let plan = locate(ctx, &mut Vec::new()).expect("located");
+            for (index, species) in plan.species.iter().enumerate() {
+                assert_eq!(
+                    (species.front.width, species.front.height),
+                    (64, BATTLERS[index].front_height())
+                );
+                assert_eq!((species.back.width, species.back.height), (64, 64));
+            }
+        });
+    }
+
+    /// Image `id` re-declared at another shape, with the pixels a depth-only
+    /// change must leave alone.
+    fn reshaped(id: &str, seed: usize, (width, height): (u32, u32), depth: u8) -> PackEntry {
+        if depth == 4 {
+            let tile_count = (width as usize / 8) * (height as usize / 8);
+            image_entry_from_tiles(
+                id.to_owned(),
+                &tiles(seed, tile_count),
+                4,
+                width,
+                height,
+                None,
+            )
+        } else {
+            let pixels = entries()
+                .into_iter()
+                .find(|entry| entry.id == id)
+                .expect("image entry")
+                .payload;
+            image_entry(id.to_owned(), width, height, depth, pixels)
+        }
+        .expect("image")
+    }
+
+    #[test]
+    fn a_battler_image_the_species_consumer_would_reject_is_refused() {
+        let sheet = BATTLERS
             .iter()
             .position(|b| b.front_height() > 64)
             .expect("one sheet is taller than its picture");
-        let id = BATTLERS[poochyena].front_id();
-        let mut pack = entries();
-        pack.retain(|entry| entry.id != id);
-        pack.push(
-            image_entry_from_tiles(
-                id.clone(),
-                &tiles(poochyena * 4, tile_count(64)),
+        let ordinary = BATTLERS
+            .iter()
+            .position(|b| b.front_height() == 64)
+            .expect("an ordinary front");
+        // (label, id, tile seed, size, depth)
+        let cases = [
+            ("back width", BATTLERS[0].back_id(), 1, (128, 32), 4),
+            ("back height", BATTLERS[0].back_id(), 1, (64, 32), 4),
+            ("back depth", BATTLERS[0].back_id(), 1, (64, 64), 8),
+            ("front width", BATTLERS[0].front_id(), 0, (128, 32), 4),
+            (
+                "ordinary front as a sheet",
+                BATTLERS[ordinary].front_id(),
+                ordinary * 4,
+                (64, 256),
                 4,
-                64,
-                64,
-                None,
-            )
-            .expect("image"),
-        );
-        let rom = rom(0);
-        with_context("battlers-cropped-sheet", &rom, pack, |ctx| {
-            let err = locate(ctx, &mut Vec::new()).unwrap_err();
+            ),
+            (
+                "sheet cropped to its picture",
+                BATTLERS[sheet].front_id(),
+                sheet * 4,
+                (64, 64),
+                4,
+            ),
+            (
+                "sheet as a back",
+                BATTLERS[sheet].back_id(),
+                sheet * 4 + 1,
+                (64, 256),
+                4,
+            ),
+        ];
+        for (label, id, seed, size, depth) in cases {
+            let name = format!("battlers-shape-{}", label.replace(' ', "-"));
+            let pack = || with_image(&id, reshaped(&id, seed, size, depth));
             assert!(
-                matches!(&err, GenRomProfileError::NotFound { id: missing } if *missing == id),
-                "{err}"
+                !runtime_accepts(&name, pack()),
+                "{label}: the runtime accepts it, so the case proves nothing"
             );
-        });
+            let bytes = rom(0);
+            with_context(&name, &bytes, pack(), |ctx| {
+                let result = locate(ctx, &mut Vec::new());
+                assert!(
+                    matches!(&result, Err(GenRomProfileError::EntryShape { id: bad, .. }) if *bad == id),
+                    "{label}: {:?}",
+                    result.map(|plan| plan.species.len())
+                );
+            });
+        }
     }
 
     #[test]

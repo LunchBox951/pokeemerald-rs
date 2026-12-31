@@ -1,7 +1,7 @@
 //! Flame Body through the seams no public constructor reaches: a holder that
 //! is not Fire-typed, which only a Trace copy produces.
 
-use assets::{AbilityId, MoveId, SpeciesId};
+use assets::{AbilityId, MoveId, SpeciesId, Type};
 
 use crate::battle::trainer::fixed_ivs;
 use crate::battle::{Battle, BattleEvent, PlayerAction};
@@ -104,6 +104,36 @@ fn the_synchronize_burn_reflection_checks_fire_typing_before_the_existing_status
     assert_eq!(
         resolve_synchronize_burn_reflection(&magmar),
         SynchronizeBurnReflectionOutcome::TypeProtected
+    );
+}
+
+#[test]
+fn the_synchronize_burn_reflection_checks_water_veil_then_fire_then_the_existing_status() {
+    let dex = Dex::new();
+    let mut veil = mon(&dex, SpeciesId::GOLDEEN, 10).with_ability_slot(1);
+    assert_eq!(veil.ability(), AbilityId::WATER_VEIL);
+    assert_eq!(
+        resolve_synchronize_burn_reflection(&veil),
+        SynchronizeBurnReflectionOutcome::WaterVeilProtected
+    );
+    veil.set_status1(Status1::Poisoned);
+    assert_eq!(
+        resolve_synchronize_burn_reflection(&veil),
+        SynchronizeBurnReflectionOutcome::WaterVeilProtected,
+        "Water Veil speaks even when the recipient already has a status"
+    );
+    veil.set_temporary_type(Type::Fire);
+    assert_eq!(
+        resolve_synchronize_burn_reflection(&veil),
+        SynchronizeBurnReflectionOutcome::WaterVeilProtected,
+        "Water Veil precedes the Fire-type guard"
+    );
+    let mut fire = mon(&dex, SpeciesId::MAGMAR, 10);
+    fire.set_status1(Status1::Paralysed);
+    assert_eq!(
+        resolve_synchronize_burn_reflection(&fire),
+        SynchronizeBurnReflectionOutcome::TypeProtected,
+        "Fire typing precedes the silent existing-status no-op"
     );
 }
 

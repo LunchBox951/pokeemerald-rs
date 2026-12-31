@@ -1,17 +1,20 @@
 //! Admission and epilogue draws for multi-hit moves: the variable-count
-//! `EFFECT_MULTI_HIT` and the fixed two-hit `EFFECT_DOUBLE_HIT`.
+//! `EFFECT_MULTI_HIT` and the fixed two-hit `EFFECT_DOUBLE_HIT` and
+//! `EFFECT_TWINEEDLE`.
 //!
 //! [`resolve_multi_hit`] validates the move, checks accuracy once, and either
 //! classifies the failed roll or selects the hit limit: rolled for the
-//! variable-count effect, a constant two with no draw for the fixed one
-//! (`BattleScript_EffectDoubleHit`, `data/battle_scripts_1.s:839`-`:847`).
+//! variable-count effect, a constant two with no draw for the fixed ones
+//! (`BattleScript_EffectDoubleHit`, `data/battle_scripts_1.s:839`-`:847`;
+//! `BattleScript_EffectTwineedle`, `:1075`-`:1083`).
 //! [`crate::battle::Battle`] owns the
 //! interruptible loop so it can read both battlers' live HP before each hit
 //! and avoid drawing work for hits that will not run. After that loop,
 //! [`spend_multi_hit_effect_chance_draw`] spends one trailing draw for the
-//! move, regardless of how many hits ran.
+//! move, regardless of how many hits ran; for Twineedle that draw is its
+//! poison chance, applied at most once.
 
-use assets::{MoveEffect, MoveId};
+use assets::{AbilityId, MoveEffect, MoveId};
 
 use crate::damage::BattleRng;
 use crate::dex::Dex;
@@ -19,7 +22,7 @@ use crate::error::BattleError;
 use crate::hit::{accuracy_roll, classify_accuracy_failure, HitOutcome};
 use crate::move_gate::ensure_resolvable_effect;
 use crate::pokemon::BattlePokemon;
-use crate::secondary::spend_effect_chance_draw;
+use crate::secondary::{spend_effect_chance_draw, SecondaryApplication};
 
 const HIT_COUNT_OFFSET_MASK: u16 = 0b11;
 const HIT_COUNT_REDRAW_THRESHOLD: u8 = 2;
@@ -31,8 +34,13 @@ pub const EFFECT_MULTI_HIT: MoveEffect = MoveEffect::MULTI_HIT;
 /// Bonemerang).
 pub const EFFECT_DOUBLE_HIT: MoveEffect = MoveEffect::DOUBLE_HIT;
 
-/// The constant hit limit of [`EFFECT_DOUBLE_HIT`] moves, set without a draw
-/// by `setmultihitcounter 2` (`src/battle_script_commands.c:7139`-`:7142`).
+/// The effect ID resolved by the fixed two-hit pipeline that carries a poison
+/// chance after the loop (Twineedle).
+pub const EFFECT_TWINEEDLE: MoveEffect = MoveEffect::TWINEEDLE;
+
+/// The constant hit limit of [`EFFECT_DOUBLE_HIT`] and [`EFFECT_TWINEEDLE`]
+/// moves, set without a draw by `setmultihitcounter 2`
+/// (`src/battle_script_commands.c:7139`-`:7142`).
 pub const FIXED_DOUBLE_HIT_COUNT: u8 = 2;
 
 /// The fewest hits a variable-count multi-hit move can attempt.
@@ -42,10 +50,15 @@ pub const MIN_HITS: u8 = 2;
 pub const MAX_HITS: u8 = 5;
 
 /// Returns whether `effect` uses the multi-hit pipeline, whether its hit
-/// count is rolled ([`EFFECT_MULTI_HIT`]) or fixed ([`EFFECT_DOUBLE_HIT`]).
+/// count is rolled ([`EFFECT_MULTI_HIT`]) or fixed ([`EFFECT_DOUBLE_HIT`],
+/// [`EFFECT_TWINEEDLE`]).
 #[must_use]
 pub fn is_multi_hit_effect(effect: MoveEffect) -> bool {
-    effect == EFFECT_MULTI_HIT || effect == EFFECT_DOUBLE_HIT
+    effect == EFFECT_MULTI_HIT || is_fixed_two_hit_effect(effect)
+}
+
+fn is_fixed_two_hit_effect(effect: MoveEffect) -> bool {
+    effect == EFFECT_DOUBLE_HIT || effect == EFFECT_TWINEEDLE
 }
 
 fn draw_hit_count_offset(rng: &mut impl BattleRng) -> u8 {
@@ -75,7 +88,7 @@ pub fn roll_hit_count(rng: &mut impl BattleRng) -> u8 {
 ///
 /// - [`BattleError::UnknownMove`] if `move_id` is not in `dex`.
 /// - [`BattleError::UnsupportedMoveEffect`] if it is neither a variable-count
-///   nor a fixed two-hit move.
+///   nor a fixed two-hit move (Double Kick, Bonemerang, Twineedle).
 /// - [`BattleError::UnsupportedMoveType`] if its type cannot participate in
 ///   battle calculations.
 pub fn ensure_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> {
@@ -125,7 +138,7 @@ pub fn resolve_multi_hit(
             dex, move_id, defender,
         )?));
     }
-    let hit_limit = if dex.move_data(move_id)?.effect == EFFECT_DOUBLE_HIT {
+    let hit_limit = if is_fixed_two_hit_effect(dex.move_data(move_id)?.effect) {
         FIXED_DOUBLE_HIT_COUNT
     } else {
         roll_hit_count(rng)
@@ -133,22 +146,33 @@ pub fn resolve_multi_hit(
     Ok(MultiHitAdmission::Admitted { hit_limit })
 }
 
-/// Spends the move's single effect-chance draw after its hit loop finishes.
+/// Spends the move's single effect-chance draw after its hit loop finishes
+/// and returns what that draw selected.
+///
+/// A passing [`EFFECT_TWINEEDLE`] draw on an eligible target returns
+/// [`SecondaryApplication::Poison`]. [`EFFECT_MULTI_HIT`] and
+/// [`EFFECT_DOUBLE_HIT`] moves have a zero chance and a modelled-effect-free
+/// script, so the draw is spent and the result is [`SecondaryApplication::None`].
 ///
 /// # Errors
 ///
-/// Returns any error from [`spend_effect_chance_draw`]. Neither multi-hit
-/// effect is `EFFECT_POISON_HIT`, so the poison signal is always `false` and
-/// the draw is discarded.
+/// Returns any error from [`spend_effect_chance_draw`].
 pub fn spend_multi_hit_effect_chance_draw(
     dex: &Dex,
     move_id: MoveId,
+    attacker_ability: AbilityId,
     any_hit_had_effect: bool,
     defender: &BattlePokemon,
     rng: &mut impl BattleRng,
-) -> Result<(), BattleError> {
-    spend_effect_chance_draw(dex, move_id, any_hit_had_effect, defender, rng)?;
-    Ok(())
+) -> Result<SecondaryApplication, BattleError> {
+    spend_effect_chance_draw(
+        dex,
+        move_id,
+        attacker_ability,
+        any_hit_had_effect,
+        defender,
+        rng,
+    )
 }
 
 #[cfg(test)]

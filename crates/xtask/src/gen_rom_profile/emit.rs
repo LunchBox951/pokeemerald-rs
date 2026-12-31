@@ -9,8 +9,8 @@ use super::plan::{
     BagPlan, BattleAnimationPlan, BattleInterfacePlan, BattleMessagePlan, BattlerPlan, BlobPlan,
     CryPlan, EvolutionScenePlan, FieldMessagePlan, ImagePlan, IntroSpeechPlan, MapLayoutPlan,
     MomFreshSaveMessagePlan, NamingScreenPlan, OpeningScenePlan, PalettePlan, PartyMenuPlan,
-    ProfilePlan, ReportLine, Resolution, SightTrainerIntroSpeechPlan, StarterChooserPlan,
-    TileAnimPlan, TilesetPlan,
+    ProfilePlan, ReportLine, Resolution, SightTrainerIntroSpeechPlan, StartMenuMessagePlan,
+    StarterChooserPlan, TileAnimPlan, TilesetPlan,
 };
 use super::plan::{
     TrainerBattlerPlan, TrainerClassNamePlan, TrainerDefeatSpeechPlan, TrainerFrontPlan,
@@ -77,6 +77,7 @@ fn header(sha1: &str, lines: &[ReportLine]) -> String {
 use crate::reader::GbaPtr;
 use crate::roots::MomFreshSaveMessageRoot;
 use crate::roots::SightTrainerIntroSpeechRoot;
+use crate::roots::StartMenuMessageRoot;
 use crate::roots::{{
     AnimProgramRoot, AnimSymbolRoot, AudioRoots, BagRoots, BattleAnimationRoots,
     BattleInterfaceRoots, BattleMessageRoots, BattlerRoot, BattlerRoots, BlobRoot, CryRoots,
@@ -144,6 +145,7 @@ pub fn module(plan: &ProfilePlan, sha1: &str, lines: &[ReportLine]) -> String {
     audio_roots(&mut out, plan);
     battle_message_roots(&mut out, &plan.battle_messages);
     field_message_roots(&mut out, &plan.field_messages);
+    start_menu_message_roots(&mut out, &plan.start_menu_messages);
     intro_speech_roots(&mut out, &plan.intro_speeches);
     trainer_defeat_speech_roots(&mut out, &plan.trainer_defeat_speeches);
     sight_trainer_intro_speech_roots(&mut out, &plan.sight_trainer_intro_speeches);
@@ -565,6 +567,19 @@ fn field_message_roots(out: &mut String, messages: &FieldMessagePlan) {
         let _ = writeln!(
             out,
             "        FieldMessageRoot {{ symbol: {:?}, addr: {} }},",
+            message.symbol,
+            gba_ptr_expression(message.addr)
+        );
+    }
+    let _ = writeln!(out, "    ],");
+}
+
+fn start_menu_message_roots(out: &mut String, messages: &StartMenuMessagePlan) {
+    let _ = writeln!(out, "    start_menu_messages: &[");
+    for message in &messages.messages {
+        let _ = writeln!(
+            out,
+            "        StartMenuMessageRoot {{ symbol: {:?}, addr: {} }},",
             message.symbol,
             gba_ptr_expression(message.addr)
         );
@@ -1013,9 +1028,9 @@ mod bag_field_tests {
         AudioPlan, BagPlan, BattleAnimationPlan, BattleInterfacePlan, BattleMessagePlan,
         BattlerPlan, BlobPlan, EvolutionScenePlan, FieldMessagePlan, ImagePlan, InterfacePlan,
         IntroSpeechPlan, MomFreshSaveMessagePlan, NamingScreenPlan, OpeningScenePlan, PalettePlan,
-        PartyMenuPlan, ProfilePlan, SightTrainerIntroSpeechPlan, SpritePlan, StarterChooserPlan,
-        TextWindowPlan, TitleScreenPlan, TrainerBattlerPlan, TrainerClassNamePlan,
-        TrainerDefeatSpeechPlan, TrainerFrontPlan,
+        PartyMenuPlan, ProfilePlan, SightTrainerIntroSpeechPlan, SpritePlan, StartMenuMessagePlan,
+        StartMenuMessageRootPlan, StarterChooserPlan, TextWindowPlan, TitleScreenPlan,
+        TrainerBattlerPlan, TrainerClassNamePlan, TrainerDefeatSpeechPlan, TrainerFrontPlan,
     };
     use rom_import::Encoding;
 
@@ -1500,6 +1515,7 @@ mod bag_field_tests {
                 specials: vec![],
             },
             field_messages: FieldMessagePlan { messages: vec![] },
+            start_menu_messages: StartMenuMessagePlan { messages: vec![] },
             intro_speeches: IntroSpeechPlan { messages: vec![] },
             trainer_defeat_speeches: TrainerDefeatSpeechPlan { speeches: vec![] },
             sight_trainer_intro_speeches: SightTrainerIntroSpeechPlan { speeches: vec![] },
@@ -1553,6 +1569,31 @@ mod bag_field_tests {
         assert_naming_roots(&module);
         assert_party_menu_roots(&module);
         assert_bag_roots(&module);
+    }
+
+    #[test]
+    fn the_start_menu_message_roots_are_emitted_one_record_per_line() {
+        let plan = StartMenuMessagePlan {
+            messages: vec![
+                StartMenuMessageRootPlan {
+                    symbol: "gText_First",
+                    addr: 0x0812_3450,
+                },
+                StartMenuMessageRootPlan {
+                    symbol: "gText_Second",
+                    addr: 0x0812_3460,
+                },
+            ],
+        };
+        let mut out = String::new();
+        super::start_menu_message_roots(&mut out, &plan);
+        assert_eq!(
+            out,
+            "    start_menu_messages: &[\n\
+             \x20       StartMenuMessageRoot { symbol: \"gText_First\", addr: GbaPtr::at(0x0812_3450) },\n\
+             \x20       StartMenuMessageRoot { symbol: \"gText_Second\", addr: GbaPtr::at(0x0812_3460) },\n\
+             \x20   ],\n"
+        );
     }
 
     #[test]

@@ -15,7 +15,7 @@ use super::route103_rival_test_support::{
     overwhelming_treecko_lead, route_103_phase_facing_the_rival, FLAG_HIDE_ROUTE_103_RIVAL,
     RIVAL_TILE, ROUTE_103,
 };
-use super::test_support::pressed;
+use super::test_support::{pressed, quiet_field_frames, state_after_frames, FRAME_DRAWS};
 use super::{ActiveBattle, OverworldPhase};
 use crate::flow::save_continue_support::dormant_party_member;
 use crate::party;
@@ -70,7 +70,8 @@ pub(super) fn decoded(record: &Pokemon) -> BattlePokemon {
     party::from_save_pokemon(&Dex::new(), record).expect("the record decodes")
 }
 
-fn into_egg(mut record: Pokemon) -> Pokemon {
+/// `record` with its egg flag set.
+pub(super) fn into_egg(mut record: Pokemon) -> Pokemon {
     let mut substructures = record.box_data.substructures().unwrap();
     let word = u32::from_le_bytes(substructures.misc[4..8].try_into().unwrap()) | IS_EGG_BIT;
     substructures.misc[4..8].copy_from_slice(&word.to_le_bytes());
@@ -336,8 +337,8 @@ fn assert_rival_refuses_while_healthy(unplayable: &BattlePokemon) {
     assert_eq!(phase.rival_battle_outcome(), None);
     assert_eq!(
         phase.rng.state(),
-        Rng::new(RIVAL_SEED).state(),
-        "the refusal must draw nothing"
+        state_after_frames(RIVAL_SEED, FRAME_DRAWS, &quiet_field_frames(1)),
+        "the refusal must draw nothing: only the A-press frame's own draw moves the stream"
     );
     assert_eq!(phase.lead_for_test(), Some(&lead), "the lead stays put");
     for (slot, record) in records.iter().enumerate() {

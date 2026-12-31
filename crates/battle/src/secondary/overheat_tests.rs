@@ -66,7 +66,7 @@ fn a_landed_hit_returns_the_two_stage_drop_without_drawing() {
             let defender = mon(&dex, species);
             let mut rng = SequenceRng::new([]);
             assert_eq!(
-                spend_effect_chance_draw(&dex, move_id, true, &defender, &mut rng),
+                spend_effect_chance_draw(&dex, move_id, AbilityId::NONE, true, &defender, &mut rng),
                 Ok(SPECIAL_ATTACK_DROP),
                 "{move_id:?} into {:?}",
                 defender.ability()
@@ -83,7 +83,7 @@ fn an_ineffective_hit_spends_one_discarded_draw_and_applies_nothing() {
     for move_id in BOTH_MOVES {
         let mut rng = SequenceRng::new([0]);
         assert_eq!(
-            spend_effect_chance_draw(&dex, move_id, false, &defender, &mut rng),
+            spend_effect_chance_draw(&dex, move_id, AbilityId::NONE, false, &defender, &mut rng),
             Ok(SecondaryApplication::None),
             "{move_id:?}"
         );
