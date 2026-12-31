@@ -33214,6 +33214,12 @@
           "spec": "S-5",
           "status": "stubbed"
         },
+        "NameHasGenderSymbol": {
+          "reason": "src/daycare.c:1101-1121 with include/constants/characters.h:106-107,:180 and include/constants/pokemon.h:169-171. name_has_gender_symbol takes the same two inputs as upstream, the encoded name bytes and the raw gender byte, and is true only for gender 0x00 with male symbols and no female symbol, or gender 0xFE with female symbols and no male symbol, scanning to the first terminator without parsing control sequences. It returns no answer when the first 256 bytes hold no terminator, where upstream's byte index never leaves the loop. Appending or drawing the symbol belongs to the callers (src/daycare.c:1127,:1132; src/trade.c:2069,:2072), which are not ported.",
+          "rust_target": "crates/engine/src/name_gender_symbol.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "PrepareDaycareCostStringForSelectedMon": {
           "reason": "src/daycare.c:313-322 (PrepareDaycareCostStringForSelectedMon). Modelled: the fee, 100 plus 100 per level gained, as daycare_fee in crates/engine/src/field_specials/daycare_cost.rs, from the u8 level gain (a gain of 0 still costs 100; 255 gives 25600, no overflow), returned as a plain number and drawing no random number. Not modelled: the level gain itself (GetNumLevelsGainedFromSteps, :295-303), the nickname copy into gStringVar1, the padded ConvertIntToDecimalStringN cost string in gStringVar2, taking the money, and the script that calls it (data/scripts/day_care.inc:172-181).",
           "rust_target": "crates/engine/src/field_specials/daycare_cost.rs",
