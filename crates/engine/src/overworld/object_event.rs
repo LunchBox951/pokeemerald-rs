@@ -287,6 +287,11 @@ pub struct SavedLiveState {
     pub initial: TilePos,
     /// `directionSequenceIndex` (`include/global.fieldmap.h:251`).
     pub direction_sequence_index: u8,
+    /// `range.rangeX` and `range.rangeY` (`include/global.fieldmap.h:239-243`): the range the
+    /// object was admitted with, which a continue puts back unchanged. `None` for a save that
+    /// predates recording it; the restore then works the range out from the template it holds,
+    /// as admission does ([`LiveObjectEvent::admission_range`]).
+    pub range: Option<(u8, u8)>,
 }
 
 /// Mutable position, previous-position, elevation, facing, and movement state copied from an
@@ -467,7 +472,14 @@ impl ObjectEventState {
         self.begin_step(StepKind::WalkInPlace, direction);
     }
 
-    /// Runs the animation start both normal-speed actions share: the alternation picks the
+    /// Starts a fast walk in place, facing `direction` and staying on the tile
+    /// (`MovementAction_WalkInPlaceFast*_Step0`, `event_object_movement.c:5780-5802`).
+    pub const fn begin_fast_walk_in_place(&mut self, direction: Direction) {
+        self.face(direction);
+        self.begin_step(StepKind::WalkInPlaceFast, direction);
+    }
+
+    /// Runs the animation start every walking action shares: the alternation picks the
     /// command the step starts on (`InitMovementNormal`, `event_object_movement.c:5101-5107`).
     const fn begin_step(&mut self, kind: StepKind, direction: Direction) {
         self.go_command = alternate_go_command(self.go_command);
@@ -493,7 +505,7 @@ impl ObjectEventState {
         self.go_command = 0;
     }
 
-    /// Returns the running normal-speed action, if any.
+    /// Returns the running action, if any.
     #[must_use]
     pub const fn step(&self) -> Option<StepAction> {
         self.step
@@ -501,7 +513,7 @@ impl ObjectEventState {
 
     /// Runs one more frame of the running action; `true` once none is left to run. Only a walk's
     /// completing frame settles the previous tile (`UpdateMovementNormal`,
-    /// `event_object_movement.c:5116-5120`); a walk in place only counts down
+    /// `event_object_movement.c:5116-5120`); a walk in place of either speed only counts down
     /// (`MovementAction_WalkInPlace_Step1`, `:5704-5713`), so the tile an interrupted walk left
     /// stays held through it.
     pub const fn advance_step(&mut self) -> bool {

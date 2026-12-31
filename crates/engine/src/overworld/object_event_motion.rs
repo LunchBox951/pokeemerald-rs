@@ -1,5 +1,6 @@
-//! The normal-speed movement action of a live object event: a one-tile walk or a walk in place,
-//! sixteen callback frames long.
+//! The movement actions of a live object event that animate it for a fixed number of callback
+//! frames: a one-tile normal-speed walk or a walk in place, sixteen frames long, and the fast
+//! walk in place, eight frames long.
 //!
 //! The action's first frame is the callback that starts it: a walk commits its destination tile
 //! and moves the sprite one pixel (`InitMovementNormal`, `UpdateMovementNormal`,
@@ -15,9 +16,17 @@ pub const NORMAL_STEP_FRAMES: u8 = 16;
 
 const TILE_PIXELS: i32 = 16;
 
+/// The frames a fast walk in place takes (`MovementAction_WalkInPlaceFast*_Step0` starts its
+/// counter at 8, `event_object_movement.c:5774-5815`).
+pub const FAST_STEP_FRAMES: u8 = 8;
+
 /// How many callback frames each command of a Standard `Go*` walk animation shows
 /// (`ANIMCMD_FRAME(n, 8)`, `object_event_anims.h:202-235`).
 pub const GO_COMMAND_FRAMES: u8 = 8;
+
+/// How many callback frames each command of a Standard `GoFast*` walk animation shows
+/// (`ANIMCMD_FRAME(n, 4)`, `object_event_anims.h:238-272`).
+pub const GO_FAST_COMMAND_FRAMES: u8 = 4;
 
 /// The number of commands in a Standard `Go*` cycle: a foot, the neutral pose, the other foot
 /// and the neutral pose again (`sAnim_GoSouth`, `object_event_anims.h:202-209`).
@@ -47,16 +56,37 @@ pub const fn face_go_command(command: u8) -> u8 {
     }
 }
 
-/// Which normal-speed action is running.
+/// Which action is running.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StepKind {
     /// `MovementAction_WalkNormal*`: the object moves to the next tile.
     Walk,
     /// `MovementAction_WalkInPlaceNormal*`: the object animates on its tile.
     WalkInPlace,
+    /// `MovementAction_WalkInPlaceFast*`: the object animates on its tile at twice the pace,
+    /// on the `GoFast*` animations.
+    WalkInPlaceFast,
 }
 
-/// A running normal-speed action and how many of its frames have elapsed.
+impl StepKind {
+    /// The frames the action runs, the one that starts it included.
+    #[must_use]
+    pub const fn frames(self) -> u8 {
+        match self {
+            Self::Walk | Self::WalkInPlace => NORMAL_STEP_FRAMES,
+            Self::WalkInPlaceFast => FAST_STEP_FRAMES,
+        }
+    }
+
+    const fn command_frames(self) -> u8 {
+        match self {
+            Self::Walk | Self::WalkInPlace => GO_COMMAND_FRAMES,
+            Self::WalkInPlaceFast => GO_FAST_COMMAND_FRAMES,
+        }
+    }
+}
+
+/// A running action and how many of its frames have elapsed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StepAction {
     kind: StepKind,
@@ -79,11 +109,11 @@ impl StepAction {
 
     /// The command of the `Go*` animation cycle the sprite shows now, `0` to `3`. A step seeks
     /// its start command on its first frame, so that command holds for [`GO_COMMAND_FRAMES`]
-    /// frames and the neutral pose after it holds for the rest
+    /// frames ([`GO_FAST_COMMAND_FRAMES`] on a fast action) and the neutral pose after it holds for the rest
     /// (`SeekSpriteAnim`, `sprite.c:1359-1370`; `ContinueAnim`, `:943-966`).
     #[must_use]
     pub const fn go_command(&self) -> u8 {
-        (self.start_command + (self.frames_elapsed - 1) / GO_COMMAND_FRAMES) % GO_COMMANDS
+        (self.start_command + (self.frames_elapsed - 1) / self.kind.command_frames()) % GO_COMMANDS
     }
 
     /// Whether the object walks to the next tile or animates in place.
@@ -98,7 +128,7 @@ impl StepAction {
         self.direction
     }
 
-    /// Frames run so far, `1` through [`NORMAL_STEP_FRAMES`].
+    /// Frames run so far, `1` through [`StepKind::frames`].
     #[must_use]
     pub const fn frames_elapsed(&self) -> u8 {
         self.frames_elapsed
@@ -107,7 +137,7 @@ impl StepAction {
     /// Runs one more frame; `true` on the frame that completes the action.
     pub(super) const fn advance(&mut self) -> bool {
         self.frames_elapsed += 1;
-        self.frames_elapsed >= NORMAL_STEP_FRAMES
+        self.frames_elapsed >= self.kind.frames()
     }
 
     /// Where the sprite is drawn relative to the tile it has already been committed to, in
@@ -115,7 +145,7 @@ impl StepAction {
     #[must_use]
     pub const fn pixel_offset(&self) -> (i32, i32) {
         match self.kind {
-            StepKind::WalkInPlace => (0, 0),
+            StepKind::WalkInPlace | StepKind::WalkInPlaceFast => (0, 0),
             StepKind::Walk => {
                 let behind = TILE_PIXELS - self.frames_elapsed as i32;
                 let (dx, dy) = self.direction.delta();

@@ -35,19 +35,21 @@ fn climbing_voice(channel: CgbChannelNumber, track: usize) -> CgbVoice {
     )
 }
 
-/// The left lane of one mixed frame in 1/128 units: a hardware volume unit is
-/// two of them.
+/// The left lane of one mixed frame in 1/128 units, measured from the midpoint
+/// the mixer restored for the clip, so a square's duty phase drops out and
+/// each sample reads its hardware volume: one unit is two of them.
 fn left_magnitudes(mixer: &mut Mixer) -> Vec<i32> {
     let mut out = vec![0.0f32; SAMPLES_PER_FRAME * 2];
     mixer.mix_frame(&mut out);
     out.chunks_exact(2)
-        .map(|pair| {
+        .zip(&mixer.psg_offsets)
+        .map(|(pair, &(midpoint, _))| {
             #[expect(
                 clippy::cast_possible_truncation,
                 reason = "a mixed lane is a multiple of 1/128 within [-1, 1)"
             )]
-            let units = (pair[0] * OUTPUT_SCALE).round().abs() as i32;
-            units
+            let units = (pair[0] * OUTPUT_SCALE).round() as i32;
+            (units - midpoint).abs()
         })
         .collect()
 }

@@ -171,6 +171,53 @@ impl Session {
     }
 }
 
+/// Four stacks, so the bag's list has rows for a held DOWN to move through.
+pub(super) fn four_stacks() -> engine::save::bag::Bag {
+    let mut bag = engine::save::bag::Bag::default();
+    for (slot, quantity) in bag.items.iter_mut().zip([10u16, 20, 30, 40]) {
+        *slot = engine::save::bag::ItemSlot {
+            item_id: assets::items::ItemId::POTION.0,
+            quantity,
+        };
+    }
+    bag
+}
+
+/// The bag list's cursor row in the pocket the trip shows, while the bag
+/// screen exists.
+fn list_cursor(s: &Session) -> Option<u16> {
+    match s.phase().field_bag.trip.as_ref()? {
+        BagTrip::BagSetup(screen) | BagTrip::BagIn { screen, .. } | BagTrip::Browsing(screen) => {
+            let positions = screen.positions();
+            Some(positions.cursor[0] + positions.scroll[0])
+        }
+        _ => None,
+    }
+}
+
+/// Runs the trip from the frame after the choice to `last`, holding `held`
+/// with `extra` added on the frames it names, and returns the frames on
+/// which the bag list's cursor moved.
+pub(super) fn frames_the_list_moved(
+    s: &mut Session,
+    held: Buttons,
+    extra: impl Fn(usize) -> Buttons,
+    last: usize,
+) -> Vec<usize> {
+    let mut moved = Vec::new();
+    let mut row = None;
+    for frame in 1..=last {
+        s.frame(held | extra(frame));
+        assert_eq!(s.clock, frame + 1);
+        let now = list_cursor(s);
+        if row.is_some() && now != row {
+            moved.push(frame);
+        }
+        row = now.or(row);
+    }
+    moved
+}
+
 /// The packed colour `pack(r, g, b)` of a 5-bit-per-channel palette entry.
 pub(super) fn palette_color(r: u8, g: u8, b: u8) -> u32 {
     let color = rendering::Bgr555::from_channels(r, g, b).to_rgb888();

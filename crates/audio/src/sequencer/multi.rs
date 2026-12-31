@@ -35,14 +35,22 @@
 //! the way [`Sequencer::render_frame_with_fade`] does, without touching any
 //! other player.
 //!
+//! # The MEMACC area
+//!
+//! Upstream has one `gMPlayMemAccArea` that every table player reads and
+//! writes (`m4a.c:20`, `:83`..`:89`), and `MPlayStart` never clears it
+//! (`m4a.c:611`..`:666`). A [`MultiSequencer`] owns one area, zeroed when it
+//! is built, shared by all its players and kept across [`MultiSequencer::start`]
+//! replacing a song; two separate `MultiSequencer` values never share cells.
+//!
 //! # Not modelled
 //!
-//! Every player keeps its own `MEMACC` cell array; upstream's four table
-//! players share one (`m4a.c:88`). Tempo multipliers and the admission
-//! decision itself are policy over this seam and left to the caller.
+//! Tempo multipliers and the admission decision itself are policy over this
+//! seam and left to the caller.
 
 use std::collections::BTreeMap;
 
+use super::mem_acc::SharedMemAcc;
 use super::{FadeStep, Player, MAX_REVERB_LEVEL};
 use crate::mixer::TrackOwner;
 use crate::pitch::SAMPLES_PER_FRAME;
@@ -125,11 +133,22 @@ pub struct MultiSequencer {
     mixer: Mixer,
     /// Keyed by rank, so iteration is upstream's execution order.
     players: BTreeMap<TrackOwner, Player>,
+    /// The one `MEMACC` area every player shares; outlives each song.
+    mem_acc: SharedMemAcc,
     /// Players that already ran the frame being rendered. A tick that yields
     /// holds the whole frame, exactly as it holds the later tracks of one
     /// player: the players behind it neither run nor mix until it completes,
     /// and the players ahead of it do not run again.
     ran_this_frame: Vec<TrackOwner>,
+    /// Players started while the frame is held. They sit that frame out like
+    /// the players that ran, but have not taken their first turn, so a fade
+    /// step aimed at one waits for that turn instead of the held frame's
+    /// commit.
+    deferred_this_frame: Vec<TrackOwner>,
+    /// A frame began, a tick yielded, and the mix has not committed. Kept
+    /// apart from the players, since stopping the yielded player ends its hold
+    /// on the mix without ending the frame.
+    frame_held: bool,
 }
 
 impl Default for MultiSequencer {
@@ -158,7 +177,10 @@ impl MultiSequencer {
             mixer: Mixer::new(master_volume, max_voices)
                 .with_reverb_level(reverb_level.min(MAX_REVERB_LEVEL)),
             players: BTreeMap::new(),
+            mem_acc: SharedMemAcc::default(),
             ran_this_frame: Vec::new(),
+            deferred_this_frame: Vec::new(),
+            frame_held: false,
         }
     }
 
@@ -168,16 +190,27 @@ impl MultiSequencer {
     /// (`MPlayStart`'s `TrackStop` loop, `m4a.c:640`..`:657`); voices of every
     /// other player are untouched. A header that sets reverb replaces the one
     /// shared level without clearing the ring (`m4a.c:661`..`:662`); a header
-    /// that does not leaves the level alone.
+    /// that does not leaves the level alone. Started while a yielded tick
+    /// holds a group frame, the new player takes its first turn in the next
+    /// frame, after the held one commits its mix.
     pub fn start(&mut self, owner: TrackOwner, song: Song) {
+        let frame_held = self.frame_held;
         if let Some(previous) = self.players.get_mut(&owner) {
             previous.pause(&mut self.mixer);
         }
+        // Upstream's tick never yields, so a start made after a frame began
+        // belongs to the next frame.
         self.ran_this_frame.retain(|&ran| ran != owner);
+        if frame_held && !self.deferred_this_frame.contains(&owner) {
+            self.deferred_this_frame.push(owner);
+        }
         if let Some(level) = song.reverb_override() {
             self.mixer.set_reverb_level(level.min(MAX_REVERB_LEVEL));
         }
-        self.players.insert(owner, Player::new(song, owner));
+        self.players.insert(
+            owner,
+            Player::with_mem_acc(song, owner, self.mem_acc.clone()),
+        );
     }
 
     /// Stops `owner`'s song: its sounding tracks vacate their voices and the
@@ -381,8 +414,10 @@ impl MultiSequencer {
     /// the frame being resumed, waits (the latest step wins) and applies
     /// after the group commits its mix, so a terminal step cannot silence a
     /// tick whose first mix has not happened yet; see
-    /// [`Sequencer::render_frame_with_fade`]. A step for an owner with no song
-    /// is ignored.
+    /// [`Sequencer::render_frame_with_fade`]. A player started while a yielded
+    /// tick held the frame sits that frame out without having run, so its step
+    /// waits for its first turn in the next frame. A step for an owner with no
+    /// song is ignored.
     ///
     /// A step handed to a stopped player is ignored, as its `MPlayMain`
     /// returns before `FadeOutBody` (`m4a_1.s:1154`..`:1157`). A step that
@@ -446,7 +481,7 @@ impl MultiSequencer {
             "render_frame expects one frame of interleaved stereo",
         );
         for (&owner, player) in &mut self.players {
-            if self.ran_this_frame.contains(&owner) {
+            if self.ran_this_frame.contains(&owner) || self.deferred_this_frame.contains(&owner) {
                 continue;
             }
             if let Some((scheduled, step)) = schedule.as_mut() {
@@ -460,12 +495,15 @@ impl MultiSequencer {
             player.apply_turn_fade(&mut self.mixer);
             player.advance_frame(&mut self.mixer);
             if player.holds_mix() {
+                self.frame_held = true;
                 out.fill(0.0);
                 return;
             }
             self.ran_this_frame.push(owner);
         }
         self.ran_this_frame.clear();
+        self.deferred_this_frame.clear();
+        self.frame_held = false;
         self.mixer.mix_frame(out);
         for player in self.players.values_mut() {
             player.apply_pending_fade(&mut self.mixer);

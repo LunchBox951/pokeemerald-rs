@@ -292,15 +292,22 @@ pub enum BattleEvent {
         /// Whether the hit was critical.
         is_critical: bool,
     },
-    /// The certain quarter-HP recoil of Struggle, Take Down or Submission,
-    /// after its [`BattleEvent::Hit`] and before either battler's
-    /// [`BattleEvent::Fainted`] (`MOVE_EFFECT_RECOIL_25`,
-    /// `data/battle_scripts_1.s:897-901`, `:3938-3949`). A Rock Head user
-    /// emits none for Take Down or Submission.
+    /// The certain recoil of Struggle, Take Down, Submission (a quarter of the
+    /// HP lost, `MOVE_EFFECT_RECOIL_25`), Double-Edge or Volt Tackle (a third,
+    /// `MOVE_EFFECT_RECOIL_33`), after its [`BattleEvent::Hit`] and before
+    /// either battler's [`BattleEvent::Fainted`]
+    /// (`data/battle_scripts_1.s:897-901`, `:2567-2569`, `:3938-3949`). A Rock
+    /// Head user emits none except for Struggle. A disobedient battler's
+    /// replacement move inherits the recoil of the Take Down, Submission,
+    /// Double-Edge or Volt Tackle it replaced unless it prepares an effect of
+    /// its own, and then emits this event for the replacement move.
     Recoil {
-        /// Whether the player used the recoil move.
+        /// Whether the player used the move.
         by_player: bool,
-        /// The move that caused the recoil: Struggle, Take Down or Submission.
+        /// The move that executed and dealt the damage the recoil is taken
+        /// from: Struggle, Take Down, Submission, Double-Edge or Volt Tackle,
+        /// or any damaging move that replaced one of the last four under
+        /// disobedience.
         move_id: MoveId,
         /// HP removed from the user, capped at its HP before the recoil.
         damage: u32,
@@ -319,16 +326,19 @@ pub enum BattleEvent {
         /// HP restored to the user, capped by its maximum HP and zero at full HP.
         healed: u32,
     },
-    /// Liquid Ooze damaged a draining move's user after its [`BattleEvent::Hit`].
+    /// Liquid Ooze damaged the battler that would have gained drained HP: a
+    /// draining move's user after its [`BattleEvent::Hit`], or the seeder
+    /// after a [`BattleEvent::SappedByLeechSeed`].
     ///
-    /// This replaces [`BattleEvent::Drained`] and precedes any resulting
+    /// This replaces [`BattleEvent::Drained`] or
+    /// [`BattleEvent::LeechSeedHealed`] and precedes any resulting
     /// [`BattleEvent::Fainted`] event.
     LiquidOoze {
-        /// Whether the player used the draining move.
+        /// Whether the player's battler took the damage.
         by_player: bool,
-        /// The draining move.
+        /// The draining move, [`MoveId::LEECH_SEED`] for a seed.
         move_id: MoveId,
-        /// HP removed from the user, capped at its HP before the damage.
+        /// HP removed from that battler, capped at its HP before the damage.
         damage: u32,
     },
     /// The number of hits completed by a multi-hit move.
@@ -1138,7 +1148,8 @@ pub enum BattleEvent {
     /// `:3284`): the seeded battler's `ENDTURN_LEECH_SEED` loss, which
     /// precedes its [`BattleEvent::HurtByPoison`] slot
     /// (`pokeemerald/src/battle_util.c:1509`-`:1523`). Always followed by the
-    /// seeder's [`BattleEvent::LeechSeedHealed`].
+    /// seeder's [`BattleEvent::LeechSeedHealed`], or by
+    /// [`BattleEvent::LiquidOoze`] when the seeded battler has that ability.
     SappedByLeechSeed {
         /// Whether the player's battler was drained.
         by_player: bool,
@@ -1200,6 +1211,9 @@ pub enum BattleEvent {
     TrainerSentOut {
         /// The replacement's species.
         species: SpeciesId,
+        /// The replacement's original trainer-party slot, which names the
+        /// member where two share a species.
+        party_slot: usize,
         /// Non-fainted party members behind the replacement.
         bench_remaining: usize,
     },
@@ -1240,19 +1254,33 @@ pub enum BattleEvent {
         /// second buffer (`src/battle_script_commands.c:3381`-`:3397`).
         boosted: bool,
     },
+    /// The experience award raised a player-side Pokémon by one level.
+    ///
+    /// One event per level, in the order the level-up walk reached them, ahead
+    /// of that level's [`BattleEvent::MoveLearned`] and
+    /// [`BattleEvent::MoveLearnPrompt`] events
+    /// (`data/battle_scripts_1.s:3155`-`:3160`). An award resumed after a
+    /// move-learning answer reports only the levels it newly reaches.
+    LevelGained {
+        /// The recipient's [`super::Battle::player_position`] at the award: its
+        /// position in [`super::Battle::player_members`].
+        party_slot: usize,
+        /// The level reached.
+        new_level: u8,
+    },
     /// A level-up move took a free slot without asking the player.
     ///
     /// One event per learned move, in the order the level-up walk reached
-    /// them. They follow [`BattleEvent::ExpGained`] and precede any
-    /// [`BattleEvent::MoveLearnPrompt`] the same award opens.
+    /// them. Each follows its level's [`BattleEvent::LevelGained`] and
+    /// precedes any [`BattleEvent::MoveLearnPrompt`] the same award opens.
     MoveLearned {
         /// The newly learned move.
         move_id: MoveId,
     },
     /// Move learning paused experience application and faint resolution.
     ///
-    /// This follows [`BattleEvent::ExpGained`], a [`BattleEvent::MoveLearned`],
-    /// or a previous move-learning answer
+    /// This follows the prompting level's [`BattleEvent::LevelGained`], a
+    /// [`BattleEvent::MoveLearned`], or a previous move-learning answer
     /// and blocks further turns until the player answers it.
     MoveLearnPrompt {
         /// The move offered to the player.

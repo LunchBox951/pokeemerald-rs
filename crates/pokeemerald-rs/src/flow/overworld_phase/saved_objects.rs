@@ -52,6 +52,7 @@ pub(super) fn capture(map: MapId, objects: &ObjectEventCollection) -> Option<Sav
                 current: coords(state.position)?,
                 previous: coords(state.previous_position)?,
                 direction_sequence_index: state.direction_sequence_index,
+                range: state.range,
             })
         })
         .collect::<Option<Vec<_>>>()?;
@@ -95,6 +96,7 @@ fn live(map: MapId, saved: &SavedNpcObject) -> Option<SavedLiveObject> {
             movement_type: MovementType::from_id(saved.movement_type).ok()?,
             initial: tile(saved.initial),
             direction_sequence_index: saved.direction_sequence_index,
+            range: saved.range,
         },
     })
 }
