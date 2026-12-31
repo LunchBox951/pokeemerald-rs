@@ -162,7 +162,8 @@ pub struct EncounterRateModifiers {
     pub slot_zero_holds_cleanse_tag: bool,
     /// The ability of a non-egg party slot 0, or `None` for an egg or when the caller
     /// ignores abilities (`ignoreAbility`, `:509`). Stench and White Smoke halve the rate
-    /// and Illuminate and Arena Trap double it; any other ability changes nothing.
+    /// and Illuminate and Arena Trap double it; any other ability changes nothing. The
+    /// standard land entry points replace this with their own `slot_zero_ability` argument.
     pub slot_zero_ability: Option<AbilityId>,
 }
 
@@ -415,7 +416,7 @@ pub fn try_generate_wild_mon_land_with_repel(
     try_generate_wild_mon_land_with_gates(land, slot_zero_ability, gates, rng)
 }
 
-/// [`standard_wild_encounter_with_rate_modifiers`] with no flute flag, no Cleanse Tag and no ability.
+/// [`standard_wild_encounter_with_rate_modifiers`] with no flute flag and no Cleanse Tag.
 pub fn standard_wild_encounter(
     header: Option<&WildEncounterHeader>,
     current_metatile_behavior: u8,
@@ -438,8 +439,11 @@ pub fn standard_wild_encounter(
 /// `header` is the already-resolved entry for the current map. `None`, a
 /// non-land metatile, a missing land table, a rejected behavior change, or a
 /// failed rate draw returns `None` before consuming any later draw.
-/// `slot_zero_ability` is passed to [`choose_wild_mon_level`] and `rate_modifiers`
-/// scale the rate draw ([`wild_encounter_check_with_rate_modifiers`]).
+/// `slot_zero_ability` drives both the rate and the slot and level draws: this path never
+/// ignores the ability (`ignoreAbility` is FALSE for the land check, `src/wild_encounter.c:601`),
+/// so it overrides [`EncounterRateModifiers::slot_zero_ability`] in `rate_modifiers`. A caller that
+/// must ignore the ability for the rate alone, as the rock-smash check does (`:680`), calls
+/// [`wild_encounter_check_with_rate_modifiers`] itself.
 pub fn standard_wild_encounter_with_rate_modifiers(
     header: Option<&WildEncounterHeader>,
     current_metatile_behavior: u8,
@@ -508,6 +512,10 @@ pub fn standard_wild_encounter_with_gates(
     {
         return None;
     }
+    let rate_modifiers = EncounterRateModifiers {
+        slot_zero_ability,
+        ..rate_modifiers
+    };
     if !wild_encounter_check_with_rate_modifiers(land.encounter_rate, rate_modifiers, rng) {
         return None;
     }
@@ -554,8 +562,8 @@ impl WildEncounterState {
         self.prev_metatile_behavior
     }
 
-    /// [`Self::check_standard_wild_encounter_with_rate_modifiers`] with no flute flag, no
-    /// Cleanse Tag and no ability.
+    /// [`Self::check_standard_wild_encounter_with_rate_modifiers`] with no flute flag and no
+    /// Cleanse Tag.
     pub fn check_standard_wild_encounter(
         &mut self,
         current_metatile_behavior: u8,
@@ -576,8 +584,8 @@ impl WildEncounterState {
     ///
     /// Immune steps consume no RNG. A successful encounter restarts immunity;
     /// failed eligible rolls, including a Repel or ability rejection, leave the counter at its ceiling.
-    /// `slot_zero_ability` is passed to [`choose_wild_mon_level`] and `rate_modifiers`
-    /// to [`wild_encounter_check_with_rate_modifiers`].
+    /// `slot_zero_ability` also scales the rate, as in
+    /// [`standard_wild_encounter_with_rate_modifiers`].
     pub fn check_standard_wild_encounter_with_rate_modifiers(
         &mut self,
         current_metatile_behavior: u8,

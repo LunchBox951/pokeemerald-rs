@@ -7,8 +7,9 @@
 //! as an argument. [`Sequencer`] pairs one player with its own mixer;
 //! [`MultiSequencer`](super::MultiSequencer) pairs several with one.
 
+use super::mem_acc::SharedMemAcc;
 use super::{
-    BurstProbe, FadeStep, MemAccArea, Mixer, Sequencer, Song, TempoControl, TrackState, TEMPO_UNIT,
+    BurstProbe, FadeStep, Mixer, Sequencer, Song, TempoControl, TrackState, TEMPO_UNIT,
     TRACK_VOLUME_SCALE,
 };
 use crate::mixer::{TrackKey, TrackOwner};
@@ -47,7 +48,10 @@ pub struct Player {
     /// The tick accumulator (`tempoC`). It is wider than upstream's 16 bits
     /// so a frame's addition of any 16-bit effective tempo cannot overflow.
     pub(super) tempo_c: u32,
-    pub(super) mem_acc: MemAccArea,
+    /// The engine's `MEMACC` area: shared with every other player of a
+    /// [`MultiSequencer`](super::MultiSequencer), private to a lone
+    /// [`Sequencer`].
+    pub(super) mem_acc: SharedMemAcc,
     pub(super) paused: bool,
     /// The pause bit a tick that found no live track stores
     /// (`m4a_1.s:1345`..`:1349`): `MPlayMain` returns on it before
@@ -78,6 +82,8 @@ pub struct Player {
     /// completed frame's mix, like [`Self::pending_fade`]; a later write
     /// replaces it.
     pending_pan: Option<i8>,
+    /// [`Self::pending_pan`]'s counterpart for `m4aMPlayPitchControl`.
+    pending_pitch: Option<i16>,
     /// [`Self::pending_pan`]'s counterpart for `m4aMPlayVolumeControl`: a
     /// control written after [`Self::pending_fade`] was queued, which runs
     /// after it.
@@ -96,6 +102,12 @@ pub struct Player {
 
 impl Player {
     pub(super) fn new(song: Song, owner: TrackOwner) -> Self {
+        Self::with_mem_acc(song, owner, SharedMemAcc::default())
+    }
+
+    /// A player that reads and writes `mem_acc`, the area of the engine it
+    /// joins.
+    pub(super) fn with_mem_acc(song: Song, owner: TrackOwner, mem_acc: SharedMemAcc) -> Self {
         let tracks = (0..song.track_count()).map(|_| TrackState::new()).collect();
         let bursts = (0..song.track_count()).map(|_| BurstProbe::new()).collect();
         let tempo = TempoControl::new(song.initial_tempo());
@@ -107,13 +119,14 @@ impl Player {
             bursts,
             tempo,
             tempo_c: 0,
-            mem_acc: MemAccArea::default(),
+            mem_acc,
             paused: false,
             no_tracks_left: false,
             suspended_tick: None,
             pending_fade: None,
             turn_fade: None,
             pending_pan: None,
+            pending_pitch: None,
             pending_volume: None,
             volume_before_fade: None,
             first_tick_pending: true,
@@ -288,7 +301,7 @@ impl Player {
     /// continues. The controls queued around it wait with it and keep their
     /// order.
     pub(super) fn apply_pending_fade(&mut self, mixer: &mut Mixer) {
-        if self.paused {
+        if !self.takes_fade_step() {
             return;
         }
         if let Some(volume) = self.volume_before_fade.take() {
@@ -299,6 +312,9 @@ impl Player {
         if let Some(pan) = self.pending_pan.take() {
             self.set_pan_x(pan);
         }
+        if let Some(pitch) = self.pending_pitch.take() {
+            self.set_pitch_x(pitch);
+        }
         if let Some(volume) = self.pending_volume.take() {
             self.write_volume_x(volume);
         }
@@ -308,17 +324,28 @@ impl Player {
     /// or pauses on its terminal step. Runs at the player's turn, before it
     /// advances. Like [`Self::apply_pending_fade`], it waits out a stop.
     pub(super) fn apply_turn_fade(&mut self, mixer: &mut Mixer) {
-        if self.paused {
+        if !self.takes_fade_step() {
             return;
         }
         let step = self.turn_fade.take();
         self.apply_fade_step(mixer, step);
     }
 
+    /// Whether `FadeOutBody` can run for this player: neither the explicit
+    /// stop latch nor the pause bit a tick without live tracks stores is set.
+    /// `MPlayMain` returns on either before `FadeOutBody`
+    /// (`m4a_1.s:1154`..`:1163`, `:1345`..`:1349`). The two stay distinct
+    /// fields: a natural end is not a stop, so the paused status and a
+    /// finite-song restart never see it as one.
+    pub(super) fn takes_fade_step(&self) -> bool {
+        !self.paused && !self.no_tracks_left
+    }
+
     /// `FadeOutBody` runs inside `MPlayMain` after its pause-bit return
-    /// (`m4a_1.s:1154`..`:1163`), so a paused player takes no step at all.
+    /// (`m4a_1.s:1154`..`:1163`), so a paused player, or one whose song ended
+    /// on its own, takes no step at all.
     pub(super) fn apply_fade_step(&mut self, mixer: &mut Mixer, step: Option<FadeStep>) {
-        if self.paused {
+        if !self.takes_fade_step() {
             return;
         }
         match step {
@@ -383,6 +410,26 @@ impl Player {
         }
     }
 
+    /// `m4aMPlayPitchControl` over every track (`m4a.c:1279`..`:1312`): each
+    /// live track's `keyShiftX` becomes the signed high byte of `pitch` and
+    /// its `pitX` the low byte, and its pitch is recomputed by the next whole
+    /// frame's propagation pass.
+    pub(super) fn set_pitch_x(&mut self, pitch: i16) {
+        if self.holds_mix() {
+            self.pending_pitch = Some(pitch);
+            return;
+        }
+        // The newest write wins over one still waiting on a tick.
+        self.pending_pitch = None;
+        let [coarse, fine] = pitch.to_be_bytes();
+        let coarse = i8::from_be_bytes([coarse]);
+        for track in self.tracks.iter_mut().filter(|track| !track.ended) {
+            track.key_shift_x = coarse;
+            track.pit_x = fine;
+            track.pitch_dirty = true;
+        }
+    }
+
     /// `m4aMPlayVolumeControl` over every track (`m4a.c:1245`..`:1277`): each
     /// live track's `volX` becomes `volume / 4` (a byte field).
     pub(super) fn set_volume_x(&mut self, volume: u16) {
@@ -419,8 +466,11 @@ impl Player {
         self.status.start_pending = false;
         for track in &mut self.tracks {
             track.pan_x = 0;
+            track.key_shift_x = 0;
+            track.pit_x = 0;
             track.vol_x = TRACK_VOLUME_SCALE;
             track.vol_dirty = false;
+            track.pitch_dirty = false;
         }
     }
 
@@ -432,6 +482,8 @@ impl Player {
     fn reset_start_tracks(&mut self) {
         for track in &mut self.tracks {
             track.pan_x = 0;
+            track.key_shift_x = 0;
+            track.pit_x = 0;
             track.vol_x = TRACK_VOLUME_SCALE;
         }
     }
@@ -482,26 +534,30 @@ impl Player {
         if tick_gates && !tracks[track_id].ended {
             mixer.tick_gates(key);
         }
-        let before = mem_acc.clone();
+        let mut cells = mem_acc.lock();
+        // The accumulator is shared by every track of every player on the
+        // engine. A snapshot taken before another track's write compared
+        // against older contents, so it is retaken on this track's next
+        // command.
+        let probe = &mut bursts[track_id];
+        if probe.seen_writes != cells.writes && probe.snapshot.is_some() {
+            probe.snapshot = None;
+            probe.next_snapshot = Some(probe.steps.saturating_add(1));
+        }
+        let before = cells.area.clone();
         Sequencer::process_track(
             song,
             &mut tracks[track_id],
-            &mut bursts[track_id],
+            probe,
             mixer,
             key,
             tempo,
-            mem_acc,
+            &mut cells.area,
         );
-        // The accumulator is shared: a write here invalidates every other
-        // track's yielded snapshot, which compared against older contents.
-        if *mem_acc != before {
-            for (other, probe) in bursts.iter_mut().enumerate() {
-                if other != track_id && probe.snapshot.is_some() {
-                    probe.snapshot = None;
-                    probe.next_snapshot = Some(probe.steps.saturating_add(1));
-                }
-            }
+        if cells.area != before {
+            cells.writes += 1;
         }
+        probe.seen_writes = cells.writes;
     }
 
     /// The deferred recompute behind `MPT_FLG_VOLCHG`/`MPT_FLG_PITCHG`:

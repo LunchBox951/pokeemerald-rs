@@ -30,8 +30,9 @@
 //! Movement types plug in at [`LiveObjectEvent::movement_type_step`], one match arm per upstream
 //! `gMovementTypeFuncs_*` table; [`Lifecycle::Active`]'s `type_func_id` is that table's
 //! `sTypeFuncId` index. Only the four fixed-facing types, the two random-facing ones
-//! (`LookAround`, `FaceDownAndRight`, in [`random_facing`]), and the wanderers and bounded
-//! patrols (in [`wandering`]) are modelled; every other type is inert.
+//! (`LookAround`, `FaceDownAndRight`, in [`random_facing`]), the wanderers and bounded
+//! patrols (in [`wandering`]), and the walker facing up and the joggers facing left and right
+//! in place (in [`in_place`]) are modelled; every other type is inert.
 
 use assets::{MapId, MovementType};
 
@@ -45,6 +46,9 @@ use super::{LiveObjectEvent, ObjectEventCollection, Occupant};
 
 #[path = "object_event_random_facing.rs"]
 mod random_facing;
+
+#[path = "object_event_in_place.rs"]
+mod in_place;
 
 #[path = "object_event_wandering.rs"]
 mod wandering;
@@ -221,9 +225,10 @@ impl ObjectEventCollection {
     /// `event_object_movement.c:1715-1797`). `CreateSprite` hands back a zeroed sprite
     /// (`sprite.c:159-169,502-508`), so the movement type starts over at step 0 with no delay
     /// pending, and `ResetObjectEventFldEffData` drops the action the object was in the middle
-    /// of (`:1799-1809`). The object itself is kept: its tiles, the destination of an
-    /// interrupted walk included, its facing, range and `directionSequenceIndex`. Sprites are
-    /// created in `gObjectEvents` order, so the sprite slots follow the object slots.
+    /// of (`:1799-1809`); the new sprite's walk animation starts over on command 0. The object
+    /// itself is kept: its tiles, the destination of an interrupted walk included, its facing,
+    /// range and `directionSequenceIndex`. Sprites are created in `gObjectEvents` order, so the
+    /// sprite slots follow the object slots.
     pub fn recreate_sprites_on_return_to_field(&mut self) {
         let mut by_object_slot: Vec<(usize, usize)> = self
             .entries
@@ -234,7 +239,7 @@ impl ObjectEventCollection {
         by_object_slot.sort_unstable();
         for (new_sprite_slot, (_, index)) in by_object_slot.into_iter().enumerate() {
             let entry = &mut self.entries[index];
-            entry.state.clear_step();
+            entry.state.recreate_sprite();
             if let Lifecycle::Active {
                 sprite_slot,
                 type_func_id,
@@ -453,6 +458,10 @@ impl LiveObjectEvent {
             }
             MovementType::WanderLeftAndRight => {
                 self.wander_step(&wandering::WANDER_LEFT_AND_RIGHT, context, rng, occupants)
+            }
+            MovementType::WalkInPlaceUp => self.in_place_step(in_place::InPlacePace::Normal),
+            MovementType::JogInPlaceLeft | MovementType::JogInPlaceRight => {
+                self.in_place_step(in_place::InPlacePace::Fast)
             }
             MovementType::WalkUpAndDown
             | MovementType::WalkDownAndUp

@@ -1113,5 +1113,81 @@ fn a_pulled_land_encounter_draws_rate_coin_pick_then_level() {
     assert_eq!(rng.draws(), 4);
 }
 
+fn route_101_header() -> &'static WildEncounterHeader {
+    WildEncounterTable::new()
+        .get_by_map(MapId("MAP_ROUTE101"))
+        .expect("Route 101 header")
+}
+
+/// Route 101's scaled rate is 320: Illuminate doubles it (a draw of 400 passes) and Stench
+/// halves it (a draw of 200 fails); the standard land check never ignores the ability
+/// (`WildEncounterCheck(..., FALSE)`, `src/wild_encounter.c:601`).
+#[test]
+fn standard_wild_encounter_applies_the_lead_ability_to_the_rate() {
+    let header = route_101_header();
+    let mut rng = ScriptedRng::new([400, 20, 0, 0, 0]);
+    assert!(standard_wild_encounter(
+        Some(header),
+        MB_TALL_GRASS,
+        MB_TALL_GRASS,
+        Some(AbilityId::ILLUMINATE),
+        &mut rng
+    )
+    .is_some());
+    let mut rng = ScriptedRng::new([400, 20, 0, 0, 0]);
+    assert!(
+        standard_wild_encounter(Some(header), MB_TALL_GRASS, MB_TALL_GRASS, None, &mut rng)
+            .is_none()
+    );
+}
+
+#[test]
+fn check_standard_wild_encounter_applies_a_stench_lead_to_the_rate() {
+    let header = route_101_header();
+    let step_after_immunity = |ability| {
+        let mut state = WildEncounterState::new();
+        let mut silent = ScriptedRng::new([]);
+        for _ in 0..WILD_ENCOUNTER_IMMUNITY_STEPS {
+            state.check_standard_wild_encounter(MB_TALL_GRASS, Some(header), None, &mut silent);
+        }
+        let mut rng = ScriptedRng::new([200, 20, 0, 0, 0]);
+        state.check_standard_wild_encounter(MB_TALL_GRASS, Some(header), ability, &mut rng)
+    };
+    assert!(step_after_immunity(Some(AbilityId::STENCH)).is_none());
+    assert!(step_after_immunity(None).is_some());
+}
+
+#[test]
+fn the_standard_path_takes_its_rate_ability_from_the_slot_zero_argument() {
+    let header = route_101_header();
+    let illuminate_in_modifiers = EncounterRateModifiers {
+        slot_zero_ability: Some(AbilityId::ILLUMINATE),
+        ..EncounterRateModifiers::default()
+    };
+    let mut rng = ScriptedRng::new([400, 20, 0, 0, 0]);
+    assert!(
+        standard_wild_encounter_with_rate_modifiers(
+            Some(header),
+            MB_TALL_GRASS,
+            MB_TALL_GRASS,
+            None,
+            illuminate_in_modifiers,
+            &mut rng,
+        )
+        .is_none(),
+        "a lead the caller reports as ability-less must not double the rate"
+    );
+    let mut rng = ScriptedRng::new([400, 20, 0, 0, 0]);
+    assert!(standard_wild_encounter_with_rate_modifiers(
+        Some(header),
+        MB_TALL_GRASS,
+        MB_TALL_GRASS,
+        Some(AbilityId::ILLUMINATE),
+        EncounterRateModifiers::default(),
+        &mut rng,
+    )
+    .is_some());
+}
+
 mod ability_gate_tests;
 mod repel_tests;

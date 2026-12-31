@@ -119,21 +119,21 @@ fn every_scoring_flag_combination_admits_spite() {
 
 #[test]
 fn admission_stays_refused_where_a_branch_is_unported() {
-    // Leech Seed still lacks its `AI_CheckViability` and `AI_SetupFirstTurn` branches, so
+    // Minimize still lacks its `AI_CheckViability` and `AI_SetupFirstTurn` branches, so
     // admitting Spite did not loosen the per-flag screen.
     let dex = Dex::new();
     for flags in all_flag_combinations() {
         let needs_unported =
             flags.contains(AiFlags::CHECK_VIABILITY) || flags.contains(AiFlags::SETUP_FIRST_TURN);
         let expected = if needs_unported {
-            Err(BattleError::UnscoreableMoveEffect(MoveId::LEECH_SEED))
+            Err(BattleError::UnscoreableMoveEffect(MoveId::MINIMIZE))
         } else {
             Ok(())
         };
         assert_eq!(
-            ensure_scoreable(&dex, MoveId::LEECH_SEED, flags),
+            ensure_scoreable(&dex, MoveId::MINIMIZE, flags),
             expected,
-            "Leech Seed under {flags:?}"
+            "Minimize under {flags:?}"
         );
     }
 }
@@ -165,6 +165,7 @@ fn check_viability_leaves_spite_unchanged_without_a_draw() {
         MoveId::SPITE,
         &user,
         &target,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     )
     .unwrap();
@@ -208,9 +209,16 @@ fn the_chooser_selects_a_lone_spite_and_exhausts_its_rng_under_every_flag_combin
     for flags in all_flag_combinations() {
         // Initialisation draws, then the one tie-break selection draw.
         let mut rng = SequenceRng::new([FULL_DAMAGE_DRAW; MAX_MON_MOVES + 1]);
-        let action =
-            choose_trainer_action(&Dex::new(), &enemy, &target, flags, FIRST_TURN, &mut rng)
-                .unwrap();
+        let action = choose_trainer_action(
+            &Dex::new(),
+            &enemy,
+            &target,
+            flags,
+            FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
+            &mut rng,
+        )
+        .unwrap();
         assert_eq!(action, EnemyAction::Move(0), "{flags:?}");
         assert_eq!(rng.draws(), MAX_MON_MOVES + 1, "{flags:?}");
         rng.assert_exhausted();
@@ -224,9 +232,16 @@ fn the_chooser_picks_spite_over_a_move_the_chart_makes_immune() {
     let enemy = mon(TREECKO, &[MoveId::POUND, MoveId::SPITE]);
     for flags in [AiFlags::CHECK_BAD_MOVE, all_scripts()] {
         let mut rng = SequenceRng::new([FULL_DAMAGE_DRAW; MAX_MON_MOVES + 1]);
-        let action =
-            choose_trainer_action(&Dex::new(), &enemy, &target, flags, FIRST_TURN, &mut rng)
-                .unwrap();
+        let action = choose_trainer_action(
+            &Dex::new(),
+            &enemy,
+            &target,
+            flags,
+            FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
+            &mut rng,
+        )
+        .unwrap();
         assert_eq!(action, EnemyAction::Move(1), "{flags:?}");
         assert_eq!(rng.draws(), MAX_MON_MOVES + 1, "{flags:?}");
         rng.assert_exhausted();
@@ -246,6 +261,7 @@ fn spite_ties_with_splash_and_the_selection_draw_picks_between_them() {
             &target,
             all_scripts(),
             FIRST_TURN,
+            crate::pokemon::MOVE_NONE,
             &mut rng,
         )
         .unwrap();

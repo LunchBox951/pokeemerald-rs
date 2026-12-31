@@ -240,6 +240,7 @@ pub(super) fn seed_approach_for(
         walk_tiles,
         "Whoa!\nHow'd you get into a space this small?",
         assets::trainers::TrainerId(TRAINER_RHETT),
+        assets::TrainerDefeatSpeechContext::Route103Rhett,
     ));
 }
 

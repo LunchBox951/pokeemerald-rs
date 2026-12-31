@@ -189,7 +189,7 @@ impl Volatiles {
         self.leech_seed_source.is_some()
     }
 
-    /// Records `seeder` as the slot Leech Seed heals (`STATUS3_LEECHSEED`
+    /// Records `seeder` as the slot Leech Seed drains into (`STATUS3_LEECHSEED`
     /// with the seeder's battler id, `src/battle_script_commands.c:6733`-
     /// `:6734`).
     pub const fn set_seeded_by(&mut self, seeder: BattlerSide) {

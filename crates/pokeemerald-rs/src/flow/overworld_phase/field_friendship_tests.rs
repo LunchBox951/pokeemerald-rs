@@ -12,6 +12,7 @@ use engine::save::{GameStat, Pokemon};
 use platform::{ButtonState, Buttons};
 
 use crate::flow::save_continue_support::save_from_the_start_menu;
+use crate::flow::shared_rng_test_support::FrameDraws;
 use crate::flow::tests::TempSave;
 
 use super::test_support::*;
@@ -122,6 +123,27 @@ fn rng_after_one_draw(draws: usize) -> (Rng, Rng) {
     (start, reference)
 }
 
+/// The field frames of one completed step whose landing call makes `callbacks` draws: the
+/// crossing's `WALK_FRAMES_PER_TILE` quiet frames, then the landing, whose callbacks draw before
+/// the frame's own draw.
+fn step_frames(callbacks: usize) -> Vec<FrameDraws> {
+    let mut frames = quiet_field_frames(usize::from(WALK_FRAMES_PER_TILE));
+    frames.push(FrameDraws::field(callbacks));
+    frames
+}
+
+/// A generator that stands at [`rng_after_one_draw`]'s state as a completed step's landing call
+/// begins, after the crossing's field frames.
+fn rng_before_the_landing() -> Rng {
+    let (documented, _) = rng_after_one_draw(0);
+    let crossing = quiet_field_frames(usize::from(WALK_FRAMES_PER_TILE));
+    Rng::new(seed_before_frames(
+        documented.state(),
+        FRAME_DRAWS,
+        &crossing,
+    ))
+}
+
 /// Over 128 completed steps a two-member party consumes exactly two draws,
 /// at the wrap and in slot order: the even first draw raises slot 0, the odd
 /// second leaves slot 1 (`field_control_avatar.c:614-630`,
@@ -129,20 +151,43 @@ fn rng_after_one_draw(draws: usize) -> (Rng, Rng) {
 #[test]
 fn a_two_member_party_draws_twice_on_the_128th_step() {
     let mut phase = phase_with_party(&[member(1, 70), member(2, 199)]);
-    let (start, reference) = rng_after_one_draw(2);
+    let (documented, reference) = rng_after_one_draw(2);
+    // Each completed step is `WALK_FRAMES_PER_TILE` crossing frames and one landing call, 17
+    // presented frames, and only the 128th step's landing call draws. The stream must stand at
+    // the documented state (one draw into seed 0) when that call begins, so the start allows for
+    // the 2175 field frames before it.
+    let frames_per_step = usize::from(WALK_FRAMES_PER_TILE) + 1;
+    let start = Rng::new(seed_before_frames(
+        documented.state(),
+        FRAME_DRAWS,
+        &quiet_field_frames(128 * frames_per_step - 1),
+    ));
     phase.rng = start.clone();
 
     for step in 1..128u16 {
         complete_step(&mut phase);
         assert_eq!(counter(&phase), step);
-        assert_eq!(phase.rng.state(), start.state(), "step {step}: no draw");
+        assert_eq!(
+            phase.rng.state(),
+            state_after_frames(
+                start.state(),
+                FRAME_DRAWS,
+                &quiet_field_frames(usize::from(step) * frames_per_step)
+            ),
+            "step {step}: no draw but the per-frame one"
+        );
         assert_eq!(&friendships(&phase)[..2], &[70, 199]);
     }
     complete_step(&mut phase);
 
     assert_eq!(counter(&phase), 0);
     assert_eq!(&friendships(&phase)[..2], &[71, 199]);
-    assert_eq!(phase.rng.state(), reference.state(), "exactly two draws");
+    // The wrap's two draws come in the callbacks, then the frame's own.
+    assert_eq!(
+        phase.rng.state(),
+        advance_draws(reference.state(), FRAME_DRAWS),
+        "exactly two draws"
+    );
 }
 
 /// An empty slot and an egg draw nothing, wherever they sit and whatever the
@@ -157,14 +202,18 @@ fn only_occupied_non_egg_slots_draw() {
     let mut phase = phase_with_party(&[member(1, 70)]);
     phase.save1.player_party[1] = egg;
     phase.save1.player_party[5] = member(2, 10);
-    let (start, reference) = rng_after_one_draw(2);
-    phase.rng = start;
+    let start = rng_before_the_landing();
+    phase.rng = start.clone();
     set_counter(&mut phase, 127);
 
     complete_step(&mut phase);
 
     assert_eq!(friendships(&phase), [71, 70, 0, 0, 0, 10]);
-    assert_eq!(phase.rng.state(), reference.state(), "two draws, not three");
+    assert_eq!(
+        phase.rng.state(),
+        state_after_frames(start.state(), FRAME_DRAWS, &step_frames(2)),
+        "two draws, not three"
+    );
 }
 
 #[test]
@@ -177,20 +226,28 @@ fn an_empty_party_draws_nothing() {
     complete_step(&mut phase);
 
     assert_eq!(counter(&phase), 0);
-    assert_eq!(phase.rng.state(), start.state());
+    assert_eq!(
+        phase.rng.state(),
+        state_after_frames(start.state(), FRAME_DRAWS, &step_frames(0)),
+        "the wrap draws nothing: only the step's frames move the stream"
+    );
 }
 
 #[test]
 fn friendship_stops_at_255() {
     let mut phase = phase_with_party(&[member(1, 255)]);
-    let (start, reference) = rng_after_one_draw(1);
-    phase.rng = start;
+    let start = rng_before_the_landing();
+    phase.rng = start.clone();
     set_counter(&mut phase, 127);
 
     complete_step(&mut phase);
 
     assert_eq!(friendship(&phase, 0), 255);
-    assert_eq!(phase.rng.state(), reference.state());
+    assert_eq!(
+        phase.rng.state(),
+        state_after_frames(start.state(), FRAME_DRAWS, &step_frames(1)),
+        "a saturated member still spends its draw"
+    );
 }
 
 /// The counter is `u16` and wraps with `(*ptr + 1) % 128`, so a value past the
@@ -207,7 +264,7 @@ fn the_counter_wraps_at_128_from_any_saved_value() {
         (u16::MAX, 0, true),
     ] {
         let mut phase = phase_with_party(&[member(1, 70)]);
-        let (start, _) = rng_after_one_draw(0);
+        let start = rng_before_the_landing();
         phase.rng = start.clone();
         set_counter(&mut phase, saved);
         phase
@@ -219,7 +276,16 @@ fn the_counter_wraps_at_128_from_any_saved_value() {
         complete_step(&mut phase);
 
         assert_eq!(counter(&phase), next, "from {saved}");
-        assert_eq!(phase.rng.state() != start.state(), draws, "from {saved}");
+        assert_eq!(
+            phase.rng.state(),
+            state_after_frames(start.state(), FRAME_DRAWS, &step_frames(usize::from(draws))),
+            "from {saved}"
+        );
+        assert_eq!(
+            phase.rng.state() != state_after_frames(start.state(), FRAME_DRAWS, &step_frames(0)),
+            draws,
+            "from {saved}: a draw beyond the step's frames"
+        );
         assert_eq!(
             phase.save1.event_data.var_get(VAR_POISON_STEP_COUNTER),
             Ok(2),
@@ -343,8 +409,7 @@ fn the_counter_and_gain_survive_save_and_continue_beside_the_live_lead() {
         saved.block2,
     );
     assert_eq!(counter(&resumed), 127);
-    let (start, _) = rng_after_one_draw(0);
-    resumed.rng = start;
+    resumed.rng = rng_before_the_landing();
     complete_step(&mut resumed);
     assert_eq!(counter(&resumed), 0);
     assert_eq!(&friendships(&resumed)[..2], &[71, 199]);
@@ -378,17 +443,20 @@ fn a_mon_met_in_the_current_section_gains_two_at_the_wrap() {
     let mut elsewhere = member(2, 70);
     set_met_location(&mut elsewhere, 16);
     let mut phase = phase_with_party(&[here]);
-    let (start, reference) = rng_after_one_draw(1);
-    phase.rng = start;
+    let start = rng_before_the_landing();
+    phase.rng = start.clone();
     set_counter(&mut phase, 127);
 
     complete_step(&mut phase);
 
     assert_eq!(friendship(&phase, 0), 72);
-    assert_eq!(phase.rng.state(), reference.state());
+    assert_eq!(
+        phase.rng.state(),
+        state_after_frames(start.state(), FRAME_DRAWS, &step_frames(1))
+    );
 
     let mut phase = phase_with_party(&[elsewhere]);
-    phase.rng = rng_after_one_draw(1).0;
+    phase.rng = rng_before_the_landing();
     set_counter(&mut phase, 127);
 
     complete_step(&mut phase);
