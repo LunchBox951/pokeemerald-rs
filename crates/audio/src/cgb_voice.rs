@@ -11,7 +11,10 @@ mod length;
 mod oscillator;
 mod routing;
 
-use self::{oscillator::Oscillator, routing::StereoRouting};
+use self::{
+    oscillator::{Contribution, Oscillator},
+    routing::StereoRouting,
+};
 
 // PSG output in DirectSound accumulator units (one s8 FIFO unit each).
 //
@@ -225,7 +228,7 @@ pub struct CgbVoice {
     /// The frame-sequencer step completed before this voice's next frame.
     sequencer_step: u8,
     /// The last sample contribution rendered, which a stopped channel holds.
-    last_contribution: i32,
+    last_contribution: Contribution,
 }
 
 impl CgbVoice {
@@ -503,7 +506,7 @@ impl CgbVoice {
             },
             length_stopped: false,
             sequencer_step: FrameSequencer::INITIAL_STEP,
-            last_contribution: 0,
+            last_contribution: Contribution::SILENT,
         }
     }
 
@@ -610,8 +613,9 @@ impl CgbVoice {
         }
     }
 
-    /// Whether the idle slot is a wave channel whose held sample is nonzero
-    /// and still routed to an output side, so every idle frame keeps mixing it
+    /// Whether the idle slot is a wave channel whose held unipolar output
+    /// (the centred sample plus its midpoint) is nonzero and still routed to an
+    /// output side, so every idle frame keeps mixing it
     /// (`render_idle_hardware`'s doc). Unlike a noise latch, nothing the idle
     /// slot does ever settles it: only a retrigger or a route write ends it
     /// (`mgba/src/gb/audio.c:246-253,399-403,768-774`).
@@ -620,7 +624,7 @@ impl CgbVoice {
             && self
                 .oscillator
                 .held_wave_contribution()
-                .is_some_and(|contribution| contribution != 0)
+                .is_some_and(|contribution| contribution.signal + contribution.offset != 0)
     }
 
     /// Account one idle frame of a vacated slot: a noise channel keeps clocking
@@ -634,22 +638,39 @@ impl CgbVoice {
     pub(crate) fn render_idle_hardware(
         &mut self,
         acc: &mut [StereoAcc],
+        mut offsets: Option<&mut [StereoAcc]>,
         sweep_ticks: &[usize],
         length_ticks: &[usize],
     ) {
         if let Some(contribution) = self.oscillator.held_wave_contribution() {
             self.clock_length_silently(length_ticks.iter().copied());
-            for output in acc.iter_mut() {
-                self.routing.accumulate(contribution, output);
+            for (index, output) in acc.iter_mut().enumerate() {
+                self.accumulate(contribution, output, offsets.as_deref_mut(), index);
             }
         } else if self.oscillator.noise_mut().is_some() {
             let volume = self.hardware_envelope_volume.volume();
-            for output in acc.iter_mut() {
+            for (index, output) in acc.iter_mut().enumerate() {
                 let contribution = self.oscillator.frame_contribution(0, volume, 0);
-                self.routing.accumulate(contribution, output);
+                self.accumulate(contribution, output, offsets.as_deref_mut(), index);
             }
         } else {
             self.advance_idle_duty(acc.len(), sweep_ticks);
+        }
+    }
+
+    /// Routes `contribution` into `output`, and its midpoint into the same
+    /// side(s) of `offsets[index]` when the caller tracks them.
+    fn accumulate(
+        &self,
+        contribution: Contribution,
+        output: &mut StereoAcc,
+        offsets: Option<&mut [StereoAcc]>,
+        index: usize,
+    ) {
+        self.routing.accumulate(contribution.signal, output);
+        if let Some(offsets) = offsets {
+            self.routing
+                .accumulate(contribution.offset, &mut offsets[index]);
         }
     }
 
@@ -690,13 +711,18 @@ impl CgbVoice {
     /// Returns the unit duty level a failed sweep check holds: the position
     /// the trigger's catch-up reached, which the caller scales by the reset
     /// initial volume (`mgba/src/gb/audio.c:180-193,916-918`).
+    ///
+    /// Only an upward sweep fails the check, and an upward Square1 retrigger
+    /// writes `NR14` twice (`m4a.c:1221-1225`): the second write's catch-up
+    /// runs at the restored frequency, which `retrigger` retimes the duty
+    /// position to, so the held level is read after it, not before.
     fn apply_retrigger(&mut self) -> Option<i8> {
         self.settle_owed_noise_clocks();
+        self.hardware_muted = !self.oscillator.retrigger();
         let duty_level = match &mut self.oscillator {
             Oscillator::Square(square) => Some(square.held_level()),
             Oscillator::Wave { .. } | Oscillator::Noise(_) => None,
         };
-        self.hardware_muted = !self.oscillator.retrigger();
         self.sweep_held = self.hardware_muted && duty_level.is_some();
         self.trigger_length();
         duty_level.filter(|_| self.sweep_held)
@@ -922,19 +948,40 @@ impl CgbVoice {
         length_ticks: &[usize],
         envelope_ticks: &[usize],
     ) {
+        self.render_with_offsets(acc, None, sweep_ticks, length_ticks, envelope_ticks);
+    }
+
+    /// [`Self::render_clocked`] that also accumulates each sample's removed
+    /// midpoint into `offsets` on the same route, so that `acc + offsets` is
+    /// the unipolar PSG sum mGBA saturates (`mgba/src/gb/audio.c:768-793`,
+    /// `mgba/src/gba/audio.c:343-389`). `offsets` must match `acc` in length.
+    pub(crate) fn render_with_offsets(
+        &mut self,
+        acc: &mut [StereoAcc],
+        mut offsets: Option<&mut [StereoAcc]>,
+        sweep_ticks: &[usize],
+        length_ticks: &[usize],
+        envelope_ticks: &[usize],
+    ) {
+        assert!(
+            offsets
+                .as_ref()
+                .is_none_or(|offsets| offsets.len() == acc.len()),
+            "the midpoint buffer must match the frame",
+        );
         if !self.length_stopped {
             if self.is_dead_at_zero() {
                 self.advance_idle_duty(acc.len(), sweep_ticks);
-                self.last_contribution = 0;
+                self.last_contribution = Contribution::SILENT;
                 self.clock_length_silently(length_ticks.iter().copied());
                 return;
             }
             if self.hardware_muted {
                 self.oscillator.advance_silently(acc.len());
                 if self.sweep_held {
-                    self.accumulate_held_level(acc);
+                    self.accumulate_held_level(acc, offsets, 0);
                 } else {
-                    self.last_contribution = 0;
+                    self.last_contribution = Contribution::SILENT;
                 }
                 self.clock_length_silently(length_ticks.iter().copied());
                 return;
@@ -996,17 +1043,7 @@ impl CgbVoice {
                 envelope_clocked = true;
             }
             if envelope_clocked && !self.length_stopped && self.is_dead_at_zero() {
-                // An event that silences a square leaves the rest of the buffer
-                // dead, as a buffer that began dead is.
-                self.oscillator
-                    .defer_idle_samples(frame_len - sample_offset);
-                self.last_contribution = 0;
-                for _ in ticks.by_ref() {
-                    if !self.hardware_muted && !self.oscillator.step_sweep_tick() {
-                        self.hardware_muted = true;
-                    }
-                }
-                self.clock_length_silently(lengths);
+                self.silence_rest_of_frame(frame_len - sample_offset, ticks, lengths);
                 break;
             }
             if self.length_stopped {
@@ -1026,17 +1063,52 @@ impl CgbVoice {
                     self.envelope.volume(),
                 );
             }
-            self.routing.accumulate(self.last_contribution, output);
+            self.accumulate(
+                self.last_contribution,
+                output,
+                offsets.as_deref_mut(),
+                sample_offset,
+            );
         }
         if let Some(sample_offset) = held_from {
-            self.accumulate_held_level(&mut acc[sample_offset..]);
+            self.accumulate_held_level(&mut acc[sample_offset..], offsets, sample_offset);
         }
     }
 
-    /// Mix the level the channel last rendered into each sample of `acc`.
-    fn accumulate_held_level(&self, acc: &mut [StereoAcc]) {
-        for output in acc {
-            self.routing.accumulate(self.last_contribution, output);
+    /// An envelope event silenced a square with `remaining` samples left: the
+    /// rest of the buffer is dead, as a buffer that began dead is, and the
+    /// frame's outstanding sweep and length clocks still run.
+    fn silence_rest_of_frame(
+        &mut self,
+        remaining: usize,
+        sweep_ticks: impl Iterator<Item = usize>,
+        length_ticks: impl Iterator<Item = usize>,
+    ) {
+        self.oscillator.defer_idle_samples(remaining);
+        self.last_contribution = Contribution::SILENT;
+        for _ in sweep_ticks {
+            if !self.hardware_muted && !self.oscillator.step_sweep_tick() {
+                self.hardware_muted = true;
+            }
+        }
+        self.clock_length_silently(length_ticks);
+    }
+
+    /// Mix the level the channel last rendered into each sample of `acc`, and
+    /// its midpoint into `offsets` from `start`, where `acc` begins.
+    fn accumulate_held_level(
+        &self,
+        acc: &mut [StereoAcc],
+        mut offsets: Option<&mut [StereoAcc]>,
+        start: usize,
+    ) {
+        for (index, output) in acc.iter_mut().enumerate() {
+            self.accumulate(
+                self.last_contribution,
+                output,
+                offsets.as_deref_mut(),
+                start + index,
+            );
         }
     }
 }

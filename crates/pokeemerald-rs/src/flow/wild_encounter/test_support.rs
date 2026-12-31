@@ -143,3 +143,15 @@ pub(super) const fn walk_east_and_land_calls(steps: usize) -> usize {
 pub(super) fn seed_reaching_the_encounter_seed_after(frames: usize) -> u32 {
     seed_before_frames(ENCOUNTER_SEED, FRAME_DRAWS, &quiet_field_frames(frames))
 }
+
+/// [`seed_reaching_the_encounter_seed_after`] for the landing call of a [`walk_east_and_land`]
+/// of `steps` tiles, so the roll there draws exactly the documented draws.
+pub(super) fn seed_reaching_the_encounter_seed_at_the_landing_of(steps: usize) -> u32 {
+    seed_reaching_the_encounter_seed_after(walk_east_and_land_calls(steps) - 1)
+}
+
+/// The stream state after a landing call whose roll started at `roll_start` and drew
+/// `roll_draws`: the frame's own draw comes after the roll's.
+pub(super) fn state_after_the_landing_roll(roll_start: u32, roll_draws: usize) -> u32 {
+    state_after_frames(roll_start, FRAME_DRAWS, &[FrameDraws::field(roll_draws)])
+}

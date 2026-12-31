@@ -228,6 +228,8 @@ pub(super) fn request(template: TemplateId, context: NarrationContext) -> Narrat
 pub(super) const SLOTS: &[(u16, &str)] = &[
     (12, "{B_TRAINER1_LOSE_TEXT}"),
     (13, "{B_BUFF1} gained{B_BUFF2}\n{B_BUFF3} EXP. Points!\\p"),
+    // `STRINGID_PKMNGREWTOLV`'s buffers and page prompt around made-up words.
+    (14, "{B_BUFF1} rank\n{B_BUFF2} now\\p"),
     (15, "{B_BUFF1} learned\n{B_BUFF2}!\\p"),
     (16, "{B_BUFF1} is trying to\nlearn {B_BUFF2}.\\p"),
     (17, "But, {B_BUFF1} can't learn\nmore than four moves.\\p"),

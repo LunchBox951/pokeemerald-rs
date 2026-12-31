@@ -21,7 +21,7 @@ use rom_import::Encoding;
 use super::error::GenRomProfileError;
 use super::images::{locate_images, ImageQuery};
 use super::locate::{only_one_matching, slice_at_addr, to_offset, u16_at_addr, u32_at_addr};
-use super::palettes::locate_unique;
+use super::palettes::{locate_unique, require_color_count};
 use super::plan::{PalettePlan, ReportLine, Resolution, SpritePlan, SymbolExpectation};
 use super::tilesets::len32;
 use super::Context;
@@ -42,19 +42,28 @@ const TAG_SPREAD: u16 = 0x100;
 /// terminator must sit at an index below this, or the importer refuses the
 /// table, so the locator refuses it too.
 const MAX_RECORDS: u32 = 128;
+/// Colours in each sprite palette: upstream loads every one as a whole 4bpp
+/// bank (`PLTT_SIZE_4BPP`).
+const PALETTE_COLORS: u16 = 16;
 
 /// Locate every object-event sprite sheet and palette.
 ///
 /// # Errors
 ///
 /// Any [`GenRomProfileError`] a locator raises, plus
-/// [`GenRomProfileError::StructMismatch`] if `sObjectEventSpritePalettes`
+/// [`GenRomProfileError::EntryShape`] for a palette that is not a whole bank,
+/// or [`GenRomProfileError::StructMismatch`] if `sObjectEventSpritePalettes`
 /// cannot be found or does not reference exactly one copy of a bank.
 pub fn locate(
     ctx: &Context<'_>,
     report: &mut Vec<ReportLine>,
 ) -> Result<SpritePlan, GenRomProfileError> {
     super::inventory::require_sprites(ctx.pack)?;
+    let ids = ctx.pack.ids_with_prefix("sprite/palette/");
+    let grass_ids = [GENERAL_1_PALETTE_ID.to_owned()];
+    require_color_count(ctx, &ids, PALETTE_COLORS)?;
+    require_color_count(ctx, &grass_ids, PALETTE_COLORS)?;
+
     let queries: Vec<ImageQuery> = ctx
         .pack
         .ids_with_prefix("sprite/")
@@ -65,7 +74,6 @@ pub fn locate(
         .collect();
     let sheets = locate_images(ctx, &queries, report)?;
 
-    let ids = ctx.pack.ids_with_prefix("sprite/palette/");
     let mut needles = Vec::with_capacity(ids.len());
     for id in &ids {
         needles.push(ctx.pack.get(id)?.payload.clone());
@@ -138,7 +146,7 @@ pub fn locate(
 
     let field_effect_palettes = locate_unique(
         ctx,
-        &[GENERAL_1_PALETTE_ID.to_owned()],
+        &grass_ids,
         &|_| SymbolExpectation::Exact("gFieldEffectObjectPalette1".to_owned()),
         report,
     )?;
@@ -661,5 +669,34 @@ mod tests {
                 );
             });
         }
+    }
+
+    fn assert_short_bank_refused(name: &str, id: &str, base: u16) {
+        let (rom, mut entries) = fixture(&grass_records(), &[0x3000]);
+        let entry = entries.iter_mut().find(|e| e.id == id).expect("bank");
+        *entry = palette_entry(id.into(), &colors(base)[..15]).expect("short bank");
+        with_context(name, &rom, entries, |ctx| {
+            let result = locate(ctx, &mut Vec::new()).map(|plan| {
+                plan.palettes
+                    .iter()
+                    .chain(&plan.field_effect_palettes)
+                    .find(|p| p.id == id)
+                    .map(|p| (p.id.clone(), p.addr, p.color_count))
+            });
+            assert!(
+                matches!(&result, Err(GenRomProfileError::EntryShape { id: found, .. }) if found == id),
+                "expected EntryShape for {id}, got {result:?}"
+            );
+        });
+    }
+
+    #[test]
+    fn a_shortened_object_event_palette_is_refused() {
+        assert_short_bank_refused("sprite-palette-short", TARGET, 0x0200);
+    }
+
+    #[test]
+    fn a_shortened_tall_grass_palette_is_refused() {
+        assert_short_bank_refused("sprite-grass-palette-short", GENERAL_1_PALETTE_ID, 0x0300);
     }
 }

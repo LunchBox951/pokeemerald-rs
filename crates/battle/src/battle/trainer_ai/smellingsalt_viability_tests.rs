@@ -87,6 +87,7 @@ fn viability(user: &BattlePokemon, target: &BattlePokemon) -> i8 {
         MoveId::SMELLING_SALT,
         user,
         target,
+        crate::pokemon::MOVE_NONE,
         &mut rng,
     )
     .unwrap();
@@ -304,7 +305,15 @@ fn a_viability_trainer_prefers_smelling_salt_only_against_paralysis() {
         for turn in [0, 1, 255] {
             let mut rng = SequenceRng::new([0, 0, 0, 0, 1]);
             assert_eq!(
-                choose_trainer_action(&dex, &salt_user(), &foe, flags, turn, &mut rng),
+                choose_trainer_action(
+                    &dex,
+                    &salt_user(),
+                    &foe,
+                    flags,
+                    turn,
+                    crate::pokemon::MOVE_NONE,
+                    &mut rng
+                ),
                 Ok(expected),
                 "turn {turn}"
             );

@@ -115,7 +115,16 @@ fn the_extra_bonus_decides_the_chosen_slot_at_the_exact_threshold() {
 
     let finishable = at_hp(mon(MUDKIP, &[MoveId::POUND]), damage);
     let mut rng = SequenceRng::new(script.clone());
-    let action = choose_trainer_action(&dex, &enemy, &finishable, flags, 0, &mut rng).unwrap();
+    let action = choose_trainer_action(
+        &dex,
+        &enemy,
+        &finishable,
+        flags,
+        0,
+        crate::pokemon::MOVE_NONE,
+        &mut rng,
+    )
+    .unwrap();
     assert_eq!(action, EnemyAction::Move(0));
     rng.assert_exhausted();
     assert_eq!(rng.draws(), MAX_MON_MOVES + 1);
@@ -123,7 +132,16 @@ fn the_extra_bonus_decides_the_chosen_slot_at_the_exact_threshold() {
     // One HP more and the tie returns, so the same draw now picks slot 1.
     let healthy = at_hp(mon(MUDKIP, &[MoveId::POUND]), damage + 1);
     let mut rng = SequenceRng::new(script);
-    let action = choose_trainer_action(&dex, &enemy, &healthy, flags, 0, &mut rng).unwrap();
+    let action = choose_trainer_action(
+        &dex,
+        &enemy,
+        &healthy,
+        flags,
+        0,
+        crate::pokemon::MOVE_NONE,
+        &mut rng,
+    )
+    .unwrap();
     assert_eq!(action, EnemyAction::Move(1));
     rng.assert_exhausted();
     assert_eq!(rng.draws(), MAX_MON_MOVES + 1);

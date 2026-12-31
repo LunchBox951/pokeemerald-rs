@@ -23,8 +23,10 @@
 //! facing, movement type and template write-back all really updated *there*
 //! -- the [`SightApproach`] holds only the entry's local ID -- so the stopped
 //! trainer is what collision, sight and rendering see once the battle
-//! returns. The known, named gap is the in-between: the sprite jumps a tile
-//! as it is committed instead of interpolating, and the icon is not drawn.
+//! returns. Each tile holds a normal walk action
+//! ([`ObjectEventState::begin_normal_walk`]), so the NPC renderer draws the
+//! sprite sliding in from its source tile through the `Go*` walking cells.
+//! The named gap is the icon, which is not drawn.
 //! Behavioral fidelity first: a sequence that takes the right number of
 //! frames and leaves the right state behind is worth more than one that
 //! animates but mistimes the handoff.
@@ -59,6 +61,7 @@
 //!   pre-battle overworld and simply replays the approach on reload.
 
 use assets::trainers::TrainerId;
+use assets::TrainerDefeatSpeechContext;
 use engine::overworld::{
     trainer_facing_movement_type, Direction, ObjectEventState, TilePos, WALK_FRAMES_PER_TILE,
 };
@@ -116,7 +119,8 @@ enum ApproachStage {
         /// Tiles still to start *after* the one currently being walked.
         tiles_left: u8,
         /// Frames left in the tile currently being walked. The tile itself
-        /// is already committed ([`ObjectEventState::walk`]).
+        /// is already committed, and the trainer holds the walk action that
+        /// draws it ([`ObjectEventState::begin_normal_walk`]).
         frames_left: u8,
     },
     /// `TRSEE_PLAYER_FACE`: the trainer has stopped and turned to the
@@ -163,7 +167,8 @@ enum ApproachStage {
 /// screens, and the party is built at the handoff from the shared stream as it stands then --
 /// upstream's `CreateNPCTrainerParty` runs after the intro speech (see that trigger method's
 /// own docs). The handoff can still be refused, by the battle crate's whole-player-side Trace
-/// screen, which the pre-flight cannot run; the approach is then abandoned
+/// screen, which the pre-flight cannot run, or by battle text the pack cannot supply; the
+/// approach is then abandoned
 /// ([`crate::flow::overworld_phase::OverworldPhase::cancel_sight_handoff`]).
 #[derive(Debug)]
 pub(super) struct SightApproach {
@@ -189,6 +194,9 @@ pub(super) struct SightApproach {
     /// handoff, and the defeated flag
     /// [`crate::flow::overworld_phase::OverworldPhase::advance_sight_trainer_battle_frame`] sets on a win.
     trainer_id: TrainerId,
+    /// The script context naming this trainer's defeat speech, which the battle's text
+    /// prints. One trainer id can carry several speeches, so it travels with the approach.
+    defeat_speech: TrainerDefeatSpeechContext,
     /// Where in the sequence this approach currently is.
     stage: ApproachStage,
 }
@@ -204,6 +212,7 @@ impl SightApproach {
         walk_tiles: u8,
         intro: &'static str,
         trainer_id: TrainerId,
+        defeat_speech: TrainerDefeatSpeechContext,
     ) -> Self {
         Self {
             local_id,
@@ -211,6 +220,7 @@ impl SightApproach {
             walk_tiles,
             intro,
             trainer_id,
+            defeat_speech,
             stage: ApproachStage::LockHandoff {
                 frames_left: LOCK_HANDOFF_FRAMES_AT_REST,
             },
@@ -324,19 +334,13 @@ impl SightApproach {
                 frames_left,
             } => {
                 if frames_left > 0 {
+                    trainer.advance_step();
                     let frames_left = frames_left - 1;
-                    if frames_left == 0 {
-                        trainer.settle_previous_position();
-                    }
                     self.stage = ApproachStage::WalkUp {
                         tiles_left,
                         frames_left,
                     };
                 } else {
-                    // `UpdateMovementNormal` ends every walked tile with
-                    // `ShiftStillObjectEventCoords`
-                    // (`event_object_movement.c:5116-5125`).
-                    trainer.settle_previous_position();
                     settle(trainer);
                     if tiles_left > 0 {
                         self.begin_tile(trainer, tiles_left - 1);
@@ -372,10 +376,12 @@ impl SightApproach {
     /// `ObjectEventSetHeldMovement(trainerObj,
     /// GetWalkNormalMovementAction(trainerObj->facingDirection))`: commit
     /// one tile in the direction the trainer is already facing (the cone
-    /// check is what guarantees that is the player's direction) and start
-    /// its [`WALK_FRAMES_PER_TILE`] frames of animation.
+    /// check is what guarantees that is the player's direction) and hold a
+    /// normal walk action for its [`WALK_FRAMES_PER_TILE`] frames, whose
+    /// last frame shifts the previous tile onto the new one
+    /// (`UpdateMovementNormal`, `event_object_movement.c:5116-5125`).
     fn begin_tile(&mut self, trainer: &mut ObjectEventState, tiles_left: u8) {
-        trainer.walk(trainer.facing());
+        trainer.begin_normal_walk(trainer.facing());
         self.stage = ApproachStage::WalkUp {
             tiles_left,
             frames_left: WALK_FRAMES_PER_TILE - 1,
