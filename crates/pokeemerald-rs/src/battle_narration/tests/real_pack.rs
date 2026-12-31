@@ -4,10 +4,11 @@
 use assets::{AssetPack, TrainerClass, TrainerDefeatSpeechContext};
 use engine::save::PlayerGender;
 use engine::text::{self, Symbol, Token};
-use rendering::Framebuffer;
+use rendering::{Framebuffer, ScreenEntry};
 
 use super::fixtures::{bare_context, narrator, request};
 use super::presentation_support::{A_PRESS, NONE};
+use crate::battle_narration::message_box::BattleTextbox;
 use crate::battle_narration::{
     expand, AssetNames, BattleKind, BattleMessageLayer, GateStatus, Narrator, Side, TemplateId,
     Trainer,
@@ -25,6 +26,36 @@ fn window_pixels(framebuffer: &Framebuffer) -> Vec<rendering::Rgb888> {
         .flat_map(|y| (WINDOW_LEFT..WINDOW_LEFT + WINDOW_WIDTH).map(move |x| (x, y)))
         .map(|(x, y)| framebuffer.pixel(x, y).unwrap())
         .collect()
+}
+
+/// BG0 is 32x64 tiles (`.screenSize = 2`, `src/battle_bg.c:125`-`:129`), so
+/// the textbox map's second screenblock sits below the first.
+#[test]
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn the_textbox_map_reads_its_second_screenblock_from_row_32_down() {
+    const BLOCK_SIDE: usize = 32;
+    const BLOCK_ENTRIES: usize = BLOCK_SIDE * BLOCK_SIDE;
+    let pack = AssetPack::load_repo().expect(NEEDS_PACK);
+    let handle = pack.battle_interface().unwrap().textbox;
+    let second_block: Vec<ScreenEntry> = handle
+        .tilemap
+        .chunks_exact(2)
+        .skip(BLOCK_ENTRIES)
+        .map(|pair| ScreenEntry::from_raw(u16::from_le_bytes([pair[0], pair[1]])))
+        .collect();
+    assert_eq!(second_block.len(), BLOCK_ENTRIES);
+
+    let textbox =
+        BattleTextbox::from_handle(handle, crate::textbox::test_keypad_icons(&[])).unwrap();
+
+    for (index, &entry) in second_block.iter().enumerate() {
+        let (col, row) = (index % BLOCK_SIDE, BLOCK_SIDE + index / BLOCK_SIDE);
+        assert_eq!(
+            textbox.tilemap().entry(col, row),
+            Some(entry),
+            "col {col}, row {row}"
+        );
+    }
 }
 
 #[test]
@@ -98,6 +129,37 @@ fn an_unknown_template_keeps_the_real_layer_closed() {
 
     assert!(result.is_err());
     assert!(layer.has_outstanding_text());
+}
+
+#[test]
+#[ignore = "needs a local pack: run `cargo xtask extract` first"]
+fn the_real_level_up_string_names_the_recipient_and_waits_on_a_prompt() {
+    let pack = AssetPack::load_repo().expect(NEEDS_PACK);
+    let table = pack.battle_messages().unwrap();
+    let gained = battle::BattleEvent::LevelGained {
+        party_slot: 0,
+        new_level: 16,
+    };
+    let requests = narrator(BattleKind::Wild)
+        .requests(&AssetNames, &gained)
+        .unwrap();
+
+    let tokens = expand(&table, &AssetNames, &requests[0]).unwrap();
+
+    let printed: String = tokens
+        .iter()
+        .filter_map(|token| match token {
+            Token::Char(glyph) => Some(*glyph),
+            _ => None,
+        })
+        .collect();
+    assert!(printed.contains("TORCHIC"), "the recipient is named");
+    assert!(printed.contains("16"), "the new level is printed");
+    assert_eq!(
+        tokens[tokens.len() - 2..],
+        [Token::PromptClear, Token::End],
+        "the line waits on its page prompt"
+    );
 }
 
 /// A trainer-battle narrator whose opponent's class is `class` from the pack's

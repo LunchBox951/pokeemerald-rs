@@ -14,6 +14,10 @@
 //! it is taken under root too, where mode bits do not bind and a rename
 //! would succeed: the tests check that no capture was made rather than that
 //! one failed.
+//!
+//! The tests and child modules gated to some targets need rollback to take back,
+//! list or capture a recorded level. A level made at its final name is not
+//! recorded and keeps its mode and contents: [`super::final_name_rollback`].
 
 #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 use std::cell::Cell;

@@ -258,6 +258,27 @@ fn a_stopped_wave_slot_holding_a_nonzero_sample_is_not_silent() {
     }
 }
 
+/// Nibble 8 centres to zero, but the mixer outputs it with its midpoint
+/// restored, as mGBA's unipolar channel does (`mgba/src/gb/audio.c:543-574`),
+/// so a slot holding it still emits a nonzero level.
+#[test]
+fn a_stopped_wave_slot_holding_the_midpoint_nibble_is_not_silent() {
+    let mut mixer = Mixer::new(MAX_MASTER_VOLUME, 1);
+    assert!(mixer.add_cgb_voice(wave_voice(
+        "midpoint",
+        WaveChannel::decode_wave_ram(&[0x88; 16])
+    )));
+    frame(&mut mixer);
+    mixer.stop_track(TRACK);
+    let idle = frame(&mut mixer);
+    assert!(
+        idle.iter().any(|&s| s != 0.0),
+        "sanity: the held midpoint is still mixed"
+    );
+    assert!(mixer.has_held_wave_output());
+    assert!(!mixer.is_silent(), "the held midpoint is output");
+}
+
 #[test]
 fn a_retired_wave_slot_holding_a_nonzero_sample_is_not_silent() {
     let mut mixer = sounding_mixer();

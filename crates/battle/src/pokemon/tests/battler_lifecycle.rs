@@ -974,3 +974,36 @@ fn construction_keeps_a_single_ability_species_on_slot_zero() {
     assert_eq!(odd.ability_slot(), 0);
     assert_eq!(odd.ability(), crate::ability::OVERGROW);
 }
+
+#[test]
+fn the_getexp_clear_hides_the_battle_copy_but_never_the_party_record() {
+    let dex = Dex::new();
+    let mut mon = sample_mon(&dex).with_held_item(assets::items::ItemId::NUGGET);
+    let native = mon.native_ability();
+    mon.trace_ability(AbilityId::TRACE);
+    let untouched = mon.clone();
+
+    mon.clear_fainted_scratch();
+    assert_eq!(
+        mon.ability(),
+        AbilityId::TRACE,
+        "FaintClearSetData leaves gBattleMons[].ability (battle_main.c:3269-3289)"
+    );
+
+    mon.clear_reward_identity();
+    mon.clear_reward_identity();
+    assert_eq!(mon.ability(), AbilityId::NONE);
+    assert_eq!(mon.battle_held_item(), assets::items::ItemId::NONE);
+    assert_eq!(mon.native_ability(), native);
+    assert_eq!(mon.held_item(), assets::items::ItemId::NUGGET);
+    assert_ne!(mon, untouched, "the clear is battle state");
+
+    mon.clear_battle_scratch();
+    assert_eq!(mon.ability(), native);
+    assert_eq!(mon.battle_held_item(), assets::items::ItemId::NUGGET);
+
+    mon.clear_reward_identity();
+    mon.reload_battle_identity();
+    assert_eq!(mon.ability(), native);
+    assert_eq!(mon.battle_held_item(), assets::items::ItemId::NUGGET);
+}

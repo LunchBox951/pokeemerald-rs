@@ -126,13 +126,44 @@ fn a_step_for_a_player_that_already_ran_waits_for_the_group_to_commit() {
 
 #[test]
 fn a_step_for_a_suspended_player_waits_and_the_latest_wins() {
+    let mut track = vec![Event::Voice(0), Event::Volume(127), tied_note(60)];
+    track.extend(std::iter::repeat_n(
+        Event::Pan(0),
+        3 * TRACK_COMMANDS_PER_TICK as usize + 10,
+    ));
+    track.extend([Event::Wait(48), Event::Fine]);
+    let song = test_song(vec![track], 150);
     let mut group = MultiSequencer::new();
-    group.start(FIRST, yielding(60));
+    let mut control = MultiSequencer::new();
+    for side in [&mut group, &mut control] {
+        side.start(FIRST, song.clone());
+    }
     frame(&mut group, None);
+    frame(&mut control, None);
     assert!(group.players[&FIRST].suspended_tick.is_some());
-    frame(&mut group, Some((FIRST, 32)));
+
+    for step in [16, 32] {
+        frame(&mut group, Some((FIRST, step)));
+        frame(&mut control, None);
+        assert!(group.players[&FIRST].suspended_tick.is_some());
+        assert_eq!(
+            group.players[&FIRST].tracks[0].vol_x, 64,
+            "step {step} waits"
+        );
+    }
+
+    assert_eq!(
+        frame(&mut group, None),
+        frame(&mut control, None),
+        "the completed tick's first mix is unfaded"
+    );
     assert!(group.players[&FIRST].suspended_tick.is_none());
+    assert_eq!(group.players[&FIRST].tracks[0].vol_x, 32, "the latest wins");
+
     frame(&mut group, None);
+    frame(&mut control, None);
+    assert_eq!(volume_of(&control, 60), (126, 124));
+    assert_eq!(volume_of(&group, 60), (62, 62));
     assert!(volume_of(&group, 60) < (127, 127));
 }
 
