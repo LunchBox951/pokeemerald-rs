@@ -232,11 +232,11 @@ mod tests {
 
     /// Register 0x0AA's delayed first clock falls at cycle 3762, just after
     /// twelve mixer intervals (3761.989 cycles), so it belongs to the
-    /// thirteenth sample (`mgba/src/gb/audio.c:331-335`). Twelve truncated
-    /// steps of 5470 less a truncated 104-unit delay would reach one whole
-    /// step exactly and latch a sample early, under the wrong NR32 gain.
+    /// thirteenth sample (`mgba/src/gb/audio.c:331-335`). The exact phase
+    /// keeps it there; a clock one sample early would latch under the wrong
+    /// NR32 gain.
     #[test]
-    fn first_wave_clock_delay_rounds_up_at_the_sample_boundary() {
+    fn first_wave_clock_delay_lands_after_the_sample_boundary() {
         const REGISTER: u16 = 0x0AA;
         const HALF: u32 = 128;
         let ram = WaveChannel::decode_wave_ram(&[0xF0; WAVE_RAM_BYTES]);
