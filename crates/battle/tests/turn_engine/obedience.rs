@@ -1673,3 +1673,50 @@ fn a_disobedient_eruptions_alternate_move_inherits_eruptions_power() {
     assert_eq!(traded_pps, vec![5, 34], "only the alternate spends PP");
     assert_eq!(traded_draws, 3 + 6 + 4);
 }
+
+/// `BattleScript_EffectDoubleEdge` (`battle_scripts_1.s:2567`-`:2569`) sets
+/// the certain `MOVE_EFFECT_RECOIL_33` before `attackcanceler`, and
+/// `jumptocalledmove` (`battle_script_commands.c:5743`) keeps it: the
+/// alternate Tackle deals a third of its damage back without a chance draw.
+#[test]
+fn an_alternate_move_after_double_edge_inherits_its_recoil() {
+    let (events, _, pps, draws) = salt_turn(
+        vec![MoveId::DOUBLE_EDGE, TACKLE],
+        0,
+        OTHER_ID,
+        Status1::Healthy,
+        &after_gate(&[0, 0, 0]),
+    );
+    assert_eq!(events[0], BattleEvent::IgnoredOrders);
+    assert_eq!(pps, vec![15, 34], "only the alternate spends PP");
+    let tackle = flail_hit_damage(&events, TACKLE);
+    let recoil = events.iter().find_map(|event| match event {
+        BattleEvent::Recoil { damage, .. } => Some(*damage),
+        _ => None,
+    });
+    assert_eq!(recoil, Some(tackle / 3), "{events:?}");
+    assert_eq!(draws, 3 + 6 + 3, "the certain effect spends no chance draw");
+}
+
+/// A fixed-damage alternate consumes the carried recoil byte as well: Sonic
+/// Boom's 20 damage returns a third, and its trailing chance draw is not
+/// spent.
+#[test]
+fn a_fixed_damage_alternate_after_double_edge_inherits_its_recoil() {
+    let (events, _, pps, draws) = salt_turn(
+        vec![MoveId::DOUBLE_EDGE, MoveId::SONIC_BOOM],
+        0,
+        OTHER_ID,
+        Status1::Healthy,
+        &after_gate(&[0]),
+    );
+    assert_eq!(events[0], BattleEvent::IgnoredOrders);
+    assert_eq!(pps, vec![15, 19], "only the alternate spends PP");
+    assert_eq!(flail_hit_damage(&events, MoveId::SONIC_BOOM), 20);
+    let recoil = events.iter().find_map(|event| match event {
+        BattleEvent::Recoil { damage, .. } => Some(*damage),
+        _ => None,
+    });
+    assert_eq!(recoil, Some(6), "{events:?}");
+    assert_eq!(draws, 3 + 6 + 1, "the certain effect spends no chance draw");
+}

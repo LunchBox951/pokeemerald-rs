@@ -302,6 +302,7 @@ mod tests {
             ScriptCarry {
                 multiplier: 2,
                 certain_paralysis_cure: true,
+                certain_recoil: None,
             }
         );
 
@@ -325,6 +326,7 @@ mod tests {
             ScriptCarry {
                 multiplier: 1,
                 certain_paralysis_cure: true,
+                certain_recoil: None,
             },
             "a target that is not paralysed gets the cure byte but no multiplier"
         );
