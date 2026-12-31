@@ -234,7 +234,8 @@
 //! modelled): the *general* trainer AI beyond the four scripts above and
 //! mid-battle switching AI (`I-5`) — the *first* screen some Route 103
 //! sight-trainer parties hit, at `battle::trainer_ai::ensure_scoreable` —
-//! battle
+//! Battle Factory opponent setup ([`factory_ai_flags`] only selects the AI
+//! flags from decoded inputs), battle
 //! UI/animations (arithmetic such as [`exp_bar`] and [`animation_math`] aside), overworld
 //! transition, every ability but Overgrow, Liquid
 //! Ooze, Battle Armor, Shell Armor, Huge Power, Pure Power, Guts, Marvel
@@ -323,6 +324,7 @@ pub mod eruption;
 pub mod escape;
 pub mod exp;
 pub mod exp_bar;
+pub mod factory_ai_flags;
 pub mod factory_style;
 pub mod fixed_damage;
 pub mod flag_move;
@@ -379,6 +381,7 @@ pub use error::BattleError;
 pub use eruption::{eruption_power, is_eruption_effect, EFFECT_ERUPTION};
 pub use exp::{trainer_faint_exp, wild_faint_exp};
 pub use exp_bar::exp_bar_pixel_distance;
+pub use factory_ai_flags::select_factory_ai_flags;
 pub use factory_style::{
     classify_move, classify_opponent_team, FactoryTeamMoves, OpponentStyle, FACTORY_MOVE_SLOTS,
     FACTORY_TEAM_SIZE,
