@@ -120,8 +120,15 @@ impl Battle {
             self.script_carry,
             rng,
         )?;
-        if secondary_effect == SecondaryApplication::RemoveParalysis {
-            self.cure_surviving_target(attacker_is_player, move_id, events);
+        match secondary_effect {
+            SecondaryApplication::RemoveParalysis => {
+                self.cure_surviving_target(attacker_is_player, move_id, events);
+            }
+            // A recoil script's carried byte, ahead of the target's faint.
+            SecondaryApplication::Recoil { fraction } => {
+                self.apply_recoil(attacker_is_player, move_id, fraction, hp_lost, events);
+            }
+            _ => {}
         }
         self.settle_faint(!attacker_is_player, events);
         Ok(())
