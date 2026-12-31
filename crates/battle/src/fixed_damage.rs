@@ -168,7 +168,7 @@ pub fn resolve_fixed_damage_move(
 }
 
 /// [`resolve_fixed_damage_move`] for a move that inherits a certain effect
-/// byte from the script it replaced (`certain_cure`): a landed move with an
+/// byte from the script it replaced (`certain_effect`): a landed move with an
 /// effect spends no trailing chance draw, because `Cmd_seteffectwithchance`
 /// applies the certain effect instead (`battle_script_commands.c:2917`-
 /// `:2921`). The caller applies the effect.
@@ -179,7 +179,7 @@ pub fn resolve_fixed_damage_move(
 pub(crate) fn resolve_fixed_damage_move_carrying(
     dex: &Dex,
     move_id: MoveId,
-    certain_cure: bool,
+    certain_effect: bool,
     attacker: &BattlePokemon,
     defender: &BattlePokemon,
     rng: &mut impl BattleRng,
@@ -204,7 +204,7 @@ pub(crate) fn resolve_fixed_damage_move_carrying(
         move_id,
         move_type,
         damage,
-        certain_cure,
+        certain_effect,
         attacker,
         defender,
         rng,
@@ -278,7 +278,7 @@ pub fn resolve_endeavor_move(
 pub(crate) fn resolve_endeavor_move_carrying(
     dex: &Dex,
     move_id: MoveId,
-    certain_cure: bool,
+    certain_effect: bool,
     attacker: &BattlePokemon,
     defender: &BattlePokemon,
     rng: &mut impl BattleRng,
@@ -305,7 +305,7 @@ pub(crate) fn resolve_endeavor_move_carrying(
         move_id,
         move_type,
         damage,
-        certain_cure,
+        certain_effect,
         attacker,
         defender,
         rng,
@@ -324,7 +324,7 @@ fn resolve_landed_fixed_damage(
     move_id: MoveId,
     move_type: Type,
     damage: u32,
-    certain_cure: bool,
+    certain_effect: bool,
     attacker: &BattlePokemon,
     defender: &BattlePokemon,
     rng: &mut impl BattleRng,
@@ -340,7 +340,7 @@ fn resolve_landed_fixed_damage(
     // signal is always `false` here.
     // A carried certain effect applies on an effective hit instead of the
     // draw; no fixed-damage move prepares an effect of its own.
-    if !(certain_cure && hit_had_effect) {
+    if !(certain_effect && hit_had_effect) {
         spend_effect_chance_draw(
             dex,
             move_id,

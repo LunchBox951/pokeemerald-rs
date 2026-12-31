@@ -240,6 +240,8 @@ fn the_audited_row_set_is_exact() {
         MoveEffect::FLINCH_HIT,
         MoveEffect::FLINCH_MINIMIZE_HIT,
         MoveEffect::ROLLOUT,
+        MoveEffect::DOUBLE_HIT,
+        MoveEffect::TWINEEDLE,
         MoveEffect::RECOIL,
         MoveEffect::SMELLINGSALT,
         MoveEffect::YAWN,

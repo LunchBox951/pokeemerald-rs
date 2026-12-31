@@ -6,7 +6,8 @@
 //! immediately, classified by [`classify_accuracy_failure`], while a type
 //! immunity on a landed roll still consumes the damage and effect-chance
 //! draws. Struggle skips the trailing effect-chance draw, and so does a
-//! Take Down or Submission hit that lands: its recoil is a certain effect.
+//! Take Down, Submission or Double-Edge hit that lands: its recoil is a
+//! certain effect.
 
 use assets::{AbilityId, Effectiveness, MoveData, MoveEffect, MoveId, Type};
 
@@ -144,8 +145,8 @@ pub fn ensure_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> 
     // `EFFECT_ACCURACY_DOWN_HIT`, `EFFECT_ATTACK_DOWN_HIT`,
     // `EFFECT_SPECIAL_ATTACK_DOWN_HIT`, `EFFECT_DEFENSE_DOWN_HIT`,
     // `EFFECT_DEFENSE_UP_HIT`, `EFFECT_ALL_STATS_UP_HIT`, `EFFECT_THAW_HIT`, `EFFECT_RECOIL`,
-    // `EFFECT_OVERHEAT`, `EFFECT_SUPERPOWER` and the two flinch wrappers resolve through this
-    // same damage script while keeping
+    // `EFFECT_DOUBLE_EDGE`, `EFFECT_OVERHEAT`, `EFFECT_SUPERPOWER` and the two flinch wrappers
+    // resolve through this same damage script while keeping
     // their own trampoline dispatch in `spend_effect_chance_draw`.
     if !is_ordinary_hit_effect(move_data.effect)
         && !is_poison_hit_effect(move_data.effect)
@@ -462,6 +463,20 @@ pub(crate) struct ScriptCarry {
     /// The certain `MOVE_EFFECT_REMOVE_PARALYSIS` byte, applied without a
     /// chance draw by `Cmd_seteffectwithchance` (`:2917`-`:2921`).
     pub(crate) certain_paralysis_cure: bool,
+    /// The certain `MOVE_EFFECT_RECOIL_25` or `MOVE_EFFECT_RECOIL_33` byte a
+    /// recoil script sets ahead of `attackcanceler`
+    /// (`data/battle_scripts_1.s:897`-`:899`, `:2567`-`:2569`), applied to
+    /// the user without a chance draw by the same branch.
+    pub(crate) certain_recoil: Option<crate::secondary::RecoilFraction>,
+}
+
+impl ScriptCarry {
+    /// Whether the effect byte holds a certain effect, which
+    /// `Cmd_seteffectwithchance` applies on an effective hit in place of the
+    /// chance draw (`battle_script_commands.c:2917`-`:2921`).
+    pub(crate) fn has_certain_effect(self) -> bool {
+        self.certain_paralysis_cure || self.certain_recoil.is_some()
+    }
 }
 
 /// A move's base power with the [`ScriptCarry`] its script entered with: what
@@ -477,6 +492,7 @@ impl Default for ScriptCarry {
         Self {
             multiplier: 1,
             certain_paralysis_cure: false,
+            certain_recoil: None,
         }
     }
 }
@@ -492,13 +508,28 @@ pub(crate) fn smellingsalt_carry(target: &BattlePokemon) -> ScriptCarry {
             1
         },
         certain_paralysis_cure: true,
+        certain_recoil: None,
+    }
+}
+
+/// A recoil script's entry: the effect byte holds the certain recoil, which
+/// replaces any byte an earlier script left, while `sDMG_MULTIPLIER` is not
+/// written and keeps what it held.
+pub(crate) fn recoil_carry(
+    previous: ScriptCarry,
+    fraction: crate::secondary::RecoilFraction,
+) -> ScriptCarry {
+    ScriptCarry {
+        multiplier: previous.multiplier,
+        certain_paralysis_cure: false,
+        certain_recoil: Some(fraction),
     }
 }
 
 /// [`spend_effect_chance_draw`] for a move run with `carry` in the effect
 /// byte. A move whose own script prepares an effect overwrites the byte, so
 /// it resolves as usual; any other move on an effective hit applies the
-/// carried certain cure without a draw, and a hit with no effect spends the
+/// carried certain cure or recoil without a draw, and a hit with no effect spends the
 /// ordinary discarded chance draw (`battle_script_commands.c:2917`-`:2930`).
 ///
 /// # Errors
@@ -513,8 +544,13 @@ pub(crate) fn spend_effect_chance_draw_carrying(
     carry: ScriptCarry,
     rng: &mut impl BattleRng,
 ) -> Result<SecondaryApplication, BattleError> {
-    if carry.certain_paralysis_cure && hit_had_effect && !prepares_own_effect(dex, move_id)? {
-        return Ok(SecondaryApplication::RemoveParalysis);
+    if hit_had_effect && !prepares_own_effect(dex, move_id)? {
+        if carry.certain_paralysis_cure {
+            return Ok(SecondaryApplication::RemoveParalysis);
+        }
+        if let Some(fraction) = carry.certain_recoil {
+            return Ok(SecondaryApplication::Recoil { fraction });
+        }
     }
     spend_effect_chance_draw(
         dex,
@@ -829,8 +865,9 @@ fn survive_with_one_hp(
 /// A landed ordinary move consumes accuracy, critical-hit, damage-variance,
 /// and effect-chance draws in order, subject to the documented bypasses.
 /// Struggle omits the effect-chance stage because its recoil effect is outside
-/// this function's damage-only contract; Take Down and Submission take it, and
-/// a landed hit signals [`SecondaryApplication::Recoil`] without a draw.
+/// this function's damage-only contract; Take Down, Submission and Double-Edge
+/// take it, and a landed hit signals [`SecondaryApplication::Recoil`] without
+/// a draw.
 ///
 /// # Errors
 ///
