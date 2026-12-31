@@ -251,7 +251,7 @@ fn is_ignored_powerful_move_effect(effect: MoveEffect) -> bool {
 /// passes: none appears in its `if_effect` chain
 /// (`data/battle_ai_scripts.s:105-214`). `EFFECT_HIT` has its own variant. Any
 /// other effect is never an implicit no-op.
-const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 21] = [
+const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 23] = [
     MoveEffect::ABSORB,
     MoveEffect::POISON_HIT,
     MoveEffect::THAW_HIT,
@@ -270,6 +270,8 @@ const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 21] = [
     MoveEffect::FLINCH_HIT,
     MoveEffect::FLINCH_MINIMIZE_HIT,
     MoveEffect::ROLLOUT,
+    MoveEffect::DOUBLE_HIT,
+    MoveEffect::TWINEEDLE,
     MoveEffect::RECOIL,
     MoveEffect::SMELLINGSALT,
     MoveEffect::YAWN,
@@ -343,8 +345,9 @@ enum ScoreableEffect {
     /// first-turn setup list (`:2649`-`:2705`); its other list entry (`:1759`)
     /// belongs to `AI_CV_Encore`, which is not scoreable.
     Refresh,
-    /// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom
-    /// (`data/battle_ai_scripts.s:177,368-376`).
+    /// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom and Endeavor
+    /// (`data/battle_ai_scripts.s:177,203,368-376`). Endeavor's viability row
+    /// (`:760`) is not ported, so only `CHECK_BAD_MOVE` alone admits either.
     HighRiskForDamage,
     /// `EFFECT_FLAIL` (Flail, Reversal): `AI_CheckBadMove` routes it to
     /// `AI_CBM_HighRiskForDamage` (`data/battle_ai_scripts.s:160`) and
@@ -394,7 +397,7 @@ impl ScoreableEffect {
             Some(Self::Attract)
         } else if effect == MoveEffect::REFRESH {
             Some(Self::Refresh)
-        } else if effect == MoveEffect::SONICBOOM {
+        } else if effect == MoveEffect::SONICBOOM || effect == MoveEffect::ENDEAVOR {
             Some(Self::HighRiskForDamage)
         } else if effect == MoveEffect::FLAIL {
             Some(Self::Flail)
@@ -1235,8 +1238,8 @@ fn paralyze_penalty(
     }
 }
 
-/// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom, Super Fang and Flail
-/// (`data/battle_ai_scripts.s:129,160,177`): a chart-immune target or a Wonder
+/// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom, Super Fang, Flail and
+/// Endeavor (`data/battle_ai_scripts.s:129,160,177,203`): a chart-immune target or a Wonder
 /// Guard target the move does not hit for exactly double damage ends at `-10`
 /// (`:368-376`). Unlike the prologue, it runs for
 /// power-1 moves too, and it draws nothing.
@@ -3411,6 +3414,8 @@ mod defensive_boost_setup_first_turn_tests;
 #[cfg(test)]
 mod drain_viability_tests;
 #[cfg(test)]
+mod endeavor_bad_move_tests;
+#[cfg(test)]
 mod evasion_down_viability_tests;
 #[cfg(test)]
 mod evasion_up_viability_tests;
@@ -3462,6 +3467,8 @@ mod struggle_effectiveness_tests;
 mod super_fang_viability_tests;
 #[cfg(test)]
 mod tickle_tests;
+#[cfg(test)]
+mod two_hit_tests;
 #[cfg(test)]
 mod vital_throw_viability_tests;
 #[cfg(test)]
