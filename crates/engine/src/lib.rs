@@ -8,7 +8,9 @@
 //! a Dewford trend's numbers ([`dewford_trend`]),
 //! overworld rules ([`overworld`]), the Battle Frontier's daily rotations
 //! ([`frontier_daily`]), Pokéblock nature preference
-//! ([`pokeblock_gain`]), and the roaming Pokémon's map movement ([`roamer`]).
+//! ([`pokeblock_gain`]), nickname gender-symbol detection
+//! ([`name_gender_symbol`]), and the roaming Pokémon's map movement
+//! ([`roamer`]).
 //!
 //! Typed game assets come from `assets`; shared data-directory resolution
 //! comes from `pack-format`. Callers supply script hosts, input, and frame
@@ -22,6 +24,7 @@ pub mod dewford_trend_order;
 pub mod event_data;
 pub mod field_specials;
 pub mod frontier_daily;
+pub mod name_gender_symbol;
 pub mod overworld;
 pub mod pokeblock_gain;
 pub mod rng;
