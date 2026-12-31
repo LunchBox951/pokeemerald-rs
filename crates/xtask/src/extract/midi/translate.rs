@@ -80,31 +80,28 @@ pub(super) fn convert_ticks(raw: u32, division: u16) -> Result<u32, MidiError> {
 /// Converts microseconds per quarter note to the effective beats per minute.
 ///
 /// The `f32` calculation preserves the source compiler's rounding. The
-/// assembler then halves it (`BPM*tbs/2`, `tools/mid2agb/agb.cpp:505-507`,
-/// `tbs` is 1) and playback doubles it (`src/m4a_1.s:920-929`), so an odd
-/// BPM plays at the preceding even rate. Values outside the song's `u16` tempo
-/// representation fail instead of saturating.
+/// assembler then halves it into one operand byte (`BPM*tbs/2`,
+/// `tools/mid2agb/agb.cpp:505-507`, `tbs` is 1) and playback doubles that byte
+/// (`src/m4a_1.s:920-929`), so an odd BPM plays at the preceding even rate. A
+/// half-tempo wider than the byte fails instead of truncating or saturating.
 ///
 /// # Errors
 ///
-/// Returns [`MidiError::TempoOverflow`] if the rounded tempo exceeds `u16`.
+/// Returns [`MidiError::TempoOverflow`] if half the rounded tempo exceeds `u8`.
 pub(super) fn bpm_from_microseconds(microseconds: u32) -> Result<u16, MidiError> {
     #[expect(
         clippy::cast_precision_loss,
         reason = "tools/mid2agb uses f32 arithmetic for this conversion"
     )]
     let microseconds_f32 = microseconds as f32;
-    let bpm = (MICROSECONDS_PER_MINUTE / microseconds_f32).round();
-    if bpm > f32::from(u16::MAX) {
-        return Err(MidiError::TempoOverflow(microseconds));
-    }
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
-        reason = "the positive BPM is bounded by u16::MAX above"
+        reason = "the rounded BPM is a non-negative integer, and an oversized one saturates"
     )]
-    let bpm = bpm as u16;
-    Ok((bpm / 2) * 2)
+    let bpm = (MICROSECONDS_PER_MINUTE / microseconds_f32).round() as u32;
+    let half_tempo = u8::try_from(bpm / 2).map_err(|_| MidiError::TempoOverflow(microseconds))?;
+    Ok(u16::from(half_tempo) * 2)
 }
 
 fn translate_extended_command(selected_command: Option<u8>, value: u8) -> Option<SongEvent> {
@@ -179,18 +176,22 @@ mod tests {
     };
 
     #[test]
-    fn bpm_accepts_smallest_representable_microsecond_interval() {
-        let smallest_representable = 916;
-        assert_eq!(bpm_from_microseconds(smallest_representable), Ok(65502));
+    fn bpm_accepts_the_largest_tempo_the_operand_byte_holds() {
+        // 117647us is 510 BPM. 117303us rounds to 511, whose half truncates to
+        // the same 255.
+        assert_eq!(bpm_from_microseconds(117_647), Ok(510));
+        assert_eq!(bpm_from_microseconds(117_303), Ok(510));
     }
 
     #[test]
-    fn bpm_rejects_first_overflowing_microsecond_interval() {
-        let first_overflowing = 915;
-        assert_eq!(
-            bpm_from_microseconds(first_overflowing),
-            Err(MidiError::TempoOverflow(first_overflowing))
-        );
+    fn bpm_rejects_half_tempo_wider_than_the_operand_byte() {
+        // 117302us is the first interval to round to 512 BPM, a half of 256.
+        for microseconds in [117_302, 100_000] {
+            assert_eq!(
+                bpm_from_microseconds(microseconds),
+                Err(MidiError::TempoOverflow(microseconds))
+            );
+        }
     }
 
     #[test]
