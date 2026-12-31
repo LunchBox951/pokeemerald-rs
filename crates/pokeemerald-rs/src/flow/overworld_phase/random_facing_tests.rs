@@ -446,6 +446,69 @@ mod rendered {
         );
     }
 
+    /// The range the first saved object of `phase` carries when it is saved again.
+    fn resaved_range(phase: &OverworldPhase) -> Option<(u8, u8)> {
+        phase.object_events.saved_objects()[0].state.range
+    }
+
+    #[test]
+    fn a_continue_keeps_the_range_a_save_recorded_instead_of_the_templates() {
+        let mut phase = turned_west();
+        phase.copy_party_and_objects_to_save();
+        let objects = phase.save1.npc_objects.as_ref().unwrap();
+        let recorded = objects.objects()[0];
+        assert!(
+            recorded.range.is_some(),
+            "a save records the admitted range"
+        );
+        let live = engine::save::SavedNpcObject {
+            range: Some((4, 5)),
+            ..recorded
+        };
+        phase.save1.npc_objects =
+            engine::save::SavedNpcObjects::new(objects.map_group(), objects.map_num(), vec![live]);
+
+        let resumed = continued(phase.save1.clone(), phase.save2.clone());
+
+        assert_eq!(resaved_range(&resumed), Some((4, 5)));
+    }
+
+    #[test]
+    fn a_save_without_a_recorded_range_still_continues_with_the_templates_range() {
+        let mut phase = turned_west();
+        phase.copy_party_and_objects_to_save();
+        let templates_range = resaved_range(&phase);
+        let objects = phase.save1.npc_objects.as_ref().unwrap();
+        let legacy = engine::save::SavedNpcObject {
+            range: None,
+            ..objects.objects()[0]
+        };
+        phase.save1.npc_objects = engine::save::SavedNpcObjects::new(
+            objects.map_group(),
+            objects.map_num(),
+            vec![legacy],
+        );
+
+        let resumed = continued(phase.save1.clone(), phase.save2.clone());
+
+        assert_eq!(facing(&resumed, 1), Direction::West, "the snapshot applies");
+        assert_eq!(resaved_range(&resumed), templates_range);
+    }
+
+    #[test]
+    fn a_recorded_range_survives_the_real_save_file() {
+        let temp = crate::flow::tests::TempSave::new("npc-range");
+        let mut slot = temp.slot();
+        let mut phase = turned_west();
+        crate::flow::save_continue_support::save_from_the_start_menu(&mut phase, &mut slot);
+        let live = resaved_range(&phase);
+        assert!(live.is_some());
+
+        let loaded = slot.load();
+        let objects = loaded.block1.npc_objects.as_ref().expect("a snapshot");
+        assert_eq!(objects.objects()[0].range, live);
+    }
+
     #[test]
     fn an_empty_snapshot_respawns_nothing_until_the_player_moves() {
         let mut phase = turned_west();
