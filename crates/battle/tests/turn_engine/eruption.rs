@@ -121,6 +121,27 @@ fn water_spout_at_14_of_29_hp_hits_at_power_72() {
 }
 
 #[test]
+fn water_spout_at_hp_above_maximum_hits_at_power_300_not_150() {
+    let dex = Dex::new();
+    let probe = mon(&dex, RATTATA, WATER_SPOUT);
+    let stats = probe.stats();
+    assert_eq!(stats.max_hp, RATTATA_MAX_HP);
+    // An inconsistent imported record: 58 of 29 HP (`with_cached_stats` adopts
+    // the saved current HP unchanged).
+    let attacker = probe.with_cached_stats(stats, 2 * RATTATA_MAX_HP);
+    assert_eq!(attacker.current_hp(), 2 * RATTATA_MAX_HP);
+    let enemy = mon(&dex, ZIGZAGOON, SPLASH);
+
+    let turn = use_move(attacker, enemy, &LANDS);
+
+    // Cmd_scaledamagebyhealthratio does not clamp: 58 * 150 / 29 is 300.
+    // 6 * 300 * 13 / 16 / 50 + 2 is 31 and the 93% roll leaves 28; the clamped
+    // power of 150 would leave 14.
+    assert_eq!(player_hit(&turn.events, WATER_SPOUT), (28, false));
+    assert_eq!(turn.battle.enemy().current_hp(), ZIGZAGOON_MAX_HP - 28);
+}
+
+#[test]
 fn a_share_that_truncates_to_zero_hits_at_power_one_not_one_damage() {
     let dex = Dex::new();
     let mut attacker = mon_at_level(&dex, RATTATA, WATER_SPOUT, 100);
@@ -222,4 +243,47 @@ fn a_water_absorbing_target_ends_water_spout_after_the_accuracy_draw() {
     );
     assert_eq!(turn.battle.enemy().current_hp(), hp_before + quarter);
     assert_eq!(turn.battle.player().moves()[0].pp, 4);
+}
+
+/// A critical Water Spout from `hp` of 1 HP with 65,535 Special Attack into 1
+/// Special Defense, every value within the `u16` fields of an imported record.
+fn critical_water_spout_from_an_imported_record(hp: u32) -> (u32, bool) {
+    let dex = Dex::new();
+    let probe = mon_at_level(&dex, RATTATA, WATER_SPOUT, 100);
+    let mut stats = probe.stats();
+    stats.max_hp = 1;
+    stats.sp_attack = u32::from(u16::MAX);
+    let attacker = probe.with_cached_stats(stats, hp);
+    let probe = mon_at_level(&dex, ZIGZAGOON, SPLASH, LEVEL);
+    let mut stats = probe.stats();
+    stats.sp_defense = 1;
+    let enemy = probe.with_cached_stats(stats, ZIGZAGOON_MAX_HP);
+    let draws = [
+        SETUP.as_slice(),
+        &[ACCURACY_HITS, 0, 0, DISCARDED_SECONDARY_EFFECT],
+    ]
+    .concat();
+    let mut rng = SequenceRng::new(draws);
+    let mut battle = Battle::new(dex, attacker, enemy, false, &mut rng).unwrap();
+    let events = battle
+        .take_turn(PlayerAction::UseMove(0), &mut rng)
+        .unwrap();
+    player_hit(&events, WATER_SPOUT)
+}
+
+#[test]
+fn a_critical_hit_at_an_oversized_power_saturates_instead_of_overflowing() {
+    // Control: power 150 gives 65_535 * 150 * 42 / 1 / 50 + 2 = 8_257_412,
+    // doubled by the critical. The event reports it capped at the target's HP.
+    assert_eq!(
+        critical_water_spout_from_an_imported_record(1),
+        (ZIGZAGOON_MAX_HP, true)
+    );
+    // Power 436 * 150 / 1 = 65_400: base damage 3_600_230_762 fits `u32`, and
+    // its critical double does not. The product saturates; it used to panic
+    // in a debug build and wrap in a release one.
+    assert_eq!(
+        critical_water_spout_from_an_imported_record(436),
+        (ZIGZAGOON_MAX_HP, true)
+    );
 }

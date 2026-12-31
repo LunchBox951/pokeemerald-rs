@@ -435,3 +435,95 @@ fn a_saved_object_naming_a_held_or_out_of_range_slot_is_skipped() {
     let mut resumed = reloaded(&rig);
     assert_eq!(resumed.restore_saved(&clashing, PLAYER, no_carried), 1);
 }
+
+/// A bounded patrol admitted as `WalkUpAndDown` with ranges `(1, 1)`, its template then
+/// rewritten to a stationary type: the saved entry's range must not follow the template.
+fn bounded_patrol_rig() -> Rig {
+    let mut rig = Rig::new(
+        vec![template(1, 20, 18, MovementType::FaceUp, NEVER_HIDDEN)],
+        PLAYER,
+    );
+    rig.tick(1);
+    // A script's setobjectmovementtype rewrites the template; the object then leaves view and
+    // respawns from it as a WalkUpAndDown patrol, its zero ranges raised to one.
+    rig.collection
+        .get_mut(1)
+        .unwrap()
+        .state_mut()
+        .override_template_movement_type(MovementType::WalkUpAndDown);
+    rig.player = (60, 60);
+    rig.tick(1);
+    assert!(!rig.collection.get(1).unwrap().lifecycle.is_active());
+    rig.player = PLAYER;
+    rig.tick(1);
+    let spawned = rig.collection.get(1).unwrap();
+    assert_eq!(spawned.state().movement_type(), MovementType::WalkUpAndDown);
+    assert_eq!(live_range(&rig.collection), (1, 1));
+    rig
+}
+
+fn live_range(collection: &ObjectEventCollection) -> (u8, u8) {
+    let Lifecycle::Active {
+        range_x, range_y, ..
+    } = collection.get(1).unwrap().lifecycle
+    else {
+        panic!("active");
+    };
+    (range_x, range_y)
+}
+
+#[test]
+fn a_restored_object_keeps_the_range_it_was_spawned_with() {
+    // Upstream's SaveObjectEvents/LoadObjectEvents copy gObjectEvents[i] whole, range.rangeX/Y
+    // included (load_save.c:180-194), so a continue cannot change a live object's range.
+    let rig = bounded_patrol_rig();
+    let saved = rig.collection.saved_objects();
+    assert_eq!(saved[0].state.range, Some((1, 1)));
+
+    // A continue seeds the map's templates and puts the saved objects back.
+    let mut resumed = reloaded(&rig);
+    assert_eq!(resumed.restore_saved(&saved, PLAYER, no_carried), 1);
+    let restored = resumed.get(1).unwrap();
+    assert_eq!(
+        restored.state().movement_type(),
+        MovementType::WalkUpAndDown
+    );
+    assert_eq!(
+        live_range(&resumed),
+        (1, 1),
+        "the restored patrol keeps the live range it was spawned with"
+    );
+}
+
+#[test]
+fn a_saved_range_wins_over_the_range_a_later_template_would_give() {
+    // The held template authors ranges (3, 2); the live object was admitted with (1, 4).
+    let mut authored = template(1, 20, 18, MovementType::WalkUpAndDown, NEVER_HIDDEN);
+    authored.movement_range_x = 3;
+    authored.movement_range_y = 2;
+    let rig = Rig::new(vec![authored], PLAYER);
+    let mut saved = {
+        let mut admitted = rig;
+        admitted.tick(1);
+        assert_eq!(live_range(&admitted.collection), (3, 2));
+        admitted.collection.saved_objects()
+    };
+    saved[0].state.range = Some((1, 4));
+
+    let mut resumed = ObjectEventCollection::from_templates(leaked(vec![authored]));
+    assert_eq!(resumed.restore_saved(&saved, PLAYER, no_carried), 1);
+    assert_eq!(live_range(&resumed), (1, 4));
+}
+
+#[test]
+fn a_save_without_a_recorded_range_restores_the_templates_admission_range() {
+    // A save written before the range was recorded decodes with `range: None`: the restore
+    // works the range out from the held template, as it always did.
+    let rig = bounded_patrol_rig();
+    let mut saved = rig.collection.saved_objects();
+    saved[0].state.range = None;
+
+    let mut resumed = reloaded(&rig);
+    assert_eq!(resumed.restore_saved(&saved, PLAYER, no_carried), 1);
+    assert_eq!(live_range(&resumed), (0, 0), "FaceUp template, no range");
+}

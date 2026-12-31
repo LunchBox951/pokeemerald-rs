@@ -300,7 +300,21 @@ pub(super) struct DirectoryCreation {
     /// nothing was walked, or the last created level is the destination:
     /// the destination is then `created.last()`'s own pin.
     pub(super) final_directory: Option<Pin>,
+    /// The identities of the parents of levels made at their final name
+    /// whose sync at creation failed. They are no rollback records, and no
+    /// descriptor is kept for them: [`sync_shed_parents`] finds each again
+    /// from the destination after it is acquired.
+    pub(super) unsynced_parents: Vec<ParentIdentity>,
 }
+
+/// A directory's device and inode, which is all a parent kept by identity
+/// needs; off Unix no parent is ever carried.
+#[cfg(unix)]
+pub(super) type ParentIdentity = rustix::fs::Stat;
+/// A directory's device and inode, which is all a parent kept by identity
+/// needs; off Unix no parent is ever carried.
+#[cfg(not(unix))]
+pub(super) type ParentIdentity = std::convert::Infallible;
 
 /// The descriptor kept for the destination; off Unix there is none to keep.
 #[cfg(unix)]
@@ -499,6 +513,33 @@ fn open_existing_level(
     }
 }
 
+/// Walks through `name` in `parent`, which the claim found taken with
+/// `mkdir_err`. An existing directory is no failure and not this run's to
+/// record; a final symlink to one counts, as for `Path::is_dir`. Anything
+/// else is `mkdir_err`.
+#[cfg(unix)]
+fn walk_through_taken_level(
+    created: &mut [CreatedDirectory],
+    pin_from: &mut usize,
+    parent: &std::rc::Rc<std::os::fd::OwnedFd>,
+    name: &OsStr,
+    mkdir_err: io::Error,
+    before_open: &mut dyn FnMut() -> Option<io::Error>,
+    sync_reopen: &mut dyn FnMut(&std::os::fd::OwnedFd) -> io::Result<std::os::fd::OwnedFd>,
+) -> io::Result<std::rc::Rc<std::os::fd::OwnedFd>> {
+    let already_a_directory = rustix::fs::statat(&**parent, name, rustix::fs::AtFlags::empty())
+        .is_ok_and(|stat| {
+            rustix::fs::FileType::from_raw_mode(stat.st_mode) == rustix::fs::FileType::Directory
+        });
+    if !already_a_directory {
+        return Err(mkdir_err);
+    }
+    // The open's own failure is the real diagnosis now; the `mkdir`
+    // collision only ever proved the name was taken, which it still is.
+    open_existing_level(created, pin_from, parent, name, before_open, sync_reopen)
+        .map(std::rc::Rc::new)
+}
+
 /// [`create_directories_pinned_with_restorers`] with the real restore
 /// routes, for a test that drives the walk's other hooks.
 #[cfg(all(
@@ -583,6 +624,7 @@ fn create_directories_pinned_after_mkdir(
         return Ok(DirectoryCreation {
             created: Vec::new(),
             final_directory: None,
+            unsynced_parents: Vec::new(),
         });
     };
     // A bare relative name has no parent, and `""` is not a directory any OS
@@ -601,6 +643,7 @@ fn create_directories_pinned_after_mkdir(
     // nothing.
     let mut pin_from = 0;
     let mut created = Vec::new();
+    let mut unsynced_parents = Vec::new();
     for level in levels {
         // A `..` level (`file_name` is `None`) resolves relative to the
         // descent, never by reopening the full path.
@@ -657,36 +700,25 @@ fn create_directories_pinned_after_mkdir(
             // One made at its final name is not this run's to record either:
             // nothing ties it to this run's `mkdirat`. It is descended
             // through as `acquire` opened it, never through a symlink.
-            Err(ClaimError::Unowned(level)) => parent_fd = std::rc::Rc::new(level),
-            // An existing directory is no failure and not this run's to
-            // record; a final symlink to one counts, as for `Path::is_dir`.
-            Err(ClaimError::Taken(mkdir_err)) => {
-                let already_a_directory =
-                    rustix::fs::statat(&*parent_fd, &name, rustix::fs::AtFlags::empty()).is_ok_and(
-                        |stat| {
-                            rustix::fs::FileType::from_raw_mode(stat.st_mode)
-                                == rustix::fs::FileType::Directory
-                        },
-                    );
-                if already_a_directory {
-                    match open_existing_level(
-                        &mut created,
-                        &mut pin_from,
-                        &parent_fd,
-                        &name,
-                        before_open,
-                        sync_reopen,
-                    ) {
-                        Ok(fd) => parent_fd = std::rc::Rc::new(fd),
-                        // The open's own failure is the real diagnosis now;
-                        // the `mkdir` collision only ever proved the name
-                        // was taken, which it still is.
-                        Err(source) => return Err((created, source)),
-                    }
-                } else {
-                    return Err((created, mkdir_err));
-                }
+            Err(ClaimError::Unowned {
+                level,
+                unsynced_parent,
+            }) => {
+                unsynced_parents.extend(unsynced_parent.map(|stat| *stat));
+                parent_fd = std::rc::Rc::new(level);
             }
+            Err(ClaimError::Taken(mkdir_err)) => match walk_through_taken_level(
+                &mut created,
+                &mut pin_from,
+                &parent_fd,
+                &name,
+                mkdir_err,
+                before_open,
+                sync_reopen,
+            ) {
+                Ok(fd) => parent_fd = fd,
+                Err(source) => return Err((created, source)),
+            },
             Err(ClaimError::Failed(source)) => return Err((created, source)),
         }
     }
@@ -699,6 +731,7 @@ fn create_directories_pinned_after_mkdir(
     Ok(DirectoryCreation {
         created,
         final_directory: (!owned_by_created).then_some(parent_fd),
+        unsynced_parents,
     })
 }
 
@@ -722,6 +755,7 @@ pub(super) fn create_directories_pinned(
     Ok(DirectoryCreation {
         created,
         final_directory: None,
+        unsynced_parents: Vec::new(),
     })
 }
 

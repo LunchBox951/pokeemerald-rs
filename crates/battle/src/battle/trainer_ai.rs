@@ -251,7 +251,7 @@ fn is_ignored_powerful_move_effect(effect: MoveEffect) -> bool {
 /// passes: none appears in its `if_effect` chain
 /// (`data/battle_ai_scripts.s:105-214`). `EFFECT_HIT` has its own variant. Any
 /// other effect is never an implicit no-op.
-const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 21] = [
+const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 24] = [
     MoveEffect::ABSORB,
     MoveEffect::POISON_HIT,
     MoveEffect::THAW_HIT,
@@ -270,9 +270,12 @@ const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 21] = [
     MoveEffect::FLINCH_HIT,
     MoveEffect::FLINCH_MINIMIZE_HIT,
     MoveEffect::ROLLOUT,
+    MoveEffect::DOUBLE_HIT,
+    MoveEffect::TWINEEDLE,
     MoveEffect::RECOIL,
     MoveEffect::SMELLINGSALT,
     MoveEffect::YAWN,
+    MoveEffect::SPITE,
 ];
 
 /// AI-only: effects `AI_CheckBadMove` routes to an `AI_CBM_*Up` / `*Down` label
@@ -343,8 +346,9 @@ enum ScoreableEffect {
     /// first-turn setup list (`:2649`-`:2705`); its other list entry (`:1759`)
     /// belongs to `AI_CV_Encore`, which is not scoreable.
     Refresh,
-    /// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom
-    /// (`data/battle_ai_scripts.s:177,368-376`).
+    /// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom and Endeavor
+    /// (`data/battle_ai_scripts.s:177,203,368-376`). Endeavor's viability row
+    /// (`:760`) is not ported, so only `CHECK_BAD_MOVE` alone admits either.
     HighRiskForDamage,
     /// `EFFECT_FLAIL` (Flail, Reversal): `AI_CheckBadMove` routes it to
     /// `AI_CBM_HighRiskForDamage` (`data/battle_ai_scripts.s:160`) and
@@ -394,7 +398,7 @@ impl ScoreableEffect {
             Some(Self::Attract)
         } else if effect == MoveEffect::REFRESH {
             Some(Self::Refresh)
-        } else if effect == MoveEffect::SONICBOOM {
+        } else if effect == MoveEffect::SONICBOOM || effect == MoveEffect::ENDEAVOR {
             Some(Self::HighRiskForDamage)
         } else if effect == MoveEffect::FLAIL {
             Some(Self::Flail)
@@ -409,21 +413,6 @@ impl ScoreableEffect {
         }
     }
 
-    /// None of the four still has an unported `AI_CheckViability` branch:
-    /// Confuse's (`data/battle_ai_scripts.s:687`), Paralyze's (`:704`) and Leech
-    /// Seed's (`:711`) are ported and Focus Energy has none. `AI_SetupFirstTurn`
-    /// rolls for Paralyze, Confuse and Leech Seed (`:2668,2685,2687`), none of
-    /// them ported; Focus Energy's setup roll (`:2667`) is ported.
-    const fn supported_with_status_handler(self, flags: AiFlags) -> bool {
-        let viability_branch = !matches!(
-            self,
-            Self::FocusEnergy | Self::Confuse | Self::Paralyze | Self::LeechSeed
-        );
-        let setup_roll = !matches!(self, Self::FocusEnergy);
-        !(flags.contains(AiFlags::SETUP_FIRST_TURN) && setup_roll
-            || viability_branch && flags.contains(AiFlags::CHECK_VIABILITY))
-    }
-
     /// Ported `AI_SetupFirstTurn` list membership (`data/battle_ai_scripts.s:2649`-`:2705`).
     /// Other listed effects are refused under `SETUP_FIRST_TURN` by [`Self::supported_by`].
     fn rolls_first_turn_setup(self) -> bool {
@@ -433,11 +422,15 @@ impl ScoreableEffect {
                 | Self::UnchangedAfterPrologue(MoveEffect::YAWN)
                 | Self::DefenseDown
                 | Self::Tickle
+                | Self::Paralyze
+                | Self::Confuse
                 | Self::FocusEnergy
+                | Self::LeechSeed
                 | Self::StatLabel(
                     MoveEffect::SPEED_UP_2
                         | MoveEffect::SPECIAL_DEFENSE_DOWN_2
                         | MoveEffect::EVASION_DOWN
+                        | MoveEffect::EVASION_UP
                         | MoveEffect::DEFENSE_UP
                         | MoveEffect::DEFENSE_UP_2
                         | MoveEffect::SPECIAL_DEFENSE_UP_2,
@@ -449,9 +442,6 @@ impl ScoreableEffect {
     /// Whether every enabled script has a ported branch for this effect.
     fn supported_by(self, flags: AiFlags) -> bool {
         match self {
-            Self::Paralyze | Self::Confuse | Self::FocusEnergy | Self::LeechSeed => {
-                self.supported_with_status_handler(flags)
-            }
             Self::StatLabel(effect, label) => {
                 (!flags.contains(AiFlags::SETUP_FIRST_TURN)
                     || Self::StatLabel(effect, label).rolls_first_turn_setup())
@@ -483,6 +473,10 @@ impl ScoreableEffect {
             | Self::AttackDown
             | Self::DefenseDown
             | Self::Tickle
+            | Self::Paralyze
+            | Self::Confuse
+            | Self::FocusEnergy
+            | Self::LeechSeed
             | Self::Attract
             | Self::SuperFang
             | Self::Flail
@@ -759,7 +753,14 @@ fn ai_type_effectiveness(
     attacker: &BattlePokemon,
     defender: &BattlePokemon,
 ) -> Result<Option<u32>, BattleError> {
-    let Some(move_type) = dex.move_data(move_id)?.move_type.battle_type() else {
+    let move_data = dex.move_data(move_id)?;
+    // `TypeCalc` returns for Struggle before STAB and the chart
+    // (`src/battle_script_commands.c:1542-1543`), leaving the neutral value
+    // `Cmd_if_type_effectiveness` seeded (`src/battle_ai_script_commands.c:1515-1548`).
+    if move_id == MoveId::STRUGGLE {
+        return Ok(Some(AI_EFFECTIVENESS_NEUTRAL));
+    }
+    let Some(move_type) = move_data.move_type.battle_type() else {
         return Ok(None);
     };
     let neutral_with_stab = apply_stab(
@@ -1238,8 +1239,8 @@ fn paralyze_penalty(
     }
 }
 
-/// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom, Super Fang and Flail
-/// (`data/battle_ai_scripts.s:129,160,177`): a chart-immune target or a Wonder
+/// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom, Super Fang, Flail and
+/// Endeavor (`data/battle_ai_scripts.s:129,160,177,203`): a chart-immune target or a Wonder
 /// Guard target the move does not hit for exactly double damage ends at `-10`
 /// (`:368-376`). Unlike the prologue, it runs for
 /// power-1 moves too, and it draws nothing.
@@ -3414,6 +3415,8 @@ mod defensive_boost_setup_first_turn_tests;
 #[cfg(test)]
 mod drain_viability_tests;
 #[cfg(test)]
+mod endeavor_bad_move_tests;
+#[cfg(test)]
 mod evasion_down_viability_tests;
 #[cfg(test)]
 mod evasion_up_viability_tests;
@@ -3423,6 +3426,8 @@ mod flail_viability_tests;
 mod focus_energy_setup_tests;
 #[cfg(test)]
 mod high_critical_viability_tests;
+#[cfg(test)]
+mod leech_seed_setup_first_turn_tests;
 #[cfg(test)]
 mod leech_seed_tests;
 #[cfg(test)]
@@ -3452,13 +3457,21 @@ mod speed_drop_viability_tests;
 #[cfg(test)]
 mod speed_raise_viability_tests;
 #[cfg(test)]
+mod spite_tests;
+#[cfg(test)]
 mod stat_drop_setup_first_turn_tests;
 #[cfg(test)]
 mod stat_stage_tests;
 #[cfg(test)]
+mod status_setup_first_turn_tests;
+#[cfg(test)]
+mod struggle_effectiveness_tests;
+#[cfg(test)]
 mod super_fang_viability_tests;
 #[cfg(test)]
 mod tickle_tests;
+#[cfg(test)]
+mod two_hit_tests;
 #[cfg(test)]
 mod vital_throw_viability_tests;
 #[cfg(test)]

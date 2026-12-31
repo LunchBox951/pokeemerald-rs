@@ -1,6 +1,6 @@
 //! Field-script specials, as pure functions of the values they read.
 //!
-//! Thirteen pure functions and one read model are modelled here: the friendship
+//! Fifteen pure functions and one read model are modelled here: the friendship
 //! classifier, the
 //! starter-in-party membership check, the current-map Pokemon Center check
 //! ([`in_pokemon_center`]), the one-shot box-was-full message
@@ -10,8 +10,10 @@
 //! `original_trainer`, the Day Care withdrawal fee ([`daycare_fee`]), the
 //! capped Frontier Battle Point award and charge in `frontier_battle_points`,
 //! the lead party slot selection ([`lead_mon_index()`]) and, in `fan_club`,
-//! the read side of the Trainer Fan Club word and the gain of new fans from
-//! its activity counter.
+//! the read side of the Trainer Fan Club word, the gain of new fans from
+//! its activity counter and the first fans of a new Champion. The two
+//! individual-size functions in `pokemon_size` compute the Sootopolis size
+//! records' hash and size.
 //! Choosing the party
 //! Pokemon, resolving the starter, decoding and counting the party, reading
 //! the clock, dispatching the special and branching on its result belong to
@@ -47,6 +49,7 @@ mod iv_rater;
 mod lead_mon_index;
 mod original_trainer;
 mod party_types;
+mod pokemon_size;
 mod week_count;
 
 pub use abnormal_weather::{
@@ -62,14 +65,15 @@ pub use daycare_cost::daycare_fee;
 pub use effort::evs_are_maxed_out;
 pub use fan_club::{
     did_player_get_first_fans, fan_counter, is_fan_of_player, num_fans_of_player,
-    player_gain_random_trainer_fan, try_gain_new_fan_from_counter, FanClubMember,
-    FanCounterActivity,
+    player_gain_random_trainer_fan, try_gain_new_fan_from_counter,
+    update_trainer_fan_club_game_clear, FanClubGameClear, FanClubMember, FanCounterActivity,
 };
 pub use frontier_battle_points::{give_frontier_battle_points, take_frontier_battle_points};
 pub use iv_rater::{rate_ivs, IvRating, IvStat};
 pub use lead_mon_index::lead_mon_index;
 pub use original_trainer::{mon_ot_name_not_player, GAME_LANGUAGE};
 pub use party_types::{party_has_grass_type, PartySlot};
+pub use pokemon_size::{mon_size, mon_size_hash, SizeIvs};
 pub use week_count::{week_count, MAX_WEEK_COUNT};
 
 use assets::MapId;
