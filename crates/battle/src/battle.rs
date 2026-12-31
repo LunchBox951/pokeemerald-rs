@@ -22,7 +22,7 @@ use crate::eruption::{eruption_power, is_eruption_effect};
 use crate::escape::{ensure_admissible, try_run_from_battle};
 use crate::exp::{trainer_faint_exp, wild_faint_exp};
 use crate::flail::{flail_power, is_flail_effect};
-use crate::hit::{smellingsalt_carry, ScriptCarry};
+use crate::hit::{recoil_carry, smellingsalt_carry, ScriptCarry};
 use crate::leech_seed::leech_seed_residual_damage;
 use crate::pokemon::{
     BattlePokemon, ExperienceStep, MoveLearnDecision, PendingMoveLearn, MAX_LEVEL, MOVE_NONE,
@@ -307,7 +307,7 @@ fn refresh_carried_speed_forme_stats(
 fn restore_entrant_native_state<'a>(mons: impl IntoIterator<Item = &'a mut BattlePokemon>) {
     for mon in mons {
         mon.reset_temporary_types();
-        mon.clear_traced_ability();
+        mon.reload_battle_identity();
     }
 }
 
@@ -829,7 +829,9 @@ impl Battle {
             *self = staged;
             return Ok(events);
         }
-        staged.settle_fainted_enemy(&mut events)?;
+        // The same completion boundary as an unprompted faint: the reward
+        // script's end clears the corpse before the replacement is chosen.
+        staged.send_out_replacements(&mut events)?;
         staged.resolve_trace_queue(&mut events)?;
         *self = staged;
         // The released pass draws from the caller's `rng`, which cannot be
@@ -1663,6 +1665,10 @@ impl Battle {
         // `:3577`); an exhausted player party sets the loss regardless of
         // the enemy's own total, so this precedes any enemy-side handling.
         if self.player.is_fainted() && self.usable_player_reserves() == 0 {
+            // A double faint's `Cmd_getexp` still ends at case 6, award or not.
+            if self.enemy.is_fainted() {
+                self.enemy.clear_reward_identity();
+            }
             self.finish(events, BattleOutcome::PlayerLost);
             return Ok(());
         }
@@ -1681,6 +1687,9 @@ impl Battle {
         if self.player.pending_move_learn().is_some() {
             return Ok(());
         }
+        // `Cmd_getexp` case 6 clears the corpse's battle-copy ability and item,
+        // award or not (`src/battle_script_commands.c:3519`-`:3526`).
+        self.enemy.clear_reward_identity();
         // `HandleFaintedMonActions` case 4 walks battlers from 0
         // (`src/battle_util.c:1924`-`:1935`), so the player's replacement is
         // out before the trainer picks its own against it. A battle the
@@ -1836,6 +1845,13 @@ impl Battle {
 
     fn settle_fainted_enemy(&mut self, events: &mut Vec<BattleEvent>) -> Result<(), BattleError> {
         if self.outcome.is_some() || !self.enemy.is_fainted() {
+            return Ok(());
+        }
+        // `checkteamslost` runs after the award, so a level-up that zeroes the
+        // last member's HP is no clean win (`data/battle_scripts_1.s:2830`-
+        // `:2832`, `src/battle_script_commands.c:3563`-`:3577`).
+        if self.player.is_fainted() && self.usable_player_reserves() == 0 {
+            self.finish(events, BattleOutcome::PlayerLost);
             return Ok(());
         }
         let (replacement, money) = match &self.kind {
@@ -2087,8 +2103,11 @@ impl Battle {
     /// is set (`battle_script_commands.c:9379`-`:9389`), so a disobedient
     /// battler's replacement Eruption keeps the selected Flail's power.
     /// `SmellingSalt` carries its certain paralysis cure and, against a
-    /// paralysed target, `sDMG_MULTIPLIER` of two (`:2268`-`:2275`). Every
-    /// other supported script leaves both untouched.
+    /// paralysed target, `sDMG_MULTIPLIER` of two (`:2268`-`:2275`). Take
+    /// Down, Submission, Double-Edge and Volt Tackle carry their certain
+    /// recoil (`:897`-`:899`, `:2567`-`:2569`), so a disobedient battler's
+    /// replacement move that sets no effect of its own deals that recoil.
+    /// Every other supported script leaves both untouched.
     fn prepare_move_script(
         &mut self,
         player_is_attacker: bool,
@@ -2102,6 +2121,8 @@ impl Battle {
                 &self.player
             };
             self.script_carry = smellingsalt_carry(target);
+        } else if let Some(fraction) = secondary::recoil_fraction(data.effect) {
+            self.script_carry = recoil_carry(self.script_carry, fraction);
         }
         let attacker = if player_is_attacker {
             &self.player
