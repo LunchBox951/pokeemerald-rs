@@ -96,7 +96,7 @@ pub(super) fn holds_this_level(
 /// `renameat` that refuses to replace an existing destination where the
 /// platform can say so (Linux, Android, Apple); elsewhere it refuses with
 /// `ENOSYS` rather than emulate that with a racy check.
-pub(super) fn rename_without_replacing(
+pub(in super::super) fn rename_without_replacing(
     from_dir: impl AsFd,
     from: impl rustix::path::Arg + Copy,
     to_dir: impl AsFd,
@@ -420,7 +420,10 @@ fn where_put_back<'p>(
 /// Returns the warning to print when the capture did not come back under
 /// its own name, naming exactly where it is: the `.restored-<n>` path, or
 /// the quarantine's current path if none took it.
-#[cfg(test)]
+#[cfg(all(
+    test,
+    any(target_os = "linux", target_os = "android", target_vendor = "apple")
+))]
 pub(in super::super) fn restore_capture(
     quarantine: BorrowedFd<'_>,
     quarantine_home: BorrowedFd<'_>,

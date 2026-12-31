@@ -228,6 +228,8 @@ pub(super) fn request(template: TemplateId, context: NarrationContext) -> Narrat
 pub(super) const SLOTS: &[(u16, &str)] = &[
     (12, "{B_TRAINER1_LOSE_TEXT}"),
     (13, "{B_BUFF1} gained{B_BUFF2}\n{B_BUFF3} EXP. Points!\\p"),
+    // `STRINGID_PKMNGREWTOLV`'s buffers and page prompt around made-up words.
+    (14, "{B_BUFF1} rank\n{B_BUFF2} now\\p"),
     (15, "{B_BUFF1} learned\n{B_BUFF2}!\\p"),
     (16, "{B_BUFF1} is trying to\nlearn {B_BUFF2}.\\p"),
     (17, "But, {B_BUFF1} can't learn\nmore than four moves.\\p"),
@@ -269,6 +271,7 @@ pub(super) const SLOTS: &[(u16, &str)] = &[
     (279, "{B_ATK_NAME_WITH_PREFIX} won't\nobey!"),
     (280, "{B_ATK_NAME_WITH_PREFIX} turned away!"),
     (281, "{B_ATK_NAME_WITH_PREFIX} pretended\nnot to notice!"),
+    (156, "{B_ATK_NAME_WITH_PREFIX} copied\n{B_DEF_NAME_WITH_PREFIX}'s stat changes!"),
     (182, "{B_ATK_NAME_WITH_PREFIX} made\n{B_DEF_NAME_WITH_PREFIX} drowsy!"),
     (198, "{B_DEF_NAME_WITH_PREFIX}'s {B_DEF_ABILITY}\nmade it the {B_BUFF1} type!"),
     (197, "{B_DEF_NAME_WITH_PREFIX} restored HP\nusing its {B_DEF_ABILITY}!"),
@@ -279,6 +282,7 @@ pub(super) const SLOTS: &[(u16, &str)] = &[
     (210, "rose!"),
     (211, "harshly "),
     (212, "fell!"),
+    (215, "{B_ATK_NAME_WITH_PREFIX}'s {B_BUFF1}\n{B_BUFF2}"),
     (216, "{B_DEF_NAME_WITH_PREFIX}'s {B_BUFF1}\n{B_BUFF2}"),
     (217, "A critical hit!"),
     (221, "It's not very effective…"),

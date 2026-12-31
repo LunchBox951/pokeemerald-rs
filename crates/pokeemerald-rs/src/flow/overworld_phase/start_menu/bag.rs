@@ -105,8 +105,8 @@ fn field_return_black_frames(menu_items: usize) -> u8 {
         .saturating_add(printing)
 }
 
-/// The bag state a session keeps: the positions retained between visits and
-/// the trip in progress, if any.
+/// The bag state a session keeps: the positions retained between visits, the
+/// trip in progress, if any, and what its repeat count needs.
 #[derive(Debug)]
 pub(in crate::flow) struct FieldBag {
     /// `gBagPosition` (`src/item_menu.c`): kept for the session, not per
@@ -116,6 +116,9 @@ pub(in crate::flow) struct FieldBag {
     /// `gMain.keyRepeatCounter` for the trip in progress, advanced with the
     /// real buttons on every frame of it, the choosing frame included.
     repeat: KeyRepeat,
+    /// `gMain.heldKeys` as the last completed overworld frame left it, after
+    /// any button-mode remap.
+    previous_held: Buttons,
 }
 
 impl Default for FieldBag {
@@ -124,6 +127,7 @@ impl Default for FieldBag {
             positions: BagPositions::default(),
             trip: None,
             repeat: KeyRepeat::new(key_repeat::START_DELAY),
+            previous_held: Buttons::NONE,
         }
     }
 }
@@ -179,25 +183,25 @@ impl OverworldPhase {
         self.field_bag.trip.is_some()
     }
 
+    /// Records a completed frame's remapped held set, which a BAG choice on
+    /// the next frame counts from.
+    pub(in crate::flow) fn remember_held_buttons(&mut self, held: Buttons) {
+        self.field_bag.previous_held = held;
+    }
+
     /// `StartMenuBagCallback` (`src/start_menu.c:670-682`): starts the
     /// field's fade to black on the frame BAG was selected. `buttons` are
     /// that frame's, which open the trip's repeat count.
     ///
-    /// The count opens at rest behind the held set of the frame before. The
-    /// choice is a fresh A, so this frame's raw input differs from the
-    /// frame before's and upstream's counter restarts here -- unless L=A
-    /// had remapped a held `L` to the `A` now pressed, when the raw input
-    /// equals the remembered set and the counter steps instead
-    /// (`src/main.c:257-261,279-288`). It stepped from rest: on the frame
-    /// before, a raw `L` without `A` could not equal a remapped set.
+    /// The count opens at rest behind the held set of the frame before, and
+    /// this frame's raw input is compared with that whole set
+    /// (`src/main.c:261,278-288`). A fresh A restarts it, unless L=A had
+    /// remapped a held `L` to the `A` now pressed and nothing else changed.
+    /// Stepping from rest is exact then: on the frame before, a raw `L`
+    /// without `A` could not equal a remapped set.
     pub(super) fn begin_bag_trip(&mut self, buttons: ButtonState) {
-        let mut held_before = buttons.raw_held() & !buttons.raw_newly_pressed();
-        if self.save2.options_button_mode == ButtonMode::LEqualsA
-            && held_before.intersects(Buttons::L)
-        {
-            held_before |= Buttons::A;
-        }
-        self.field_bag.repeat = KeyRepeat::resting_after(key_repeat::START_DELAY, held_before);
+        self.field_bag.repeat =
+            KeyRepeat::resting_after(key_repeat::START_DELAY, self.field_bag.previous_held);
         self.field_bag.repeat.advance(buttons);
         self.field_bag.trip = Some(BagTrip::FieldOut(black_fade_out()));
     }
@@ -416,6 +420,8 @@ mod avatar_return_tests;
 mod fade_tests;
 #[cfg(test)]
 mod field_reinit_tests;
+#[cfg(test)]
+mod repeat_history_tests;
 #[cfg(test)]
 mod save_tests;
 #[cfg(test)]

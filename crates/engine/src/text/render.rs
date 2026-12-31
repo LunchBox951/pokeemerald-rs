@@ -1,19 +1,22 @@
 //! Converts decoded text tokens into frame-driven glyph and control events.
 //!
 //! [`Printer`] owns its glyph source and render state. The caller supplies
-//! [`PrinterInput`] and calls [`Printer::tick`] once per frame.
+//! [`PrinterInput`] and calls [`Printer::tick`] once per frame, or
+//! [`Printer::tick_with_sound_effect`] when it can say whether a sound effect
+//! is playing.
 //!
 //! A template line spacing is set with [`Printer::with_line_spacing`] and is
 //! zero by default.
 //!
 //! # Deliberately out of scope
 //!
-//! Audio and the remaining formatting controls are consumed without applying
-//! effects. Placeholders and dynamic tokens are skipped because this
-//! renderer has no expansion context. A keypad icon is not skipped: it advances
-//! the cursor by the icon's width and is reported through
-//! [`Printer::keypad_icon`] for the caller to draw, since this crate owns
-//! no icon bitmaps. `FONT`, `MIN_LETTER_SPACING`, `CLEAR`, `CLEAR_TO`, and
+//! No sound is played: the `PLAY_SE` and `PLAY_BGM` controls, like the
+//! remaining formatting controls, are consumed without applying effects, while
+//! `WAIT_SE` does hold the printer. Placeholders and dynamic tokens are skipped
+//! because this renderer has no expansion context. A keypad icon is not
+//! skipped: it advances the cursor by the icon's width and is reported through
+//! [`Printer::keypad_icon`] for the caller to draw, since this crate owns no
+//! icon bitmaps. `FONT`, `MIN_LETTER_SPACING`, `CLEAR`, `CLEAR_TO`, and
 //! `FILL_WINDOW` are the exceptions among the controls that would otherwise be no-ops:
 //!
 //! - `FONT` changes the glyph source the following glyphs render from, mid
@@ -33,7 +36,8 @@
 //! # Colour state
 //!
 //! `COLOR`, `HIGHLIGHT`, `SHADOW`, and `COLOR_HIGHLIGHT_SHADOW` update the
-//! printer's [`TextColors`] (`pokeemerald/src/text.c:980-1003`). Every
+//! printer's [`TextColors`] (`pokeemerald/src/text.c:980-1003`), each index
+//! kept to its low four bits (`pokeemerald/include/text.h:76-78`). Every
 //! [`RevealedGlyph`] and [`ClearedSpan`] carries the colours in force when it
 //! was produced, and [`Printer::cleared_window_colors`] carries those a
 //! whole-window clear erases with, so the caller composes each operation with
@@ -44,6 +48,7 @@ use assets::fonts::{FontId, Glyph, GlyphSource, GlyphSources};
 use super::Token;
 
 mod colors;
+use colors::narrow;
 pub use colors::TextColors;
 
 mod ext_ctrl {
@@ -58,6 +63,7 @@ mod ext_ctrl {
     pub const FILL_WINDOW: u8 = super::super::EXT_CTRL_CODE_FILL_WINDOW;
     pub const PAUSE: u8 = super::super::EXT_CTRL_CODE_PAUSE;
     pub const PAUSE_UNTIL_PRESS: u8 = super::super::EXT_CTRL_CODE_PAUSE_UNTIL_PRESS;
+    pub const WAIT_SE: u8 = super::super::EXT_CTRL_CODE_WAIT_SE;
     pub const COLOR: u8 = super::super::EXT_CTRL_CODE_COLOR;
     pub const HIGHLIGHT: u8 = super::super::EXT_CTRL_CODE_HIGHLIGHT;
     pub const SHADOW: u8 = super::super::EXT_CTRL_CODE_SHADOW;
@@ -74,6 +80,8 @@ mod font_control_tests;
 mod glyph_clip_tests;
 #[cfg(test)]
 mod min_letter_spacing_tests;
+#[cfg(test)]
+mod sound_effect_wait_tests;
 
 pub use keypad_icon::{keypad_icon_size, KeypadIconPlacement};
 
@@ -287,6 +295,7 @@ enum PrinterState {
     Scrolling { pixels_remaining: i32 },
     AwaitingClear,
     AwaitingPress,
+    AwaitingSoundEffect,
     Pause { frames_remaining: u8 },
     Finished,
 }
@@ -295,7 +304,8 @@ enum PrinterState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TickEvent {
     /// The frame revealed no glyph: either the reveal delay consumed it, a
-    /// keypad icon was placed ([`Printer::keypad_icon`]), or a
+    /// `WAIT_SE` control was entered, held or released
+    /// (`pokeemerald/src/text.c:1023-1025`, `:1211-1214`), a keypad icon was placed ([`Printer::keypad_icon`]), or a
     /// `CLEAR`/`CLEAR_TO` control erased a span. Upstream ends the frame for
     /// both (`RENDER_UPDATE` and `RENDER_PRINT`, `pokeemerald/src/text.c`
     /// `:352-360`). [`Printer::cleared_span`] distinguishes them. At Slow/Mid
@@ -540,9 +550,11 @@ impl<S: GlyphSource> Printer<S> {
     }
 
     /// Starts the printer with `colors` instead of the message-box defaults
-    /// (`TextPrinterTemplate.fgColor`/`bgColor`/`shadowColor`).
+    /// (`TextPrinterTemplate.fgColor`/`bgColor`/`shadowColor`), each kept to its
+    /// low four bits.
     #[must_use]
     pub fn with_text_colors(mut self, colors: TextColors) -> Self {
+        let colors = colors.narrowed();
         self.initial_colors = colors;
         self.colors = colors;
         self
@@ -640,13 +652,27 @@ impl<S: GlyphSource> Printer<S> {
         self.min_letter_spacing = 0;
     }
 
+    /// Advance the printer by exactly one frame with no sound effect playing:
+    /// [`Self::tick_with_sound_effect`] with `false`.
+    pub fn tick(&mut self, input: PrinterInput) -> TickEvent {
+        self.tick_with_sound_effect(input, false)
+    }
+
     /// Advance the printer by exactly one frame.
+    ///
+    /// `sound_effect_playing` is this frame's `IsSEPlaying`
+    /// (`pokeemerald/src/sound.c:606-613`): a `WAIT_SE` control holds the
+    /// printer until a later frame reports `false`.
     ///
     /// New button presses confirm clear, scroll, and press-wait prompts; in
     /// auto-scroll mode the fiftieth waiting call confirms them instead.
     /// Pressing during a reveal delay latches A/B speed-up when enabled;
     /// later held frames skip remaining reveal delays.
-    pub fn tick(&mut self, input: PrinterInput) -> TickEvent {
+    pub fn tick_with_sound_effect(
+        &mut self,
+        input: PrinterInput,
+        sound_effect_playing: bool,
+    ) -> TickEvent {
         self.cleared_span = None;
         self.cleared_window = false;
         self.cleared_window_colors = None;
@@ -695,6 +721,12 @@ impl<S: GlyphSource> Printer<S> {
                 } else {
                     TickEvent::AwaitingPress
                 }
+            }
+            PrinterState::AwaitingSoundEffect => {
+                if !sound_effect_playing {
+                    self.state = PrinterState::HandleChar;
+                }
+                TickEvent::Idle
             }
             PrinterState::Pause { frames_remaining } => self.tick_pause(frames_remaining),
         }
@@ -768,6 +800,12 @@ impl<S: GlyphSource> Printer<S> {
                     self.auto_scroll_calls_left = AUTO_SCROLL_WAIT_CALLS;
                     self.state = PrinterState::AwaitingPress;
                     return TickEvent::AwaitingPress;
+                }
+                // The reload above stays owed after the wait (`text.c:961`,
+                // `:1023-1025`).
+                Token::ExtCtrl { sub, .. } if sub == ext_ctrl::WAIT_SE => {
+                    self.state = PrinterState::AwaitingSoundEffect;
+                    return TickEvent::Idle;
                 }
                 Token::ExtCtrl { sub, args } => match self.apply_extended_control(sub, &args) {
                     ControlOutcome::Repeat => None,
@@ -884,10 +922,11 @@ impl<S: GlyphSource> Printer<S> {
             // `text.c:1007-1010`: changes only the font later glyphs draw
             // from, then repeats. The line and scroll metrics keep the
             // template font, and the clear height waits for the next glyph
-            // (see `tick_handle_char`).
+            // (see `tick_handle_char`). The operand lands in the four-bit
+            // `fontId` field (`text.h:55`), so only its low nibble counts.
             ext_ctrl::FONT => {
                 if let Some(&raw) = arguments.first() {
-                    self.active_font = font_for_upstream_id(raw);
+                    self.active_font = font_for_upstream_id(raw & 0x0F);
                 }
             }
             // `text.c:1091-1092`: records the minimum advance the following
@@ -920,29 +959,30 @@ impl<S: GlyphSource> Printer<S> {
                 self.cursor = self.origin;
                 return ControlOutcome::ClearedWindow;
             }
-            // `text.c:980-1003`: each updates its own palette index and
-            // repeats. A hand-built token short of its arguments changes
-            // nothing rather than partially assigning.
+            // `text.c:980-1003`: each updates its own palette index, kept to
+            // four bits as the `text.h:76-78` bitfields do, and repeats. A
+            // hand-built token short of its arguments changes nothing rather
+            // than partially assigning.
             ext_ctrl::COLOR => {
                 if let Some(&index) = arguments.first() {
-                    self.colors.foreground = index;
+                    self.colors.foreground = narrow(index);
                 }
             }
             ext_ctrl::HIGHLIGHT => {
                 if let Some(&index) = arguments.first() {
-                    self.colors.background = index;
+                    self.colors.background = narrow(index);
                 }
             }
             ext_ctrl::SHADOW => {
                 if let Some(&index) = arguments.first() {
-                    self.colors.shadow = index;
+                    self.colors.shadow = narrow(index);
                 }
             }
             ext_ctrl::COLOR_HIGHLIGHT_SHADOW => {
                 if let [foreground, background, shadow, ..] = *arguments {
-                    self.colors.foreground = foreground;
-                    self.colors.shadow = shadow;
-                    self.colors.background = background;
+                    self.colors.foreground = narrow(foreground);
+                    self.colors.shadow = narrow(shadow);
+                    self.colors.background = narrow(background);
                 }
             }
             _ => {}

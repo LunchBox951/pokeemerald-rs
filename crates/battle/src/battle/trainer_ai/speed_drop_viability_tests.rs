@@ -5,7 +5,6 @@
 
 use super::{ensure_scoreable, score_viability, MoveScores};
 use crate::dex::Dex;
-use crate::error::BattleError;
 use crate::pokemon::{BattlePokemon, Ivs, MAX_MON_MOVES};
 use crate::script_rng::SequenceRng;
 use crate::stat_stage::StatStage;
@@ -80,7 +79,17 @@ fn viability(
     let mut rng = SequenceRng::new(script);
     let mut scores = MoveScores::initialize(user, &mut rng);
     assert_eq!(rng.draws(), INIT_DRAWS);
-    score_viability(&Dex::new(), &mut scores, 0, move_id, user, target, &mut rng).unwrap();
+    score_viability(
+        &Dex::new(),
+        &mut scores,
+        0,
+        move_id,
+        user,
+        target,
+        crate::pokemon::MOVE_NONE,
+        &mut rng,
+    )
+    .unwrap();
     rng.assert_exhausted();
     (scores.values[0], rng.draws() - INIT_DRAWS)
 }
@@ -201,7 +210,7 @@ fn other_speed_down_hit_moves_end_at_once_for_every_speed_relation() {
 }
 
 #[test]
-fn admission_widens_for_speed_down_hit_only() {
+fn admission_covers_speed_down_hit_beside_high_critical() {
     let dex = Dex::new();
     let flags = AiFlags::CHECK_BAD_MOVE
         .union(AiFlags::TRY_TO_FAINT)
@@ -220,11 +229,11 @@ fn admission_widens_for_speed_down_hit_only() {
             "{move_id:?}"
         );
     }
-    // The one remaining unported CHECK_VIABILITY row (HIGH_CRITICAL) stays refused.
+    // `AI_CV_HighCrit` is ported too, so HIGH_CRITICAL is admitted beside it.
     for move_id in [MoveId::SLASH, MoveId::KARATE_CHOP] {
         assert_eq!(
             ensure_scoreable(&dex, move_id, flags),
-            Err(BattleError::UnscoreableMoveEffect(move_id)),
+            Ok(()),
             "{move_id:?}"
         );
     }

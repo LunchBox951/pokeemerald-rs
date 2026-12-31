@@ -47,6 +47,14 @@ impl Reverb {
         }
     }
 
+    /// Changes the feedback level without touching the delay ring: the
+    /// samples already in flight keep decaying at the new level, as the
+    /// driver's `reverb` byte scales the one PCM buffer it never clears
+    /// (`m4a.c:442`..`:445`).
+    pub(crate) fn set_level(&mut self, level: u8) {
+        self.level = level;
+    }
+
     pub(crate) fn is_enabled(&self) -> bool {
         self.level != 0
     }

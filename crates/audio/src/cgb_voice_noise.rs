@@ -146,7 +146,7 @@ fn release_start_volume_write_retriggers_the_noise_lfsr() {
 
 const SLOW_NOISE_KEY: u8 = 21;
 const MAX_SAMPLES_TO_LATCH_HIGH: usize = 20_000;
-const FULL_VOLUME: u8 = 14;
+const FULL_VOLUME: u8 = 15;
 /// Samples before key 21's first LFSR clock after a restart: none lands in
 /// the first 13 frames, one does in the 14th.
 const SLOW_KEY_FIRST_CLOCK_SAMPLE: usize = 2979;
@@ -159,10 +159,12 @@ fn expected_contribution(level: u8, centre: u8) -> i32 {
     (2 * i32::from(level) - i32::from(centre)) * 2
 }
 
-fn expected_mixed(level: u8, centre: u8) -> f32 {
-    let clipped = expected_contribution(level, centre).clamp(-128, 127);
-    #[expect(clippy::cast_precision_loss, reason = "within [-128, 127]")]
-    let value = clipped as f32;
+/// The mixer outputs the UNIPOLAR value `4 * level` that mGBA saturates and
+/// keeps (`mgba/src/gb/audio.c:641`, `mgba/src/gba/audio.c:343-351`). A latch
+/// reaches at most 60, so none of these expectations saturate.
+fn expected_mixed(level: u8) -> f32 {
+    #[expect(clippy::cast_precision_loss, reason = "within [0, 60]")]
+    let value = (4 * i32::from(level)) as f32;
     value / 128.0
 }
 
@@ -335,7 +337,7 @@ fn a_noise_note_after_retirement_keeps_a_slow_latch_until_the_first_clock() {
         assert!(mixer.add_cgb_voice(slow_noise_replacement(width)));
         assert_mixed(
             first_mixed_sample(&mut mixer),
-            expected_mixed(0, 0),
+            expected_mixed(0),
             "the replacement's width-only write clocks the idle slot's elapsed time at the \
              off-write's zero volume (width {width})",
         );
@@ -353,7 +355,7 @@ fn a_noise_note_added_at_the_off_write_keeps_the_latch() {
         assert!(mixer.add_cgb_voice(slow_noise_replacement(width)));
         assert_mixed(
             first_mixed_sample(&mut mixer),
-            expected_mixed(FULL_VOLUME, FULL_VOLUME),
+            expected_mixed(FULL_VOLUME),
             "no elapsed time, no catch-up clock (width {width})",
         );
     }
@@ -383,7 +385,7 @@ fn an_idle_noise_slot_settles_its_latch_at_the_first_clock_after_the_off_write()
         assert!(mixer.add_cgb_voice(slow_noise_replacement(width)));
         assert_mixed(
             first_mixed_sample(&mut mixer),
-            expected_mixed(0, 0),
+            expected_mixed(0),
             "a settled slot starts the next note low (width {width})",
         );
     }
@@ -408,7 +410,7 @@ fn a_second_off_write_restarts_the_phase_and_keeps_the_latch() {
     assert!(mixer.add_cgb_voice(slow_noise_replacement(WIDE_NOISE)));
     assert_mixed(
         first_mixed_sample(&mut mixer),
-        expected_mixed(FULL_VOLUME, FULL_VOLUME),
+        expected_mixed(FULL_VOLUME),
         "second off-write keeps the latch",
     );
 }
@@ -423,7 +425,7 @@ fn a_noise_note_after_release_retirement_keeps_a_slow_latch_until_the_first_cloc
         assert!(mixer.add_cgb_voice(slow_noise_replacement(width)));
         assert_mixed(
             first_mixed_sample(&mut mixer),
-            expected_mixed(0, 0),
+            expected_mixed(0),
             "the frame after a released note's off-write owes fast catch-up clocks at volume 0 \
              (width {width})",
         );
@@ -442,7 +444,7 @@ fn a_noise_note_after_fast_retirement_and_idle_frames_starts_low() {
         assert!(mixer.add_cgb_voice(slow_noise_replacement(width)));
         assert_mixed(
             first_mixed_sample(&mut mixer),
-            expected_mixed(0, 0),
+            expected_mixed(0),
             "the off-write's zero-volume clocking leaves the latch low (width {width})",
         );
     }
@@ -458,7 +460,7 @@ fn a_noise_note_after_fast_release_retirement_starts_low() {
         assert!(mixer.add_cgb_voice(slow_noise_replacement(width)));
         assert_mixed(
             first_mixed_sample(&mut mixer),
-            expected_mixed(0, 0),
+            expected_mixed(0),
             "a released note's off-write leaves the latch low (width {width})",
         );
     }
@@ -494,10 +496,12 @@ fn a_dac_disabled_replacement_holds_the_inherited_latch() {
     assert_eq!(replacement.noise_output_latch(), Some(FULL_VOLUME));
 }
 
-/// Centred goal 16 (`m4a.c:908-911`) wraps to a zero NR42 volume nibble
-/// (`m4a.c:1222`).
-const WRAPPING_GOAL_TRACK_VOLUME: u8 = 132;
-const WRAPPING_GOAL: u8 = 16;
+/// Goal 15 with xSUST 17 sustains at level 16 (`m4a.c:921`), which wraps to a
+/// zero NR42 volume nibble (`m4a.c:1222`). The combined goal itself never gets
+/// there: `CgbModVol` truncates the stereo sum to a byte first (`m4a.c:910-911`).
+const WRAPPING_SUSTAIN: u8 = 17;
+const WRAPPING_LEVEL: u8 = 16;
+const GOAL_FIFTEEN_TRACK_VOLUME: u8 = 130;
 
 fn latch_after_slow_clock(adsr: CgbAdsr, note: TestNote) -> (CgbVoice, Option<u8>) {
     let predecessor = noise_voice_latched(CgbAdsr::flat(), SLOW_NOISE_KEY, WIDE_NOISE);
@@ -512,24 +516,34 @@ fn latch_after_slow_clock(adsr: CgbAdsr, note: TestNote) -> (CgbVoice, Option<u8
     (replacement, latch)
 }
 
-/// `m4a.c:1158,1222`: NR42 `decay | 0x00` fails the DAC test
+/// `m4a.c:1060-1069,1222`: NR42 `release | 0x00` fails the DAC test
 /// (`gb/audio.c:346-352,856-860`).
 #[test]
 fn a_wrapped_zero_volume_decreasing_store_stops_clocking() {
-    let decaying = CgbAdsr {
+    let releasing = CgbAdsr {
         attack: 0,
-        decay: 1,
-        ..CgbAdsr::flat()
+        decay: 0,
+        sustain: WRAPPING_SUSTAIN,
+        release: 1,
     };
     let note = TestNote {
-        track_right: WRAPPING_GOAL_TRACK_VOLUME,
-        track_left: WRAPPING_GOAL_TRACK_VOLUME,
+        track_right: GOAL_FIFTEEN_TRACK_VOLUME,
+        track_left: GOAL_FIFTEEN_TRACK_VOLUME,
         ..TestNote::at_key(SLOW_NOISE_KEY)
     };
-    let (replacement, latch) = latch_after_slow_clock(decaying, note);
+    let predecessor = noise_voice_latched(CgbAdsr::flat(), SLOW_NOISE_KEY, WIDE_NOISE);
+    let mut replacement = noise_voice(releasing, WIDE_NOISE, note);
+    replacement.carry_hardware_state_from(&predecessor);
+    replacement.begin_frame(false);
+    replacement.note_off();
+    replacement.begin_frame(false);
+    let mut acc = [(0i32, 0i32); 1];
+    for _ in 0..(2 * SLOW_KEY_FIRST_CLOCK_SAMPLE) {
+        replacement.render(&mut acc, &[]);
+    }
     assert_eq!(
         replacement.envelope_volume(),
-        WRAPPING_GOAL,
+        WRAPPING_LEVEL,
         "sanity: unmasked volume 16"
     );
     assert_eq!(
@@ -538,7 +552,7 @@ fn a_wrapped_zero_volume_decreasing_store_stops_clocking() {
         "sanity: nibble wraps to 0"
     );
     assert_eq!(
-        latch,
+        replacement.noise_output_latch(),
         Some(FULL_VOLUME),
         "the disabled LFSR holds the latch"
     );
@@ -601,7 +615,7 @@ fn retiring_from_a_low_clock_leaves_no_idle_tail() {
     assert!(mixer.is_idle(), "a zero latch has no settling tail");
     assert_mixed(
         first_mixed_sample(&mut mixer),
-        expected_mixed(0, 0),
+        expected_mixed(0),
         "no settling edge after retirement",
     );
 }
@@ -632,7 +646,7 @@ fn an_immediately_retiring_noise_note_leaves_the_width_only_rate() {
         );
         assert_mixed(
             out[crate::SAMPLES_PER_FRAME * 2 - 2],
-            expected_mixed(0, 0),
+            expected_mixed(0),
             &format!("the width-only rate settles the off-write latch (width {width})"),
         );
     }

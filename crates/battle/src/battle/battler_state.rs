@@ -1,13 +1,16 @@
 //! Per-battler move history, Perish Song, Truant, Trace and multi-turn lock state.
 //!
 //! Upstream keeps these in arrays indexed by battler (`gLastLandedMoves`,
-//! `gLastHitBy`, `gStatuses3[].perishSongTimer`, `gLockedMoves`,
+//! `gLastHitBy`, `gLastMoves`, `gStatuses3[].perishSongTimer`, `gLockedMoves`,
 //! `gDisableStructs[].rolloutTimer`, `gDisableStructs[].truantCounter`,
 //! `gStatuses3[].STATUS3_TRACE`) that `SwitchInClearSetData` and
 //! `FaintClearSetData` reset, so they belong to the battler's occupancy of the
 //! field and not to a party member. None of it reaches a save.
 
 use assets::{AbilityId, MoveId};
+
+use super::ai_move_history::{ObservedMoves, MOVE_UNAVAILABLE};
+use crate::pokemon::MOVE_NONE;
 
 /// One of the two battlers in a single battle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -50,6 +53,18 @@ pub enum LastLandedMove {
     Unavailable,
 }
 
+/// `gLastMoves[battler]`: the last move a battler chose.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum LastChosenMove {
+    /// No move has been recorded since the battler entered the field.
+    #[default]
+    None,
+    /// The battler chose and was obeyed on this move.
+    Move(MoveId),
+    /// The last action was stopped before it was obeyed: `MOVE_UNAVAILABLE`.
+    Unavailable,
+}
+
 /// The turns left on a Perish Song countdown. Zero is the turn the countdown
 /// ends on, distinct from no countdown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +92,9 @@ pub(super) struct MoveLock {
 pub struct BattlerState {
     last_landed_move: LastLandedMove,
     last_hitter: Option<BattlerSide>,
+    last_chosen_move: LastChosenMove,
+    /// What the trainer AI has seen this battler use while it targeted it.
+    ai_observed_moves: ObservedMoves,
     perish_song: Option<PerishSongTurns>,
     move_lock: Option<MoveLock>,
     truant_loafing: bool,
@@ -94,6 +112,8 @@ impl Default for BattlerState {
         Self {
             last_landed_move: LastLandedMove::None,
             last_hitter: None,
+            last_chosen_move: LastChosenMove::None,
+            ai_observed_moves: ObservedMoves::EMPTY,
             perish_song: None,
             move_lock: None,
             truant_loafing: false,
@@ -112,6 +132,8 @@ impl BattlerState {
         Self {
             last_landed_move: LastLandedMove::None,
             last_hitter: None,
+            last_chosen_move: LastChosenMove::None,
+            ai_observed_moves: ObservedMoves::EMPTY,
             perish_song: None,
             move_lock: None,
             truant_loafing: false,
@@ -124,6 +146,13 @@ impl BattlerState {
     /// (`battle_util.c:2643`).
     pub(super) const fn suppresses_speed_boost(self) -> bool {
         self.first_turn == FRESH_FIRST_TURN
+    }
+
+    /// Whether `isFirstTurn` is nonzero, the test `Cmd_jumpifnotfirstturn`
+    /// applies for Fake Out (`battle_script_commands.c:6786`-`:6794`). Unlike
+    /// [`Self::suppresses_speed_boost`] it also passes a counter of 1.
+    pub(super) const fn is_on_first_turn(self) -> bool {
+        self.first_turn != 0
     }
 
     /// The raw `isFirstTurn` value, for tests that pin the cleanup itself.
@@ -149,6 +178,42 @@ impl BattlerState {
     #[must_use]
     pub const fn last_hitter(&self) -> Option<BattlerSide> {
         self.last_hitter
+    }
+
+    /// Returns the move this battler last chose and obeyed (`gLastMoves`), or
+    /// `None` when it has not acted since entering the field or its last
+    /// action was stopped before it was obeyed (`MOVE_UNAVAILABLE`). An
+    /// obeyed move that missed or failed still counts; the target-side
+    /// [`Self::last_landed_move`] is a separate record.
+    #[must_use]
+    pub const fn last_chosen_move(&self) -> Option<MoveId> {
+        match self.last_chosen_move {
+            LastChosenMove::Move(move_id) => Some(move_id),
+            LastChosenMove::None | LastChosenMove::Unavailable => None,
+        }
+    }
+
+    /// The raw `gLastMoves` value the trainer AI samples: `MOVE_NONE` before
+    /// the battler acts, `MOVE_UNAVAILABLE` after an action stopped before it
+    /// was obeyed, otherwise the chosen move.
+    pub(super) const fn last_move_for_ai(&self) -> MoveId {
+        match self.last_chosen_move {
+            LastChosenMove::None => MOVE_NONE,
+            LastChosenMove::Move(move_id) => move_id,
+            LastChosenMove::Unavailable => MOVE_UNAVAILABLE,
+        }
+    }
+
+    /// Returns the moves the trainer AI has observed this battler use.
+    #[must_use]
+    pub const fn ai_observed_moves(&self) -> &ObservedMoves {
+        &self.ai_observed_moves
+    }
+
+    /// `RecordLastUsedMoveByTarget`: the AI samples this battler's last-used
+    /// move once before scoring its action against it.
+    pub(super) fn observe_last_move_for_ai(&mut self) {
+        self.ai_observed_moves.record(self.last_move_for_ai());
     }
 
     /// Returns the Perish Song countdown, or `None` when the battler has none.
@@ -254,6 +319,21 @@ impl BattlerState {
             self.last_hitter = Some(hitter);
         }
         self.last_landed_move = landed;
+    }
+
+    /// `Cmd_moveend`'s `MOVEEND_UPDATE_LAST_MOVES` write to the acting
+    /// battler's own `gLastMoves`: the chosen move when the action was
+    /// obeyed, `MOVE_UNAVAILABLE` when a canceller stopped it first.
+    pub(super) fn record_chosen_move(&mut self, chosen: Option<MoveId>) {
+        self.last_chosen_move = match chosen {
+            Some(move_id) => LastChosenMove::Move(move_id),
+            None => LastChosenMove::Unavailable,
+        };
+    }
+
+    /// A fainted attacker keeps no `gLastMoves` entry.
+    pub(super) fn clear_chosen_move(&mut self) {
+        self.last_chosen_move = LastChosenMove::None;
     }
 
     /// `HandleAction_ActionFinished` clears the finished action's attacker

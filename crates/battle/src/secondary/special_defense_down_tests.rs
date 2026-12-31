@@ -123,7 +123,7 @@ fn each_move_lands_only_below_its_own_threshold() {
         ] {
             let mut rng = SequenceRng::new([roll]);
             assert_eq!(
-                spend_effect_chance_draw(&dex, move_id, true, &defender, &mut rng),
+                spend_effect_chance_draw(&dex, move_id, AbilityId::NONE, true, &defender, &mut rng),
                 Ok(expected),
                 "{move_id:?} roll {roll}"
             );
@@ -139,7 +139,7 @@ fn an_ineffective_hit_still_spends_one_discarded_draw() {
     for (move_id, _) in SPECIAL_DEFENSE_DROP_MOVES {
         let mut rng = SequenceRng::new([0]);
         assert_eq!(
-            spend_effect_chance_draw(&dex, move_id, false, &defender, &mut rng),
+            spend_effect_chance_draw(&dex, move_id, AbilityId::NONE, false, &defender, &mut rng),
             Ok(SecondaryApplication::None),
             "{move_id:?}"
         );
@@ -154,7 +154,7 @@ fn clear_body_white_smoke_and_shield_dust_stop_the_drop_but_still_draw() {
         for defender in special_defense_drop_guards(&dex) {
             let mut rng = SequenceRng::new([0]);
             assert_eq!(
-                spend_effect_chance_draw(&dex, move_id, true, &defender, &mut rng),
+                spend_effect_chance_draw(&dex, move_id, AbilityId::NONE, true, &defender, &mut rng),
                 Ok(SecondaryApplication::None),
                 "{move_id:?} into {:?}",
                 defender.ability()
@@ -175,7 +175,7 @@ fn hyper_cutter_and_keen_eye_do_not_protect_special_defense() {
         for (move_id, _) in SPECIAL_DEFENSE_DROP_MOVES {
             let mut rng = SequenceRng::new([0]);
             assert_eq!(
-                spend_effect_chance_draw(&dex, move_id, true, &holder, &mut rng),
+                spend_effect_chance_draw(&dex, move_id, AbilityId::NONE, true, &holder, &mut rng),
                 Ok(SecondaryApplication::SpecialDefenseDown),
                 "{move_id:?} into {:?}",
                 holder.ability()

@@ -73,6 +73,11 @@ struct Shared {
     /// discard the consumer, already moved into a device callback, still
     /// holds.
     pending_discard: AtomicU64,
+    /// Test seams run inside the racing windows of this ring's own
+    /// operations. Held per ring, not per thread, so parallel tests cannot
+    /// reach each other's hooks.
+    #[cfg(test)]
+    hooks: tests::Hooks,
 }
 
 /// [`Shared::pending_discard`]: nothing to drop at the next read.
@@ -109,6 +114,8 @@ pub fn ring_buffer(capacity: usize) -> (Producer, Consumer) {
         consumed: AtomicU64::new(0),
         consumer_alive: AtomicBool::new(true),
         pending_discard: AtomicU64::new(NO_DISCARD),
+        #[cfg(test)]
+        hooks: tests::Hooks::default(),
     });
     (
         Producer {
@@ -160,7 +167,7 @@ impl Producer {
             // the slot stores to the consumer's `Acquire` load of it.
             self.shared.occupied.fetch_add(n, Ordering::Release);
             #[cfg(test)]
-            tests::between_push_publish_steps();
+            self.shared.hooks.between_push_publish_steps.fire();
             // Release: a reader whose `Acquire` load in [`Self::pushed`] sees
             // this count also sees the `occupied` publish above, and a
             // consumer synchronized with that reader (the first-read discard
@@ -407,13 +414,13 @@ impl Consumer {
         // `fetch_sub` below frees them.
         let claimed = self.shared.occupied.load(Ordering::Acquire);
         #[cfg(test)]
-        tests::before_discard_claim();
+        self.shared.hooks.before_discard_claim.fire();
         let pending = self
             .shared
             .pending_discard
             .swap(NO_DISCARD, Ordering::AcqRel);
         #[cfg(test)]
-        tests::after_discard_claim();
+        self.shared.hooks.after_discard_claim.fire();
         let queued = match pending {
             NO_DISCARD => return,
             DISCARD_ALL => claimed,
@@ -422,7 +429,7 @@ impl Consumer {
                 // `mark - consumed` bounds it, and only this side lowers it.
                 let queued = self.shared.occupied.load(Ordering::Acquire);
                 #[cfg(test)]
-                tests::between_bounded_discard_loads();
+                self.shared.hooks.between_bounded_discard_loads.fire();
                 stale_before(mark, self.shared.consumed.load(Ordering::Relaxed), queued)
             }
         };

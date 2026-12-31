@@ -476,7 +476,8 @@ impl SaveStore {
     }
 
     /// Loads the resolved counter's parity slot as upstream's
-    /// `CopySaveSlotData`, after any storage donor.
+    /// `CopySaveSlotData`, after any storage donor; a mixed full-and-legacy
+    /// pair that picks its full slot copies that slot whatever the parity.
     #[must_use]
     pub fn load(&mut self) -> LoadOutcome {
         let scans = [self.scan_slot(0), self.scan_slot(1)];
@@ -498,7 +499,9 @@ impl SaveStore {
             // so this pass never skips them.
             self.copy_valid_slot_payloads(slot, false).pokemon_storage
         });
-        let copy_slot = physical_slot_for_counter(self.save_counter);
+        let copy_slot = resolution
+            .copy_from_slot
+            .unwrap_or_else(|| physical_slot_for_counter(self.save_counter));
         let mut copied = self.copy_valid_slot_payloads(copy_slot, resolution.legacy);
         if let Some(pokemon_storage) = storage_override {
             copied.pokemon_storage = pokemon_storage;
@@ -518,7 +521,7 @@ impl SaveStore {
 
         let mut block1 =
             SaveBlock1::from_bytes(&copied.block1[..], block2.encryption_key).unwrap_or_default();
-        block1.require_generation(&copied.block1[..], self.save_counter);
+        block1.require_generation(&copied.block1[..], resolution.payload_generation);
 
         if !copied.block2_valid {
             clear_key_encrypted_fields(&mut block1);

@@ -51,6 +51,7 @@ mod connections;
 mod escalator_arrival;
 mod field_friendship;
 mod field_poison;
+mod field_repel;
 mod first_battle_conclusion;
 mod first_battle_trigger;
 mod frame;
@@ -61,6 +62,7 @@ mod live_battle_text;
 mod object_events;
 mod placement;
 mod play_time;
+mod rematch_steps;
 mod route103_rival_trigger;
 mod saved_objects;
 mod sight_trainer_approach;
@@ -226,7 +228,7 @@ pub(crate) struct OverworldPhase {
     /// `UpdateTilesetAnimations` runs every `VBlank` regardless of
     /// message-box state), and reset to `0` on a full map load
     /// ([`Self::load`]/[`Self::warp_to`]) or any battle
-    /// return ([`Self::reinit_field_tileset_animations`]),
+    /// return ([`Self::return_to_field_after_battle`]),
     /// but *not* on a connection crossing: upstream's seamless
     /// camera transition re-inits only the secondary tileset counter,
     /// which this port does not model.
@@ -264,8 +266,8 @@ pub(crate) struct OverworldPhase {
     pub(super) wild: WildEncounterState,
     /// [`Self::wild_table_fightable`]'s memo: the last map screened, keyed on
     /// the map itself so the map change is the invalidation rather than a
-    /// call site having to remember to re-screen. It holds nothing about the
-    /// party.
+    /// call site having to remember to re-screen. It holds the map's table
+    /// verdict and the trapping opponents it can roll, nothing about the party.
     pub(super) wild_table_screen: Option<super::wild_encounter::WildTableScreen>,
     /// The refusal [`Self::wild_lead_admissible`] last reported, so the
     /// diagnostic prints once per refusal rather than once per step.
@@ -305,8 +307,8 @@ pub(crate) struct OverworldPhase {
     /// driver: a turn per frame, or the battle's text ([`Self::battle_sequence`]).
     pub(super) active_battle: Option<ActiveBattle>,
     /// The text sequencer of the battle in [`Self::active_battle`], when the
-    /// battle plays its text ([`live_battle_text`]): the Route 101 first battle
-    /// and wild battles. A battle without one resolves a whole turn per frame.
+    /// battle plays its text ([`live_battle_text`]), as every production battle
+    /// does. A test battle without one resolves a whole turn per frame.
     battle_sequence: Option<crate::flow::battle_sequence::BattleSequence>,
     /// Test-only: whether battles play their text; see [`live_battle_text::BattleText`].
     #[cfg(test)]
@@ -1083,12 +1085,24 @@ impl OverworldPhase {
     /// `ResumeMap`'s `ResetSpriteData` (`:2134`) destroys every field-effect
     /// sprite, after which the player's respawn places a settled tall-grass
     /// effect again (`ResetObjectEventFldEffData`,
-    /// `event_object_movement.c:1799-1802`). The battle drivers call this when
-    /// the battle slot empties; a loss's `white_out` warp has already zeroed
-    /// `tick` and rebuilt the scene.
+    /// `event_object_movement.c:1799-1802`). The bag's return and
+    /// [`Self::return_to_field_after_battle`] call this; a loss's `white_out`
+    /// warp has already zeroed `tick` and rebuilt the scene.
     pub(super) fn reinit_field_tileset_animations(&mut self) {
         self.tick = 0;
         self.scene.reset_field_effects();
+    }
+
+    /// Restart the field's animations, give every object event a new sprite and reset the
+    /// player avatar, as `CB2_ReturnToField` does after a battle (`src/battle_setup.c:602-616,
+    /// 950-954,1327-1345`; `src/overworld.c:1961-1971`).
+    ///
+    /// A loss's `white_out` warp has already loaded the new map's objects, which this
+    /// leaves as loaded.
+    pub(super) fn return_to_field_after_battle(&mut self) {
+        self.reinit_field_tileset_animations();
+        self.object_events.recreate_sprites_on_return_to_field();
+        self.player.recover_on_return_to_field();
     }
 
     /// Play one frame of whichever battle currently owns the overworld
@@ -1109,14 +1123,29 @@ impl OverworldPhase {
                 battle,
                 trainer_id,
                 reserves,
-            } => self.advance_route103_rival_battle_frame(battle, trainer_id, reserves),
+            } => self.advance_route103_rival_battle_frame(battle, trainer_id, reserves, buttons),
             ActiveBattle::SightTrainer {
                 battle,
                 trainer_id,
                 reserves,
-            } => self.advance_sight_trainer_battle_frame(battle, trainer_id, reserves),
+            } => self.advance_sight_trainer_battle_frame(battle, trainer_id, reserves, buttons),
         };
         true
+    }
+
+    /// Test-only: how many times the live battle's text sequence has run its
+    /// engine producer (a turn, or a move-learning decline), or `None` while no
+    /// sequence is installed. The sequence is dropped when its battle ends, so
+    /// `None` is never a count of zero.
+    ///
+    /// Unlike the shared RNG, which any frame may draw from, this advances only
+    /// when the sequence's gate releases the engine
+    /// ([`crate::flow::battle_sequence::BattleSequence::tick`]).
+    #[cfg(test)]
+    fn battle_engine_advances_for_test(&self) -> Option<usize> {
+        self.battle_sequence
+            .as_ref()
+            .map(crate::flow::battle_sequence::BattleSequence::engine_advances_for_test)
     }
 }
 
@@ -1196,6 +1225,8 @@ mod field_input_ordering_tests;
 #[cfg(test)]
 mod field_poison_tests;
 #[cfg(test)]
+mod field_repel_tests;
+#[cfg(test)]
 mod first_battle_conclusion_tests;
 #[cfg(test)]
 mod first_battle_trigger_tests;
@@ -1224,6 +1255,10 @@ mod lead_owner_tests;
 /// overtake the text before it.
 #[cfg(test)]
 mod live_first_battle_tests;
+/// The Route 103 trainer battles against the real battle text: the prize, the
+/// white-out, a replacement and the result wait on the text before them.
+#[cfg(test)]
+mod live_trainer_battle_tests;
 /// Random and party wild battles against the real battle text: their result
 /// and the party's return wait on the last message.
 #[cfg(test)]
@@ -1232,6 +1267,8 @@ mod live_wild_battle_tests;
 mod mat_field_input_gate_tests;
 #[cfg(test)]
 mod mom_faceplayer_tests;
+#[cfg(test)]
+mod npc_walking_real_pack_tests;
 #[cfg(test)]
 mod obedience_tests;
 #[cfg(test)]
@@ -1248,9 +1285,13 @@ mod pre_movement_arrow_elevation_tests;
 #[cfg(test)]
 mod random_facing_tests;
 #[cfg(test)]
+mod rematch_steps_tests;
+#[cfg(test)]
 mod route103_rival_driver_tests;
 #[cfg(test)]
 mod route103_rival_frame_order_tests;
+#[cfg(test)]
+mod route103_rival_narration_tests;
 #[cfg(test)]
 mod route103_rival_test_support;
 #[cfg(test)]
@@ -1277,6 +1318,8 @@ mod trainer_party_tests;
 mod warp_tests;
 #[cfg(test)]
 mod wild_battle_tests;
+#[cfg(test)]
+mod wild_reserve_roster_tests;
 
 #[cfg(test)]
 mod pinned_source_tests {

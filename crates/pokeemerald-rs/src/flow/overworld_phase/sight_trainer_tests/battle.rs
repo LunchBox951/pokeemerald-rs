@@ -7,6 +7,10 @@ use platform::{ButtonState, Buttons};
 
 use crate::flow::tests::held;
 
+use super::super::test_support::{
+    arm_the_walking_streak_and_forced_movement, assert_the_avatar_is_reset,
+    assert_the_npc_redraws_its_delay, object_event_stream_state, park_an_npc_mid_delay,
+};
 use super::super::OverworldPhase;
 use super::support::*;
 
@@ -71,6 +75,39 @@ fn winning_reinitialises_the_tileset_animation_tick() {
         phase.tick, 0,
         "first composed field frame sees the initial tick"
     );
+}
+
+/// `CB2_EndTrainerBattle` returns through `CB2_ReturnToField` (`src/battle_setup.c:1320-1366`),
+/// whose `ReturnToFieldLocal` zeroes the player avatar (`src/event_object_movement.c:1719`).
+#[test]
+fn winning_resets_the_player_avatar() {
+    let mut phase = route_103_phase(PlayerState::new((0, 0), 3, Direction::South));
+    seed_battle(&mut phase, TRAINER_RHETT, overwhelming_lead(), 1);
+    arm_the_walking_streak_and_forced_movement(&mut phase);
+
+    let outcome = play_out_sight_battle(&mut phase, 32);
+    assert_eq!(outcome, Some(BattleOutcome::PlayerWon));
+    assert_the_avatar_is_reset(&mut phase);
+}
+
+/// `CB2_EndTrainerBattle` returns through `CB2_ReturnToField` (`src/battle_setup.c:1320-1366`),
+/// whose `ReturnToFieldLocal` gives every object event a new sprite (`src/overworld.c:1961-1971`).
+#[test]
+fn winning_redraws_a_pending_npc_delay() {
+    let mut phase = route_103_phase(PlayerState::new((0, 0), 3, Direction::South));
+    park_an_npc_mid_delay(&mut phase, &[]);
+    seed_battle(&mut phase, TRAINER_RHETT, overwhelming_lead(), 1);
+    let stream_before = object_event_stream_state(&phase);
+
+    let outcome = play_out_sight_battle(&mut phase, 32);
+    assert_eq!(outcome, Some(BattleOutcome::PlayerWon));
+    assert!(!phase.is_sight_trainer_battle_active());
+    assert_eq!(
+        object_event_stream_state(&phase),
+        stream_before,
+        "setup: the NPC is frozen while the battle owns the frame"
+    );
+    assert_the_npc_redraws_its_delay(&mut phase);
 }
 
 // -- Win: the defeated flag, and unrepeatability ----------------------------

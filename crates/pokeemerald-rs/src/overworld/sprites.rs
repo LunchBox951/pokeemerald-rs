@@ -15,7 +15,7 @@ use assets::pack::AssetPack;
 use assets::{LayoutGrid, ObjectEvent};
 use engine::event_data::EventData;
 use engine::overworld::object_event::{ObjectEventCollection, ObjectEventState};
-use engine::overworld::PlayerState;
+use engine::overworld::{ConnectedMapData, MapRuntime, PlayerState};
 use rendering::{BitDepth, Palette, Tileset};
 
 use super::avatar::{self, PlayerCharacter};
@@ -36,8 +36,10 @@ pub(super) struct SceneSprites {
     grass_base_tile: Option<u16>,
     /// Template-seeded state for callers that own no live collection.
     seed_objects: ObjectEventCollection,
-    /// The layout's cell elevations, which settle each object's elevation at
-    /// its live tile.
+    /// The layout's cell elevations, which settle the template-seeded objects'
+    /// elevations ([`Self::seed_object_elevations`]). The live passes read the
+    /// terrain and the connected maps instead
+    /// ([`update_object_elevations`]).
     cell_elevations: CellElevations,
     bindings: HashMap<&'static str, SpriteBinding>,
     /// The previous frame's draw order, which an exact depth tie keeps
@@ -87,17 +89,9 @@ impl CellElevations {
             .copied()
     }
 
-    /// `ObjectEventUpdateElevation` (`event_object_movement.c:7759-7771`) for
-    /// one object: its stored elevations take its current and previous cells'.
-    /// An object off the grid keeps what it has, and an off-grid previous cell
-    /// reads as a transition.
+    /// [`settle`] against the layout grid alone.
     fn update(&self, state: &mut ObjectEventState) {
-        if let Some(current) = self.at(state.position()) {
-            let previous = self
-                .at(state.previous_position())
-                .unwrap_or(ELEVATION_TRANSITION);
-            state.update_elevation(current, previous);
-        }
+        settle(state, |tile| self.at(tile));
     }
 
     /// Updates every object's elevations from the cells they stand on.
@@ -106,6 +100,56 @@ impl CellElevations {
             self.update(live.state_mut());
         }
     }
+}
+
+/// `ObjectEventUpdateElevation` (`event_object_movement.c:7759-7771`) for one
+/// object: its stored elevations take its current and previous cells', which
+/// `elevation_at` reads. An object whose current cell it cannot read keeps what
+/// it has, and an unreadable previous cell reads as a transition.
+fn settle(state: &mut ObjectEventState, elevation_at: impl Fn((i32, i32)) -> Option<u8>) {
+    if let Some(current) = elevation_at(state.position()) {
+        let previous = elevation_at(state.previous_position()).unwrap_or(ELEVATION_TRANSITION);
+        state.update_elevation(current, previous);
+    }
+}
+
+/// The elevation of `tile` as the scheduler's own reads see it: the map's cell,
+/// or a connected map's across the backup layout's band
+/// ([`MapRuntime::metatile_cell_in_band`], `fieldmap.c:121-314`).
+fn band_elevation(
+    terrain: &MapRuntime<'_>,
+    maps: &dyn ConnectedMapData,
+    tile: (i32, i32),
+) -> Option<u8> {
+    terrain
+        .metatile_cell_in_band(tile.0, tile.1, maps)
+        .map(|cell| cell.elevation)
+}
+
+/// Settles every live object's elevations on the cells it stands on
+/// (`ObjectEventUpdateElevation`). Rendering only reads the result, so a
+/// caller runs this after creating or moving objects and before composing.
+/// A cell in the backup layout's band resolves through `maps`, as the
+/// scheduler's own reads do, so an object a connection crossing carried
+/// over adopts its neighbour's cell elevation.
+pub(super) fn update_object_elevations(
+    objects: &mut ObjectEventCollection,
+    terrain: &MapRuntime<'_>,
+    maps: &dyn ConnectedMapData,
+) {
+    for live in objects.iter_mut() {
+        settle(live.state_mut(), |tile| band_elevation(terrain, maps, tile));
+    }
+}
+
+/// Settles one object's elevations on the cells it stands on, for a caller that
+/// runs a finish-step update between frames ([`update_object_elevations`]).
+pub(super) fn update_object_elevation(
+    state: &mut ObjectEventState,
+    terrain: &MapRuntime<'_>,
+    maps: &dyn ConnectedMapData,
+) {
+    settle(state, |tile| band_elevation(terrain, maps, tile));
 }
 
 impl SceneSprites {
@@ -194,17 +238,10 @@ impl SceneSprites {
         self.grass_base_tile.is_some()
     }
 
-    /// Settles every live object's elevations on the cells it stands on
-    /// (`ObjectEventUpdateElevation`). Rendering only reads the result, so a
-    /// caller runs this after creating or moving objects and before composing.
-    pub(super) fn update_object_elevations(&self, objects: &mut ObjectEventCollection) {
+    /// Settles the template-seeded objects' elevations on the layout's own cells, for a
+    /// collection no connection crossing has carried anything into.
+    pub(super) fn seed_object_elevations(&self, objects: &mut ObjectEventCollection) {
         self.cell_elevations.update_all(objects);
-    }
-
-    /// Settles one object's elevations on the cells it stands on, for a caller that
-    /// runs a finish-step update between frames ([`Self::update_object_elevations`]).
-    pub(super) fn update_object_elevation(&self, state: &mut ObjectEventState) {
-        self.cell_elevations.update(state);
     }
 
     /// [`Self::live_entries`] over the template-seeded state, admitted as map load would admit
@@ -222,7 +259,8 @@ impl SceneSprites {
     }
 
     /// Lists the player first, then NPCs in `objects` order, then the tall-grass
-    /// effects, and orders by OBJ priority and y-derived subpriority
+    /// effects (each effect's overlap scan runs in object-slot order instead,
+    /// [`grass_depth_objects`]), and orders by OBJ priority and y-derived subpriority
     /// ([`npc::SpriteOrder`]); a tie in every sort key keeps the order of the
     /// previous call, and sprites new together tie in this listing order.
     /// `objects` supplies tile, facing, and the retained elevation that sets
@@ -253,16 +291,7 @@ impl SceneSprites {
             event_data,
         ));
         if let Some(first_tile) = self.grass_base_tile {
-            let depth_objects: Vec<DepthObject> = sprites
-                .iter()
-                .map(|sprite| DepthObject {
-                    left: i32::from(sprite.left()),
-                    top: signed_screen_y(sprite.top()),
-                    width: i32::from(sprite.width()),
-                    height: i32::from(sprite.height()),
-                    subpriority: sprite.parent_subpriority(),
-                })
-                .collect();
+            let depth_objects = grass_depth_objects(&sprites, objects);
             sprites.extend(
                 grass
                     .oam_entries(player, first_tile, &depth_objects)
@@ -287,6 +316,43 @@ impl SceneSprites {
     pub(super) const fn bindings(&self) -> &HashMap<&'static str, SpriteBinding> {
         &self.bindings
     }
+}
+
+/// The objects an effect's depth is compared against, in the order upstream's scan reaches them
+/// (`UpdateGrassFieldEffectSubpriority`, `field_effect_helpers.c:1667-1688`): `gObjectEvents` slot
+/// order, the player's avatar at slot zero, whatever order the sprites are listed in. A slot is
+/// the lowest one free at admission, so it follows neither declaration order nor draw order once
+/// an object is admitted late, reuses a freed slot, or is carried across a connection
+/// ([`engine::overworld::object_event::LiveObjectEvent::object_slot`]). `sprites` holds the
+/// player's and the objects' sprites by [`npc::SpriteId`]; one naming no admitted object is not
+/// scanned.
+fn grass_depth_objects(
+    sprites: &[npc::DepthSprite],
+    objects: &ObjectEventCollection,
+) -> Vec<DepthObject> {
+    let mut by_slot: Vec<(usize, &npc::DepthSprite)> = sprites
+        .iter()
+        .filter_map(|sprite| {
+            let slot = match sprite.id()? {
+                npc::SpriteId::Player => 0,
+                npc::SpriteId::Object(id) => objects.by_id(id)?.object_slot()?,
+                npc::SpriteId::Effect(_) => return None,
+            };
+            Some((slot, sprite))
+        })
+        .collect();
+    // Admitted objects hold distinct slots, and the player alone holds zero.
+    by_slot.sort_unstable_by_key(|&(slot, _)| slot);
+    by_slot
+        .into_iter()
+        .map(|(_, sprite)| DepthObject {
+            left: i32::from(sprite.left()),
+            top: signed_screen_y(sprite.top()),
+            width: i32::from(sprite.width()),
+            height: i32::from(sprite.height()),
+            subpriority: sprite.parent_subpriority(),
+        })
+        .collect()
 }
 
 /// An OAM `y` as a screen row, reading the wrapped rows just above the screen

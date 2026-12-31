@@ -47,9 +47,7 @@ const TILESET_ANIM_WRAP_PERIOD: u32 = 256;
 
 /// `gSaveBlock2Ptr->optionsTextSpeed` values above this are invalid; upstream
 /// treats them exactly like `OPTIONS_TEXT_SPEED_MID`
-/// (`pokeemerald/include/constants/global.h:127-129`). Duplicated from
-/// `super::start_menu`'s own private copy: same upstream constant, two
-/// independent field-message call sites (this module and the SAVE prompt).
+/// (`pokeemerald/include/constants/global.h:127-129`).
 const OPTIONS_TEXT_SPEED_FAST: u8 = 2;
 
 /// The saved value `GetPlayerTextSpeedDelay` repairs an out-of-range
@@ -433,10 +431,9 @@ impl OverworldPhase {
             // nor in `advance_sight_trainer_approach_frame` above, which ran
             // before `self.sight_approach` existed and returned `None`
             // (PR #407 review).
-            let player_was_moving = self.player.in_transit();
-            let trainer_was_moving = self.approaching_trainer_step_in_flight();
+            let was_moving = self.player.in_transit() || self.approaching_trainer_step_in_flight();
             self.tick_player_under_approach_lock();
-            if player_was_moving || trainer_was_moving {
+            if was_moving {
                 if let Some(approach) = &mut self.sight_approach {
                     approach.advance_lock_handoff(true);
                 }
@@ -492,16 +489,19 @@ impl OverworldPhase {
         // The runtime borrow ends here: the drain mutates the party and may
         // white the player out.
         let poison_step = poison_step_map_type(&runtime, landed, door_warp);
-        // Ahead of the poison gate: `UpdateFriendshipStepCounter` takes every landing the
-        // step scripts reach (`field_control_avatar.c:536-545`).
-        self.update_friendship_step_counter(landed, door_warp);
+        // Ahead of the poison gate: `IncrementRematchStepCounter` and
+        // `UpdateFriendshipStepCounter` take every landing the step scripts reach
+        // (`field_control_avatar.c:536-545`).
+        self.count_rematch_and_friendship_step(landed, door_warp);
         if poison_step.is_some_and(|map_type| self.update_poison_step_counter(map_type)) {
             self.sync_saved_position();
             return;
         }
-        // After the poison drain, which a nonlethal tick leaves in the party: the screen
-        // judges the members as the roll finds them. It needs `&mut self`, so it runs ahead
-        // of `runtime`'s scene borrow; a memo hit is a map-id comparison.
+        // The last step-based consumer: a step the poison drain claimed never reaches it, and the
+        // step that ends the Repel claims this one ahead of the roll.
+        let repel_expired = self.update_repel_counter(landed, door_warp);
+        // The map screen needs `&mut self`, so it runs ahead of `runtime`'s scene borrow; a
+        // memo hit is a map-id comparison.
         let wild_table_fightable = self.wild_table_fightable();
         let wild_lead_admissible = self.wild_lead_admissible();
         let runtime = self.scene.runtime().with_object_events(&self.object_events);
@@ -517,7 +517,7 @@ impl OverworldPhase {
         // now, and it is what `GetPlayerPosition` would report there.
         let tile_center = observe_tile(&mut self.pending_turn, &self.player, &runtime, landed);
         let rolled_landing = wild_encounter::roll_eligible_landing(tile_center, door_warp)
-            .filter(|_| wild_table_fightable && wild_lead_admissible);
+            .filter(|_| wild_table_fightable && wild_lead_admissible && !repel_expired);
         let slot_zero_ability = rolled_landing.and_then(|_| self.slot_zero_wild_level_ability());
         let rate_modifiers = self.encounter_rate_modifiers();
         let encounter = wild_encounter::roll_for_step(
@@ -537,7 +537,7 @@ impl OverworldPhase {
         // asserted, so a change that makes it reachable fails a test
         // first (`first_battle_trigger_tests::precedence::route_101_has_no_warp_events_so_the_trigger_can_never_race_one`,
         // `first_battle_trigger_tests::precedence::no_route_101_object_event_stands_beside_the_rescue_trigger_tiles`).
-        let field_event_fired = encounter.is_some() || first_battle_triggered;
+        let field_event_fired = encounter.is_some() || first_battle_triggered || repel_expired;
         // `ProcessPlayerFieldInput` returns TRUE the moment any of the
         // three completed-step branches above fires --
         // `TryStartStepBasedScript` at `:155-161` (the coord event and
@@ -858,7 +858,9 @@ impl OverworldPhase {
                 Some(InteractionOutcome::Dialog(script)) => {
                     let tokens = self.start_script_dialog(script);
                     let text_speed = self.field_dialog_text_speed();
-                    match NpcDialog::open_at_speed(&self.pack_source, tokens, text_speed) {
+                    match tokens.and_then(|tokens| {
+                        NpcDialog::open_at_speed(&self.pack_source, tokens, text_speed)
+                    }) {
                         Ok(dialog) => self.dialog = Some(dialog),
                         Err(err) => eprintln!("npc dialog: {err} -- staying in the overworld"),
                     }
@@ -877,15 +879,20 @@ impl OverworldPhase {
         self.commit_start_menu(start_menu);
     }
 
-    /// The saved `optionsTextSpeed`, repaired and read exactly as upstream's
-    /// `GetPlayerTextSpeedDelay` (`pokeemerald/src/menu.c:481-488`) --
-    /// mirroring `start_menu`'s `player_text_speed` write-back for the SAVE
-    /// prompt. Shared with [`super::sight_trainer_approach`]'s intro speech,
-    /// which prints through the same field message box.
-    pub(super) fn field_dialog_text_speed(&mut self) -> TextSpeed {
+    /// Writes MID over an out-of-range saved `optionsTextSpeed`, the write
+    /// upstream's `GetPlayerTextSpeedDelay` makes on a message print
+    /// (`pokeemerald/src/menu.c:481-488`).
+    pub(super) fn repair_saved_text_speed(&mut self) {
         if self.save2.options_text_speed > OPTIONS_TEXT_SPEED_FAST {
             self.save2.options_text_speed = OPTIONS_TEXT_SPEED_MID;
         }
+    }
+
+    /// The saved text speed a field message paces at, repaired first. Shared
+    /// with the SAVE prompt and [`super::sight_trainer_approach`]'s intro
+    /// speech.
+    pub(super) fn field_dialog_text_speed(&mut self) -> TextSpeed {
+        self.repair_saved_text_speed();
         TextSpeed::from_raw_option(self.save2.options_text_speed)
     }
 }

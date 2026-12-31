@@ -140,7 +140,7 @@ impl<'a> BgSlot<'a> {
     /// `Some` `affine_mosaic_hold` is told about every column; only the
     /// returned color, not that bookkeeping, is gated on `bg_open`.
     ///
-    /// `pass_start..pass_end` is the window pass containing `x`; a regular 8bpp
+    /// `pass_start..pass_end` is the window pass containing `x`; a regular
     /// mosaic BG restarts its prefetch at `pass_start`, and a regular BG's
     /// mid-tile suffix is clamped to `pass_end` (`BgLayer::sample_in_pass`).
     #[expect(
@@ -195,19 +195,23 @@ impl<'a> BgSlot<'a> {
             } = self.kind
             {
                 let h = usize::from(bg_mosaic.horizontal());
-                if h > 1 && layer.is_8bpp() {
-                    // mGBA's 8bpp macro restarts per draw call: a span that
-                    // begins inside a block holds a prefetched span-start
+                if h > 1 {
+                    // mGBA's 4bpp and 8bpp macros restart per draw call: a
+                    // span that begins inside a block holds a prefetched
                     // texel to that block's end, then reloads at each block
-                    // boundary (`software-mode0.c:320-408,419`).
+                    // boundary (`software-mode0.c:66-142,320-408,419`).
                     let (_, snapped_y) = bg_mosaic.snap(0, y);
                     let block_origin = x - x % h;
-                    return if pass_start > block_origin {
+                    return if pass_start <= block_origin {
+                        layer.sample_scrolled(block_origin, snapped_y, scroll_x, scroll_y)
+                    } else if layer.is_8bpp() {
                         layer.sample_8bpp_mosaic_prefetch(
                             pass_start, snapped_y, scroll_x, scroll_y, h,
                         )
                     } else {
-                        layer.sample_scrolled(block_origin, snapped_y, scroll_x, scroll_y)
+                        layer.sample_4bpp_mosaic_prefetch(
+                            pass_start, snapped_y, scroll_x, scroll_y, h,
+                        )
                     };
                 }
             }
@@ -263,7 +267,7 @@ impl<'a> BgSlot<'a> {
     /// Whether this slot needs an [`AffineMosaicHold`]: only an *enabled*,
     /// mosaic-enabled, affine [`Overflow::Transparent`] slot does.
     /// [`Overflow::Wrap`] and regular BGs hold no state across columns
-    /// (a regular 8bpp BG derives its span prefetch from the pass start in
+    /// (a regular BG derives its 4bpp or 8bpp span prefetch from the pass start in
     /// [`Self::sample`]); see
     /// [`AffineBgLayer::sample_column_with_mosaic_hold`] for why.
     fn needs_affine_mosaic_hold(&self) -> bool {
