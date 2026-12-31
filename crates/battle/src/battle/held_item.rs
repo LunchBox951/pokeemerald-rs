@@ -104,7 +104,7 @@ impl Battle {
         } else {
             &mut self.enemy
         };
-        let item = holder.held_item();
+        let item = holder.battle_held_item();
         let Some(heal) = end_turn_heal(item, holder.current_hp(), holder.stats().max_hp) else {
             return;
         };

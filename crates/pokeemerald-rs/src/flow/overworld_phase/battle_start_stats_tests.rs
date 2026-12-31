@@ -344,7 +344,14 @@ fn a_lost_sight_battle_keeps_the_start_count() {
     phase.rng = engine::rng::Rng::new(2024);
     phase.set_fresh_lead_for_test(overmatched_treecko_lead());
     phase.begin_synthetic_sight_approach_for_test();
-    let mut approach = SightApproach::new(1, None, 1, "Whoa!", assets::trainers::TrainerId(532));
+    let mut approach = SightApproach::new(
+        1,
+        None,
+        1,
+        "Whoa!",
+        assets::trainers::TrainerId(532),
+        assets::TrainerDefeatSpeechContext::Route103Rhett,
+    );
     approach.skip_to_open_intro_message();
     phase.sight_approach = Some(approach);
     phase.dialog = Some(

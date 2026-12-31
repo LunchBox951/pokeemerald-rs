@@ -4,7 +4,8 @@
 //! stream advances by the upstream draw count before the wild Pokémon is built.
 
 use super::test_support::{
-    held, route_101_phase, walk_east_and_land, ENCOUNTER_SEED, FRAMES_PER_STEP, WURMPLE,
+    held, route_101_phase, seed_reaching_the_encounter_seed_after, walk_east_and_land,
+    walk_east_and_land_calls, ENCOUNTER_SEED, FRAMES_PER_STEP, WURMPLE,
 };
 use super::SharedRng;
 use crate::flow::overworld_phase::{ActiveBattle, OverworldPhase, WildBattle};
@@ -39,13 +40,22 @@ fn fainted(species: SpeciesId) -> BattlePokemon {
     battler
 }
 
-/// Walks `phase` onto the seeded Route 101 grass tile and through its landing roll.
+/// Walks `phase` onto the seeded Route 101 grass tile and through its landing roll, which draws
+/// from [`ENCOUNTER_SEED`] whatever the per-frame draw count is.
 fn roll_on_seeded_grass(mut phase: OverworldPhase) -> OverworldPhase {
-    phase.rng = Rng::new(ENCOUNTER_SEED);
+    let frames_before_the_roll = walk_east_and_land_calls(4) + FRAMES_PER_STEP;
+    phase.rng = Rng::new(seed_reaching_the_encounter_seed_after(
+        frames_before_the_roll,
+    ));
     walk_east_and_land(&mut phase, 4);
     for _ in 0..FRAMES_PER_STEP {
         phase.step(held(Buttons::RIGHT));
     }
+    assert_eq!(
+        phase.rng.state(),
+        ENCOUNTER_SEED,
+        "the landing roll starts from the encounter seed"
+    );
     phase.step(ButtonState::new());
     phase
 }
@@ -69,7 +79,9 @@ fn encounter_behind(slot_zero: engine::save::Pokemon) -> OverworldPhase {
 }
 
 /// The wild Pokémon's personality and IVs, and the stream after its turn number, for a
-/// stream that spent `selection_draws` choosing the encounter.
+/// stream that spent `selection_draws` choosing the encounter. The landing frame hands the
+/// field to the battle, and the port leaves that frame's draw to #4429, so none follows the
+/// turn number here.
 fn expected_after_selection(selection_draws: usize) -> (u32, battle::Ivs, u16, u32) {
     let mut reference = Rng::new(ENCOUNTER_SEED);
     for _ in 0..selection_draws {

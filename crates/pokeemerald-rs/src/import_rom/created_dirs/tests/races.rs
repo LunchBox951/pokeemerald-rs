@@ -1,5 +1,10 @@
 //! Taking a level back when its name, or the capture in its quarantine, is swapped
 //! by another writer between validation and the take-back.
+//!
+//! The tests gated to targets with a no-replace rename need rollback to validate
+//! or take back a recorded level. A level made at its final name is not
+//! recorded, so no such window or warning exists there;
+//! [`super::final_name_rollback`] holds what a replacement or filled level keeps.
 
 use super::*;
 

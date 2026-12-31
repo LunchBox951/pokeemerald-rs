@@ -196,14 +196,8 @@ fn focus_energy_is_admitted_under_every_flag_combination() {
 }
 
 #[test]
-fn the_other_status_handlers_stay_refused_under_the_setup_script() {
+fn the_other_status_handlers_are_admitted_under_every_flag_combination() {
     let dex = Dex::new();
-    let viability_is_ported = |move_id| {
-        matches!(
-            move_id,
-            MoveId::THUNDER_WAVE | MoveId::CONFUSE_RAY | MoveId::LEECH_SEED
-        )
-    };
     for move_id in [
         MoveId::THUNDER_WAVE,
         MoveId::CONFUSE_RAY,
@@ -211,16 +205,9 @@ fn the_other_status_handlers_stay_refused_under_the_setup_script() {
     ] {
         for mask in 0..1u8 << SCRIPT_FLAGS.len() {
             let flags = flags_from_mask(mask);
-            let refused = flags.contains(AiFlags::SETUP_FIRST_TURN)
-                || (flags.contains(AiFlags::CHECK_VIABILITY) && !viability_is_ported(move_id));
-            let expected = if refused && flags != AiFlags::NONE {
-                Err(BattleError::UnscoreableMoveEffect(move_id))
-            } else {
-                Ok(())
-            };
             assert_eq!(
                 ensure_scoreable(&dex, move_id, flags),
-                expected,
+                Ok(()),
                 "{move_id:?} {flags:?}"
             );
         }

@@ -299,6 +299,40 @@ fn the_carrying_vigoroth_walks_cells_one_zero_two_zero_and_flips_east() {
     }
 }
 
+/// The Vigoroth facing away shows source cells 4, 3, 4, 3 whatever it faces, and rests on cell 3.
+#[test]
+fn the_vigoroth_facing_away_walks_cells_four_three_four_three() {
+    let sheet = object_sheet("OBJ_EVENT_GFX_VIGOROTH_FACING_AWAY").unwrap();
+    assert_eq!(sheet.reachable_cells(), 0b1_1000);
+    let walk = sheet.walk.unwrap();
+    for direction in [
+        Direction::South,
+        Direction::North,
+        Direction::West,
+        Direction::East,
+    ] {
+        let cells: Vec<u16> = (0..4).map(|c| walk.cell_for(direction, c).0).collect();
+        assert_eq!(cells, [4, 3, 4, 3], "{direction:?}");
+    }
+    assert!(walk.cell_for(Direction::East, 0).1, "east flips");
+    assert_eq!(sheet.facing.cell_for(Direction::North), (3, false));
+}
+
+/// The first Zigzagoon is a nine-cell people layout: it walks cells 3, 0, 4, 0 south and 7, 2, 8,
+/// 2 west, flipped east.
+#[test]
+fn the_first_zigzagoon_walks_the_people_cells() {
+    let walk = object_sheet("OBJ_EVENT_GFX_ZIGZAGOON_1")
+        .unwrap()
+        .walk
+        .unwrap();
+    let south: Vec<u16> = (0..4)
+        .map(|c| walk.cell_for(Direction::South, c).0)
+        .collect();
+    assert_eq!(south, [3, 0, 4, 0]);
+    assert_eq!(walk.cell_for(Direction::East, 2), (8, true));
+}
+
 /// The step's pixels and the camera's lag add: a walking NPC beside a stepping player sits where
 /// a still NPC on its destination would, offset by what it has left to cross.
 #[test]
@@ -350,6 +384,8 @@ fn every_walk_cell_is_packed_and_inside_its_sheet() {
     let sheets = [
         object_sheet("OBJ_EVENT_GFX_NINJA_BOY").unwrap(),
         object_sheet("OBJ_EVENT_GFX_VIGOROTH_CARRYING_BOX").unwrap(),
+        object_sheet("OBJ_EVENT_GFX_VIGOROTH_FACING_AWAY").unwrap(),
+        object_sheet("OBJ_EVENT_GFX_ZIGZAGOON_1").unwrap(),
         ObjectSheet::people("mom", 4),
     ];
     for sheet in sheets {

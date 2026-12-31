@@ -217,7 +217,7 @@ fn only_the_targets_evasion_stage_is_read() {
 }
 
 #[test]
-fn check_viability_admits_sweet_scent_but_not_first_turn_setup_or_other_stat_effects() {
+fn check_viability_admits_sweet_scent_and_refuses_other_stat_effects() {
     let dex = Dex::new();
     let viability = AiFlags::CHECK_BAD_MOVE.union(AiFlags::CHECK_VIABILITY);
     assert_eq!(
@@ -234,7 +234,7 @@ fn check_viability_admits_sweet_scent_but_not_first_turn_setup_or_other_stat_eff
     ] {
         assert_eq!(
             ensure_scoreable(&dex, MoveId::SWEET_SCENT, setup),
-            Err(BattleError::UnscoreableMoveEffect(MoveId::SWEET_SCENT)),
+            Ok(()),
             "{setup:?}"
         );
     }
@@ -252,8 +252,16 @@ fn the_two_stage_evasion_drop_row_shares_the_branch_admission() {
     for effect in [MoveEffect::EVASION_DOWN, MoveEffect::EVASION_DOWN_2] {
         let scoreable = ScoreableEffect::from_raw(effect).unwrap();
         assert!(scoreable.supported_by(flags), "{effect:?}");
-        assert!(
-            !scoreable.supported_by(flags.union(AiFlags::SETUP_FIRST_TURN)),
+    }
+    // Only the one-stage row has its `AI_SetupFirstTurn` roll ported.
+    for (effect, admitted) in [
+        (MoveEffect::EVASION_DOWN, true),
+        (MoveEffect::EVASION_DOWN_2, false),
+    ] {
+        let scoreable = ScoreableEffect::from_raw(effect).unwrap();
+        assert_eq!(
+            scoreable.supported_by(flags.union(AiFlags::SETUP_FIRST_TURN)),
+            admitted,
             "{effect:?}"
         );
     }
