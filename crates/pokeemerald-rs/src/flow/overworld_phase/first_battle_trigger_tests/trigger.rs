@@ -430,9 +430,10 @@ fn the_trigger_draws_off_the_phases_single_shared_stream() {
     assert_eq!(battle.enemy().ivs(), expected.enemy().ivs());
     assert_eq!(
         phase.rng.state(),
-        state_after_calls(reference.state(), 1),
+        reference.state(),
         "the trigger must draw exactly as many values as start_first_battle documents -- no \
-         more, no fewer -- before the landing frame's own draw"
+         more, no fewer; the landing hands the field to the battle, so it takes no frame draw \
+         (#4429 owns handoffs)"
     );
 }
 

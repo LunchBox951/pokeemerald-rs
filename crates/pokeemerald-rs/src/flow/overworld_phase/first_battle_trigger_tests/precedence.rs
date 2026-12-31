@@ -71,9 +71,10 @@ fn the_route_101_trigger_suppresses_the_wild_encounter_roll_on_its_own_tile() {
     .expect("the same construction must succeed off a reference stream");
     assert_eq!(
         phase.rng.state(),
-        state_after_calls(reference.state(), 1),
-        "the landing call's only draws are start_first_battle's, then the frame's own -- an \
-         encounter roll would add its own AllowWildCheckOnNewMetatile draw ahead of them"
+        reference.state(),
+        "the landing call's only draws are start_first_battle's: the landing hands the field to \
+         the battle, so it takes no frame draw (#4429 owns handoffs) -- an encounter roll would \
+         add its own AllowWildCheckOnNewMetatile draw ahead of them"
     );
     assert_eq!(
         phase.wild.immunity_steps(),
