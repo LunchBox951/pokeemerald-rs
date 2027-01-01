@@ -245,6 +245,7 @@ fn the_audited_row_set_is_exact() {
         MoveEffect::RECOIL,
         MoveEffect::SMELLINGSALT,
         MoveEffect::YAWN,
+        MoveEffect::SPITE,
     ];
     let raw: Vec<u8> = effects.iter().map(|effect| effect.0).collect();
     let mut expected: Vec<u8> = UNCHANGED_AFTER_PROLOGUE_EFFECTS

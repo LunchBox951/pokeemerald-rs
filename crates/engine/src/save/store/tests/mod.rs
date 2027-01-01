@@ -133,6 +133,7 @@ fn sample_npc_snapshot() -> SavedNpcObjects {
             current: tile,
             previous: tile,
             direction_sequence_index: 1,
+            range: Some((1, 1)),
         }],
     )
     .unwrap()

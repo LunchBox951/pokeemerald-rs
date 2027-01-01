@@ -25,7 +25,8 @@
 //! `STATUS1_BURN` case, `:2341-2379`), [`EFFECT_ATTACK_DOWN_HIT`] (its
 //! `MOVE_EFFECT_ATK_MINUS_1` sibling), [`EFFECT_SPECIAL_ATTACK_DOWN_HIT`]
 //! (its `MOVE_EFFECT_SP_ATK_MINUS_1` sibling), [`EFFECT_DEFENSE_DOWN_HIT`]
-//! (its `MOVE_EFFECT_DEF_MINUS_1` sibling), [`EFFECT_DEFENSE_UP_HIT`] (the
+//! (its `MOVE_EFFECT_DEF_MINUS_1` sibling), [`EFFECT_SPECIAL_DEFENSE_DOWN_HIT`]
+//! (its `MOVE_EFFECT_SP_DEF_MINUS_1` sibling), [`EFFECT_DEFENSE_UP_HIT`] (the
 //! user-side `MOVE_EFFECT_DEF_PLUS_1 | MOVE_EFFECT_AFFECTS_USER` case,
 //! `:2644-2664`), [`EFFECT_ALL_STATS_UP_HIT`] (its `MOVE_EFFECT_ALL_STATS_UP`
 //! sibling, `:2814-2817`), [`EFFECT_PARALYZE_HIT`] (the `STATUS1_PARALYSIS`
@@ -56,6 +57,8 @@ pub const EFFECT_ATTACK_DOWN_HIT: MoveEffect = MoveEffect::ATTACK_DOWN_HIT;
 pub const EFFECT_SPECIAL_ATTACK_DOWN_HIT: MoveEffect = MoveEffect::SPECIAL_ATTACK_DOWN_HIT;
 /// Move effect shared by Acid, Iron Tail, Rock Smash and Crush Claw.
 pub const EFFECT_DEFENSE_DOWN_HIT: MoveEffect = MoveEffect::DEFENSE_DOWN_HIT;
+/// Move effect shared by Psychic, Crunch, Shadow Ball and Luster Purge.
+pub const EFFECT_SPECIAL_DEFENSE_DOWN_HIT: MoveEffect = MoveEffect::SPECIAL_DEFENSE_DOWN_HIT;
 /// Move effect of Steel Wing: a chance to raise the *user's* Defense.
 pub const EFFECT_DEFENSE_UP_HIT: MoveEffect = MoveEffect::DEFENSE_UP_HIT;
 /// Move effect shared by Ancient Power and Silver Wind: a chance to raise five
@@ -137,7 +140,7 @@ pub const SECONDARY_TRAMPOLINES: [Trampoline; 33] = [
     chance_on_target(EFFECT_SPEED_DOWN_HIT, "MOVE_EFFECT_SPD_MINUS_1"),
     chance_on_target(EFFECT_SPECIAL_ATTACK_DOWN_HIT, "MOVE_EFFECT_SP_ATK_MINUS_1"),
     chance_on_target(
-        MoveEffect::SPECIAL_DEFENSE_DOWN_HIT,
+        EFFECT_SPECIAL_DEFENSE_DOWN_HIT,
         "MOVE_EFFECT_SP_DEF_MINUS_1",
     ),
     chance_on_target(EFFECT_ACCURACY_DOWN_HIT, "MOVE_EFFECT_ACC_MINUS_1"),
@@ -272,7 +275,7 @@ struct StatDropHit {
     application: SecondaryApplication,
 }
 
-const STAT_DROP_HITS: [StatDropHit; 5] = [
+const STAT_DROP_HITS: [StatDropHit; 6] = [
     StatDropHit {
         effect: EFFECT_ATTACK_DOWN_HIT,
         stat: ChangedStat::Attack,
@@ -292,6 +295,11 @@ const STAT_DROP_HITS: [StatDropHit; 5] = [
         effect: EFFECT_SPECIAL_ATTACK_DOWN_HIT,
         stat: ChangedStat::SpAttack,
         application: SecondaryApplication::SpecialAttackDown,
+    },
+    StatDropHit {
+        effect: EFFECT_SPECIAL_DEFENSE_DOWN_HIT,
+        stat: ChangedStat::SpDefense,
+        application: SecondaryApplication::SpecialDefenseDown,
     },
     StatDropHit {
         effect: EFFECT_ACCURACY_DOWN_HIT,
@@ -415,6 +423,13 @@ pub fn is_special_attack_down_hit_effect(effect: MoveEffect) -> bool {
 #[must_use]
 pub fn is_defense_down_hit_effect(effect: MoveEffect) -> bool {
     effect == EFFECT_DEFENSE_DOWN_HIT
+}
+
+/// Returns whether `effect` is [`EFFECT_SPECIAL_DEFENSE_DOWN_HIT`], a
+/// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves.
+#[must_use]
+pub fn is_special_defense_down_hit_effect(effect: MoveEffect) -> bool {
+    effect == EFFECT_SPECIAL_DEFENSE_DOWN_HIT
 }
 
 /// Returns whether `effect` is [`EFFECT_SPEED_DOWN_HIT`], a
@@ -950,6 +965,14 @@ pub enum SecondaryApplication {
     /// Accuracy only, so neither stops this drop
     /// (`battle_script_commands.c:6987-7037`).
     DefenseDown,
+    /// The caller must lower the defender's Special Defense stage by one,
+    /// subject to the same post-damage faint check and silent stage floor as
+    /// [`SecondaryApplication::SpeedDown`]. Clear Body, White Smoke and Shield
+    /// Dust never reach this point; Hyper Cutter and Keen Eye guard Attack and
+    /// Accuracy only, so neither stops this drop, and the stat lowered is
+    /// Special Defense whatever the move's own damage category is
+    /// (`battle_script_commands.c:6987-7037`).
+    SpecialDefenseDown,
     /// The caller must apply the stat change to the *user*, the effect
     /// battler of `MOVE_EFFECT_AFFECTS_USER` (`battle_script_commands.c:2240-2251`);
     /// no defender state gates it. A lowering change comes from Overheat and
@@ -1038,7 +1061,8 @@ fn paralysis_application(effect_chance: u32, defender: &BattlePokemon) -> Second
 /// [`EFFECT_PARALYZE_HIT`], [`EFFECT_CONFUSE_HIT`],
 /// [`EFFECT_SPEED_DOWN_HIT`], [`EFFECT_ACCURACY_DOWN_HIT`],
 /// [`EFFECT_ATTACK_DOWN_HIT`], [`EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
-/// [`EFFECT_DEFENSE_DOWN_HIT`], [`EFFECT_DEFENSE_UP_HIT`],
+/// [`EFFECT_DEFENSE_DOWN_HIT`], [`EFFECT_SPECIAL_DEFENSE_DOWN_HIT`],
+/// [`EFFECT_DEFENSE_UP_HIT`],
 /// [`EFFECT_ALL_STATS_UP_HIT`], [`EFFECT_THAW_HIT`],
 /// [`MoveEffect::FLINCH_HIT`], [`MoveEffect::FLINCH_MINIMIZE_HIT`],
 /// [`MoveEffect::FAKE_OUT`] (on a successful hit),
@@ -1223,6 +1247,10 @@ mod special_attack_down_tests;
 #[cfg(test)]
 #[path = "secondary/defense_down_tests.rs"]
 mod defense_down_tests;
+
+#[cfg(test)]
+#[path = "secondary/special_defense_down_tests.rs"]
+mod special_defense_down_tests;
 
 #[cfg(test)]
 #[path = "secondary/defense_up_tests.rs"]
