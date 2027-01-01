@@ -14,9 +14,11 @@ use engine::rng::Rng;
 
 use platform::Buttons;
 
+use crate::flow::shared_rng_test_support::{advance_draws, FrameDraws};
 use crate::flow::tests::held;
 
 use super::fixed_facing_tests::{idle_frames, phase_over, stand_near, FLOOR_ELEVATION};
+use super::test_support::{seed_before_frames, state_after_frames, FRAME_DRAWS};
 use super::OverworldPhase;
 
 const ROUTE_101: MapId = MapId("MAP_ROUTE101");
@@ -90,13 +92,26 @@ fn facing(phase: &OverworldPhase, local_id: u8) -> Direction {
     phase.object_events.get(local_id).unwrap().state().facing()
 }
 
-/// The stream state after a fresh `seed` generator has made `draws` draws.
-fn rng_state_after(seed: u32, draws: usize) -> u32 {
-    let mut rng = Rng::new(seed);
-    for _ in 0..draws {
-        engine::rng::RandomSource::next_u16(&mut rng);
+/// The stream state after a fresh `seed` generator has presented one field frame per entry of
+/// `callbacks`, each frame's callbacks drawing the stated count before the frame's own draw.
+fn stream_after(seed: u32, callbacks: &[usize]) -> u32 {
+    state_after_frames(seed, FRAME_DRAWS, &field_frames(callbacks))
+}
+
+/// One field frame per entry of `callbacks`, each drawing that many times in its callbacks.
+fn field_frames(callbacks: &[usize]) -> Vec<FrameDraws> {
+    callbacks.iter().map(|&n| FrameDraws::field(n)).collect()
+}
+
+/// The callback draws of `frames` field frames in which only the first and the last draw: a
+/// placement's delay roll on frame 1, then (on the frame its delay runs out) `last` more.
+fn delay_then_wait(frames: usize, last: usize) -> Vec<usize> {
+    let mut draws = vec![0; frames];
+    draws[0] += 1;
+    if frames > 1 {
+        draws[frames - 1] = last;
     }
-    rng.state()
+    draws
 }
 
 /// The synthetic scene's uniform ground elevation, which every admitted object settles on.
@@ -147,28 +162,28 @@ fn the_inventory_matches_each_maps_authored_random_facing_placements() {
 
 #[test]
 fn every_checkpoint_placement_follows_the_seeded_oracle_through_the_production_loop() {
-    // Seed 0 draws 0, 59774, 21105, 12720, 36418: delay 32 on frame 1; on frame 33 a facing
-    // (`59774 & 3 = 2`, West; `& 1 = 0`, South) and `21105 % 4 = 1` (delay 64 or 48); on the
-    // turn after, `12720 & 3 = 0` and `& 1 = 0` are South again.
+    // Seed 0's first draw is 0: delay 32 on frame 1. The turn comes on frame 33, whose callbacks
+    // draw a facing and a delay: the facing roll is 59774 with no frame draw (`& 3 = 2`, West;
+    // `& 1 = 0`, South) and 25238 with one per frame (`& 3 = 2` and `& 1 = 0` as well).
     for (map, placements) in CHECKPOINT_INVENTORY {
         for &(local_id, movement_type) in placements {
             let what = format!("{map} local {local_id} {movement_type:?}");
             let mut phase = lone_placement(map, local_id, 0);
 
             idle_frames(&mut phase, 1);
-            assert_eq!(phase.rng.state(), rng_state_after(0, 1), "{what}: frame 1");
+            assert_eq!(phase.rng.state(), stream_after(0, &[1]), "{what}: frame 1");
             assert_eq!(facing(&phase, local_id), Direction::South, "{what}");
 
             idle_frames(&mut phase, 31);
             assert_eq!(
                 phase.rng.state(),
-                rng_state_after(0, 1),
+                stream_after(0, &delay_then_wait(32, 0)),
                 "{what}: frame 32 waits"
             );
             idle_frames(&mut phase, 1);
             assert_eq!(
                 phase.rng.state(),
-                rng_state_after(0, 3),
+                stream_after(0, &delay_then_wait(33, 2)),
                 "{what}: frame 33 turns"
             );
             let turned = match movement_type {
@@ -212,13 +227,22 @@ fn a_long_run_only_ever_turns_within_each_types_direction_set_and_never_moves() 
 
 #[test]
 fn a_facing_changed_by_the_scheduler_is_read_back_from_the_one_live_collection() {
-    // Route 101's youngster, seed 0x1234: delay 128, then North on frame 129.
-    let mut phase = lone_placement("MAP_ROUTE101", 1, 0x1234);
+    // Route 101's youngster: delay 128 on frame 1, then North on frame 129. The generator must
+    // stand at one fixed state, one draw into seed 81, as frame 129 begins: its facing roll
+    // (32497, `& 3 = 1`, North) and its delay roll then follow. Frame 1's roll (`% 4 = 3`,
+    // delay 128) comes from whichever start reaches that state, with the per-frame draws included.
+    let waiting = delay_then_wait(128, 0);
+    let seed = seed_before_frames(advance_draws(81, 1), FRAME_DRAWS, &field_frames(&waiting));
+    let mut phase = lone_placement("MAP_ROUTE101", 1, seed);
     idle_frames(&mut phase, 128);
     assert_eq!(facing(&phase, 1), Direction::South);
+    assert_eq!(phase.rng.state(), advance_draws(81, 1));
     idle_frames(&mut phase, 1);
     assert_eq!(facing(&phase, 1), Direction::North);
-    assert_eq!(phase.rng.state(), rng_state_after(0x1234, 3));
+    assert_eq!(
+        phase.rng.state(),
+        stream_after(seed, &delay_then_wait(129, 2))
+    );
     assert_never_displaced(&phase, 1, "Route 101 youngster");
 }
 
@@ -446,6 +470,69 @@ mod rendered {
         );
     }
 
+    /// The range the first saved object of `phase` carries when it is saved again.
+    fn resaved_range(phase: &OverworldPhase) -> Option<(u8, u8)> {
+        phase.object_events.saved_objects()[0].state.range
+    }
+
+    #[test]
+    fn a_continue_keeps_the_range_a_save_recorded_instead_of_the_templates() {
+        let mut phase = turned_west();
+        phase.copy_party_and_objects_to_save();
+        let objects = phase.save1.npc_objects.as_ref().unwrap();
+        let recorded = objects.objects()[0];
+        assert!(
+            recorded.range.is_some(),
+            "a save records the admitted range"
+        );
+        let live = engine::save::SavedNpcObject {
+            range: Some((4, 5)),
+            ..recorded
+        };
+        phase.save1.npc_objects =
+            engine::save::SavedNpcObjects::new(objects.map_group(), objects.map_num(), vec![live]);
+
+        let resumed = continued(phase.save1.clone(), phase.save2.clone());
+
+        assert_eq!(resaved_range(&resumed), Some((4, 5)));
+    }
+
+    #[test]
+    fn a_save_without_a_recorded_range_still_continues_with_the_templates_range() {
+        let mut phase = turned_west();
+        phase.copy_party_and_objects_to_save();
+        let templates_range = resaved_range(&phase);
+        let objects = phase.save1.npc_objects.as_ref().unwrap();
+        let legacy = engine::save::SavedNpcObject {
+            range: None,
+            ..objects.objects()[0]
+        };
+        phase.save1.npc_objects = engine::save::SavedNpcObjects::new(
+            objects.map_group(),
+            objects.map_num(),
+            vec![legacy],
+        );
+
+        let resumed = continued(phase.save1.clone(), phase.save2.clone());
+
+        assert_eq!(facing(&resumed, 1), Direction::West, "the snapshot applies");
+        assert_eq!(resaved_range(&resumed), templates_range);
+    }
+
+    #[test]
+    fn a_recorded_range_survives_the_real_save_file() {
+        let temp = crate::flow::tests::TempSave::new("npc-range");
+        let mut slot = temp.slot();
+        let mut phase = turned_west();
+        crate::flow::save_continue_support::save_from_the_start_menu(&mut phase, &mut slot);
+        let live = resaved_range(&phase);
+        assert!(live.is_some());
+
+        let loaded = slot.load();
+        let objects = loaded.block1.npc_objects.as_ref().expect("a snapshot");
+        assert_eq!(objects.objects()[0].range, live);
+    }
+
     #[test]
     fn an_empty_snapshot_respawns_nothing_until_the_player_moves() {
         let mut phase = turned_west();
@@ -560,7 +647,7 @@ mod running_nearby {
         phase.save1.event_data.flag_set(FLAG_SYS_B_DASH).unwrap();
         phase.player = PlayerState::new((75, 13), FLOOR_ELEVATION, Direction::West);
         idle_frames(&mut phase, 1);
-        assert_eq!(phase.rng.state(), rng_state_after(0, 1));
+        assert_eq!(phase.rng.state(), stream_after(0, &[1]));
         phase
     }
 
@@ -573,7 +660,7 @@ mod running_nearby {
 
         // Offset (3, 2): the horizontal axis dominates, East. The wake draws only the next delay.
         assert_eq!(facing(&phase, DAISY), Direction::East);
-        assert_eq!(phase.rng.state(), rng_state_after(0, 2));
+        assert_eq!(phase.rng.state(), stream_after(0, &[1, 1]));
         assert_never_displaced(&phase, DAISY, "Daisy");
     }
 
@@ -585,7 +672,7 @@ mod running_nearby {
         assert!(!phase.player.dashing());
 
         assert_eq!(facing(&phase, DAISY), Direction::South);
-        assert_eq!(phase.rng.state(), rng_state_after(0, 1));
+        assert_eq!(phase.rng.state(), stream_after(0, &[1, 0]));
     }
 
     #[test]
@@ -597,6 +684,6 @@ mod running_nearby {
         assert!(phase.player.dashing());
 
         assert_eq!(facing(&phase, DAISY), Direction::South);
-        assert_eq!(phase.rng.state(), rng_state_after(0, 1));
+        assert_eq!(phase.rng.state(), stream_after(0, &[1, 0]));
     }
 }
