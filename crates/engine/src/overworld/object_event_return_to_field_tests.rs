@@ -138,13 +138,17 @@ fn a_recreated_sprite_starts_the_next_walk_on_the_first_foot() {
     let mut rig = Rig::new(vec![patrol], (20, 25));
     // The first leg starts on the first frame; the second starts on the other foot.
     let mut starts = Vec::new();
-    while starts.len() < 2 {
+    for _ in 0..64 {
+        if starts.len() == 2 {
+            break;
+        }
         rig.tick(1);
         let step = rig.collection.get(1).unwrap().state().step();
         if let Some(step) = step.filter(|step| step.frames_elapsed() == 1) {
             starts.push(step.go_command());
         }
     }
+    assert_eq!(starts.len(), 2, "both walks start within 64 frames");
     assert_eq!(starts, [0, 2]);
 
     rig.collection.recreate_sprites_on_return_to_field();
