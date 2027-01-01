@@ -294,6 +294,15 @@ impl ImportedPack {
 /// than followed and truncated (`write_new`); the caller publishes the
 /// finished file over the real destination itself.
 ///
+/// A completed write succeeds only if `out_path` still names the file this
+/// call created; a peer that replaced or unlinked it by then gets
+/// [`ImportError::WriteFailed`], and its entry is left alone. That is one
+/// check, made while the file is still open, not a lock on the name: a
+/// replacement, an unlink, or a retargeted ancestor landing after it,
+/// including before this call returns, goes unseen, so
+/// [`ImportReport::pack_path`] says where the pack was then, not what the
+/// path holds now.
+///
 /// A write that dies part-way leaves the partial file this call created at
 /// `out_path` in place off Windows, reported as [`PartialFile::MayRemain`]
 /// on the returned [`ImportError::WriteFailed`]; a retry on that name is
@@ -315,7 +324,8 @@ impl ImportedPack {
 /// [`ImportError::UnsupportedRevision`] if it is not the supported build;
 /// anything a domain reader raises (see [`import_to_bytes`]);
 /// [`ImportError::WriteFailed`] if the finished pack cannot be written,
-/// which includes a destination that already exists.
+/// which includes a destination that already exists, or if `out_path` cannot
+/// be confirmed to name it afterwards.
 pub fn import(rom_path: &Path, out_path: &Path) -> Result<ImportReport, ImportError> {
     let rom = Rom::load(rom_path)?;
     // Ahead of the revision check: which file gets clobbered does not
@@ -498,6 +508,11 @@ fn resolve_destination(out_path: &Path) -> Option<PathBuf> {
 /// On Windows the handle also shares nothing (`share_mode(0)`, as
 /// `create_new_exclusive` in `crates/engine/src/save/file/staging.rs`), so
 /// no other opener can rename or delete `out_path`'s entry while it lives.
+///
+/// Elsewhere the entry can be taken from under the handle, and on Windows an
+/// ancestor can still be retargeted, so a completed write is confirmed at
+/// `out_path` ([`confirm_written_file`]). The name stays open to change once
+/// that check has run.
 fn write_new(out_path: &Path, bytes: &[u8]) -> Result<(), WriteFailure> {
     write_new_with(out_path, |file| {
         use std::io::Write as _;
@@ -511,7 +526,8 @@ fn write_new(out_path: &Path, bytes: &[u8]) -> Result<(), WriteFailure> {
 ///
 /// A failed write hands the still-open handle to [`classify_partial_file`],
 /// which reports what the destination holds; the caller sees the I/O
-/// failure itself beside that reading.
+/// failure itself beside that reading. A completed one hands it to
+/// [`confirm_written_file`].
 fn write_new_with(
     out_path: &Path,
     write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
@@ -526,47 +542,76 @@ fn write_new_with(
     }
     let mut file = options.open(out_path).map_err(WriteFailure::gone)?;
     match write(&mut file) {
-        Ok(()) => Ok(()),
+        Ok(()) => confirm_written_file(out_path, &file),
         Err(error) => Err(classify_partial_file(out_path, file, error)),
     }
 }
 
-/// Whether `found`, the entry now at `path`, is the file `file` holds open:
+/// Fails a completed write whose file `path` no longer names, or cannot be
+/// shown to name. Nothing is removed: whatever took the name is not the
+/// importer's, and the written file is complete wherever it went.
+fn confirm_written_file(path: &Path, file: &std::fs::File) -> Result<(), WriteFailure> {
+    match still_the_created_file(file, path) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(WriteFailure::gone(std::io::Error::other(
+            "the destination no longer names the file just written",
+        ))),
+        Err(missing) if missing.kind() == std::io::ErrorKind::NotFound => {
+            Err(WriteFailure::gone(missing))
+        }
+        Err(unreadable) => Err(WriteFailure {
+            partial: PartialFile::Unreadable(unreadable),
+            source: std::io::Error::other("the destination could not be checked after writing"),
+        }),
+    }
+}
+
+/// Whether `found`, the entry at `path`, is the file `file` holds open:
 /// Unix device and inode.
 #[cfg(unix)]
-fn is_the_created_file(file: &std::fs::File, found: &std::fs::Metadata) -> std::io::Result<bool> {
+fn is_the_created_file(
+    file: &std::fs::File,
+    _path: &Path,
+    found: &std::fs::Metadata,
+) -> std::io::Result<bool> {
     use std::os::unix::fs::MetadataExt as _;
     let created = file.metadata()?;
     Ok((created.dev(), created.ino()) == (found.dev(), found.ino()))
 }
 
-/// Off Unix there is no inode: creation time, size, and last write from the
-/// held handle, which an ancestor-junction retarget cannot pin, stand in.
-/// [`confirmed_partial_file`] is what closes the window this leaves open on
-/// Windows; off Windows the window stays open, since retention needs only
-/// to tell a replacement from the original, not to remove it.
-#[cfg(not(unix))]
-fn is_the_created_file(file: &std::fs::File, found: &std::fs::Metadata) -> std::io::Result<bool> {
-    use std::os::windows::fs::MetadataExt as _;
+/// Whether the entry at `path` is the file `file` holds open: Windows volume
+/// and file ID, read from both now. Timestamps and size would not do, since a
+/// writing handle's last write time need not be visible through the name yet.
+///
+/// The entry is opened for no access, which `file`'s deny-all share mode does
+/// not refuse, and without following a final reparse point
+/// (`open_without_access` in `crates/xtask/src/extract/publish.rs`).
+#[cfg(windows)]
+fn is_the_created_file(
+    file: &std::fs::File,
+    path: &Path,
+    _found: &std::fs::Metadata,
+) -> std::io::Result<bool> {
+    use std::os::windows::fs::OpenOptionsExt as _;
 
-    let created = file.metadata()?;
-    Ok((
-        created.creation_time(),
-        created.file_size(),
-        created.last_write_time(),
-    ) == (
-        found.creation_time(),
-        found.file_size(),
-        found.last_write_time(),
-    ))
+    const FILE_SHARE_ALL: u32 = 0x1 | 0x2 | 0x4;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+
+    let entry = std::fs::OpenOptions::new()
+        .access_mode(0)
+        .share_mode(FILE_SHARE_ALL)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)?;
+    Ok(entry.metadata()?.file_type().is_file()
+        && WindowsFileIdentity::of(&entry)? == WindowsFileIdentity::of(file)?)
 }
 
 /// Whether `path` still names the file `file` holds open, rather than a
-/// symlink, directory, or other entry that took its name in the window
-/// between the write failure and this check.
+/// symlink, directory, or other entry that took its name.
 fn still_the_created_file(file: &std::fs::File, path: &Path) -> std::io::Result<bool> {
     let found = std::fs::symlink_metadata(path)?;
-    Ok(found.file_type().is_file() && is_the_created_file(file, &found)?)
+    Ok(found.file_type().is_file() && is_the_created_file(file, path, &found)?)
 }
 
 #[cfg(windows)]
@@ -604,7 +649,8 @@ fn remove_through_verified_handle_with(
     win_fs::remove_through_open_handle(&handle, identity, before_delete)
 }
 
-/// A failed write, with what cleanup then saw at the destination.
+/// A write that failed, or could not be confirmed, with what was then seen at
+/// the destination.
 ///
 /// The write layer never learns the path as the caller spelled it --
 /// [`ImportError::WriteFailed`] is what renders that -- so this carries the
@@ -612,16 +658,16 @@ fn remove_through_verified_handle_with(
 /// one way it becomes a caller's error.
 #[derive(Debug)]
 struct WriteFailure {
-    /// What was at the destination when cleanup looked.
+    /// What was seen at the destination.
     partial: PartialFile,
-    /// The I/O failure itself, untouched.
+    /// The I/O failure itself, untouched, or why a completed write does not
+    /// count.
     source: std::io::Error,
 }
 
 impl WriteFailure {
-    /// A failure that left nothing of the importer's behind: the open
-    /// itself was refused, so there is no partial file to have an opinion
-    /// about.
+    /// A failure with nothing of the importer's at the destination: the open
+    /// itself was refused, or the written file is no longer there.
     fn gone(source: std::io::Error) -> Self {
         Self {
             partial: PartialFile::Gone,
@@ -1120,6 +1166,98 @@ mod tests {
 
     #[test]
     #[cfg(unix)]
+    fn a_completed_write_whose_name_was_replaced_is_not_a_success() {
+        let dir = TempDir::new("write-success-file-swap");
+        let out = dir.join("pokeemerald.pack");
+        let aside = dir.join("pokeemerald.pack.moved");
+
+        let result = write_new_with(&out, |file| {
+            use std::io::Write as _;
+            std::fs::rename(&out, &aside).expect("the peer renames the created file aside");
+            std::fs::write(&out, b"the replacement").expect("the peer takes the name");
+            file.write_all(b"pack bytes")
+        });
+
+        assert_eq!(
+            std::fs::read(&out).expect("the replacement survives"),
+            b"the replacement"
+        );
+        assert_eq!(
+            std::fs::read(&aside).expect("the renamed-aside pack survives"),
+            b"pack bytes"
+        );
+        let err = result
+            .expect_err("reported success for a replaced destination")
+            .at(&out);
+        assert!(
+            matches!(
+                &err,
+                ImportError::WriteFailed {
+                    path,
+                    partial: PartialFile::Gone,
+                    ..
+                } if *path == out
+            ),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_completed_write_whose_name_was_unlinked_is_not_a_success() {
+        let dir = TempDir::new("write-success-unlink");
+        let out = dir.join("pokeemerald.pack");
+
+        let result = write_new_with(&out, |file| {
+            use std::io::Write as _;
+            std::fs::remove_file(&out).expect("the peer unlinks the created file");
+            file.write_all(b"pack bytes")
+        });
+
+        assert!(!out.exists());
+        let err = result.expect_err("reported success for a missing destination");
+        assert_eq!(err.source.kind(), std::io::ErrorKind::NotFound, "{err:?}");
+        assert!(matches!(err.partial, PartialFile::Gone), "{err:?}");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_completed_write_that_cannot_be_checked_is_not_a_success() {
+        // A file takes the parent directory's name, so looking `out` up fails
+        // with something other than "not there", even as root.
+        let dir = TempDir::new("write-success-unreadable");
+        let parent = dir.join("parent");
+        let aside = dir.join("parent.moved");
+        std::fs::create_dir(&parent).expect("the destination's directory");
+        let out = parent.join("pokeemerald.pack");
+
+        let result = write_new_with(&out, |file| {
+            use std::io::Write as _;
+            std::fs::rename(&parent, &aside).expect("the peer renames the directory aside");
+            std::fs::write(&parent, b"the blocker").expect("the peer takes the directory's name");
+            file.write_all(b"pack bytes")
+        });
+
+        let err = result.expect_err("reported success for an unverifiable destination");
+        assert!(
+            matches!(
+                &err.partial,
+                PartialFile::Unreadable(why) if why.kind() == std::io::ErrorKind::NotADirectory
+            ),
+            "{err:?}"
+        );
+        assert_eq!(
+            std::fs::read(&parent).expect("the blocker survives"),
+            b"the blocker"
+        );
+        assert_eq!(
+            std::fs::read(aside.join("pokeemerald.pack")).expect("the moved pack survives"),
+            b"pack bytes"
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
     fn cleanup_leaves_a_file_reached_through_a_retargeted_ancestor_alone() {
         // The peer never touches the created file or its name: it retargets
         // an *ancestor* link, so the same `out` pathname comes to resolve to
@@ -1255,6 +1393,43 @@ mod tests {
             "mklink /J {} {}: {status}",
             link.display(),
             target.display()
+        );
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_completed_write_behind_a_retargeted_ancestor_is_not_a_success() {
+        // `share_mode(0)` holds `out`'s own entry, never the directories the
+        // path walks through to reach it.
+        let dir = TempDir::new("write-success-ancestor-swap");
+        let target = dir.join("a");
+        let elsewhere = dir.join("b");
+        std::fs::create_dir(&target).expect("the link's first target");
+        std::fs::create_dir(&elsewhere).expect("the link's second target");
+        let victim = elsewhere.join("pokeemerald.pack");
+        std::fs::write(&victim, b"someone else's file").expect("the unrelated file exists");
+
+        let link = dir.join("link");
+        junction(&link, &target);
+        let out = link.join("pokeemerald.pack");
+
+        let err = write_new_with(&out, |file| {
+            use std::io::Write as _;
+            file.write_all(b"pack bytes")?;
+            std::fs::remove_dir(&link).expect("the peer drops the ancestor junction");
+            junction(&link, &elsewhere);
+            Ok(())
+        })
+        .expect_err("reported success for a retargeted destination");
+
+        assert!(matches!(err.partial, PartialFile::Gone), "{err:?}");
+        assert_eq!(
+            std::fs::read(&victim).expect("the unrelated file survives"),
+            b"someone else's file"
+        );
+        assert_eq!(
+            std::fs::read(target.join("pokeemerald.pack")).expect("the written pack survives"),
+            b"pack bytes"
         );
     }
 
