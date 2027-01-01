@@ -251,7 +251,7 @@ fn is_ignored_powerful_move_effect(effect: MoveEffect) -> bool {
 /// passes: none appears in its `if_effect` chain
 /// (`data/battle_ai_scripts.s:105-214`). `EFFECT_HIT` has its own variant. Any
 /// other effect is never an implicit no-op.
-const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 23] = [
+const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 24] = [
     MoveEffect::ABSORB,
     MoveEffect::POISON_HIT,
     MoveEffect::THAW_HIT,
@@ -275,6 +275,7 @@ const UNCHANGED_AFTER_PROLOGUE_EFFECTS: [MoveEffect; 23] = [
     MoveEffect::RECOIL,
     MoveEffect::SMELLINGSALT,
     MoveEffect::YAWN,
+    MoveEffect::SPITE,
 ];
 
 /// AI-only: effects `AI_CheckBadMove` routes to an `AI_CBM_*Up` / `*Down` label
@@ -3455,6 +3456,8 @@ mod speed_down_status_viability_tests;
 mod speed_drop_viability_tests;
 #[cfg(test)]
 mod speed_raise_viability_tests;
+#[cfg(test)]
+mod spite_tests;
 #[cfg(test)]
 mod stat_drop_setup_first_turn_tests;
 #[cfg(test)]

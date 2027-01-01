@@ -134,6 +134,8 @@ mod smellingsalt;
 mod snore;
 #[path = "turn_engine/special_attack_down_hit.rs"]
 mod special_attack_down_hit;
+#[path = "turn_engine/special_defense_down_hit.rs"]
+mod special_defense_down_hit;
 #[path = "turn_engine/speed_boost.rs"]
 mod speed_boost;
 #[path = "turn_engine/speed_down_hit.rs"]
