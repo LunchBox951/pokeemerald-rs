@@ -2412,6 +2412,107 @@ fn scratch_writer_refuses_a_planted_symlink_and_keeps_the_link() {
     });
 }
 
+/// Runs the planted-symlink helper on the occupied `path`, asserting it
+/// refuses by name without running its writer.
+#[cfg(unix)]
+fn assert_planted_symlink_setup_refuses(path: &std::path::Path) {
+    let mut ran = false;
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        super::test_support::assert_planted_symlink_untouched(path, || {
+            ran = true;
+            super::test_support::write_scratch_exclusive(path, b"fresh scratch pack");
+        });
+    }));
+    let message = outcome
+        .as_ref()
+        .err()
+        .and_then(|payload| payload.downcast_ref::<String>());
+    assert!(
+        message.is_some_and(|m| m.contains(&*path.to_string_lossy())),
+        "the helper must fail naming the occupied path, got {message:?}"
+    );
+    assert!(
+        !ran,
+        "the writer ran against a path the helper never planted"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn planted_symlink_setup_keeps_a_preexisting_file() {
+    let path = regression_pack_path("planted-symlink-preexisting-file");
+    super::test_support::write_scratch_exclusive(&path, b"someone else's file");
+    let refusal = std::panic::catch_unwind(|| assert_planted_symlink_setup_refuses(&path));
+    let kept = std::fs::read(&path);
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(
+        kept.ok().as_deref(),
+        Some(&b"someone else's file"[..]),
+        "the helper's setup deleted a pre-existing file"
+    );
+    assert!(
+        refusal.is_ok(),
+        "the helper did not refuse the occupied path"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn planted_symlink_setup_keeps_a_preexisting_symlink() {
+    let path = regression_pack_path("planted-symlink-preexisting-link");
+    let target = regression_pack_path("planted-symlink-preexisting-target");
+    super::test_support::write_scratch_exclusive(&target, b"someone else's file");
+    std::os::unix::fs::symlink(&target, &path).unwrap();
+    let refusal = std::panic::catch_unwind(|| assert_planted_symlink_setup_refuses(&path));
+    let kept_link = std::fs::read_link(&path);
+    let kept = std::fs::read(&target);
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(&target);
+    assert_eq!(
+        kept_link.ok().as_deref(),
+        Some(target.as_path()),
+        "the helper's setup replaced a pre-existing symlink"
+    );
+    assert_eq!(
+        kept.ok().as_deref(),
+        Some(&b"someone else's file"[..]),
+        "the helper wrote through a pre-existing symlink"
+    );
+    assert!(
+        refusal.is_ok(),
+        "the helper did not refuse the occupied path"
+    );
+}
+
+/// Once the writer has put its own file where the link was, that entry is no
+/// longer the helper's to remove.
+#[cfg(unix)]
+#[test]
+fn planted_symlink_cleanup_keeps_a_file_the_writer_put_there() {
+    let path = regression_pack_path("planted-symlink-replaced");
+    let outcome = std::panic::catch_unwind(|| {
+        super::test_support::assert_planted_symlink_untouched(&path, || {
+            std::fs::remove_file(&path).unwrap();
+            super::test_support::write_scratch_exclusive(&path, b"replacement");
+            panic!("the writer refuses only after replacing the link");
+        });
+    });
+    let kept = std::fs::read(&path);
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(
+        outcome
+            .as_ref()
+            .err()
+            .and_then(|payload| payload.downcast_ref::<&str>()),
+        Some(&"the writer removed or replaced a planted symlink")
+    );
+    assert_eq!(
+        kept.ok().as_deref(),
+        Some(&b"replacement"[..]),
+        "the helper's cleanup deleted a file it did not create"
+    );
+}
+
 /// The inputs of a room that is internally coherent: Route 122's header and
 /// events over a 4x4 synthetic petalburg layout.
 fn route_122_room_inputs() -> (
