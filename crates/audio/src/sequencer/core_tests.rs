@@ -303,6 +303,10 @@ fn faster_tempo_reaches_the_end_in_fewer_frames() {
             seq.render_frame(&mut out);
             frames += 1;
         }
+        assert!(
+            seq.is_finished(),
+            "tempo {tempo} must finish within the frame budget"
+        );
         frames
     };
     assert!(frames_to_finish(300) < frames_to_finish(150));
