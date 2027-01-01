@@ -419,11 +419,18 @@ mod tests {
     fn exhausting_the_names_after_a_denial_reports_the_denial() {
         let base = private_base("denied");
         let deleting = make_delete_pending(&OwnedDir::candidate(base.path(), "fx", 0));
-        for attempt in 1..ATTEMPTS {
+        let last = OwnedDir::candidate(base.path(), "fx", ATTEMPTS - 1);
+        for attempt in 1..ATTEMPTS - 1 {
             let occupied = OwnedDir::candidate(base.path(), "fx", attempt);
             std::fs::create_dir(&occupied).unwrap();
             std::fs::write(occupied.join("sentinel"), "precious").unwrap();
         }
+
+        // Only the last name is free, so claiming it shows that the denial
+        // did not end the search.
+        let claimed = OwnedDir::create_in_from(base.path(), "fx", 0).unwrap();
+        assert_eq!(claimed.path(), last);
+        std::fs::write(claimed.path().join("sentinel"), "precious").unwrap();
 
         let error = OwnedDir::create_in_from(base.path(), "fx", 0).unwrap_err();
 
