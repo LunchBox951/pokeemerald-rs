@@ -8,6 +8,7 @@ use engine::overworld::object_event::ObjectEventCollection;
 use engine::overworld::{Direction, PlayerState};
 use platform::ButtonState;
 
+use super::test_support::{quiet_field_frames, state_after_frames, FRAME_DRAWS};
 use super::OverworldPhase;
 use crate::overworld::oldale_town_npc_reposition as oldale;
 
@@ -143,8 +144,8 @@ fn assert_holds_authored_facing(
     assert_eq!(state.previous_position(), state.position());
     assert_eq!(
         phase.rng.state(),
-        rng_before,
-        "{what}: fixed facing draws no field RNG"
+        state_after_frames(rng_before, FRAME_DRAWS, &quiet_field_frames(4 + 60)),
+        "{what}: fixed facing draws no field RNG, only the frames' own draws"
     );
     assert!(
         phase.dialog.is_none() && phase.sight_approach.is_none() && !phase.in_battle(),
@@ -356,7 +357,11 @@ fn a_warp_reseeds_and_admits_only_objects_in_view_and_a_crossing_keeps_the_live_
             "{what}: the new visit schedules"
         );
         assert_eq!(footprints_man.state().facing(), Direction::West, "{what}");
-        assert_eq!(phase.rng.state(), rng_before);
+        assert_eq!(
+            phase.rng.state(),
+            state_after_frames(rng_before, FRAME_DRAWS, &quiet_field_frames(5)),
+            "{what}: fixed facing draws nothing, only the frames' own draws"
+        );
     };
 
     let build = || {
