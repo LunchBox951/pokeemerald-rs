@@ -53,7 +53,9 @@ fn the_landing_that_rolls_a_wild_encounter_is_counted() {
         .event_data
         .var_set(VAR_ROUTE101_STATE, 2)
         .expect("VAR_ROUTE101_STATE is an ordinary var id");
-    phase.rng = Rng::new(SEED);
+    // The fifth walk's landing call rolls: the stream stands at `SEED` as it begins, after the
+    // four earlier walks and the fifth's crossing frames.
+    phase.rng = Rng::new(seed_before_calls(SEED, walk_calls(5) - 1));
     phase.set_fresh_lead_for_test(new_game::provisional_starter());
 
     walk_east(&mut phase, 4);
