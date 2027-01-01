@@ -300,7 +300,7 @@ fn effect_lefts(
 ) -> Vec<i16> {
     scene
         .sprites
-        .live_entries(objects, player, &EventData::new(), &scene.grass)
+        .live_entries(objects, player, &EventData::new(), &scene.grass, (0, 0))
         .iter()
         .filter(|sprite| sprite.palette_bank() == GENERAL_1_BANK)
         .map(|sprite| sprite.x())
@@ -483,9 +483,10 @@ mod overlap_scan_order {
         scene: &OverworldScene,
         objects: &ObjectEventCollection,
     ) -> (usize, usize) {
-        let drawn = scene
-            .sprites
-            .live_entries(objects, &player(), &EventData::new(), &scene.grass);
+        let drawn =
+            scene
+                .sprites
+                .live_entries(objects, &player(), &EventData::new(), &scene.grass, (0, 0));
         let effect = drawn
             .iter()
             .position(|sprite| sprite.palette_bank() == GENERAL_1_BANK)
