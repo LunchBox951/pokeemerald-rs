@@ -288,6 +288,7 @@
 //! [`secondary::EFFECT_ATTACK_DOWN_HIT`],
 //! [`secondary::EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
 //! [`secondary::EFFECT_DEFENSE_DOWN_HIT`],
+//! [`secondary::EFFECT_SPECIAL_DEFENSE_DOWN_HIT`],
 //! [`secondary::EFFECT_DEFENSE_UP_HIT`], [`secondary::EFFECT_ALL_STATS_UP_HIT`]
 //! and [`secondary::EFFECT_THAW_HIT`],
 //! the two non-Minimized flinch wrappers
@@ -410,9 +411,10 @@ pub use secondary::{
     is_accuracy_down_hit_effect, is_all_stats_up_hit_effect, is_attack_down_hit_effect,
     is_confuse_hit_effect, is_defense_down_hit_effect, is_defense_up_hit_effect,
     is_flinch_hit_effect, is_paralyze_hit_effect, is_poison_hit_effect, is_recoil_effect,
-    is_secondary_effect, is_special_attack_down_hit_effect, is_speed_down_hit_effect,
-    is_thaw_hit_effect, recoil_fraction, spend_effect_chance_draw, RecoilFraction,
-    SecondaryApplication, Trampoline, EFFECT_CONFUSE_HIT, EFFECT_PARALYZE_HIT, EFFECT_POISON_HIT,
+    is_secondary_effect, is_special_attack_down_hit_effect, is_special_defense_down_hit_effect,
+    is_speed_down_hit_effect, is_thaw_hit_effect, recoil_fraction, spend_effect_chance_draw,
+    RecoilFraction, SecondaryApplication, Trampoline, EFFECT_CONFUSE_HIT, EFFECT_PARALYZE_HIT,
+    EFFECT_POISON_HIT,
 };
 pub use stat_change::{
     is_stat_change_effect, stat_change_for_effect, ChangedStat, StatChangeDirection,

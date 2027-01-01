@@ -4,9 +4,10 @@
 //! Upstream keeps the club in one 16-bit script variable, `VAR_FANCLUB_FAN_COUNTER`.
 //! These are pure functions over that value; the caller supplies it, along with
 //! the value of `VAR_LILYCOVE_FAN_CLUB_STATE` and a [`RandomSource`] where a
-//! draw is possible. Losing fans, the play-time timers, Champion
-//! initialisation, link-battle updates, name buffering, the activity callers
-//! and the special's dispatch are not modelled.
+//! draw is possible. The first fans a new Champion gets are modelled by
+//! [`update_trainer_fan_club_game_clear`]. Losing fans, the play-time timer
+//! beyond that, link-battle updates, name buffering, the activity callers and
+//! the special's dispatch are not modelled.
 
 use crate::rng::RandomSource;
 
@@ -83,6 +84,23 @@ const COUNTER_THRESHOLD: u8 = 20;
 /// Fewer fans than this and reaching the threshold gains a new one
 /// (`src/field_specials.c:4017`).
 const FAN_LIMIT: u32 = 3;
+
+/// Member bits set for the first fans, members 6, 1 and 3
+/// (`SetInitialFansOfPlayer`, `src/field_specials.c:4163-4168`).
+const INITIAL_FAN_BITS: u16 = 1 << 13 | 1 << 8 | 1 << 10;
+
+/// Flag ids of the Fan Club members and interviewer cleared when the first fans
+/// arrive, in clearing order (`src/field_specials.c:3991-3995`).
+///
+/// Ids are from `include/constants/flags.h`: `FLAG_HIDE_FANCLUB_OLD_LADY`
+/// (line 840), `FLAG_HIDE_FANCLUB_BOY` (841), `FLAG_HIDE_FANCLUB_LITTLE_BOY`
+/// (842), `FLAG_HIDE_FANCLUB_LADY` (843) and
+/// `FLAG_HIDE_LILYCOVE_FAN_CLUB_INTERVIEWER` (781).
+const FIRST_FANS_FLAGS_TO_CLEAR: [u16; 5] = [0x315, 0x316, 0x317, 0x318, 0x2DA];
+
+/// `VAR_LILYCOVE_FAN_CLUB_STATE` once the player is Champion and ready to meet
+/// their initial fans (`src/field_specials.c:3996`, `:3953`).
+const STATE_CHAMPION: u16 = 1;
 
 /// A counter-raising activity, named by upstream's `FANCOUNTER_*` id
 /// (`include/constants/field_specials.h:78-81`).
@@ -177,6 +195,52 @@ pub fn try_gain_new_fan_from_counter(
         gained & !COUNTER_MASK
     } else {
         (word & !COUNTER_MASK) | u16::from(COUNTER_THRESHOLD)
+    }
+}
+
+/// What [`update_trainer_fan_club_game_clear`] changes. The caller stores the
+/// word and the timer, clears the flags and, when there is one, stores the club
+/// state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FanClubGameClear {
+    /// The new `VAR_FANCLUB_FAN_COUNTER`.
+    pub word: u16,
+    /// The new `VAR_FANCLUB_LOSE_FAN_TIMER`.
+    pub lose_fan_timer: u16,
+    /// Flag ids to clear, empty when nothing changes.
+    pub flags_to_clear: &'static [u16],
+    /// The new `VAR_LILYCOVE_FAN_CLUB_STATE`, or `None` to leave it as it is.
+    pub club_state: Option<u16>,
+}
+
+/// Gives the new Champion their first fans
+/// (`UpdateTrainerFanClubGameClear`, `src/field_specials.c:3984-3998`).
+///
+/// `word` is `VAR_FANCLUB_FAN_COUNTER`, `lose_fan_timer` is
+/// `VAR_FANCLUB_LOSE_FAN_TIMER` and `play_time_hours` is the save's play time in
+/// hours. With the first-fans bit already set nothing changes. Otherwise the
+/// word gains that bit and the bits of members 1, 3 and 6 (keeping the counter
+/// and any other member bits), the timer becomes `play_time_hours`, the five
+/// Fan Club hide flags are to be cleared and the club state becomes 1.
+#[must_use]
+pub const fn update_trainer_fan_club_game_clear(
+    word: u16,
+    lose_fan_timer: u16,
+    play_time_hours: u16,
+) -> FanClubGameClear {
+    if did_player_get_first_fans(word) {
+        return FanClubGameClear {
+            word,
+            lose_fan_timer,
+            flags_to_clear: &[],
+            club_state: None,
+        };
+    }
+    FanClubGameClear {
+        word: word | 1 << GOT_FIRST_FANS_BIT | INITIAL_FAN_BITS,
+        lose_fan_timer: play_time_hours,
+        flags_to_clear: &FIRST_FANS_FLAGS_TO_CLEAR,
+        club_state: Some(STATE_CHAMPION),
     }
 }
 
@@ -460,5 +524,70 @@ mod tests {
             let word = 0xFF00 | low;
             assert_eq!(pick(word, &[]), (word, 8));
         }
+    }
+
+    #[test]
+    fn the_first_fans_arrive_from_an_empty_word() {
+        let out = update_trainer_fan_club_game_clear(0x0000, 0, 37);
+        assert_eq!(out.word, 0x2580);
+        assert_eq!(out.lose_fan_timer, 37);
+        assert_eq!(out.club_state, Some(1));
+        assert_eq!(num_fans_of_player(out.word), 3);
+        assert!(did_player_get_first_fans(out.word));
+    }
+
+    #[test]
+    fn the_first_fans_clear_exactly_the_five_hide_flags() {
+        let out = update_trainer_fan_club_game_clear(0x0000, 0, 0);
+        // FLAG_HIDE_FANCLUB_OLD_LADY, _BOY, _LITTLE_BOY, _LADY and
+        // FLAG_HIDE_LILYCOVE_FAN_CLUB_INTERVIEWER, include/constants/flags.h.
+        assert_eq!(out.flags_to_clear, [0x315, 0x316, 0x317, 0x318, 0x2DA]);
+    }
+
+    #[test]
+    fn the_first_fans_keep_the_counter_and_other_member_bits() {
+        // Counter 5, members 2 and 3 (bits 9 and 10) already fans, bit 7 clear.
+        let out = update_trainer_fan_club_game_clear(0x0605, 0x1234, 9);
+        assert_eq!(out.word, 0x2605 | 0x0080 | 0x0100);
+        assert_eq!(fan_counter(out.word), 5);
+        assert_eq!(out.lose_fan_timer, 9);
+        // Every bit but bit 7 set: only bit 7 is gained.
+        let out = update_trainer_fan_club_game_clear(0xFF7F, 0, 1);
+        assert_eq!(out.word, 0xFFFF);
+    }
+
+    #[test]
+    fn the_timer_takes_the_play_time_hours_whatever_it_held() {
+        for (timer, hours) in [(0, 0), (500, 0), (0, u16::MAX), (u16::MAX, 12)] {
+            let out = update_trainer_fan_club_game_clear(0x0013, timer, hours);
+            assert_eq!(out.lose_fan_timer, hours, "timer {timer}");
+        }
+    }
+
+    #[test]
+    fn once_the_first_fans_bit_is_set_nothing_changes() {
+        for word in [0x0080, 0x2580, 0xFFFF, 0x00FF, 0x0193] {
+            let out = update_trainer_fan_club_game_clear(word, 0x0321, 99);
+            assert_eq!(
+                out,
+                FanClubGameClear {
+                    word,
+                    lose_fan_timer: 0x0321,
+                    flags_to_clear: &[],
+                    club_state: None,
+                },
+                "word {word:#06x}"
+            );
+        }
+    }
+
+    #[test]
+    fn applying_the_update_twice_changes_nothing_the_second_time() {
+        let first = update_trainer_fan_club_game_clear(0x0000, 0, 40);
+        let second = update_trainer_fan_club_game_clear(first.word, first.lose_fan_timer, 55);
+        assert_eq!(second.word, first.word);
+        assert_eq!(second.lose_fan_timer, 40);
+        assert!(second.flags_to_clear.is_empty());
+        assert_eq!(second.club_state, None);
     }
 }

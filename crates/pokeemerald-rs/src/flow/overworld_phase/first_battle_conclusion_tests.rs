@@ -6,7 +6,7 @@ use super::OverworldPhase;
 use crate::new_game;
 use assets::{MoveId, SpeciesId};
 use battle::{BattleOutcome, BattlePokemon, Dex, Ivs, MAX_IV};
-use engine::overworld::{Direction, PlayerState};
+use engine::overworld::{Direction, PlayerState, WALK_FRAMES_PER_TILE};
 use engine::rng::Rng;
 use platform::Buttons;
 
@@ -15,11 +15,39 @@ const ROUTE_101_TRIGGER_TILE: (i32, i32) = (10, 19);
 
 const ROUTE_101_TRIGGER_ELEVATION: u8 = 3;
 
-/// Seed under which the provisional starter beats the Zigzagoon.
-const WINNING_SEED: u32 = 4242;
+/// Shared-stream state at the rescue's landing call under which the provisional starter beats
+/// the Zigzagoon, whether or not each presented frame draws on the stream.
+const WINNING_STREAM_STATE: u32 = 4242;
 
-/// Seed under which [`fragile_treecko_lead`] loses to the Zigzagoon.
-const LOSING_SEED: u32 = 1;
+/// Shared-stream state at the rescue's landing call under which [`fragile_treecko_lead`] loses
+/// to the Zigzagoon, whether or not each presented frame draws on the stream. State `1` loses
+/// without a frame draw but wins with one, so it cannot stand for the loss in both modes.
+pub(super) const LOSING_STREAM_STATE: u32 = 6;
+
+/// The calls [`walk_one_tile`] makes for `tiles` tiles: the crossing frames, then the landing
+/// call that runs the tile-center callbacks.
+pub(super) const fn walk_calls(tiles: usize) -> usize {
+    tiles * (WALK_FRAMES_PER_TILE as usize + 1)
+}
+
+/// The state the shared stream reaches after `calls` presented field frames whose callbacks
+/// draw nothing, from `state`.
+pub(super) fn state_after_calls(state: u32, calls: usize) -> u32 {
+    state_after_frames(state, FRAME_DRAWS, &quiet_field_frames(calls))
+}
+
+/// The seed whose stream, after `calls` presented field frames whose callbacks draw nothing,
+/// stands at `state`.
+pub(super) fn seed_before_calls(state: u32, calls: usize) -> u32 {
+    seed_before_frames(state, FRAME_DRAWS, &quiet_field_frames(calls))
+}
+
+/// The seed a one-tile approach must start from so that the stream stands at `state` when the
+/// landing call's callbacks run: the crossing frames before it are field frames, each drawing
+/// [`FRAME_DRAWS`].
+pub(super) fn seed_for_landing_at(state: u32) -> u32 {
+    seed_before_calls(state, walk_calls(1) - 1)
+}
 
 /// `VAR_ROUTE101_STATE` (`include/constants/vars.h:116`). The constants in
 /// this file are independent transcriptions of upstream, not production
@@ -169,8 +197,8 @@ fn play_first_battle_to_conclusion(phase: &mut OverworldPhase) {
 
 /// A level-1 Treecko with zero Defense IV and only Pound. A level-2
 /// Zigzagoon's Tackle can overkill it in one hit from above the
-/// `AI_FirstBattle` flee threshold, so [`LOSING_SEED`] yields
-/// [`BattleOutcome::PlayerLost`]. The derivation is in
+/// `AI_FirstBattle` flee threshold, so [`LOSING_STREAM_STATE`] yields
+/// [`BattleOutcome::PlayerLost`]. The lead's derivation is in
 /// `crate::flow::wild_encounter::first_battle_recovery_tests::a_lost_route_101_first_battle_heals_the_lead_instead_of_leaving_it_fainted`.
 fn fragile_treecko_lead() -> BattlePokemon {
     let ivs = Ivs {
@@ -185,7 +213,7 @@ fn fragile_treecko_lead() -> BattlePokemon {
         .expect("Treecko/Pound must be in the dex")
 }
 
-/// A win heals the lead. [`WINNING_SEED`] has the provisional starter take
+/// A win heals the lead. [`WINNING_STREAM_STATE`] has the provisional starter take
 /// damage and spend PP on the way to victory, so a missing heal is visible.
 #[test]
 fn conclude_first_battle_heals_the_lead_on_a_win() {
@@ -195,7 +223,7 @@ fn conclude_first_battle_heals_the_lead_on_a_win() {
         ROUTE_101_TRIGGER_ELEVATION,
         Direction::East,
     ));
-    phase.rng = Rng::new(WINNING_SEED);
+    phase.rng = Rng::new(seed_for_landing_at(WINNING_STREAM_STATE));
     phase.set_fresh_lead_for_test(new_game::provisional_starter());
     let max_hp = phase.lead_for_test().unwrap().stats().max_hp;
     let base_pp = phase.lead_for_test().unwrap().moves()[0].pp;
@@ -205,7 +233,7 @@ fn conclude_first_battle_heals_the_lead_on_a_win() {
     assert_eq!(
         phase.first_battle_outcome(),
         Some(BattleOutcome::PlayerWon),
-        "setup: this seed/lead combination must really win"
+        "setup: this stream-state/lead combination must really win"
     );
     let lead = phase.lead_for_test().expect("the lead is still present");
     assert!(!lead.is_fainted());
@@ -224,14 +252,14 @@ fn conclude_first_battle_heals_the_lead_on_a_win() {
 /// The three var writes happen on both a win and a loss.
 #[test]
 fn conclude_first_battle_writes_all_three_vars_on_both_outcomes() {
-    for (seed, lead, expected_outcome) in [
+    for (state, lead, expected_outcome) in [
         (
-            WINNING_SEED,
+            WINNING_STREAM_STATE,
             new_game::provisional_starter(),
             BattleOutcome::PlayerWon,
         ),
         (
-            LOSING_SEED,
+            LOSING_STREAM_STATE,
             fragile_treecko_lead(),
             BattleOutcome::PlayerLost,
         ),
@@ -242,7 +270,7 @@ fn conclude_first_battle_writes_all_three_vars_on_both_outcomes() {
             ROUTE_101_TRIGGER_ELEVATION,
             Direction::East,
         ));
-        phase.rng = Rng::new(seed);
+        phase.rng = Rng::new(seed_for_landing_at(state));
         phase.set_fresh_lead_for_test(lead);
         // Treecko's encoding equals the fresh default, so a non-default start
         // is needed to show the write ran.
@@ -257,7 +285,7 @@ fn conclude_first_battle_writes_all_three_vars_on_both_outcomes() {
         assert_eq!(
             phase.first_battle_outcome(),
             Some(expected_outcome),
-            "setup: seed {seed} must produce {expected_outcome:?}"
+            "setup: stream state {state} must produce {expected_outcome:?}"
         );
         assert_eq!(
             phase.map_id, BIRCHS_LAB,
@@ -286,14 +314,14 @@ fn conclude_first_battle_writes_all_three_vars_on_both_outcomes() {
 /// flags start clear and end set.
 #[test]
 fn conclude_first_battle_writes_the_object_event_flags_on_both_outcomes() {
-    for (seed, lead, expected_outcome) in [
+    for (state, lead, expected_outcome) in [
         (
-            WINNING_SEED,
+            WINNING_STREAM_STATE,
             new_game::provisional_starter(),
             BattleOutcome::PlayerWon,
         ),
         (
-            LOSING_SEED,
+            LOSING_STREAM_STATE,
             fragile_treecko_lead(),
             BattleOutcome::PlayerLost,
         ),
@@ -304,7 +332,7 @@ fn conclude_first_battle_writes_the_object_event_flags_on_both_outcomes() {
             ROUTE_101_TRIGGER_ELEVATION,
             Direction::East,
         ));
-        phase.rng = Rng::new(seed);
+        phase.rng = Rng::new(seed_for_landing_at(state));
         phase.set_fresh_lead_for_test(lead);
         // This fixture bypasses `new_game::init_save_blocks`, so seed the
         // flag that a new save starts with.
@@ -319,7 +347,7 @@ fn conclude_first_battle_writes_the_object_event_flags_on_both_outcomes() {
         assert_eq!(
             phase.first_battle_outcome(),
             Some(expected_outcome),
-            "setup: seed {seed} must produce {expected_outcome:?}"
+            "setup: stream state {state} must produce {expected_outcome:?}"
         );
         assert_eq!(
             phase.map_id, BIRCHS_LAB,
@@ -371,14 +399,8 @@ fn conclude_first_battle_never_halves_money_even_on_a_loss() {
         ROUTE_101_TRIGGER_ELEVATION,
         Direction::East,
     ));
-    // The trigger fires on the walk's landing call (`walk_one_tile`), a handoff that takes no
-    // frame draw, so the 16 crossing frames before it are the field frames to allow for: the
-    // stream must stand at `LOSING_SEED` when the trigger constructs the battle.
-    phase.rng = Rng::new(seed_before_frames(
-        LOSING_SEED,
-        FRAME_DRAWS,
-        &quiet_field_frames(usize::from(engine::overworld::WALK_FRAMES_PER_TILE)),
-    ));
+    // The trigger fires on the walk's landing call, after the crossing's field frames.
+    phase.rng = Rng::new(seed_for_landing_at(LOSING_STREAM_STATE));
     phase.set_fresh_lead_for_test(fragile_treecko_lead());
     phase.save1.money = STARTING_MONEY;
 
@@ -387,7 +409,7 @@ fn conclude_first_battle_never_halves_money_even_on_a_loss() {
     assert_eq!(
         phase.first_battle_outcome(),
         Some(BattleOutcome::PlayerLost),
-        "setup: this seed/lead combination must really lose"
+        "setup: this stream-state/lead combination must really lose"
     );
     assert_eq!(
         phase.save1.money, STARTING_MONEY,
@@ -429,7 +451,7 @@ fn an_aborted_first_battle_does_not_run_the_conclusion() {
         ROUTE_101_TRIGGER_ELEVATION,
         Direction::East,
     ));
-    phase.rng = Rng::new(WINNING_SEED);
+    phase.rng = Rng::new(seed_for_landing_at(WINNING_STREAM_STATE));
     phase.set_fresh_lead_for_test(unplayable_treecko_lead());
 
     walk_one_tile_east(&mut phase);
@@ -484,7 +506,7 @@ fn real_pack_a_lost_first_battle_still_heals_and_reaches_the_lab() {
         ROUTE_101_TRIGGER_ELEVATION,
         Direction::East,
     ));
-    phase.rng = Rng::new(LOSING_SEED);
+    phase.rng = Rng::new(seed_for_landing_at(LOSING_STREAM_STATE));
     phase.set_fresh_lead_for_test(fragile_treecko_lead());
 
     play_first_battle_to_conclusion(&mut phase);
@@ -492,7 +514,7 @@ fn real_pack_a_lost_first_battle_still_heals_and_reaches_the_lab() {
     assert_eq!(
         phase.first_battle_outcome(),
         Some(BattleOutcome::PlayerLost),
-        "setup: this seed/lead combination must really lose"
+        "setup: this stream-state/lead combination must really lose"
     );
     let lead = phase.lead_for_test().expect("healed lead still present");
     assert!(
@@ -529,7 +551,7 @@ fn real_pack_first_battle_conclusion_relocation_adopts_the_labs_elevation_before
         ROUTE_101_TRIGGER_ELEVATION,
         Direction::East,
     ));
-    phase.rng = Rng::new(WINNING_SEED);
+    phase.rng = Rng::new(seed_for_landing_at(WINNING_STREAM_STATE));
     phase.set_fresh_lead_for_test(new_game::provisional_starter());
 
     play_first_battle_to_conclusion(&mut phase);
@@ -650,14 +672,14 @@ fn assert_retried_handoff_landed(phase: &OverworldPhase) {
 /// and no fainted lead may reach the overworld).
 #[test]
 fn a_failed_lab_load_rolls_the_conclusion_back_and_the_rescue_retries() {
-    for (seed, lead, expected_outcome) in [
+    for (state, lead, expected_outcome) in [
         (
-            WINNING_SEED,
+            WINNING_STREAM_STATE,
             new_game::provisional_starter(),
             BattleOutcome::PlayerWon,
         ),
         (
-            LOSING_SEED,
+            LOSING_STREAM_STATE,
             fragile_treecko_lead(),
             BattleOutcome::PlayerLost,
         ),
@@ -668,7 +690,7 @@ fn a_failed_lab_load_rolls_the_conclusion_back_and_the_rescue_retries() {
             PlayerState::new((tx - 1, ty), ROUTE_101_TRIGGER_ELEVATION, Direction::East),
             unloadable_pack_source(),
         );
-        phase.rng = Rng::new(seed);
+        phase.rng = Rng::new(seed_for_landing_at(state));
         phase.set_fresh_lead_for_test(lead);
         phase.save1.money = STARTING_MONEY;
         let event_data = &mut phase.save1.event_data;
@@ -691,7 +713,7 @@ fn a_failed_lab_load_rolls_the_conclusion_back_and_the_rescue_retries() {
         assert_eq!(
             phase.first_battle_outcome(),
             Some(expected_outcome),
-            "setup: seed {seed} must produce {expected_outcome:?}"
+            "setup: stream state {state} must produce {expected_outcome:?}"
         );
         assert_conclusion_rolled_back(&phase, expected_outcome, max_hp);
 
@@ -732,7 +754,7 @@ fn a_failed_lab_load_leaves_the_rescue_unconcluded() {
         PlayerState::new((tx - 1, ty), ROUTE_101_TRIGGER_ELEVATION, Direction::East),
         unloadable_pack_source(),
     );
-    phase.rng = Rng::new(WINNING_SEED);
+    phase.rng = Rng::new(seed_for_landing_at(WINNING_STREAM_STATE));
     phase.set_fresh_lead_for_test(new_game::provisional_starter());
     phase
         .save1
