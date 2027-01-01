@@ -15,6 +15,14 @@ use std::path::{Path, PathBuf};
 /// being attacked or the temp directory is badly polluted.
 const ATTEMPTS: u64 = 64;
 
+/// Names the check that failed after `mkdir`, so a report says which call it
+/// was. The error keeps its kind.
+fn at_stage<T>(stage: &str, path: &Path, result: io::Result<T>) -> io::Result<T> {
+    result.map_err(|error| {
+        io::Error::new(error.kind(), format!("{stage} {}: {error}", path.display()))
+    })
+}
+
 /// A directory this process exclusively created, removed on drop.
 ///
 /// `handle` stays open on the claimed directory for the fixture's lifetime:
@@ -118,30 +126,50 @@ impl OwnedDir {
     }
 
     /// Tries `ATTEMPTS` names from attempt number `first`, skipping each name
-    /// that is already occupied.
+    /// `mkdir` cannot take.
+    ///
+    /// Windows answers `mkdir` with `ERROR_ACCESS_DENIED`, not
+    /// `AlreadyExists`, for a name whose removal is not yet complete, as a
+    /// sibling fixture's drop briefly leaves it. Such a name is skipped too.
+    /// A base that denies `mkdir` answers the same way, so when no name can
+    /// be claimed the denial is reported.
     fn create_in_from(base: &Path, prefix: &str, first: u64) -> io::Result<Self> {
+        let mut denial = None;
         for attempt in first..first + ATTEMPTS {
-            match Self::claim(&Self::candidate(base, prefix, attempt)) {
+            let path = Self::candidate(base, prefix, attempt);
+            match Self::mkdir(&path) {
+                Ok(()) => return Self::claim_after_mkdir(&path),
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                other => return other,
+                Err(error) if cfg!(windows) && error.kind() == io::ErrorKind::PermissionDenied => {
+                    denial = Some(error);
+                }
+                Err(error) => return Err(error),
             }
         }
-        Err(io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            format!(
-                "every {prefix} fixture name under {} is occupied",
-                base.display()
-            ),
-        ))
+        Err(denial.unwrap_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!(
+                    "every {prefix} fixture name under {} is occupied",
+                    base.display()
+                ),
+            )
+        }))
     }
 
     fn candidate(base: &Path, prefix: &str, attempt: u64) -> PathBuf {
         base.join(format!("{prefix}-{}-{attempt}", std::process::id()))
     }
 
+    /// Claims exactly `path`, trying no other name.
+    fn claim(path: &Path) -> io::Result<Self> {
+        Self::mkdir(path)?;
+        Self::claim_after_mkdir(path)
+    }
+
     /// Creates `path` with a single `mkdir`, failing with `AlreadyExists` when
     /// anything (file, directory or symlink) is already there.
-    fn claim(path: &Path) -> io::Result<Self> {
+    fn mkdir(path: &Path) -> io::Result<()> {
         #[cfg(unix)]
         let builder = {
             let mut builder = std::fs::DirBuilder::new();
@@ -150,8 +178,7 @@ impl OwnedDir {
         };
         #[cfg(not(unix))]
         let builder = std::fs::DirBuilder::new();
-        builder.create(path)?;
-        Self::claim_after_mkdir(path)
+        builder.create(path)
     }
 
     /// The checks that follow `mkdir` at `path`: the identity reads, the
@@ -163,11 +190,12 @@ impl OwnedDir {
                 path.display()
             ))
         };
-        let identity = Identity::of(path)?.ok_or_else(replaced)?;
+        let identity =
+            at_stage("reading the identity of", path, Identity::of(path))?.ok_or_else(replaced)?;
         // The handle pins the identity for the fixture's lifetime. Its own
         // identity must match the path's: a symlink swapped in between the
         // two reads would open its target instead.
-        let handle = Self::open_claimed(path)?;
+        let handle = at_stage("opening", path, Self::open_claimed(path))?;
         if identity.is_verifiable() && Identity::of_handle(&handle).as_ref() != Some(&identity) {
             return Err(replaced());
         }
@@ -175,7 +203,10 @@ impl OwnedDir {
         // populated directory over the name before the reads above, and that
         // directory would then be filled and deleted as the fixture's own;
         // anything already inside it says it is not the one `mkdir` made.
-        if std::fs::read_dir(path)?.next().is_some() {
+        if at_stage("listing", path, std::fs::read_dir(path))?
+            .next()
+            .is_some()
+        {
             return Err(replaced());
         }
         Ok(Self {
@@ -317,6 +348,107 @@ mod tests {
         for attempt in 0..ATTEMPTS {
             assert!(OwnedDir::candidate(base.path(), "fx", attempt).is_dir());
         }
+    }
+
+    /// Sibling fixtures contend for the same names while others are removed.
+    /// `create_new` fails if two live fixtures were handed one directory.
+    #[test]
+    fn concurrent_same_prefix_create_and_drop_never_shares_or_strands_a_directory() {
+        const WORKERS: usize = 8;
+        const ROUNDS: usize = 100;
+        let base = private_base("concurrent");
+        let start = std::sync::Barrier::new(WORKERS);
+
+        std::thread::scope(|scope| {
+            for _ in 0..WORKERS {
+                scope.spawn(|| {
+                    start.wait();
+                    for _ in 0..ROUNDS {
+                        let claimed = OwnedDir::create_in(base.path(), "fx").unwrap();
+                        std::fs::File::create_new(claimed.path().join("owner")).unwrap();
+                        drop(claimed);
+                    }
+                });
+            }
+        });
+
+        assert!(std::fs::read_dir(base.path()).unwrap().next().is_none());
+    }
+
+    /// Leaves `path` naming an empty directory whose delete disposition is set
+    /// while the deleting handle is still open, which is where a sibling's
+    /// removal stands just before it closes that handle.
+    #[cfg(windows)]
+    fn make_delete_pending(path: &Path) -> std::fs::File {
+        std::fs::create_dir(path).unwrap();
+        let deleting = win_fs::open_for_verified_delete(path).unwrap();
+        win_fs::delete_through_handle(&deleting).unwrap();
+        deleting
+    }
+
+    /// The `ERROR_ACCESS_DENIED` Windows answers `CreateDirectoryW` with for a
+    /// delete-pending name.
+    #[cfg(windows)]
+    fn assert_access_denied(error: &io::Error) {
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{error}");
+        assert_eq!(error.raw_os_error(), Some(5), "{error}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_delete_pending_name_is_skipped_and_free_again_once_deleted() {
+        let base = private_base("pending");
+        let pending = OwnedDir::candidate(base.path(), "fx", 0);
+        let deleting = make_delete_pending(&pending);
+        assert_access_denied(&std::fs::create_dir(&pending).unwrap_err());
+
+        let claimed = OwnedDir::create_in_from(base.path(), "fx", 0).unwrap();
+
+        assert_eq!(claimed.path(), OwnedDir::candidate(base.path(), "fx", 1));
+        assert_access_denied(&std::fs::create_dir(&pending).unwrap_err());
+        drop(claimed);
+        drop(deleting);
+        let reclaimed = OwnedDir::create_in_from(base.path(), "fx", 0).unwrap();
+        assert_eq!(reclaimed.path(), pending);
+    }
+
+    /// A denial is not reported as "every name is occupied": it is what an
+    /// unwritable base answers too.
+    #[cfg(windows)]
+    #[test]
+    fn exhausting_the_names_after_a_denial_reports_the_denial() {
+        let base = private_base("denied");
+        let deleting = make_delete_pending(&OwnedDir::candidate(base.path(), "fx", 0));
+        for attempt in 1..ATTEMPTS {
+            let occupied = OwnedDir::candidate(base.path(), "fx", attempt);
+            std::fs::create_dir(&occupied).unwrap();
+            std::fs::write(occupied.join("sentinel"), "precious").unwrap();
+        }
+
+        let error = OwnedDir::create_in_from(base.path(), "fx", 0).unwrap_err();
+
+        assert_access_denied(&error);
+        for attempt in 1..ATTEMPTS {
+            let occupied = OwnedDir::candidate(base.path(), "fx", attempt);
+            assert_eq!(
+                std::fs::read(occupied.join("sentinel")).unwrap(),
+                b"precious"
+            );
+        }
+        drop(deleting);
+    }
+
+    /// No platform can stat a name with an interior NUL, so the first check
+    /// fails with an error other than "not there".
+    #[test]
+    fn a_failed_check_after_mkdir_names_the_check_and_keeps_the_error_kind() {
+        let error = OwnedDir::claim_after_mkdir(Path::new("fx\0dir")).unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(
+            error.to_string().starts_with("reading the identity of fx"),
+            "{error}"
+        );
     }
 
     #[cfg(any(unix, windows))]
