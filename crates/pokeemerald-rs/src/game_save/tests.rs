@@ -478,9 +478,9 @@ fn a_new_game_session_clears_the_base_on_an_ordinary_store_too() {
     );
 }
 
-/// `SaveSlot::store` must run its whole read-modify-write cycle under
-/// `SaveFile::lock`, so a locker that hands the lock to a store cannot take
-/// it back before that store has written.
+/// A store handed the lock by another locker takes it and writes. How long it
+/// keeps it is [`storing_holds_the_inter_process_lock_until_the_save_is_written`]'s
+/// claim: here the store can finish before this thread asks for the lock back.
 #[test]
 fn storing_takes_the_inter_process_lock() {
     let temp = TempSave::new("lock-taken");
@@ -521,6 +521,54 @@ fn storing_takes_the_inter_process_lock() {
     );
     drop(reacquired);
     contender.join().expect("the contender must not panic");
+}
+
+/// Holds the store's lock and records, as the store releases it, whether the
+/// save had been written.
+struct ReleaseProbe<'a> {
+    _held: engine::save::SaveFileGuard,
+    path: &'a std::path::Path,
+    written_at_release: &'a std::cell::Cell<Option<bool>>,
+}
+
+impl Drop for ReleaseProbe<'_> {
+    fn drop(&mut self) {
+        self.written_at_release.set(Some(self.path.exists()));
+    }
+}
+
+/// `SaveSlot::store` must run its whole read-modify-write cycle under
+/// `SaveFile::lock`. The guard's own drop observes the release, so no second
+/// locker has to win a race to see an early one.
+#[test]
+fn storing_holds_the_inter_process_lock_until_the_save_is_written() {
+    let temp = TempSave::new("lock-held");
+    let written_at_release = std::cell::Cell::new(None);
+
+    let outcome = temp
+        .slot()
+        .store_under(
+            &SaveBlock1::default(),
+            &SaveBlock2::default(),
+            true,
+            SaveLineage::Continued,
+            |file| {
+                Ok(ReleaseProbe {
+                    _held: file.lock()?,
+                    path: &temp.path,
+                    written_at_release: &written_at_release,
+                })
+            },
+        )
+        .unwrap();
+
+    assert_eq!(outcome, super::StoreOutcome::Written);
+    assert_eq!(
+        written_at_release.get(),
+        Some(true),
+        "SaveSlot::store released SaveFile::lock before writing {}",
+        temp.path.display()
+    );
 }
 
 /// `SaveSlot::store`, the production entry point, reaches `SaveFile::lock`
