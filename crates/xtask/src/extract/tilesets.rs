@@ -4,7 +4,9 @@
 use std::path::Path;
 
 use super::scope::TilesetSource;
-use super::{push_palette_bank_entry, push_png_entry, push_raw_bytes, read_file, ExtractError};
+use super::{
+    build_image_entry, png, push_palette_bank_entry, push_raw_bytes, read_file, ExtractError,
+};
 use pack_format::PackWriter;
 
 const TILESET_PALETTE_COUNT: u8 = 16;
@@ -12,6 +14,24 @@ const TILESET_PALETTE_COUNT: u8 = 16;
 const METATILE_RECORD_BYTES: usize = 16;
 /// One record in `metatile_attributes.bin`: a 16-bit attribute word.
 const METATILE_ATTRIBUTE_BYTES: usize = 2;
+
+/// Pushes one tile sheet or animation frame, narrowing an 8-bit PNG to the
+/// 4bpp image the overworld draws.
+///
+/// `gbagfx` does the same for a `.4bpp` rule, keeping each index modulo 16
+/// (`tools/gbagfx/convert_png.c` `ConvertBitDepth`).
+fn push_raster_entry(path: &Path, id: String, writer: &mut PackWriter) -> Result<(), ExtractError> {
+    let bytes = read_file(path)?;
+    let mut image = png::decode(&bytes).map_err(|e| ExtractError::Png(path.to_path_buf(), e))?;
+    if image.bit_depth == 8 {
+        for pixel in &mut image.pixels {
+            *pixel &= 0x0F;
+        }
+        image.bit_depth = 4;
+    }
+    writer.push(build_image_entry(path, id, image)?);
+    Ok(())
+}
 
 /// Refuse a checkout missing any pinned animation frame PNG.
 fn require_animation_sources(anim_dir: &Path, source: TilesetSource) -> Result<(), ExtractError> {
@@ -90,13 +110,13 @@ pub(super) fn extract_tileset(
         .join(source.category)
         .join(source.name);
 
-    push_png_entry(&base.join("tiles.png"), source.tiles_id(), writer)?;
+    push_raster_entry(&base.join("tiles.png"), source.tiles_id(), writer)?;
 
     let anim_dir = base.join("anim");
     require_animation_sources(&anim_dir, source)?;
     for &(anim, frames) in source.animations {
         for n in 0..frames {
-            push_png_entry(
+            push_raster_entry(
                 &anim_dir.join(anim).join(format!("{n}.png")),
                 format!("tileset/{}/anim/{anim}/{n}", source.name),
                 writer,
@@ -364,6 +384,117 @@ mod tests {
                 "{count}: {error:?}"
             );
             assert_eq!(kept.expect("pack still present"), existing, "{count}");
+        }
+    }
+
+    /// Writes `png` as `sheet` of the first tileset, extracts it, and returns
+    /// the published depth and pixels of the entry `id`.
+    fn published_raster(tag: &str, sheet: &str, id: &str, png: &[u8]) -> (u8, Vec<u8>) {
+        let general = TILESETS[0];
+        let upstream = synthetic_tileset_checkout(tag, general);
+        let base = upstream
+            .join("data/tilesets")
+            .join(general.category)
+            .join(general.name);
+        std::fs::write(base.join(sheet), png).expect("sheet");
+        let mut writer = PackWriter::new();
+        let result = extract_tileset(&upstream, general, &mut writer);
+        let _ = std::fs::remove_dir_all(&upstream);
+        result.expect(sheet);
+        let bytes = writer.finish().expect("finish");
+        let entry = pack_format::parse_directory(&bytes)
+            .expect("pack parses")
+            .into_iter()
+            .find(|entry| entry.id == id)
+            .expect(id);
+        let pack_format::EntryKind::Image { bit_depth, .. } = entry.kind else {
+            panic!("{id}: {:?}", entry.kind);
+        };
+        let payload = bytes[entry.offset..entry.offset + entry.length].to_vec();
+        (bit_depth, payload)
+    }
+
+    /// One base sheet and one animation frame, each with its pack id.
+    const RASTERS: [(&str, &str); 2] = [
+        ("tiles.png", "tileset/general/tiles"),
+        ("anim/flower/0.png", "tileset/general/anim/flower/0"),
+    ];
+
+    /// A 16x16 8-bit indexed PNG repeating `row` across every scanline.
+    fn eight_bit_png(row: [u8; 8]) -> Vec<u8> {
+        let mut raw = Vec::new();
+        for _ in 0..16 {
+            // PNG filter type 0 (none).
+            raw.push(0);
+            raw.extend_from_slice(&row);
+            raw.extend_from_slice(&row);
+        }
+        crate::extract::png::tests::indexed_png_from_raw_with_plte(8, 16, 16, &raw, &[0; 256 * 3])
+    }
+
+    #[test]
+    fn an_8_bit_tileset_raster_is_narrowed_to_its_4bpp_bank() {
+        // `gbagfx` keeps each index modulo 16 for a `.4bpp` rule.
+        let cases = [
+            (
+                [0, 15, 16, 17, 31, 32, 254, 255],
+                [0, 15, 0, 1, 15, 0, 14, 15],
+            ),
+            ([0, 1, 2, 3, 12, 13, 14, 15], [0, 1, 2, 3, 12, 13, 14, 15]),
+        ];
+        for (sheet, id) in RASTERS {
+            for (source, narrowed) in cases {
+                let png = eight_bit_png(source);
+                let (bit_depth, pixels) = published_raster("tileset-8bit", sheet, id, &png);
+                assert_eq!(pixels, narrowed.repeat(32), "{sheet} {source:?}");
+                assert_eq!(bit_depth, 4, "{sheet} {source:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_2_or_4_bit_tileset_raster_is_published_as_stored() {
+        let cases: [(u8, &[u8], &[u8]); 2] = [
+            (2, &[0x1B, 0xE4], &[0, 1, 2, 3, 3, 2, 1, 0]),
+            (4, &[0x01, 0x23, 0xCD, 0xEF], &[0, 1, 2, 3, 12, 13, 14, 15]),
+        ];
+        for (sheet, id) in RASTERS {
+            for (depth, packed, expected) in cases {
+                let png = crate::extract::png::tests::tiny_indexed_png(depth, 8, 1, packed);
+                let (bit_depth, pixels) = published_raster("tileset-low-depth", sheet, id, &png);
+                assert_eq!(bit_depth, depth, "{sheet}");
+                assert_eq!(pixels, expected, "{sheet} depth {depth}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_undecodable_tileset_raster_leaves_the_existing_pack_in_place() {
+        let general = TILESETS[0];
+        for (sheet, _) in RASTERS {
+            let upstream = synthetic_tileset_checkout("raster-keeps-pack", general);
+            std::fs::create_dir_all(upstream.join("graphics")).expect("graphics");
+            let path = upstream
+                .join("data/tilesets")
+                .join(general.category)
+                .join(general.name)
+                .join(sheet);
+            std::fs::write(&path, b"not a png").expect("sheet");
+            let output = upstream.join("out/assets.pack");
+            std::fs::create_dir_all(output.parent().expect("parent")).expect("out");
+            let existing = b"a usable pack from an earlier extraction".to_vec();
+            std::fs::write(&output, &existing).expect("existing pack");
+
+            let result = crate::extract::extract_from(&upstream, &output);
+            let kept = std::fs::read(&output);
+            let _ = std::fs::remove_dir_all(&upstream);
+
+            let error = result.expect_err(sheet);
+            assert!(
+                matches!(&error, ExtractError::Png(p, _) if p == &path),
+                "{sheet}: {error:?}"
+            );
+            assert_eq!(kept.expect("pack still present"), existing, "{sheet}");
         }
     }
 
