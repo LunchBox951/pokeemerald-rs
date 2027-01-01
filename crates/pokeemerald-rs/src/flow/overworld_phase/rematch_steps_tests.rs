@@ -109,7 +109,15 @@ fn the_step_spends_no_random_number() {
     complete_step(&mut phase);
 
     assert_eq!(counter(&phase), 42);
-    assert_eq!(phase.rng.state(), before);
+    assert_eq!(
+        phase.rng.state(),
+        state_after_frames(
+            before,
+            FRAME_DRAWS,
+            &quiet_field_frames(usize::from(WALK_FRAMES_PER_TILE) + 1)
+        ),
+        "the step draws nothing: only its crossing and landing frames move the stream"
+    );
 }
 
 #[test]

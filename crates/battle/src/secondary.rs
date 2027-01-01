@@ -8,8 +8,10 @@
 //!
 //! Take Down and Submission share Struggle's recoil script, which prepares a
 //! certain user-side effect (`pokeemerald/data/battle_scripts_1.s:897-898`).
-//! An effective hit returns [`SecondaryApplication::Recoil`] without a draw;
-//! the caller applies it. Struggle stays the explicit move exception:
+//! Double-Edge prepares the same kind of effect with a third of the damage
+//! (`data/battle_scripts_1.s:2567-2569`). An effective hit returns
+//! [`SecondaryApplication::Recoil`], carrying the [`RecoilFraction`], without a
+//! draw; the caller applies it. Struggle stays the explicit move exception:
 //! [`resolve_hit`](crate::hit::resolve_hit) never reaches this module for it,
 //! and a direct call still fails closed after consuming exactly the draw
 //! Emerald consumes.
@@ -23,7 +25,8 @@
 //! `STATUS1_BURN` case, `:2341-2379`), [`EFFECT_ATTACK_DOWN_HIT`] (its
 //! `MOVE_EFFECT_ATK_MINUS_1` sibling), [`EFFECT_SPECIAL_ATTACK_DOWN_HIT`]
 //! (its `MOVE_EFFECT_SP_ATK_MINUS_1` sibling), [`EFFECT_DEFENSE_DOWN_HIT`]
-//! (its `MOVE_EFFECT_DEF_MINUS_1` sibling), [`EFFECT_DEFENSE_UP_HIT`] (the
+//! (its `MOVE_EFFECT_DEF_MINUS_1` sibling), [`EFFECT_SPECIAL_DEFENSE_DOWN_HIT`]
+//! (its `MOVE_EFFECT_SP_DEF_MINUS_1` sibling), [`EFFECT_DEFENSE_UP_HIT`] (the
 //! user-side `MOVE_EFFECT_DEF_PLUS_1 | MOVE_EFFECT_AFFECTS_USER` case,
 //! `:2644-2664`), [`EFFECT_ALL_STATS_UP_HIT`] (its `MOVE_EFFECT_ALL_STATS_UP`
 //! sibling, `:2814-2817`), [`EFFECT_PARALYZE_HIT`] (the `STATUS1_PARALYSIS`
@@ -34,7 +37,7 @@
 
 use assets::{AbilityId, Effectiveness, MoveEffect, MoveId, Type};
 
-use crate::damage::{aggregate_type_effectiveness, BattleRng, STRUGGLE};
+use crate::damage::{aggregate_type_effectiveness_for, BattleRng, STRUGGLE};
 use crate::dex::Dex;
 use crate::error::BattleError;
 use crate::leech_seed::is_leech_seed_effect;
@@ -54,6 +57,8 @@ pub const EFFECT_ATTACK_DOWN_HIT: MoveEffect = MoveEffect::ATTACK_DOWN_HIT;
 pub const EFFECT_SPECIAL_ATTACK_DOWN_HIT: MoveEffect = MoveEffect::SPECIAL_ATTACK_DOWN_HIT;
 /// Move effect shared by Acid, Iron Tail, Rock Smash and Crush Claw.
 pub const EFFECT_DEFENSE_DOWN_HIT: MoveEffect = MoveEffect::DEFENSE_DOWN_HIT;
+/// Move effect shared by Psychic, Crunch, Shadow Ball and Luster Purge.
+pub const EFFECT_SPECIAL_DEFENSE_DOWN_HIT: MoveEffect = MoveEffect::SPECIAL_DEFENSE_DOWN_HIT;
 /// Move effect of Steel Wing: a chance to raise the *user's* Defense.
 pub const EFFECT_DEFENSE_UP_HIT: MoveEffect = MoveEffect::DEFENSE_UP_HIT;
 /// Move effect shared by Ancient Power and Silver Wind: a chance to raise five
@@ -135,7 +140,7 @@ pub const SECONDARY_TRAMPOLINES: [Trampoline; 33] = [
     chance_on_target(EFFECT_SPEED_DOWN_HIT, "MOVE_EFFECT_SPD_MINUS_1"),
     chance_on_target(EFFECT_SPECIAL_ATTACK_DOWN_HIT, "MOVE_EFFECT_SP_ATK_MINUS_1"),
     chance_on_target(
-        MoveEffect::SPECIAL_DEFENSE_DOWN_HIT,
+        EFFECT_SPECIAL_DEFENSE_DOWN_HIT,
         "MOVE_EFFECT_SP_DEF_MINUS_1",
     ),
     chance_on_target(EFFECT_ACCURACY_DOWN_HIT, "MOVE_EFFECT_ACC_MINUS_1"),
@@ -206,11 +211,48 @@ pub fn is_paralyze_hit_effect(effect: MoveEffect) -> bool {
     effect == EFFECT_PARALYZE_HIT
 }
 
-/// Returns whether `effect` is `EFFECT_RECOIL`, the [`SECONDARY_TRAMPOLINES`]
-/// entry shared by Take Down, Submission and Struggle.
+/// The share of the HP a target lost that a recoil move returns to its user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RecoilFraction {
+    /// A quarter: `MOVE_EFFECT_RECOIL_25` for Take Down, Submission and
+    /// Struggle (`battle_script_commands.c:2636`-`:2642`).
+    Quarter,
+    /// A third: `MOVE_EFFECT_RECOIL_33` for Double-Edge
+    /// (`battle_script_commands.c:2843`-`:2850`).
+    Third,
+}
+
+impl RecoilFraction {
+    /// The integer divisor applied to the HP the target lost.
+    #[must_use]
+    pub const fn divisor(self) -> u32 {
+        match self {
+            Self::Quarter => 4,
+            Self::Third => 3,
+        }
+    }
+}
+
+/// Returns the recoil fraction of `effect`, or `None` when `effect` is
+/// neither `EFFECT_RECOIL` (a quarter, shared by Take Down, Submission and
+/// Struggle) nor `EFFECT_DOUBLE_EDGE` (a third); both are
+/// [`SECONDARY_TRAMPOLINES`] entries.
+#[must_use]
+pub fn recoil_fraction(effect: MoveEffect) -> Option<RecoilFraction> {
+    if effect == MoveEffect::RECOIL {
+        Some(RecoilFraction::Quarter)
+    } else if effect == MoveEffect::DOUBLE_EDGE {
+        Some(RecoilFraction::Third)
+    } else {
+        None
+    }
+}
+
+/// Returns whether `effect` is `EFFECT_RECOIL` or `EFFECT_DOUBLE_EDGE`, the
+/// [`SECONDARY_TRAMPOLINES`] recoil entries.
 #[must_use]
 pub fn is_recoil_effect(effect: MoveEffect) -> bool {
-    effect == MoveEffect::RECOIL
+    recoil_fraction(effect).is_some()
 }
 
 /// Returns whether `effect` is [`EFFECT_CONFUSE_HIT`], a
@@ -233,7 +275,7 @@ struct StatDropHit {
     application: SecondaryApplication,
 }
 
-const STAT_DROP_HITS: [StatDropHit; 5] = [
+const STAT_DROP_HITS: [StatDropHit; 6] = [
     StatDropHit {
         effect: EFFECT_ATTACK_DOWN_HIT,
         stat: ChangedStat::Attack,
@@ -253,6 +295,11 @@ const STAT_DROP_HITS: [StatDropHit; 5] = [
         effect: EFFECT_SPECIAL_ATTACK_DOWN_HIT,
         stat: ChangedStat::SpAttack,
         application: SecondaryApplication::SpecialAttackDown,
+    },
+    StatDropHit {
+        effect: EFFECT_SPECIAL_DEFENSE_DOWN_HIT,
+        stat: ChangedStat::SpDefense,
+        application: SecondaryApplication::SpecialDefenseDown,
     },
     StatDropHit {
         effect: EFFECT_ACCURACY_DOWN_HIT,
@@ -376,6 +423,13 @@ pub fn is_special_attack_down_hit_effect(effect: MoveEffect) -> bool {
 #[must_use]
 pub fn is_defense_down_hit_effect(effect: MoveEffect) -> bool {
     effect == EFFECT_DEFENSE_DOWN_HIT
+}
+
+/// Returns whether `effect` is [`EFFECT_SPECIAL_DEFENSE_DOWN_HIT`], a
+/// [`SECONDARY_TRAMPOLINES`] entry [`spend_effect_chance_draw`] resolves.
+#[must_use]
+pub fn is_special_defense_down_hit_effect(effect: MoveEffect) -> bool {
+    effect == EFFECT_SPECIAL_DEFENSE_DOWN_HIT
 }
 
 /// Returns whether `effect` is [`EFFECT_SPEED_DOWN_HIT`], a
@@ -553,7 +607,8 @@ fn poison_can_land_ignoring_status(move_type: Type, defender: &BattlePokemon) ->
     let types = defender.types();
     let is_poison_or_steel_type = types.contains(&Type::Poison) || types.contains(&Type::Steel);
     let wonder_guard_blocks = defender.ability() == AbilityId::WONDER_GUARD
-        && aggregate_type_effectiveness(move_type, types) != Effectiveness::SuperEffective;
+        && aggregate_type_effectiveness_for(move_type, types, defender.volatiles().foresight)
+            != Effectiveness::SuperEffective;
     !is_poison_or_steel_type
         && !wonder_guard_blocks
         && defender.ability() != AbilityId::IMMUNITY
@@ -597,34 +652,38 @@ pub(crate) fn flame_body_can_land(attacker: &BattlePokemon) -> bool {
         && attacker.ability() != AbilityId::WATER_VEIL
 }
 
-/// The result of reflecting a Synchronize attacker's burn back onto the
-/// Flame Body holder.
+/// The result of reflecting a Synchronize holder's burn onto the battler its
+/// burn came from: the Flame Body holder of a contact burn, or the attacker
+/// of a direct burn move.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum SynchronizeBurnReflectionOutcome {
-    /// The holder's Fire typing protected it.
+    /// The recipient's Water Veil protected it.
+    WaterVeilProtected,
+    /// The recipient's Fire typing protected it.
     TypeProtected,
-    /// The holder already carries a primary status, so the reflection writes
-    /// nothing.
+    /// The recipient already carries a primary status, so the reflection
+    /// writes nothing.
     AlreadyStatused,
-    /// The holder must be burned.
+    /// The recipient must be burned.
     Applied,
 }
 
-/// Resolves a Synchronize burn reflection against `holder`, the Flame Body
-/// holder a contact burn just reflected onto: `SetMoveEffect`'s `STATUS1_BURN`
-/// case reached through `seteffectprimary` with `HITMARKER_STATUS_ABILITY_EFFECT`
-/// set, so a Fire-typed holder earns the prevention message ahead of the
-/// existing-status no-op (`battle_util.c:2987`-`:3001`,
-/// `battle_script_commands.c:2341`-`:2379`). A Water Veil holder would be
-/// protected the same way, but a Flame Body holder cannot carry it.
+/// Resolves a Synchronize burn reflection against `recipient`: `SetMoveEffect`'s
+/// `STATUS1_BURN` case reached through `seteffectprimary` with
+/// `HITMARKER_STATUS_ABILITY_EFFECT` set, so Water Veil and a Fire type earn
+/// their prevention messages ahead of the existing-status no-op, in that order
+/// (`battle_util.c:2971`-`:3001`, `battle_script_commands.c:2341`-`:2379`).
 #[must_use]
 pub(crate) fn resolve_synchronize_burn_reflection(
-    holder: &BattlePokemon,
+    recipient: &BattlePokemon,
 ) -> SynchronizeBurnReflectionOutcome {
-    if holder.types().contains(&Type::Fire) {
+    if recipient.ability() == AbilityId::WATER_VEIL {
+        return SynchronizeBurnReflectionOutcome::WaterVeilProtected;
+    }
+    if recipient.types().contains(&Type::Fire) {
         return SynchronizeBurnReflectionOutcome::TypeProtected;
     }
-    if !holder.status1().is_healthy() {
+    if !recipient.status1().is_healthy() {
         return SynchronizeBurnReflectionOutcome::AlreadyStatused;
     }
     SynchronizeBurnReflectionOutcome::Applied
@@ -699,12 +758,6 @@ fn confuse_hit_could_ever_land(defender: &BattlePokemon) -> bool {
 /// [`spend_effect_chance_draw`] doubles its chance and a Limber target's certain
 /// prevention report is modelled, so nothing there is unported.
 ///
-/// Leech Seed is refused against a non-Grass Liquid Ooze defender: the seed's
-/// end-of-turn drain inverts into damage to the seeder there
-/// (`BattleScript_LeechSeedTurnPrintLiquidOoze`,
-/// `data/battle_scripts_1.s:3275`-`:3276`), which is unmodelled. A Grass
-/// defender never takes the seed, so it stays admitted.
-///
 /// # Errors
 ///
 /// Returns [`BattleError::UnknownMove`] when `move_id` is not in `dex`,
@@ -714,8 +767,7 @@ fn confuse_hit_could_ever_land(defender: &BattlePokemon) -> bool {
 /// the defender (poison, confusion, a stat drop, a flinch or, for
 /// [`EFFECT_THAW_HIT`], a burn) or is a user-side raise (Steel Wing's Defense,
 /// Ancient Power's and Silver Wind's five stats), which no defender can stop; for the defender's Synchronize, when an
-/// [`EFFECT_THAW_HIT`] burn could land on it; or for the defender's Liquid
-/// Ooze, when the move is Leech Seed and the defender is not a Grass type.
+/// [`EFFECT_THAW_HIT`] burn could land on it.
 pub fn ensure_admissible(
     dex: &Dex,
     move_id: MoveId,
@@ -724,12 +776,6 @@ pub fn ensure_admissible(
 ) -> Result<(), BattleError> {
     let mv = dex.move_data(move_id)?;
     if is_leech_seed_effect(mv.effect) {
-        if defender.ability() == AbilityId::LIQUID_OOZE && !defender.types().contains(&Type::Grass)
-        {
-            return Err(BattleError::UnportedAbilityInteraction(
-                AbilityId::LIQUID_OOZE,
-            ));
-        }
         return Ok(());
     }
     if resolves_as_chance_poison(mv.effect) {
@@ -850,6 +896,12 @@ pub enum SecondaryApplication {
     /// 100% effective chance the same guard is silent and returns
     /// [`SecondaryApplication::None`] instead.
     ParalysisPrevented,
+    /// The caller must cure the defender's paralysis, subject to the same
+    /// post-damage faint check (`battle_script_commands.c:2261`-`:2264`,
+    /// `:2822`-`:2838`). It is the certain effect a disobedient `SmellingSalt`'s
+    /// replacement inherits (`battle_scripts_1.s:2268`-`:2275`), so no chance
+    /// draw was spent (`battle_script_commands.c:2917`-`:2921`).
+    RemoveParalysis,
     /// The caller must draw a duration
     /// (`crate::confuse::draw_confusion_duration`) and write it to the
     /// defender's confusion volatile, subject to that same post-damage faint
@@ -894,14 +946,18 @@ pub enum SecondaryApplication {
     /// Dust never reach this point; Hyper Cutter guards Attack only, so it
     /// does not stop this drop (`battle_script_commands.c:6987-7037`).
     SpecialAttackDown,
-    /// The caller must apply a quarter of the HP the target lost, floored to
-    /// one, to the attacker unless its Rock Head prevents it
-    /// (`battle_script_commands.c:2636`-`:2642`;
+    /// The caller must apply the given [`RecoilFraction`] (a quarter or a
+    /// third) of the HP the target lost, floored to one, to the attacker unless
+    /// its Rock Head prevents it
+    /// (`battle_script_commands.c:2636`-`:2642` and `:2843`-`:2850`;
     /// `data/battle_scripts_1.s:3938`-`:3949`). It is the certain effect of
     /// an effective hit, so no chance draw was spent, and it applies even
     /// when the target fainted: the attacker, not the target, is the effect's
     /// battler (`battle_script_commands.c:2240`-`:2264`).
-    Recoil,
+    Recoil {
+        /// How much of the target's HP loss the attacker takes back.
+        fraction: RecoilFraction,
+    },
     /// The caller must lower the defender's Defense stage by one, subject to
     /// the same post-damage faint check and silent stage floor as
     /// [`SecondaryApplication::SpeedDown`]. Clear Body, White Smoke and Shield
@@ -909,6 +965,14 @@ pub enum SecondaryApplication {
     /// Accuracy only, so neither stops this drop
     /// (`battle_script_commands.c:6987-7037`).
     DefenseDown,
+    /// The caller must lower the defender's Special Defense stage by one,
+    /// subject to the same post-damage faint check and silent stage floor as
+    /// [`SecondaryApplication::SpeedDown`]. Clear Body, White Smoke and Shield
+    /// Dust never reach this point; Hyper Cutter and Keen Eye guard Attack and
+    /// Accuracy only, so neither stops this drop, and the stat lowered is
+    /// Special Defense whatever the move's own damage category is
+    /// (`battle_script_commands.c:6987-7037`).
+    SpecialDefenseDown,
     /// The caller must apply the stat change to the *user*, the effect
     /// battler of `MOVE_EFFECT_AFFECTS_USER` (`battle_script_commands.c:2240-2251`);
     /// no defender state gates it. A lowering change comes from Overheat and
@@ -997,11 +1061,13 @@ fn paralysis_application(effect_chance: u32, defender: &BattlePokemon) -> Second
 /// [`EFFECT_PARALYZE_HIT`], [`EFFECT_CONFUSE_HIT`],
 /// [`EFFECT_SPEED_DOWN_HIT`], [`EFFECT_ACCURACY_DOWN_HIT`],
 /// [`EFFECT_ATTACK_DOWN_HIT`], [`EFFECT_SPECIAL_ATTACK_DOWN_HIT`],
-/// [`EFFECT_DEFENSE_DOWN_HIT`], [`EFFECT_DEFENSE_UP_HIT`],
+/// [`EFFECT_DEFENSE_DOWN_HIT`], [`EFFECT_SPECIAL_DEFENSE_DOWN_HIT`],
+/// [`EFFECT_DEFENSE_UP_HIT`],
 /// [`EFFECT_ALL_STATS_UP_HIT`], [`EFFECT_THAW_HIT`],
 /// [`MoveEffect::FLINCH_HIT`], [`MoveEffect::FLINCH_MINIMIZE_HIT`],
 /// [`MoveEffect::FAKE_OUT`] (on a successful hit),
-/// `EFFECT_RECOIL`, [`MoveEffect::OVERHEAT`] or [`MoveEffect::SUPERPOWER`], or
+/// `EFFECT_RECOIL`, [`MoveEffect::DOUBLE_EDGE`], [`MoveEffect::OVERHEAT`] or
+/// [`MoveEffect::SUPERPOWER`], or
 /// Struggle's certain recoil effect, would apply,
 /// or [`BattleError::UnsupportedMoveType`] for an [`EFFECT_POISON_HIT`],
 /// [`MoveEffect::POISON_TAIL`] or [`MoveEffect::TWINEEDLE`] move whose type cannot participate in battle calculations; either way, any
@@ -1022,8 +1088,8 @@ pub fn spend_effect_chance_draw(
     let modeled_effect_is_certain = is_struggle || trampoline.is_some_and(|effect| effect.certain);
 
     if hit_had_effect && modeled_effect_is_certain {
-        if !is_struggle && is_recoil_effect(mv.effect) {
-            return Ok(SecondaryApplication::Recoil);
+        if let Some(fraction) = recoil_fraction(mv.effect).filter(|_| !is_struggle) {
+            return Ok(SecondaryApplication::Recoil { fraction });
         }
         if is_overheat_effect(mv.effect) {
             return Ok(SecondaryApplication::UserStatChange(OVERHEAT_DROP));
@@ -1181,6 +1247,10 @@ mod special_attack_down_tests;
 #[cfg(test)]
 #[path = "secondary/defense_down_tests.rs"]
 mod defense_down_tests;
+
+#[cfg(test)]
+#[path = "secondary/special_defense_down_tests.rs"]
+mod special_defense_down_tests;
 
 #[cfg(test)]
 #[path = "secondary/defense_up_tests.rs"]

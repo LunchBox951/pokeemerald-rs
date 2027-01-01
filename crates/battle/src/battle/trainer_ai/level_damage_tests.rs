@@ -198,22 +198,21 @@ fn the_moves_are_admitted_under_every_flag_combination() {
     }
 }
 
-/// Only the level-damage effect is admitted: the other fixed-damage effects keep
-/// their own audited rows, or none.
+/// Admitting the level-damage effect admits no other fixed-damage effect:
+/// Psywave has no audited row and stays refused, Sonic Boom keeps its own row,
+/// and Super Fang's row is pinned in its own suite.
 #[test]
-fn other_fixed_damage_effects_stay_refused_under_every_scoring_flag() {
+fn unaudited_fixed_damage_effects_stay_refused_under_every_scoring_flag() {
     let dex = Dex::new();
     for flags in every_flag_combination() {
         if flags == AiFlags::NONE {
             continue;
         }
-        for move_id in [MoveId::PSYWAVE, MoveId::SUPER_FANG] {
-            assert_eq!(
-                ensure_scoreable(&dex, move_id, flags),
-                Err(BattleError::UnscoreableMoveEffect(move_id)),
-                "{move_id:?} under {flags:?}"
-            );
-        }
+        assert_eq!(
+            ensure_scoreable(&dex, MoveId::PSYWAVE, flags),
+            Err(BattleError::UnscoreableMoveEffect(MoveId::PSYWAVE)),
+            "Psywave under {flags:?}"
+        );
         // Sonic Boom keeps its CHECK_BAD_MOVE-only admission.
         let admitted = flags == AiFlags::CHECK_BAD_MOVE;
         assert_eq!(
@@ -296,7 +295,15 @@ fn the_chooser_spends_exactly_the_flagless_draw_budget_under_every_combination()
             let enemy = mon(TREECKO, &[move_id]);
             let mut rng = SequenceRng::new([FULL_DAMAGE_DRAW; FLAGLESS_DRAWS]);
             assert_eq!(
-                choose_trainer_action(&dex, &enemy, &player, flags, FIRST_TURN, &mut rng),
+                choose_trainer_action(
+                    &dex,
+                    &enemy,
+                    &player,
+                    flags,
+                    FIRST_TURN,
+                    crate::pokemon::MOVE_NONE,
+                    &mut rng
+                ),
                 Ok(EnemyAction::Move(0)),
                 "{move_id:?} under {flags:?}"
             );
@@ -322,7 +329,15 @@ fn the_chooser_adds_only_the_try_to_faint_roll_against_a_quadruple_target() {
         let expected = FLAGLESS_DRAWS + usize::from(rolls);
         let mut rng = SequenceRng::new([FULL_DAMAGE_DRAW; MAX_MON_MOVES + 2][..expected].to_vec());
         assert_eq!(
-            choose_trainer_action(&dex, &enemy, &aron, flags, FIRST_TURN, &mut rng),
+            choose_trainer_action(
+                &dex,
+                &enemy,
+                &aron,
+                flags,
+                FIRST_TURN,
+                crate::pokemon::MOVE_NONE,
+                &mut rng
+            ),
             Ok(EnemyAction::Move(0)),
             "under {flags:?}"
         );

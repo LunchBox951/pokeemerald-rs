@@ -14,10 +14,11 @@ use crate::defense_curl::is_defense_curl_effect;
 use crate::dex::Dex;
 use crate::drain::is_drain_effect;
 use crate::error::BattleError;
+use crate::eruption::is_eruption_effect;
 use crate::fixed_damage::is_fixed_damage_effect;
 use crate::flag_move::is_flag_move_effect;
 use crate::flail::is_flail_effect;
-use crate::hit::{resolve_hit, HitOutcome, HitResolution};
+use crate::hit::{resolve_hit_with_power, HitOutcome, HitResolution, ScriptedHit};
 use crate::leech_seed::{is_leech_seed_effect, resolve_leech_seed_move, LeechSeedOutcome};
 use crate::multi_hit::is_multi_hit_effect;
 use crate::paralyze::{
@@ -27,7 +28,7 @@ use crate::paralyze::{
 use crate::rollout::is_rollout_effect;
 use crate::secondary::{
     is_all_stats_up_hit_effect, is_overheat_effect, is_superpower_effect, poison_point_can_land,
-    resolve_synchronize_poison_reflection, SecondaryApplication,
+    resolve_synchronize_poison_reflection, RecoilFraction, SecondaryApplication,
     SynchronizePoisonReflectionOutcome, ALL_STATS_UP_ORDER, OVERHEAT_DROP, SUPERPOWER_DROPS,
 };
 use crate::stat_change::{
@@ -41,11 +42,15 @@ use super::{Battle, BattleEvent, BattlerSide, BattlerState, LastLandedMove};
 
 mod attract;
 mod burn;
+mod burn_move;
 mod color_change;
 mod cute_charm;
 mod effect_spore;
+mod eruption;
 mod fake_out;
 mod flail;
+mod foresight;
+mod haze;
 mod pain_split;
 mod pipelines;
 mod poison_move;
@@ -57,6 +62,7 @@ mod sleep;
 mod smellingsalt;
 mod snore;
 mod spite;
+mod sport;
 mod tickle;
 mod yawn;
 use pipelines::hit_failure_event;
@@ -120,13 +126,16 @@ pub(super) enum MovePipeline {
     DefenseCurl,
     Paralyze,
     Poison,
+    Burn,
     Confuse,
     LeechSeed,
     Rollout,
     Flail,
+    Eruption,
     FakeOut,
     Attract,
     Yawn,
+    Haze,
     RestoreHp,
     Refresh,
     PsychUp,
@@ -135,6 +144,8 @@ pub(super) enum MovePipeline {
     Snore,
     Spite,
     Sleep,
+    Foresight,
+    MudSport,
     OrdinaryHit,
 }
 
@@ -185,6 +196,8 @@ impl MovePipeline {
             (Self::Paralyze, crate::paralyze::ensure_resolvable)
         } else if crate::poison_move::is_poison_effect(effect) {
             (Self::Poison, crate::poison_move::ensure_resolvable)
+        } else if crate::burn_move::is_burn_move_effect(effect) {
+            (Self::Burn, crate::burn_move::ensure_resolvable)
         } else if is_confuse_effect(effect) {
             (Self::Confuse, crate::confuse::ensure_resolvable)
         } else if is_leech_seed_effect(effect) {
@@ -193,12 +206,16 @@ impl MovePipeline {
             (Self::Rollout, crate::rollout::ensure_resolvable)
         } else if is_flail_effect(effect) {
             (Self::Flail, crate::flail::ensure_resolvable)
+        } else if is_eruption_effect(effect) {
+            (Self::Eruption, crate::eruption::ensure_resolvable)
         } else if crate::secondary::is_fake_out_effect(effect) {
             (Self::FakeOut, fake_out::ensure_resolvable)
         } else if is_attract_effect(effect) {
             (Self::Attract, crate::attract::ensure_resolvable)
         } else if yawn::is_yawn_effect(effect) {
             (Self::Yawn, yawn::ensure_resolvable)
+        } else if haze::is_haze_effect(effect) {
+            (Self::Haze, haze::ensure_resolvable)
         } else if restore_hp::is_restore_hp_effect(effect) {
             (Self::RestoreHp, restore_hp::ensure_resolvable)
         } else if refresh::is_refresh_effect(effect) {
@@ -215,6 +232,10 @@ impl MovePipeline {
             (Self::Spite, spite::ensure_resolvable)
         } else if sleep::is_sleep_effect(effect) {
             (Self::Sleep, sleep::ensure_resolvable)
+        } else if foresight::is_foresight_effect(effect) {
+            (Self::Foresight, foresight::ensure_resolvable)
+        } else if sport::is_mud_sport_effect(effect) {
+            (Self::MudSport, sport::ensure_resolvable)
         } else {
             (Self::OrdinaryHit, crate::hit::ensure_resolvable)
         }
@@ -615,6 +636,7 @@ impl Battle {
             MovePipeline::Poison => {
                 self.execute_poison_move(attacker_is_player, move_id, rng, events)
             }
+            MovePipeline::Burn => self.execute_burn_move(attacker_is_player, move_id, rng, events),
             MovePipeline::Confuse => {
                 self.execute_confuse_move(attacker_is_player, move_id, rng, events)
             }
@@ -627,6 +649,9 @@ impl Battle {
             MovePipeline::Flail => {
                 self.execute_flail_move(attacker_is_player, move_id, rng, events)
             }
+            MovePipeline::Eruption => {
+                self.execute_eruption_move(attacker_is_player, move_id, rng, events)
+            }
             MovePipeline::FakeOut => {
                 self.execute_fake_out_move(attacker_is_player, move_id, rng, events)
             }
@@ -635,6 +660,10 @@ impl Battle {
             }
             MovePipeline::Yawn => {
                 self.execute_yawn_move(attacker_is_player, move_id, events);
+                Ok(())
+            }
+            MovePipeline::Haze => {
+                self.execute_haze_move(attacker_is_player, move_id, events);
                 Ok(())
             }
             MovePipeline::RestoreHp => {
@@ -664,6 +693,13 @@ impl Battle {
             }
             MovePipeline::Sleep => {
                 self.execute_sleep_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::Foresight => {
+                self.execute_foresight_move(attacker_is_player, move_id, rng, events)
+            }
+            MovePipeline::MudSport => {
+                self.execute_mud_sport_move(attacker_is_player, move_id, events);
+                Ok(())
             }
             MovePipeline::OrdinaryHit => {
                 self.execute_hit_move(attacker_is_player, move_id, rng, events)
@@ -716,11 +752,16 @@ impl Battle {
         rng: &mut impl BattleRng,
         events: &mut Vec<BattleEvent>,
     ) -> Result<(), BattleError> {
+        let power = self.script_base_power(move_id)?;
         let resolution = {
             let (attacker, defender) = self.battlers(attacker_is_player);
-            resolve_hit(
+            resolve_hit_with_power(
                 &self.dex,
                 move_id,
+                ScriptedHit {
+                    power,
+                    carry: self.script_carry,
+                },
                 attacker,
                 defender,
                 self.is_first_battle(),
@@ -791,15 +832,19 @@ impl Battle {
                     rng,
                     events,
                 );
-                // The certain `MOVE_EFFECT_RECOIL_25` fires from the same
-                // `seteffectwithchance` step, still ahead of the target's own
-                // `tryfaintmon` (`data/battle_scripts_1.s:265`-`:266`), so the
-                // attacker's faint is settled first. It acts on the attacker,
-                // so a target the hit just knocked out does not suppress it.
-                if move_id == STRUGGLE
-                    || resolution.secondary_effect == SecondaryApplication::Recoil
-                {
-                    self.apply_recoil(attacker_is_player, move_id, hp_lost, events);
+                // The certain `MOVE_EFFECT_RECOIL_25` or `_33` fires from the
+                // same `seteffectwithchance` step, still ahead of the target's
+                // own `tryfaintmon` (`data/battle_scripts_1.s:265`-`:266`), so
+                // the attacker's faint is settled first. It acts on the
+                // attacker, so a target the hit just knocked out does not
+                // suppress it. Struggle's recoil is always a quarter.
+                let recoil_fraction = match resolution.secondary_effect {
+                    SecondaryApplication::Recoil { fraction } => Some(fraction),
+                    _ if move_id == STRUGGLE => Some(RecoilFraction::Quarter),
+                    _ => None,
+                };
+                if let Some(fraction) = recoil_fraction {
+                    self.apply_recoil(attacker_is_player, move_id, fraction, hp_lost, events);
                 }
                 self.settle_faint(!attacker_is_player, events);
                 if !user_drop_floored {
@@ -837,7 +882,7 @@ impl Battle {
         let mut synchronize_reflection = None;
         match secondary_effect {
             // Recoil acts on the attacker, so `execute_hit_move` applies it.
-            SecondaryApplication::None | SecondaryApplication::Recoil => {}
+            SecondaryApplication::None | SecondaryApplication::Recoil { .. } => {}
             SecondaryApplication::UserAllStatsUp => {
                 self.apply_secondary_user_all_stats_up(attacker_is_player, move_id, events);
             }
@@ -861,6 +906,9 @@ impl Battle {
             SecondaryApplication::Paralyze => {
                 synchronize_reflection =
                     self.apply_secondary_paralysis(attacker_is_player, move_id, events);
+            }
+            SecondaryApplication::RemoveParalysis => {
+                self.cure_surviving_target(attacker_is_player, move_id, events);
             }
             SecondaryApplication::ParalysisPrevented => {
                 self.report_secondary_paralysis_prevented(attacker_is_player, move_id, events);
@@ -892,6 +940,7 @@ impl Battle {
             SecondaryApplication::AttackDown
             | SecondaryApplication::SpecialAttackDown
             | SecondaryApplication::DefenseDown
+            | SecondaryApplication::SpecialDefenseDown
             | SecondaryApplication::SpeedDown
             | SecondaryApplication::AccuracyDown => {
                 if let Some(stat) = secondary_effect.dropped_stat() {
@@ -991,8 +1040,8 @@ impl Battle {
     }
 
     /// `MOVE_EFFECT_ATK_MINUS_1`, `MOVE_EFFECT_DEF_MINUS_1`,
-    /// `MOVE_EFFECT_SP_ATK_MINUS_1`, `MOVE_EFFECT_SPD_MINUS_1` and
-    /// `MOVE_EFFECT_ACC_MINUS_1` as secondary effects: one `stat` stage off a
+    /// `MOVE_EFFECT_SP_ATK_MINUS_1`, `MOVE_EFFECT_SP_DEF_MINUS_1`,
+    /// `MOVE_EFFECT_SPD_MINUS_1` and `MOVE_EFFECT_ACC_MINUS_1` as secondary effects: one `stat` stage off a
     /// target that survived the hit.
     /// `SetMoveEffect` leads with an `hp == 0` guard
     /// (`battle_script_commands.c:2261`-`:2264`), and a target already at the
@@ -1210,15 +1259,16 @@ impl Battle {
         hp_lost
     }
 
-    /// `MOVE_EFFECT_RECOIL_25`: a quarter of the HP just dealt, floored to
-    /// one, applied to the user and capped at its remaining HP
-    /// (`battle_script_commands.c:2636`-`:2642`). The user's current Rock Head
-    /// prevents it unless the move is Struggle
-    /// (`data/battle_scripts_1.s:3938`-`:3940`).
+    /// `MOVE_EFFECT_RECOIL_25` or `MOVE_EFFECT_RECOIL_33`: a quarter or a third
+    /// of the HP just dealt, floored to one, applied to the user and capped at
+    /// its remaining HP (`battle_script_commands.c:2636`-`:2642`, `:2843`-
+    /// `:2850`). The user's current Rock Head prevents it unless the move is
+    /// Struggle (`data/battle_scripts_1.s:3938`-`:3940`).
     fn apply_recoil(
         &mut self,
         attacker_is_player: bool,
         move_id: MoveId,
+        fraction: RecoilFraction,
         target_hp_lost: u32,
         events: &mut Vec<BattleEvent>,
     ) {
@@ -1230,7 +1280,7 @@ impl Battle {
         if move_id != STRUGGLE && attacker.ability() == AbilityId::ROCK_HEAD {
             return;
         }
-        let recoil_damage = (target_hp_lost / 4).max(1);
+        let recoil_damage = requested_recoil_damage(target_hp_lost, fraction);
         let hp_lost = recoil_damage.min(attacker.current_hp());
         attacker.apply_damage(hp_lost);
         events.push(BattleEvent::Recoil {
@@ -1296,6 +1346,7 @@ impl Battle {
             // Normal typing never matches a pinch ability's Fire/Water/Grass/Bug
             // gate, so the self-hit can never trigger Overgrow/Blaze/Torrent/Swarm.
             attacker_pinch_boost: false,
+            type_power_halved: false,
         };
         let damage = apply_damage_roll(base_damage(&input), rng);
 
@@ -1717,6 +1768,40 @@ impl Battle {
     }
 }
 
+/// The recoil a landed hit requests: the given fraction of the HP the target
+/// actually lost, floored to one (`battle_script_commands.c:2636`-`:2642`,
+/// `:2843`-`:2850`). The caller caps it at the user's remaining HP.
+fn requested_recoil_damage(target_hp_lost: u32, fraction: RecoilFraction) -> u32 {
+    (target_hp_lost / fraction.divisor()).max(1)
+}
+
+#[cfg(test)]
+mod recoil_damage_tests {
+    use super::*;
+
+    #[test]
+    fn a_third_of_the_hp_lost_is_floored_to_one() {
+        for (lost, expected) in [(1, 1), (2, 1), (3, 1), (8, 2), (9, 3)] {
+            assert_eq!(
+                requested_recoil_damage(lost, RecoilFraction::Third),
+                expected,
+                "lost {lost}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_quarter_keeps_its_arithmetic() {
+        for (lost, expected) in [(1, 1), (3, 1), (8, 2), (9, 2), (13, 3)] {
+            assert_eq!(
+                requested_recoil_damage(lost, RecoilFraction::Quarter),
+                expected,
+                "lost {lost}"
+            );
+        }
+    }
+}
+
 #[cfg(test)]
 mod pipeline_agreement_tests {
     use assets::{MoveId, MOVES_COUNT};
@@ -1743,14 +1828,17 @@ mod pipeline_agreement_tests {
         (&[156], MovePipeline::DefenseCurl),
         (&[67], MovePipeline::Paralyze),
         (&[66], MovePipeline::Poison),
+        (&[167], MovePipeline::Burn),
         (&[49], MovePipeline::Confuse),
         (&[84], MovePipeline::LeechSeed),
         (&[117], MovePipeline::Rollout),
         (&[99], MovePipeline::Flail),
+        (&[190], MovePipeline::Eruption),
         (&[158], MovePipeline::FakeOut),
         (&[120], MovePipeline::Attract),
         (&[187], MovePipeline::Yawn),
-        (&[32], MovePipeline::RestoreHp),
+        (&[25], MovePipeline::Haze),
+        (&[32, 157], MovePipeline::RestoreHp),
         (&[193], MovePipeline::Refresh),
         (&[143], MovePipeline::PsychUp),
         (&[91], MovePipeline::PainSplit),
@@ -1758,11 +1846,13 @@ mod pipeline_agreement_tests {
         (&[92], MovePipeline::Snore),
         (&[100], MovePipeline::Spite),
         (&[1], MovePipeline::Sleep),
+        (&[113], MovePipeline::Foresight),
+        (&[201], MovePipeline::MudSport),
         (
             &[
                 0, 2, 6, 12, 14, 15, 17, 21, 22, 31, 43, 48, 55, 56, 61, 63, 64, 68, 69, 70, 71,
-                73, 74, 76, 78, 96, 101, 103, 110, 125, 131, 138, 140, 141, 150, 163, 182, 204,
-                209,
+                72, 73, 74, 76, 78, 96, 101, 103, 110, 125, 131, 138, 140, 141, 150, 163, 182, 198,
+                204, 209,
             ],
             MovePipeline::OrdinaryHit,
         ),
@@ -1795,23 +1885,32 @@ mod pipeline_agreement_tests {
                     || crate::defense_curl::ensure_resolvable(dex, move_id).is_ok()
                     || crate::paralyze::ensure_resolvable(dex, move_id).is_ok()
                     || crate::poison_move::ensure_resolvable(dex, move_id).is_ok()
+                    || crate::burn_move::ensure_resolvable(dex, move_id).is_ok()
                     || crate::confuse::ensure_resolvable(dex, move_id).is_ok()
                     || crate::leech_seed::ensure_resolvable(dex, move_id).is_ok()
                     || crate::rollout::ensure_resolvable(dex, move_id).is_ok()
                     || crate::flail::ensure_resolvable(dex, move_id).is_ok()
+                    || crate::eruption::ensure_resolvable(dex, move_id).is_ok()
                     || move_id == MoveId::FAKE_OUT
                     || crate::attract::ensure_resolvable(dex, move_id).is_ok()
                     || move_id == MoveId::TICKLE
                     || move_id == MoveId::YAWN
+                    || move_id == MoveId::HAZE
                     || matches!(
                         move_id,
-                        MoveId::RECOVER | MoveId::SLACK_OFF | MoveId::REFRESH
+                        MoveId::RECOVER
+                            | MoveId::SLACK_OFF
+                            | MoveId::SOFT_BOILED
+                            | MoveId::MILK_DRINK
+                            | MoveId::REFRESH
                     )
                     || move_id == MoveId::PSYCH_UP
                     || move_id == MoveId::PAIN_SPLIT
                     || move_id == MoveId::SMELLING_SALT
                     || move_id == MoveId::SNORE
                     || move_id == MoveId::SPITE
+                    || matches!(move_id, MoveId::FORESIGHT | MoveId::ODOR_SLEUTH)
+                    || move_id == MoveId::MUD_SPORT
                     || matches!(
                         move_id,
                         MoveId::HYPNOSIS

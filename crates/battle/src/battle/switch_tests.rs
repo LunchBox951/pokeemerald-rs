@@ -236,6 +236,7 @@ fn bench_counts_only_healthy_members_but_the_party_keeps_its_fainted_ones() {
         events,
         [BattleEvent::TrainerSentOut {
             species: MUDKIP,
+            party_slot: 2,
             bench_remaining: 0,
         }]
     );
@@ -269,12 +270,45 @@ fn a_forced_replacement_after_a_voluntary_switch_can_name_the_original_lead() {
         .settle_fainted_enemy(&mut events)
         .expect("a replacement exists");
 
+    assert_eq!(
+        events,
+        [BattleEvent::TrainerSentOut {
+            species: TREECKO,
+            party_slot: 0,
+            bench_remaining: 0,
+        }]
+    );
     assert_eq!(battle.trainer().unwrap().active_slot(), 0);
     assert_eq!(battle.enemy().species(), TREECKO);
     assert_eq!(
         candidate_slots(&battle),
         [(1, TORCHIC), (2, MUDKIP)],
         "the active slot is excluded and the fainted Mudkip keeps its own"
+    );
+}
+
+#[test]
+fn a_send_out_names_its_party_slot_where_two_members_share_a_species() {
+    let dex = Dex::new();
+    let player = mon(&dex, MEOWTH, 5, &[MoveId::TACKLE]);
+    let party = vec![
+        mon(&dex, TORCHIC, 50, &[MoveId::TACKLE]),
+        mon(&dex, MUDKIP, 50, &[MoveId::TACKLE]),
+        mon(&dex, TORCHIC, 50, &[MoveId::TACKLE]),
+    ];
+    let mut battle = battle_with_party(party, player);
+    let mut rng = ScriptedRng::new(&[]);
+
+    let events = turn_with(&mut battle, 0, EnemyAction::Switch(2), &mut rng)
+        .expect("a healthy non-active slot");
+
+    assert_eq!(
+        events.first(),
+        Some(&BattleEvent::TrainerSentOut {
+            species: TORCHIC,
+            party_slot: 2,
+            bench_remaining: 2,
+        })
     );
 }
 
@@ -298,6 +332,7 @@ fn a_switch_acts_before_a_faster_players_move() {
         [
             BattleEvent::TrainerSentOut {
                 species: TORCHIC,
+                party_slot: 1,
                 ..
             },
             BattleEvent::UsedMove {
@@ -373,6 +408,8 @@ fn a_switch_resets_the_outgoing_battlers_scratch_and_history_only() {
     battle.enemy.volatiles_mut().set_confusion(3);
     battle.enemy.volatiles_mut().activate_flash_fire();
     battle.enemy.volatiles_mut().set_yawn();
+    battle.enemy.volatiles_mut().activate_mud_sport();
+    battle.player.volatiles_mut().activate_mud_sport();
     battle.last_move_used = MoveId::TACKLE;
     let enemy = BattlerSide::Enemy.index();
     let player = BattlerSide::Player.index();
@@ -406,6 +443,10 @@ fn a_switch_resets_the_outgoing_battlers_scratch_and_history_only() {
         crate::volatile::Volatiles::default()
     );
     assert_eq!(battle.battler_states[enemy], super::BattlerState::default());
+    assert!(
+        battle.player().volatiles().mud_sport,
+        "the other battler keeps its Mud Sport flag"
+    );
     assert_eq!(battle.last_move_used, MOVE_NONE);
     assert_eq!(
         battle.battler_state(BattlerSide::Player).last_landed_move(),
@@ -1145,4 +1186,110 @@ fn a_player_reserve_enters_with_no_chosen_move() {
     assert!(battle.send_out_next_player_reserve(&mut Vec::new()));
 
     assert_eq!(chosen_move(&battle, BattlerSide::Player), None);
+}
+
+/// `Cmd_getexp` case 6 zeroes the corpse's ability before the replacement is
+/// scored, award or not (`src/battle_script_commands.c:3519`-`:3526`).
+#[test]
+fn a_fainted_enemys_pure_power_does_not_steer_the_replacement() {
+    let pick = |ability_slot: u8| {
+        let dex = Dex::new();
+        let player = mon(&dex, SpeciesId::WHISMUR, 100, &[MoveId::HYPER_BEAM]);
+        let party = vec![
+            mon(&dex, SpeciesId::MEDICHAM, 100, &[MoveId::TACKLE]).with_ability_slot(ability_slot),
+            mon(&dex, TREECKO, 50, &[MoveId::TACKLE]),
+            mon(&dex, TORCHIC, 50, &[MoveId::ROCK_THROW]),
+        ];
+        let mut battle = battle_with_party(party, player);
+        battle.enemy.apply_damage(battle.enemy.stats().max_hp);
+        battle.last_move_used = MoveId::HYPER_BEAM;
+        let mut events = Vec::new();
+        battle
+            .send_out_replacements(&mut events)
+            .expect("a replacement exists");
+        battle.trainer().expect("a trainer battle").active_slot()
+    };
+
+    let cleared = pick(1);
+    assert_eq!(
+        cleared, 1,
+        "the neutral Tackle outscores the resisted Rock Throw"
+    );
+    assert_eq!(
+        pick(0),
+        cleared,
+        "the corpse's Pure Power is cleared before selection"
+    );
+}
+
+/// The corpse keeps its ability and item through the move-learning question
+/// that sits inside `BattleScript_GiveExp`; `Cmd_getexp` case 6 clears the
+/// battle copy only once the answer ends the script, and the party record
+/// keeps both (`src/battle_script_commands.c:3451`-`:3463`, `:3519`-`:3526`).
+#[test]
+fn a_prompted_reward_clears_the_corpse_only_after_the_answer() {
+    use crate::pokemon::MoveLearnDecision;
+    use assets::items::ItemId;
+    let dex = Dex::new();
+    let growth = dex.species(SpeciesId::PORYGON2).unwrap().growth_rate;
+    let level_20 = assets::experience_for_level(growth, 20).unwrap();
+    let mut player = mon(
+        &dex,
+        SpeciesId::PORYGON2,
+        19,
+        &[
+            MoveId::TACKLE,
+            MoveId::SPLASH,
+            MoveId::AGILITY,
+            MoveId::PSYBEAM,
+        ],
+    );
+    assert!(player
+        .apply_experience(&dex, level_20 - 1 - player.experience())
+        .unwrap()
+        .is_none());
+    let lead = mon(&dex, TREECKO, 2, &[MoveId::TACKLE]).with_held_item(ItemId::NUGGET);
+    let native = lead.native_ability();
+    assert_ne!(native, AbilityId::NONE);
+    let mut battle = battle_with_party(vec![lead], player);
+    battle.enemy.apply_damage(battle.enemy.stats().max_hp);
+
+    battle
+        .send_out_replacements(&mut Vec::new())
+        .expect("the reward settles");
+    assert!(battle.pending_move_learn().is_some());
+    assert_eq!(battle.enemy().ability(), native);
+
+    let mut rng = ScriptedRng::new(&[]);
+    battle
+        .resolve_move_learn(MoveLearnDecision::Decline, &mut rng)
+        .expect("the answer settles the faint");
+    assert_eq!(battle.pending_move_learn(), None);
+    assert_eq!(battle.outcome(), Some(super::BattleOutcome::PlayerWon));
+    assert_eq!(battle.enemy().ability(), AbilityId::NONE);
+    assert_eq!(battle.enemy().battle_held_item(), ItemId::NONE);
+    assert_eq!(battle.enemy().native_ability(), native);
+    assert_eq!(battle.enemy().held_item(), ItemId::NUGGET);
+}
+
+/// A replacement comes in with its own ability and item: the clear belongs
+/// to the fainted battler's copy only.
+#[test]
+fn the_incoming_replacement_keeps_its_ability_and_item() {
+    use assets::items::ItemId;
+    let dex = Dex::new();
+    let player = mon(&dex, SpeciesId::WHISMUR, 100, &[MoveId::HYPER_BEAM]);
+    let party = vec![
+        mon(&dex, SpeciesId::MEDICHAM, 100, &[MoveId::TACKLE]),
+        mon(&dex, TREECKO, 50, &[MoveId::TACKLE]).with_held_item(ItemId::NUGGET),
+    ];
+    let mut battle = battle_with_party(party, player);
+    battle.enemy.apply_damage(battle.enemy.stats().max_hp);
+    battle
+        .send_out_replacements(&mut Vec::new())
+        .expect("a replacement exists");
+
+    assert_eq!(battle.enemy().species(), TREECKO);
+    assert_eq!(battle.enemy().ability(), battle.enemy().native_ability());
+    assert_eq!(battle.enemy().battle_held_item(), ItemId::NUGGET);
 }

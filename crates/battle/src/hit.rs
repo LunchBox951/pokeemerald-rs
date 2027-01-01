@@ -6,7 +6,8 @@
 //! immediately, classified by [`classify_accuracy_failure`], while a type
 //! immunity on a landed roll still consumes the damage and effect-chance
 //! draws. Struggle skips the trailing effect-chance draw, and so does a
-//! Take Down or Submission hit that lands: its recoil is a certain effect.
+//! Take Down, Submission or Double-Edge hit that lands: its recoil is a
+//! certain effect.
 
 use assets::{AbilityId, Effectiveness, MoveData, MoveEffect, MoveId, Type};
 
@@ -17,8 +18,9 @@ use crate::ability::{
 use crate::accuracy::accuracy_check;
 use crate::critical::{crit_adjusted_stages, crit_roll, crit_stage};
 use crate::damage::{
-    aggregate_type_effectiveness, apply_damage_roll, apply_dual_type_effectiveness, apply_stab,
-    base_damage_with_flash_fire, has_stab, BattleRng, DamageInput, MoveCategory, Weather, STRUGGLE,
+    aggregate_type_effectiveness_for, apply_damage_roll, apply_dual_type_effectiveness_for,
+    apply_stab, base_damage_with_flash_fire, has_stab, BattleRng, DamageInput, MoveCategory,
+    Weather, STRUGGLE,
 };
 use crate::dex::Dex;
 use crate::error::BattleError;
@@ -27,9 +29,12 @@ use crate::secondary::{
     is_accuracy_down_hit_effect, is_all_stats_up_hit_effect, is_attack_down_hit_effect,
     is_confuse_hit_effect, is_defense_down_hit_effect, is_defense_up_hit_effect,
     is_flinch_hit_effect, is_overheat_effect, is_paralyze_hit_effect, is_poison_hit_effect,
-    is_recoil_effect, is_special_attack_down_hit_effect, is_speed_down_hit_effect,
-    is_superpower_effect, is_thaw_hit_effect, spend_effect_chance_draw, SecondaryApplication,
+    is_recoil_effect, is_special_attack_down_hit_effect, is_special_defense_down_hit_effect,
+    is_speed_down_hit_effect, is_superpower_effect, is_thaw_hit_effect, spend_effect_chance_draw,
+    trampoline_for_effect, SecondaryApplication,
 };
+use crate::stat_stage::StatStage;
+use crate::volatile::field_sport_halves_power;
 
 const ORDINARY_HIT_EFFECTS: [MoveEffect; 22] = [
     MoveEffect::HIT,
@@ -139,10 +144,10 @@ pub fn ensure_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> 
     // `EFFECT_POISON_HIT`, `EFFECT_POISON_TAIL`, `EFFECT_PARALYZE_HIT`, `EFFECT_CONFUSE_HIT`, `EFFECT_SPEED_DOWN_HIT`,
     // `EFFECT_ACCURACY_DOWN_HIT`, `EFFECT_ATTACK_DOWN_HIT`,
     // `EFFECT_SPECIAL_ATTACK_DOWN_HIT`, `EFFECT_DEFENSE_DOWN_HIT`,
-    // `EFFECT_DEFENSE_UP_HIT`, `EFFECT_ALL_STATS_UP_HIT`, `EFFECT_THAW_HIT`, `EFFECT_RECOIL`,
-    // `EFFECT_OVERHEAT`, `EFFECT_SUPERPOWER` and the two flinch wrappers resolve through this
-    // same damage script while keeping
-    // their own trampoline dispatch in `spend_effect_chance_draw`.
+    // `EFFECT_SPECIAL_DEFENSE_DOWN_HIT`, `EFFECT_DEFENSE_UP_HIT`, `EFFECT_ALL_STATS_UP_HIT`,
+    // `EFFECT_THAW_HIT`, `EFFECT_RECOIL`, `EFFECT_DOUBLE_EDGE`, `EFFECT_OVERHEAT`,
+    // `EFFECT_SUPERPOWER` and the two flinch wrappers resolve through this same damage script
+    // while keeping their own trampoline dispatch in `spend_effect_chance_draw`.
     if !is_ordinary_hit_effect(move_data.effect)
         && !is_poison_hit_effect(move_data.effect)
         && !is_paralyze_hit_effect(move_data.effect)
@@ -152,6 +157,7 @@ pub fn ensure_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> 
         && !is_attack_down_hit_effect(move_data.effect)
         && !is_special_attack_down_hit_effect(move_data.effect)
         && !is_defense_down_hit_effect(move_data.effect)
+        && !is_special_defense_down_hit_effect(move_data.effect)
         && !is_defense_up_hit_effect(move_data.effect)
         && !is_all_stats_up_hit_effect(move_data.effect)
         && !is_thaw_hit_effect(move_data.effect)
@@ -166,9 +172,13 @@ pub fn ensure_resolvable(dex: &Dex, move_id: MoveId) -> Result<(), BattleError> 
     Ok(())
 }
 
-/// Runs the accuracy stage of a damaging move.
+/// Runs the accuracy stage of a move against a battler.
 ///
-/// Always-hit effects consume no RNG value. Other effects consume one.
+/// Always-hit effects consume no RNG value. Other effects consume one. A
+/// defender carrying Foresight contributes a neutral Evasion stage, so its
+/// raised or lowered Evasion is ignored while the attacker's Accuracy stage
+/// and ability modifier still apply (`Cmd_accuracycheck`,
+/// `src/battle_script_commands.c:1128`-`:1142`).
 ///
 /// # Errors
 ///
@@ -188,9 +198,19 @@ pub fn accuracy_roll(
         move_data.move_type,
         attacker.ability(),
         attacker.stages().accuracy,
-        defender.stages().evasion,
+        defender_evasion_stage(defender),
         rng,
     ))
+}
+
+/// The Evasion stage an accuracy check reads from `defender`.
+#[must_use]
+pub(crate) fn defender_evasion_stage(defender: &BattlePokemon) -> StatStage {
+    if defender.volatiles().foresight {
+        StatStage::NEUTRAL
+    } else {
+        defender.stages().evasion
+    }
 }
 
 /// Whether `defender`'s typing gives `move_type` no effect at all.
@@ -201,7 +221,8 @@ pub fn accuracy_roll(
 /// immunity row.
 #[must_use]
 pub(crate) fn defender_is_immune(move_type: Type, defender: &BattlePokemon) -> bool {
-    aggregate_type_effectiveness(move_type, defender.types()) == Effectiveness::NoEffect
+    aggregate_type_effectiveness_for(move_type, defender.types(), defender.volatiles().foresight)
+        == Effectiveness::NoEffect
 }
 
 /// Whether a Ground `move_type` is blocked by Levitate on `ability` -- the
@@ -228,8 +249,11 @@ pub(crate) fn defender_levitate_blocked(move_type: Type, ability: AbilityId) -> 
 #[must_use]
 pub(crate) fn defender_wonder_guard_blocked(move_type: Type, defender: &BattlePokemon) -> bool {
     defender.ability() == AbilityId::WONDER_GUARD
-        && aggregate_type_effectiveness(move_type, defender.types())
-            != Effectiveness::SuperEffective
+        && aggregate_type_effectiveness_for(
+            move_type,
+            defender.types(),
+            defender.volatiles().foresight,
+        ) != Effectiveness::SuperEffective
 }
 
 /// Classifies a failed accuracy roll without consuming an RNG draw.
@@ -350,6 +374,11 @@ fn damage_input(
             attacker.current_hp(),
             attacker.stats().max_hp,
         ),
+        type_power_halved: field_sport_halves_power(
+            move_type,
+            attacker.volatiles(),
+            defender.volatiles(),
+        ),
     }
 }
 
@@ -418,9 +447,129 @@ pub(crate) fn damage_before_roll_with_power(
 /// The base power and calculated-damage multiplier a move script hands to
 /// `Cmd_damagecalc` (`battle_script_commands.c:1290`-`:1303`).
 #[derive(Debug, Clone, Copy)]
-struct ScriptedDamage {
-    power: u32,
-    multiplier: u32,
+pub(crate) struct ScriptedDamage {
+    pub(crate) power: u32,
+    pub(crate) multiplier: u32,
+}
+
+/// What `BattleScript_EffectSmellingsalt` leaves in `sDMG_MULTIPLIER` and the
+/// effect byte before `attackcanceler` (`data/battle_scripts_1.s:2268`-`:2275`).
+/// `jumptocalledmove` clears neither, so a disobedient battler's replacement
+/// move inherits both unless its own script overwrites them
+/// (`battle_script_commands.c:5743`-`:5751`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ScriptCarry {
+    /// `gBattleScripting.dmgMultiplier`, applied by `Cmd_damagecalc`.
+    pub(crate) multiplier: u32,
+    /// The certain `MOVE_EFFECT_REMOVE_PARALYSIS` byte, applied without a
+    /// chance draw by `Cmd_seteffectwithchance` (`:2917`-`:2921`).
+    pub(crate) certain_paralysis_cure: bool,
+    /// The certain `MOVE_EFFECT_RECOIL_25` or `MOVE_EFFECT_RECOIL_33` byte a
+    /// recoil script sets ahead of `attackcanceler`
+    /// (`data/battle_scripts_1.s:897`-`:899`, `:2567`-`:2569`), applied to
+    /// the user without a chance draw by the same branch.
+    pub(crate) certain_recoil: Option<crate::secondary::RecoilFraction>,
+}
+
+impl ScriptCarry {
+    /// Whether the effect byte holds a certain effect, which
+    /// `Cmd_seteffectwithchance` applies on an effective hit in place of the
+    /// chance draw (`battle_script_commands.c:2917`-`:2921`).
+    pub(crate) fn has_certain_effect(self) -> bool {
+        self.certain_paralysis_cure || self.certain_recoil.is_some()
+    }
+}
+
+/// A move's base power with the [`ScriptCarry`] its script entered with: what
+/// a hit resolution needs from the script that ran ahead of it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ScriptedHit {
+    pub(crate) power: u32,
+    pub(crate) carry: ScriptCarry,
+}
+
+impl Default for ScriptCarry {
+    fn default() -> Self {
+        Self {
+            multiplier: 1,
+            certain_paralysis_cure: false,
+            certain_recoil: None,
+        }
+    }
+}
+
+/// `SmellingSalt`'s script entry against `target`: the certain cure always,
+/// the doubled multiplier only against a paralysed target. The target's
+/// Substitute branch, which sets neither, is outside this battle model.
+pub(crate) fn smellingsalt_carry(target: &BattlePokemon) -> ScriptCarry {
+    ScriptCarry {
+        multiplier: if target.status1().is_paralysed() {
+            2
+        } else {
+            1
+        },
+        certain_paralysis_cure: true,
+        certain_recoil: None,
+    }
+}
+
+/// A recoil script's entry: the effect byte holds the certain recoil, which
+/// replaces any byte an earlier script left, while `sDMG_MULTIPLIER` is not
+/// written and keeps what it held.
+pub(crate) fn recoil_carry(
+    previous: ScriptCarry,
+    fraction: crate::secondary::RecoilFraction,
+) -> ScriptCarry {
+    ScriptCarry {
+        multiplier: previous.multiplier,
+        certain_paralysis_cure: false,
+        certain_recoil: Some(fraction),
+    }
+}
+
+/// [`spend_effect_chance_draw`] for a move run with `carry` in the effect
+/// byte. A move whose own script prepares an effect overwrites the byte, so
+/// it resolves as usual; any other move on an effective hit applies the
+/// carried certain cure or recoil without a draw, and a hit with no effect spends the
+/// ordinary discarded chance draw (`battle_script_commands.c:2917`-`:2930`).
+///
+/// # Errors
+///
+/// Returns the errors of [`spend_effect_chance_draw`].
+pub(crate) fn spend_effect_chance_draw_carrying(
+    dex: &Dex,
+    move_id: MoveId,
+    attacker_ability: AbilityId,
+    hit_had_effect: bool,
+    defender: &BattlePokemon,
+    carry: ScriptCarry,
+    rng: &mut impl BattleRng,
+) -> Result<SecondaryApplication, BattleError> {
+    if hit_had_effect && !prepares_own_effect(dex, move_id)? {
+        if carry.certain_paralysis_cure {
+            return Ok(SecondaryApplication::RemoveParalysis);
+        }
+        if let Some(fraction) = carry.certain_recoil {
+            return Ok(SecondaryApplication::Recoil { fraction });
+        }
+    }
+    spend_effect_chance_draw(
+        dex,
+        move_id,
+        attacker_ability,
+        hit_had_effect,
+        defender,
+        rng,
+    )
+}
+
+/// Whether the move's own script sets the effect byte, overwriting a carried
+/// one: Struggle's recoil, Twineedle's poison, or a modeled secondary.
+fn prepares_own_effect(dex: &Dex, move_id: MoveId) -> Result<bool, BattleError> {
+    let effect = dex.move_data(move_id)?.effect;
+    Ok(move_id == STRUGGLE
+        || effect == MoveEffect::TWINEEDLE
+        || trampoline_for_effect(effect).is_some())
 }
 
 /// [`damage_before_roll_with_power`] with the script's calculated-damage
@@ -452,13 +601,17 @@ fn damage_before_roll_scaled(
     let input = damage_input(power, move_type, attacker, defender, is_critical);
 
     let base_damage = base_damage_with_flash_fire(&input, attacker.volatiles().flash_fire);
+    // `base_damage` saturates at `u32::MAX`, so these products saturate too: a
+    // power past a move's table value (an Eruption from an imported record
+    // whose HP exceeds its maximum) must not overflow them.
     let damage_after_critical = if is_critical {
-        base_damage * CRITICAL_DAMAGE_MULTIPLIER
+        base_damage.saturating_mul(CRITICAL_DAMAGE_MULTIPLIER)
     } else {
         base_damage
-    } * multiplier;
+    }
+    .saturating_mul(multiplier);
     let damage_after_charge = if attacker.volatiles().charged_up() && move_type == Type::Electric {
-        damage_after_critical * CHARGE_DAMAGE_MULTIPLIER
+        damage_after_critical.saturating_mul(CHARGE_DAMAGE_MULTIPLIER)
     } else {
         damage_after_critical
     };
@@ -475,7 +628,12 @@ fn damage_before_roll_scaled(
             damage_after_charge,
             has_stab(attacker.types(), move_id, move_type),
         );
-        apply_dual_type_effectiveness(damage_after_stab, move_type, defender.types())
+        apply_dual_type_effectiveness_for(
+            damage_after_stab,
+            move_type,
+            defender.types(),
+            defender.volatiles().foresight,
+        )
     };
 
     Ok(RawDamage {
@@ -491,7 +649,7 @@ fn damage_before_roll_scaled(
 ///
 /// It runs after accuracy and before the critical-hit draw, so an absorbed
 /// move consumes no further draws. The caller applies the heal or latch.
-fn absorbing_outcome(
+pub(crate) fn absorbing_outcome(
     dex: &Dex,
     move_id: MoveId,
     defender: &BattlePokemon,
@@ -590,9 +748,9 @@ pub(crate) fn damage_core_with_power(
     )
 }
 
-/// [`damage_core`] with the move script's calculated-damage multiplier
-/// (`gBattleScripting.dmgMultiplier`) applied to the damage, not to the base
-/// power; see [`damage_before_roll_scaled`] for where it lands.
+/// [`damage_core_with_power`] with the move script's calculated-damage
+/// multiplier (`gBattleScripting.dmgMultiplier`) applied to the damage, not
+/// to the base power; see [`damage_before_roll_scaled`] for where it lands.
 ///
 /// # Errors
 ///
@@ -601,17 +759,16 @@ pub(crate) fn damage_core_with_power(
 pub(crate) fn damage_core_with_multiplier(
     dex: &Dex,
     move_id: MoveId,
-    multiplier: u32,
+    scripted: ScriptedDamage,
     attacker: &BattlePokemon,
     defender: &BattlePokemon,
     critical_hits_suppressed: bool,
     rng: &mut impl BattleRng,
 ) -> Result<HitOutcome, BattleError> {
-    let power = u32::from(dex.move_data(move_id)?.power);
     damage_core_scaled(
         dex,
         move_id,
-        ScriptedDamage { power, multiplier },
+        scripted,
         attacker,
         defender,
         critical_hits_suppressed,
@@ -709,8 +866,9 @@ fn survive_with_one_hp(
 /// A landed ordinary move consumes accuracy, critical-hit, damage-variance,
 /// and effect-chance draws in order, subject to the documented bypasses.
 /// Struggle omits the effect-chance stage because its recoil effect is outside
-/// this function's damage-only contract; Take Down and Submission take it, and
-/// a landed hit signals [`SecondaryApplication::Recoil`] without a draw.
+/// this function's damage-only contract; Take Down, Submission and Double-Edge
+/// take it, and a landed hit signals [`SecondaryApplication::Recoil`] without
+/// a draw.
 ///
 /// # Errors
 ///
@@ -727,10 +885,43 @@ pub fn resolve_hit(
 ) -> Result<HitResolution, BattleError> {
     ensure_resolvable(dex, move_id)?;
     let power = u32::from(dex.move_data(move_id)?.power);
+    resolve_hit_with_power(
+        dex,
+        move_id,
+        ScriptedHit {
+            power,
+            carry: ScriptCarry::default(),
+        },
+        attacker,
+        defender,
+        critical_hits_suppressed,
+        rng,
+    )
+}
+
+/// [`resolve_hit`] for an ordinary-hit move run at the base power a script
+/// carried in `gDynamicBasePower` rather than its table power
+/// (`battle_script_commands.c:1290`-`:1296`): a disobedient Flail's
+/// replacement keeps the power Flail's script already computed.
+///
+/// # Errors
+///
+/// Returns the errors of [`resolve_hit`]; admission completes before any
+/// draw.
+pub(crate) fn resolve_hit_with_power(
+    dex: &Dex,
+    move_id: MoveId,
+    script: ScriptedHit,
+    attacker: &BattlePokemon,
+    defender: &BattlePokemon,
+    critical_hits_suppressed: bool,
+    rng: &mut impl BattleRng,
+) -> Result<HitResolution, BattleError> {
+    ensure_resolvable(dex, move_id)?;
     resolve_admitted_hit(
         dex,
         move_id,
-        power,
+        script,
         attacker,
         defender,
         critical_hits_suppressed,
@@ -752,7 +943,7 @@ pub fn resolve_hit(
 pub(crate) fn resolve_hit_at_power(
     dex: &Dex,
     move_id: MoveId,
-    power: u32,
+    script: ScriptedHit,
     attacker: &BattlePokemon,
     defender: &BattlePokemon,
     critical_hits_suppressed: bool,
@@ -762,7 +953,7 @@ pub(crate) fn resolve_hit_at_power(
     resolve_admitted_hit(
         dex,
         move_id,
-        power,
+        script,
         attacker,
         defender,
         critical_hits_suppressed,
@@ -773,12 +964,13 @@ pub(crate) fn resolve_hit_at_power(
 fn resolve_admitted_hit(
     dex: &Dex,
     move_id: MoveId,
-    power: u32,
+    script: ScriptedHit,
     attacker: &BattlePokemon,
     defender: &BattlePokemon,
     critical_hits_suppressed: bool,
     rng: &mut impl BattleRng,
 ) -> Result<HitResolution, BattleError> {
+    let ScriptedHit { power, carry } = script;
     if !accuracy_roll(dex, move_id, attacker, defender, rng)? {
         return Ok(HitResolution {
             outcome: classify_accuracy_failure(dex, move_id, defender)?,
@@ -786,10 +978,13 @@ fn resolve_admitted_hit(
         });
     }
 
-    let outcome = damage_core_with_power(
+    let outcome = damage_core_with_multiplier(
         dex,
         move_id,
-        power,
+        ScriptedDamage {
+            power,
+            multiplier: carry.multiplier,
+        },
         attacker,
         defender,
         critical_hits_suppressed,
@@ -814,12 +1009,13 @@ fn resolve_admitted_hit(
             outcome,
             HitOutcome::NoEffect | HitOutcome::WonderGuardBlocked | HitOutcome::LevitateBlocked
         );
-        spend_effect_chance_draw(
+        spend_effect_chance_draw_carrying(
             dex,
             move_id,
             attacker.ability(),
             hit_had_effect,
             defender,
+            carry,
             rng,
         )?
     };
@@ -830,6 +1026,9 @@ fn resolve_admitted_hit(
     })
 }
 
+#[cfg(test)]
+#[path = "hit/mud_sport_tests.rs"]
+mod mud_sport_tests;
 #[cfg(test)]
 #[path = "hit/tests.rs"]
 mod tests;

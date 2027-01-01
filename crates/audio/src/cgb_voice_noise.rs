@@ -159,10 +159,12 @@ fn expected_contribution(level: u8, centre: u8) -> i32 {
     (2 * i32::from(level) - i32::from(centre)) * 2
 }
 
-fn expected_mixed(level: u8, centre: u8) -> f32 {
-    let clipped = expected_contribution(level, centre).clamp(-128, 127);
-    #[expect(clippy::cast_precision_loss, reason = "within [-128, 127]")]
-    let value = clipped as f32;
+/// The mixer outputs the UNIPOLAR value `4 * level` that mGBA saturates and
+/// keeps (`mgba/src/gb/audio.c:641`, `mgba/src/gba/audio.c:343-351`). A latch
+/// reaches at most 60, so none of these expectations saturate.
+fn expected_mixed(level: u8) -> f32 {
+    #[expect(clippy::cast_precision_loss, reason = "within [0, 60]")]
+    let value = (4 * i32::from(level)) as f32;
     value / 128.0
 }
 
@@ -335,7 +337,7 @@ fn a_noise_note_after_retirement_keeps_a_slow_latch_until_the_first_clock() {
         assert!(mixer.add_cgb_voice(slow_noise_replacement(width)));
         assert_mixed(
             first_mixed_sample(&mut mixer),
-            expected_mixed(0, 0),
+            expected_mixed(0),
             "the replacement's width-only write clocks the idle slot's elapsed time at the \
              off-write's zero volume (width {width})",
         );
@@ -353,7 +355,7 @@ fn a_noise_note_added_at_the_off_write_keeps_the_latch() {
         assert!(mixer.add_cgb_voice(slow_noise_replacement(width)));
         assert_mixed(
             first_mixed_sample(&mut mixer),
-            expected_mixed(FULL_VOLUME, FULL_VOLUME),
+            expected_mixed(FULL_VOLUME),
             "no elapsed time, no catch-up clock (width {width})",
         );
     }
@@ -383,7 +385,7 @@ fn an_idle_noise_slot_settles_its_latch_at_the_first_clock_after_the_off_write()
         assert!(mixer.add_cgb_voice(slow_noise_replacement(width)));
         assert_mixed(
             first_mixed_sample(&mut mixer),
-            expected_mixed(0, 0),
+            expected_mixed(0),
             "a settled slot starts the next note low (width {width})",
         );
     }
@@ -408,7 +410,7 @@ fn a_second_off_write_restarts_the_phase_and_keeps_the_latch() {
     assert!(mixer.add_cgb_voice(slow_noise_replacement(WIDE_NOISE)));
     assert_mixed(
         first_mixed_sample(&mut mixer),
-        expected_mixed(FULL_VOLUME, FULL_VOLUME),
+        expected_mixed(FULL_VOLUME),
         "second off-write keeps the latch",
     );
 }
@@ -423,7 +425,7 @@ fn a_noise_note_after_release_retirement_keeps_a_slow_latch_until_the_first_cloc
         assert!(mixer.add_cgb_voice(slow_noise_replacement(width)));
         assert_mixed(
             first_mixed_sample(&mut mixer),
-            expected_mixed(0, 0),
+            expected_mixed(0),
             "the frame after a released note's off-write owes fast catch-up clocks at volume 0 \
              (width {width})",
         );
@@ -442,7 +444,7 @@ fn a_noise_note_after_fast_retirement_and_idle_frames_starts_low() {
         assert!(mixer.add_cgb_voice(slow_noise_replacement(width)));
         assert_mixed(
             first_mixed_sample(&mut mixer),
-            expected_mixed(0, 0),
+            expected_mixed(0),
             "the off-write's zero-volume clocking leaves the latch low (width {width})",
         );
     }
@@ -458,7 +460,7 @@ fn a_noise_note_after_fast_release_retirement_starts_low() {
         assert!(mixer.add_cgb_voice(slow_noise_replacement(width)));
         assert_mixed(
             first_mixed_sample(&mut mixer),
-            expected_mixed(0, 0),
+            expected_mixed(0),
             "a released note's off-write leaves the latch low (width {width})",
         );
     }
@@ -613,7 +615,7 @@ fn retiring_from_a_low_clock_leaves_no_idle_tail() {
     assert!(mixer.is_idle(), "a zero latch has no settling tail");
     assert_mixed(
         first_mixed_sample(&mut mixer),
-        expected_mixed(0, 0),
+        expected_mixed(0),
         "no settling edge after retirement",
     );
 }
@@ -644,7 +646,7 @@ fn an_immediately_retiring_noise_note_leaves_the_width_only_rate() {
         );
         assert_mixed(
             out[crate::SAMPLES_PER_FRAME * 2 - 2],
-            expected_mixed(0, 0),
+            expected_mixed(0),
             &format!("the width-only rate settles the off-write latch (width {width})"),
         );
     }

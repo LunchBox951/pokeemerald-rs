@@ -14,7 +14,12 @@
 //! it is taken under root too, where mode bits do not bind and a rename
 //! would succeed: the tests check that no capture was made rather than that
 //! one failed.
+//!
+//! The tests and child modules gated to some targets need rollback to take back,
+//! list or capture a recorded level. A level made at its final name is not
+//! recorded and keeps its mode and contents: [`super::final_name_rollback`].
 
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 use std::cell::Cell;
 use std::os::unix::fs::PermissionsExt as _;
 
@@ -27,6 +32,7 @@ mod mode_put_back;
 
 /// `a/b`, created, with `b` (the last level, as when its owner-access
 /// restore failed) left at `mode`.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 fn chain_with_last_level_at(label: &str, mode: u32) -> (TempDir, Vec<CreatedDirectory>, PathBuf) {
     let dir = TempDir::new(label);
     let level = dir.join("a").join("b");
@@ -38,6 +44,7 @@ fn chain_with_last_level_at(label: &str, mode: u32) -> (TempDir, Vec<CreatedDire
 
 /// Rolls `created` back, answering the stages the capture hook saw, each
 /// with how many levels had reached the take-back by then.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 fn rollback_stages(created: &[CreatedDirectory]) -> Vec<(u32, take_back::CaptureStage)> {
     let taken = Cell::new(0);
     let mut stages = Vec::new();
@@ -51,6 +58,7 @@ fn rollback_stages(created: &[CreatedDirectory]) -> Vec<(u32, take_back::Capture
 
 /// Rolls back `a/b` with `b` at `mode`: both are removed, `b` without any
 /// capture, with nothing left beside them.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 fn assert_unwritable_last_level_is_removed(label: &str, mode: u32) {
     let (dir, created, level) = chain_with_last_level_at(label, mode);
     let stages = rollback_stages(&created);
@@ -67,6 +75,7 @@ fn assert_unwritable_last_level_is_removed(label: &str, mode: u32) {
 
 /// Runs `body` in a child that rolls back and prints nothing, and fails
 /// unless the parent saw no warning at all.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 fn assert_silent(test_path: &str) -> bool {
     if in_rollback_stderr_child() {
         return false;
@@ -79,6 +88,8 @@ fn assert_silent(test_path: &str) -> bool {
     true
 }
 
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_last_level_with_no_mode_bits_is_removed_with_its_ancestors_silently() {
     if assert_silent(
@@ -89,6 +100,8 @@ fn a_last_level_with_no_mode_bits_is_removed_with_its_ancestors_silently() {
     assert_unwritable_last_level_is_removed("unwritable-000", 0o000);
 }
 
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_last_level_without_owner_write_is_removed_with_its_ancestors_silently() {
     if assert_silent(
@@ -99,6 +112,8 @@ fn a_last_level_without_owner_write_is_removed_with_its_ancestors_silently() {
     assert_unwritable_last_level_is_removed("unwritable-0500", 0o500);
 }
 
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_writable_level_still_goes_through_the_quarantine() {
     // Only a missing owner write bit sends a level around the quarantine;
@@ -134,6 +149,8 @@ fn the_premise_a_directory_without_write_cannot_move_to_another_parent() {
     assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied, "{err}");
 }
 
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_level_without_owner_write_is_removed_with_no_descriptor_free() {
     // No quarantine is made for it, so rollback needs no descriptor and no
@@ -161,6 +178,8 @@ fn a_level_without_owner_write_is_removed_with_no_descriptor_free() {
     assert_eq!(entry_names(&dir.path), Vec::<String>::new());
 }
 
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_level_without_owner_write_that_holds_something_is_left_and_stops_the_walk() {
     if !in_rollback_stderr_child() {
@@ -197,6 +216,8 @@ fn a_level_without_owner_write_that_holds_something_is_left_and_stops_the_walk()
     mark_path("level at: ", &level);
 }
 
+// Rolls back levels it claimed; a target without a no-replace rename records none.
+#[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
 #[test]
 fn a_level_without_owner_write_swapped_after_validation_is_left_and_stops_the_walk() {
     // `b` is moved aside within its own parent (which needs no write on `b`)

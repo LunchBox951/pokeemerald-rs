@@ -115,6 +115,9 @@ pub(super) fn requests(
     if let Some(requests) = direct_sleep_results(narrator, event) {
         return Ok(requests);
     }
+    if let Some(requests) = identified_results(narrator, event) {
+        return Ok(requests);
+    }
     if let Some(requests) = restore_hp_results(narrator, event) {
         return Ok(requests);
     }
@@ -122,6 +125,9 @@ pub(super) fn requests(
         return Ok(requests);
     }
     if let Some(requests) = direct_poison_results(narrator, event) {
+        return Ok(requests);
+    }
+    if let Some(requests) = direct_burn_results(narrator, event) {
         return Ok(requests);
     }
     if let Some(requests) = flinch_prevention_results(narrator, event) {
@@ -343,6 +349,10 @@ fn announcements(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narrati
             id::PKMNCHARGINGPOWER,
             base.user_vs_target(Side::user(by_player)),
         ),
+        // `gSportsUsedStringIds[B_MSG_WEAKEN_ELECTRIC]`
+        // (`src/battle_message.c:1126`-`:1128`) prints a field line that names
+        // no battler.
+        BattleEvent::ElectricityWeakened { .. } => table(id::ELECTRICITYWEAKENED, base),
         BattleEvent::Hit {
             is_critical: true, ..
         } => table(id::CRITICALHIT, base),
@@ -555,6 +565,19 @@ fn direct_sleep_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<
     Some(vec![request])
 }
 
+/// `BattleScript_EffectForesight`'s success line
+/// (`data/battle_scripts_1.s:1555`-`:1565`), `STRINGID_PKMNIDENTIFIED`, which
+/// names the user and the target.
+fn identified_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
+    let BattleEvent::Identified { by_player, .. } = *event else {
+        return None;
+    };
+    Some(vec![table(
+        id::PKMNIDENTIFIED,
+        narrator.context().user_vs_target(Side::user(by_player)),
+    )])
+}
+
 /// `BattleScript_EffectRestoreHp`'s heal and `BattleScript_AlreadyAtFullHp`
 /// (`data/battle_scripts_1.s:672`-`:684`, `:2042`-`:2046`): both print the
 /// user's name, because `Cmd_tryhealhalfhealth` makes the user the target
@@ -601,6 +624,45 @@ fn direct_poison_results(
             base.user_vs_target(Side::user(by_player))
                 .with_ability(Side::user(by_player).other(), AbilityId::IMMUNITY),
         ),
+        _ => return None,
+    };
+    Some(vec![request])
+}
+
+/// `BattleScript_EffectWillOWisp`'s two named guard exits
+/// (`BattleScript_AlreadyBurned` / `_WaterVeilPrevents`,
+/// `data/battle_scripts_1.s:2191-2202`), both naming the target, and the
+/// reflection of its burn through the target's Synchronize
+/// (`battle_util.c:2971-2986`).
+fn direct_burn_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<NarrationRequest>> {
+    let base = narrator.context();
+    let request = match *event {
+        BattleEvent::AlreadyBurned { by_player, .. } => table(
+            id::PKMNALREADYHASBURN,
+            base.user_vs_target(Side::user(by_player)),
+        ),
+        BattleEvent::WaterVeilProtected { by_player, .. } => table(
+            id::PKMNSXPREVENTSBURNS,
+            base.user_vs_target(Side::user(by_player))
+                .with_ability(Side::user(by_player).other(), AbilityId::WATER_VEIL),
+        ),
+        BattleEvent::BurnedBySynchronize { by_player, .. } => reflected(
+            id::PKMNBURNEDBY,
+            base,
+            Side::user(by_player),
+            AbilityId::SYNCHRONIZE,
+            Holder::Target,
+        ),
+        BattleEvent::SynchronizeFireTypeProtected { by_player, .. } => reflected(
+            id::PKMNSXHADNOEFFECTONY,
+            base,
+            Side::user(by_player),
+            AbilityId::SYNCHRONIZE,
+            Holder::Target,
+        ),
+        BattleEvent::SynchronizeWaterVeilProtected { by_player, .. } => {
+            blocked_reflection(base, Side::user(by_player), AbilityId::WATER_VEIL)
+        }
         _ => return None,
     };
     Some(vec![request])
@@ -847,16 +909,18 @@ fn end_turn_and_spore_results(
             context.attacker = Some(Side::user(by_player));
             table(id::PKMNHURTBYBURN, context)
         }
-        // `BattleScript_LeechSeedTurnDrain` prints `gLeechSeedStringIds`'s
-        // drain entry once, after both HP updates (`data/battle_scripts_1.s:3265`-
-        // `:3284`), naming the seeded battler as the attacker
-        // (`src/battle_util.c:1509`-`:1523`); the seeder's share prints nothing.
-        BattleEvent::SappedByLeechSeed { by_player, .. } => {
+        // `BattleScript_LeechSeedTurnDrain` prints one `gLeechSeedStringIds`
+        // entry, after both HP updates (`data/battle_scripts_1.s:3265`-`:3284`),
+        // so the sap waits for the seeder's side to say which: a heal prints
+        // the drain entry here, and a `LiquidOoze` prints its own line.
+        BattleEvent::SappedByLeechSeed { .. } => return Some(Vec::new()),
+        // The drain entry names the seeded battler, opposite the seeder, as
+        // the attacker (`src/battle_util.c:1509`-`:1523`).
+        BattleEvent::LeechSeedHealed { by_player, .. } => {
             let mut context = base;
-            context.attacker = Some(Side::user(by_player));
+            context.attacker = Some(Side::user(!by_player));
             table(id::PKMNSAPPEDBYLEECHSEED, context)
         }
-        BattleEvent::LeechSeedHealed { .. } => return Some(Vec::new()),
         // `ItemBattleEffects` names the holder as both the attacker and the
         // scripting battler, with its item as the last used one, before
         // `BattleScript_ItemHealHP_RemoveItem` prints
@@ -992,6 +1056,7 @@ fn stat_results(narrator: &Narrator, event: &BattleEvent) -> Option<Vec<Narratio
             base.user_vs_target(Side::user(by_player))
                 .with_buffer(0, stat_buffer(stat)),
         ),
+        BattleEvent::StatChangesEliminated { .. } => table(id::STATCHANGESGONE, base),
         _ => return None,
     };
     Some(vec![request])

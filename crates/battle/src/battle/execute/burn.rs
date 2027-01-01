@@ -106,6 +106,41 @@ impl Battle {
                 });
             }
             SynchronizeBurnReflectionOutcome::AlreadyStatused => {}
+            SynchronizeBurnReflectionOutcome::WaterVeilProtected => {
+                unreachable!("a Flame Body holder does not carry Water Veil")
+            }
+        }
+    }
+
+    /// `MOVEEND_SYNCHRONIZE_TARGET` for a burn a direct burn move just put on a
+    /// Synchronize holder (`battle_util.c:2971`-`:2986`): the burn re-enters
+    /// `SetMoveEffect` for the original attacker without a draw, and the
+    /// reflection is `primary`, so Water Veil and a Fire type earn their own
+    /// prevention events ahead of the silent existing-status no-op
+    /// (`battle_script_commands.c:2341`-`:2379`). It never reflects again.
+    pub(super) fn reflect_synchronize_burn(
+        &mut self,
+        attacker_is_player: bool,
+        move_id: MoveId,
+        events: &mut Vec<BattleEvent>,
+    ) {
+        let recipient = self.battler_mut(attacker_is_player);
+        if recipient.is_fainted() {
+            return;
+        }
+        let by_player = attacker_is_player;
+        match resolve_synchronize_burn_reflection(recipient) {
+            SynchronizeBurnReflectionOutcome::Applied => {
+                recipient.set_status1(Status1::Burned);
+                events.push(BattleEvent::BurnedBySynchronize { by_player, move_id });
+            }
+            SynchronizeBurnReflectionOutcome::WaterVeilProtected => {
+                events.push(BattleEvent::SynchronizeWaterVeilProtected { by_player, move_id });
+            }
+            SynchronizeBurnReflectionOutcome::TypeProtected => {
+                events.push(BattleEvent::SynchronizeFireTypeProtected { by_player, move_id });
+            }
+            SynchronizeBurnReflectionOutcome::AlreadyStatused => {}
         }
     }
 

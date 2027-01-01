@@ -22,7 +22,10 @@ fn song_entry(player: u16, tracks: usize) -> Vec<u8> {
     .encode()
 }
 
-fn pack_with(test_name: &str, songs: &[(&str, u16, usize)]) -> (assets::AssetPack, TempPackGuard) {
+pub(super) fn pack_with(
+    test_name: &str,
+    songs: &[(&str, u16, usize)],
+) -> (assets::AssetPack, TempPackGuard) {
     let wave = assets::Sample::ProgrammableWave(assets::ProgrammableWave { table: [0x88; 16] });
     let song_ids: Vec<String> = songs
         .iter()

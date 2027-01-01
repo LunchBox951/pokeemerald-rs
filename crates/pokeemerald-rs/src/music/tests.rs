@@ -7,6 +7,7 @@ mod shared;
 
 mod conversion;
 mod fade;
+mod fanfare;
 mod oracle;
 mod playback;
 mod player_fade;

@@ -12,7 +12,7 @@ use assets::{MoveEffect, MoveId};
 use crate::damage::BattleRng;
 use crate::dex::Dex;
 use crate::error::BattleError;
-use crate::hit::resolve_hit_at_power;
+use crate::hit::{resolve_hit_at_power, ScriptedHit};
 use crate::move_gate::ensure_resolvable_effect;
 
 use super::{Battle, BattleEvent};
@@ -70,11 +70,14 @@ impl Battle {
                 });
                 return Ok(());
             }
-            let power = u32::from(self.dex.move_data(move_id)?.power);
+            let power = self.script_base_power(move_id)?;
             resolve_hit_at_power(
                 &self.dex,
                 move_id,
-                power,
+                ScriptedHit {
+                    power,
+                    carry: self.script_carry,
+                },
                 attacker,
                 defender,
                 self.is_first_battle(),
