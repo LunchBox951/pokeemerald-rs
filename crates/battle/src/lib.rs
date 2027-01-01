@@ -328,6 +328,7 @@ pub mod factory_style;
 pub mod fixed_damage;
 pub mod flag_move;
 pub mod flail;
+pub mod frontier_enemy_level;
 pub mod gender;
 pub mod hit;
 pub mod leech_seed;
