@@ -33349,7 +33349,7 @@
           "status": "rewritten"
         },
         "GetVarPointer": {
-          "reason": "VARS_START-offset indexing, the immediate-passthrough for id<VARS_START, and the special-var range re-expressed inline in EventData::var_get/var_set (special range surfaced as EventDataError::SpecialVar, a typed not-stored-here case)",
+          "reason": "VARS_START-offset indexing, the immediate-passthrough for id<VARS_START, and the special-var range re-expressed inline in EventData::var_get/var_set (the range SPECIAL_VARS_START..=SPECIAL_VARS_END is stored in the session-only EventData::special_vars; an unsupported id returns EventDataError::OutOfRange)",
           "rust_target": "crates/engine/src/event_data.rs",
           "spec": "S-5",
           "status": "rewritten"
