@@ -30113,6 +30113,12 @@
     },
     "src/battle_factory.c": {
       "artifacts": {
+        "GetAiScriptsInBattleFactory": {
+          "reason": "GetAiScriptsInBattleFactory (src/battle_factory.c:889-911) is partly modelled: battle::select_factory_ai_flags selects assets::AiFlags from a caller-decoded Tent mode, saved u16 win streak and Frontier Brain identity. Tent returns no flags, even for the Brain; otherwise the Brain gets CHECK_BAD_MOVE | TRY_TO_FAINT | CHECK_VIABILITY, and any other trainer gets none for challenges 0-1, CHECK_BAD_MOVE for 2-3 and all three from 4 up, the challenge number being the streak divided by FRONTIER_STAGES_PER_CHALLENGE (include/constants/battle_frontier.h:57, value 7) without narrowing. Pure, with no RNG draws or writes. Not modelled: reading frontier.lvlMode, reading VAR_FRONTIER_BATTLE_MODE and selecting the factoryWinStreaks cell, and comparing gTrainerBattleOpponent_A with TRAINER_FRONTIER_BRAIN; the caller supplies those decoded values, and no caller is ported. The double-battle flag the caller adds afterwards (src/battle_ai_script_commands.c:378-379) is outside this artifact.",
+          "rust_target": "crates/battle/src/factory_ai_flags.rs",
+          "spec": "S-6",
+          "status": "stubbed"
+        },
         "GetMoveBattleStyle": {
           "reason": "GetMoveBattleStyle (src/battle_factory.c:692-706) re-expressed as battle::classify_move: scan FactoryStyle::LISTED in order and return the first style whose list holds the move, so MOVE_SNATCH classifies as Preparation despite its later Slow and Steady membership; an unlisted move and MOVE_NONE give FactoryStyle::None. Pure and RNG-free. Behavior is reimplemented as Rust code, not extracted data.",
           "rust_target": "crates/battle/src/factory_style.rs",
