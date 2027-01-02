@@ -29909,7 +29909,7 @@
     "src/battle_anim_smokescreen.c": {
       "artifacts": {
         "gBattlePalaceNatureToMoveTarget": {
-          "reason": "gBattlePalaceNatureToMoveTarget (src/battle_anim_smokescreen.c:20-47) ported as a typed 25-entry table of PALACE_TARGET_* preferences with a checked lookup by Gen III nature id. Target selection (src/battle_gfx_sfx_util.c) and the smokescreen animation code are not ported, and the rest of src/battle_anim_smokescreen.c is not claimed here.",
+          "reason": "gBattlePalaceNatureToMoveTarget (src/battle_anim_smokescreen.c:20-47) ported as a typed 25-entry table of PALACE_TARGET_* preferences with a checked lookup by Gen III nature id. Target selection (GetBattlePalaceTarget, src/battle_gfx_sfx_util.c:320-358) is ported as select_palace_target in crates/battle/src/palace_target.rs. The smokescreen animation code is not ported, and the rest of src/battle_anim_smokescreen.c is not claimed here.",
           "rust_target": "crates/assets/src/battle_palace.rs",
           "spec": "S-4",
           "status": "ported"
