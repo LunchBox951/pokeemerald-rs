@@ -1720,3 +1720,118 @@ fn a_fixed_damage_alternate_after_double_edge_inherits_its_recoil() {
     assert_eq!(recoil, Some(6), "{events:?}");
     assert_eq!(draws, 3 + 6 + 1, "the certain effect spends no chance draw");
 }
+
+/// The damage of each strike the player's `move_id` landed.
+fn strikes(events: &[BattleEvent], move_id: MoveId) -> Vec<u32> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            BattleEvent::Hit {
+                by_player: true,
+                move_id: used,
+                damage,
+                ..
+            } if *used == move_id => Some(*damage),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Two-strike replacements as `(move, hit-count draws, PP left)`. Fury
+/// Attack's draw of 0 picks two hits; Double Kick draws no count.
+const TWO_STRIKE_ALTERNATES: [(MoveId, &[u16], u8); 2] = [
+    (MoveId::DOUBLE_KICK, &[], 29),
+    (MoveId::FURY_ATTACK, &[0], 19),
+];
+
+/// An accuracy pass and the hit-count draws, then a non-critical strike at
+/// full variance, a second at minimum variance, and the trailing chance draw.
+fn two_strike_draws(count_draws: &[u16], chance: u16) -> Vec<u16> {
+    [&[0], count_draws, &[1, 0, 1, 15, chance]].concat()
+}
+
+/// `BattleScript_DoMultiHit` runs `movevaluescleanup`
+/// (`data/battle_scripts_1.s:618`) before each strike, which clears the effect
+/// byte and `sDMG_MULTIPLIER` (`battle_script_commands.c:3621`-`:3630`). A
+/// replacement multi-hit move therefore strikes at x1, cures nothing and
+/// spends its own chance draw (`:2923`).
+#[test]
+fn a_multi_hit_alternate_after_smellingsalt_loses_its_multiplier_and_cure() {
+    for (alternate, count_draws, pp) in TWO_STRIKE_ALTERNATES {
+        let moves = vec![MoveId::SMELLING_SALT, alternate];
+        // The trailing 0 is the paralysed target's full-paralysis draw.
+        let mut rest = two_strike_draws(count_draws, 87);
+        rest.push(0);
+        let (direct, _, _, _) = salt_turn(moves.clone(), 1, PLAYER_ID, Status1::Paralysed, &rest);
+        let (traded, status, pps, draws) =
+            salt_turn(moves, 0, OTHER_ID, Status1::Paralysed, &after_gate(&rest));
+        assert_eq!(traded[0], BattleEvent::IgnoredOrders);
+        assert_eq!(strikes(&traded, alternate).len(), 2, "{traded:?}");
+        assert_eq!(strikes(&traded, alternate), strikes(&direct, alternate));
+        assert_eq!(status, Status1::Paralysed);
+        assert!(!traded.contains(&salt_cure(alternate)), "{traded:?}");
+        assert_eq!(pps, vec![10, pp]);
+        assert_eq!(draws, 3 + 6 + rest.len());
+    }
+}
+
+/// The same per-strike `movevaluescleanup` drops a recoil script's certain
+/// byte, so a replacement multi-hit move deals no recoil.
+#[test]
+fn a_multi_hit_alternate_after_a_recoil_move_deals_no_recoil() {
+    for (selected, selected_pp) in [
+        (MoveId::TAKE_DOWN, 20),
+        (MoveId::SUBMISSION, 25),
+        (MoveId::DOUBLE_EDGE, 15),
+        (MoveId::VOLT_TACKLE, 15),
+    ] {
+        for (alternate, count_draws, pp) in TWO_STRIKE_ALTERNATES {
+            let rest = two_strike_draws(count_draws, 87);
+            let (events, _, pps, draws) = salt_turn(
+                vec![selected, alternate],
+                0,
+                OTHER_ID,
+                Status1::Healthy,
+                &after_gate(&rest),
+            );
+            assert_eq!(events[0], BattleEvent::IgnoredOrders);
+            assert_eq!(strikes(&events, alternate).len(), 2, "{events:?}");
+            assert!(
+                !events
+                    .iter()
+                    .any(|event| matches!(event, BattleEvent::Recoil { .. })),
+                "{events:?}"
+            );
+            assert_eq!(pps, vec![selected_pp, pp]);
+            assert_eq!(draws, 3 + 6 + rest.len());
+        }
+    }
+}
+
+/// Twineedle's `sMULTIHIT_EFFECT` is copied over the cleared byte on each
+/// strike (`data/battle_scripts_1.s:619`, `:1078`), so as a replacement it
+/// keeps its own 20% poison chance.
+#[test]
+fn a_twineedle_alternate_keeps_its_own_poison_chance() {
+    for selected in [MoveId::SMELLING_SALT, MoveId::DOUBLE_EDGE] {
+        for (chance, expected) in [(19, Status1::Poisoned), (20, Status1::Healthy)] {
+            let (events, status, _, draws) = salt_turn(
+                vec![selected, MoveId::TWINEEDLE],
+                0,
+                OTHER_ID,
+                Status1::Healthy,
+                &after_gate(&two_strike_draws(&[], chance)),
+            );
+            assert_eq!(events[0], BattleEvent::IgnoredOrders);
+            assert_eq!(strikes(&events, MoveId::TWINEEDLE).len(), 2, "{events:?}");
+            assert_eq!(status, expected, "chance draw {chance}: {events:?}");
+            assert!(
+                !events
+                    .iter()
+                    .any(|event| matches!(event, BattleEvent::Recoil { .. })),
+                "{events:?}"
+            );
+            assert_eq!(draws, 3 + 6 + 6);
+        }
+    }
+}

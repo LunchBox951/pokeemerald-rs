@@ -345,6 +345,9 @@ impl Battle {
         }
 
         let (attacker, defender) = self.battlers(attacker_is_player);
+        // `script_carry`'s certain effect is not read here: each strike's
+        // `movevaluescleanup` clears the byte before the move's own
+        // `sMULTIHIT_EFFECT` is copied in (`data/battle_scripts_1.s:618`-`:619`).
         let secondary_effect = spend_multi_hit_effect_chance_draw(
             &self.dex,
             move_id,
