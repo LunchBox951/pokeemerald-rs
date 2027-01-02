@@ -116,10 +116,12 @@ fn a_non_utf8_basename_whose_lossy_form_is_longer_still_respects_an_injected_lim
         "the staged sibling must respect the injected limit even when the lossy \
          rendering of a non-UTF-8 basename is longer than its raw bytes: {final_component_len} bytes"
     );
+
+    let name = staged.path.file_name().unwrap().to_str().unwrap();
+    let (stem, _) = name.rsplit_once(".tmp.").unwrap();
     assert!(
-        final_component_len < raw_basename.len() + LOSSY_STEM_LEN + WIDEST_SUFFIX_LEN,
-        "the stem must actually have been shortened from the lossy first-guess \
-         candidate, not merely have succeeded by chance: {final_component_len} bytes"
+        stem.len() < LOSSY_STEM_LEN,
+        "the staged stem must be shorter than its {LOSSY_STEM_LEN}-byte lossy form: {name}"
     );
 
     let staged_path = staged.path.clone();
