@@ -28,6 +28,7 @@ pub mod sprite;
 mod sprite_affine;
 pub mod tile;
 pub mod tilemap;
+pub mod tilemap_entry_copy;
 pub mod window;
 
 pub use affine::AffineMatrix;
@@ -49,4 +50,5 @@ pub use palette_fade::{NormalPaletteFade, PaletteFadeBlend, PaletteFadeStatus, P
 pub use sprite::{SpriteLayer, SpritePixel};
 pub use tile::{BitDepth, Tile, Tileset};
 pub use tilemap::{ScreenEntry, Tilemap};
+pub use tilemap_entry_copy::copy_tilemap_entry;
 pub use window::{WindowConfig, WindowLayerEnable, WindowRange, WindowRect};
