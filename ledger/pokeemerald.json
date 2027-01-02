@@ -31207,6 +31207,12 @@
           "spec": "S-4",
           "status": "stubbed"
         },
+        "GetEnigmaBerryChecksum": {
+          "reason": "Re-expresses GetEnigmaBerryChecksum (src/berry.c:955-967): the 32-bit sum of every byte of the 52-byte EnigmaBerry record (include/global.berry.h:46-53; SaveBlock1 offset 0x31F8, include/global.h:1065-1066) except its 4-byte stored checksum, padding and stored-pointer bytes included. It takes the serialized bytes; the record codec and the comparison with the stored checksum in IsEnigmaBerryValid (src/berry.c:969-978) are not modelled here.",
+          "rust_target": "crates/engine/src/enigma_berry_checksum.rs",
+          "spec": "S-5",
+          "status": "rewritten"
+        },
         "ObjectEventInteractionWaterBerryTree": {
           "reason": "engine::save::BerryTree::water_current_stage models the record transition of src/berry.c:1003-1020: stages 1-4 (include/constants/berry.h:21-24) set watered1-watered4 respectively and report success, including on repeated watering; every other stage reports failure and leaves the record unchanged; stopGrowth does not gate watering and no RNG is drawn. Not modelled: the lookup of the selected object event's tree (src/berry.c:1001) and the script special binding.",
           "rust_target": "crates/engine/src/save/berry_tree.rs",
