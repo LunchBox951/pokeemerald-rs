@@ -132,8 +132,8 @@ impl fmt::Display for Lz77Fault {
     }
 }
 
-/// What the destination held when cleanup looked, after a write failed
-/// part-way through.
+/// What the destination held when it was looked at, after a write failed
+/// part-way through or a completed one could not be confirmed there.
 ///
 /// Off Windows this reports one moment's reading rather than the state of
 /// the name now, since nothing is removed there. On Windows cleanup deletes
@@ -145,9 +145,10 @@ impl fmt::Display for Lz77Fault {
 #[derive(Debug)]
 pub enum PartialFile {
     /// Nothing this call created is at the path: either the write failed
-    /// before the file existed, the name belongs to something else now, or
-    /// -- on Windows -- cleanup deleted it. Either way there is nothing of
-    /// the importer's to clear.
+    /// before the file existed, the name belongs to something else or to
+    /// nothing now, or -- on Windows -- cleanup deleted it. Either way there
+    /// is nothing of the importer's to clear there; a file a peer moved
+    /// aside may survive under another name.
     Gone,
     /// A partial file this call created was at the path and nothing
     /// removed it, so a retry on the same name is refused (`AlreadyExists`)
@@ -161,8 +162,9 @@ pub enum PartialFile {
     /// process's open handle keeps the name, refusing a same-name retry,
     /// until that handle closes.
     MayRemain,
-    /// The path could not be read, so whether a partial file is there is
-    /// unknown. Carries why; the write failure itself is still `source`.
+    /// The path could not be read, so whether this call's file is there is
+    /// unknown. Carries why; `source` is the write failure itself, or says a
+    /// completed write could not be checked.
     Unreadable(io::Error),
     /// Windows only: a confirmed partial file could not be deleted through
     /// the verified handle. Carries why, rather than discarding it the way
@@ -501,13 +503,15 @@ pub enum ImportError {
         /// The ROM that would have been overwritten.
         path: PathBuf,
     },
-    /// The asset pack could not be written to disk.
+    /// The asset pack could not be written to disk, or the path could not be
+    /// confirmed to name it once written.
     WriteFailed {
         /// The path the importer tried to write.
         path: PathBuf,
-        /// What cleanup saw at `path` once the write had failed.
+        /// What was seen at `path` once the write had failed or ended.
         partial: PartialFile,
-        /// The underlying I/O failure, untouched. A caller tells a quota
+        /// The underlying I/O failure, untouched, or for a completed write
+        /// the reason it does not count. A caller tells a quota
         /// failure from a device one by its
         /// [`raw_os_error`](io::Error::raw_os_error), which only survives
         /// if nothing rebuilds or wraps this -- so what cleanup observed
