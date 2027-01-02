@@ -19,8 +19,8 @@
 //! disables saving for the session like `TrySavingData` (`save.c:765-771, 871-879`).
 
 use engine::save::{
-    BaseSnapshot, SaveBlock1, SaveBlock2, SaveFile, SaveFileError, SaveFileGuard, SaveStatus,
-    SaveStore, StorageSource,
+    BaseSnapshot, SaveBlock1, SaveBlock2, SaveFile, SaveFileError, SaveStatus, SaveStore,
+    StorageSource,
 };
 
 /// The save status used to choose the boot menu — upstream `gSaveFileStatus`'s
@@ -460,14 +460,15 @@ impl SaveSlot {
     }
 
     /// As [`SaveSlot::store_impl`], taking the read-modify-write lock through
-    /// `lock`, which the whole cycle then runs under.
-    fn store_under(
+    /// `lock`, which the whole cycle then runs under. The guard's type is the
+    /// caller's, so a test can observe when it is released.
+    fn store_under<Guard>(
         &mut self,
         block1: &SaveBlock1,
         block2: &SaveBlock2,
         refuse_foreign: bool,
         lineage: SaveLineage,
-        lock: impl FnOnce(&SaveFile) -> Result<SaveFileGuard, SaveFileError>,
+        lock: impl FnOnce(&SaveFile) -> Result<Guard, SaveFileError>,
     ) -> Result<StoreOutcome, SaveFileError> {
         let clear_base = lineage.clears_base();
         let file = self.file.as_ref().ok_or(SaveFileError::NoDataDirectory)?;
