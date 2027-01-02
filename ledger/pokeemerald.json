@@ -31059,6 +31059,12 @@
     },
     "src/battle_tower.c": {
       "artifacts": {
+        "GetFrontierEnemyMonLevel": {
+          "reason": "GetFrontierEnemyMonLevel (src/battle_tower.c:3247-3265) is reimplemented whole as battle::frontier_enemy_level::frontier_enemy_level over the raw level-mode byte and the highest party level as a byte. Only mode 1 (FRONTIER_LVL_OPEN) returns the highest party level raised to at least 60 (FRONTIER_MIN_LEVEL_OPEN, include/constants/battle_frontier.h:52), with no upper clamp; every other byte, including 0, the Tent value 2 and undefined values, takes the default Level 50 branch and returns 50 (FRONTIER_MAX_LEVEL_50, include/constants/battle_frontier.h:51). Pure: no save read and no RNG draw. NOT modelled: the party scan that finds the highest level (GetHighestLevelInPlayerParty, which the caller replaces by supplying the value), the level-mode save read, SetFacilityPtrsGetLevel, opponent party generation and every caller (src/battle_tower.c:1010, :2257, :2396, :3243; src/pokemon.c:2477, :2541).",
+          "rust_target": "crates/battle/src/frontier_enemy_level.rs",
+          "spec": "S-6",
+          "status": "rewritten"
+        },
         "gBattleFrontierHeldItems": {
           "reason": "gBattleFrontierHeldItems (src/battle_tower.c:82-147), the 63-entry table from a BATTLE_FRONTIER_ITEM_* index (itemTableId, include/battle_tower.h:31) to an ITEM_* id, re-expressed as frontier_held_item over the distinct FrontierItemIndex type, resolving to items::ItemId. Index 0 is the no-item entry (ItemId::NONE) and 62 is Ganlon Berry; an index past 62 is FrontierHeldItemError::InvalidIndex. Facility party generation, the duplicate held-item check (src/battle_factory.c:365-373) and held-item effects are not ported.",
           "rust_target": "crates/assets/src/frontier_held_items.rs",
