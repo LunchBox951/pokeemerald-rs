@@ -192,8 +192,10 @@ pub(crate) use crate::pack_test_support::write_scratch_exclusive;
 
 /// Plants a symlink at `path` pointing at a fresh victim file holding
 /// `sentinel`, runs `write`, and asserts the writer refused (panicked) and
-/// left both the symlink and the victim untouched. Returns after removing
-/// the planted entry and the victim.
+/// left both the symlink and the victim untouched. An occupied `path` fails
+/// the setup with a panic naming it and is never unlinked. Afterwards `path`
+/// is removed only while it is still a link to the victim, so an entry the
+/// writer put there instead stays.
 #[cfg(unix)]
 pub(crate) fn assert_planted_symlink_untouched(path: &std::path::Path, write: impl FnOnce()) {
     let victim = std::env::temp_dir().join(format!(
@@ -206,14 +208,18 @@ pub(crate) fn assert_planted_symlink_untouched(path: &std::path::Path, write: im
     // The victim's path is as predictable as `path`, so it is claimed the
     // same way: a link planted there cannot turn the setup itself into the
     // overwrite these regressions guard against.
-    write_scratch_exclusive(&victim, sentinel);
-    let _ = std::fs::remove_file(path);
-    std::os::unix::fs::symlink(&victim, path).unwrap();
+    // The guard removes the victim even when the link cannot be planted.
+    let victim = crate::pack_test_support::ScratchClaim::claim_with(victim, sentinel);
+    if let Err(e) = std::os::unix::fs::symlink(victim.path(), path) {
+        panic!("cannot plant a symlink at {}: {e}", path.display());
+    }
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(write));
-    let after = std::fs::read(&victim).unwrap();
-    let link_kept = std::fs::read_link(path).is_ok_and(|target| target == victim);
-    let _ = std::fs::remove_file(path);
-    let _ = std::fs::remove_file(&victim);
+    let after = std::fs::read(victim.path()).unwrap();
+    let link_kept = std::fs::read_link(path).is_ok_and(|target| target == victim.path());
+    if link_kept {
+        let _ = std::fs::remove_file(path);
+    }
+    drop(victim);
     assert_eq!(
         after, sentinel,
         "a planted symlink's target was overwritten"
