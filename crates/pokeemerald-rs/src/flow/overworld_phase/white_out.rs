@@ -89,9 +89,10 @@ impl OverworldPhase {
 
     /// Restores full HP, full PP and cleared status for every occupied party
     /// slot, then re-selects the active battler so a previously fainted
-    /// earlier slot can become lead. A slot whose PP cannot be restored (the
-    /// record does not decode) still gets HP and status restored. `context`
-    /// labels the log lines.
+    /// earlier slot can become lead. A record that does not decode has its PP
+    /// refilled in place; one whose PP cannot be restored (a failed checksum
+    /// or an unknown move) still gets HP and status restored. `context` labels
+    /// the log lines.
     pub(super) fn heal_whole_party_and_reselect_lead(&mut self, context: &str) {
         let dex = Dex::new();
         let stored_count =
@@ -108,7 +109,7 @@ impl OverworldPhase {
         }
 
         // Non-lead slots: HP and status live in plaintext record fields and
-        // are restored even when the record cannot be decoded for PP.
+        // are restored even when the PP bytes cannot be.
         for slot in 0..stored_count {
             if self.owns_lead_slot(slot) {
                 continue;
@@ -129,10 +130,12 @@ impl OverworldPhase {
                     }
                 },
                 Err(error) => {
-                    eprintln!(
-                        "{context}: slot {slot} {error} -- HP and status still cleared, PP left \
-                         as saved"
-                    );
+                    if let Err(pp_error) = crate::party::restore_saved_pp(&dex, record) {
+                        eprintln!(
+                            "{context}: slot {slot} {error}; {pp_error} -- HP and status still \
+                             cleared, PP left as saved"
+                        );
+                    }
                 }
             }
         }
@@ -147,7 +150,7 @@ impl OverworldPhase {
 #[cfg(test)]
 mod tests {
     use assets::MapId;
-    use engine::save::{Coords16, WarpData};
+    use engine::save::{Coords16, Pokemon, WarpData};
 
     use crate::flow::save_continue_support::{new_game_phase, save_from_the_start_menu};
     use crate::flow::tests::TempSave;
@@ -244,6 +247,151 @@ mod tests {
         let mut slot = temp.slot();
         save_from_the_start_menu(&mut phase, &mut slot);
         assert_eq!(slot.load().block1.player_party[0].status, 0);
+    }
+
+    const NONE: u16 = 0;
+    const POUND: u16 = 1;
+    const SCRATCH: u16 = 10;
+    const TACKLE: u16 = 33;
+    const PP_BYTES: std::ops::Range<usize> = 8..12;
+
+    /// A checksum-valid, hurt and paralyzed party record holding these four
+    /// physical move slots.
+    fn hurt_record(move_ids: [u16; 4], pp: [u8; 4]) -> Pokemon {
+        const PARALYZED: u32 = 0x40;
+
+        let lead = crate::new_game::provisional_starter();
+        let mut record = crate::party::to_save_pokemon(&battle::Dex::new(), &lead);
+        let mut substructures = record.box_data.substructures().unwrap();
+        for (bytes, move_id) in substructures.attacks.chunks_exact_mut(2).zip(move_ids) {
+            bytes.copy_from_slice(&move_id.to_le_bytes());
+        }
+        substructures.attacks[PP_BYTES].copy_from_slice(&pp);
+        record.box_data.set_substructures(&substructures);
+        record.hp = 1;
+        record.status = PARALYZED;
+        record
+    }
+
+    /// `record` with only what a heal may change: HP, status and the PP bytes.
+    fn healed_as(mut record: Pokemon, pp: [u8; 4]) -> Pokemon {
+        let mut substructures = record.box_data.substructures().unwrap();
+        substructures.attacks[PP_BYTES].copy_from_slice(&pp);
+        record.box_data.set_substructures(&substructures);
+        record.hp = record.max_hp;
+        record.status = 0;
+        record
+    }
+
+    /// Whites out a party of the given stored records, the live lead filling
+    /// the slot `lead_slot` names.
+    fn white_out_around_a_lead(lead_slot: usize, dormant: &[Pokemon]) -> OverworldPhase {
+        let mut phase = new_game_phase();
+        let lead = crate::new_game::provisional_starter();
+        let lead_record = crate::party::to_save_pokemon(&battle::Dex::new(), &lead);
+        let mut records = dormant.to_vec();
+        records.insert(lead_slot, lead_record);
+        phase.save1.player_party_count = u8::try_from(records.len()).unwrap();
+        phase.save1.player_party[..records.len()].copy_from_slice(&records);
+        phase.set_backed_lead_for_test(lead_slot, lead_record, lead);
+        phase.save1.last_heal_location.map_group = -1;
+
+        phase.white_out();
+        phase
+    }
+
+    /// `HealPlayerParty` restores each of the four PP slots on its own
+    /// (`pokeemerald/src/script_pokemon_util.c:43-50`), so an empty slot
+    /// between two known moves does not stop the later move's refill. The base
+    /// PP of 35 is each move's `pokeemerald/src/data/battle_moves.h` entry.
+    #[test]
+    fn white_out_restores_pp_on_both_sides_of_an_empty_move_slot() {
+        let contiguous = hurt_record([POUND, TACKLE, SCRATCH, NONE], [1, 1, 1, 0]);
+        let mut gapped = hurt_record([POUND, NONE, SCRATCH, NONE], [1, 0, 1, 0]);
+        // A full re-encode through a battler would set this flag again.
+        gapped.box_data.set_has_species(false);
+
+        let phase = white_out_around_a_lead(0, &[contiguous, gapped]);
+
+        assert_eq!(
+            phase.save1.player_party[1],
+            healed_as(contiguous, [35, 35, 35, 0]),
+            "contiguous control"
+        );
+        assert_eq!(
+            phase.save1.player_party[2],
+            healed_as(gapped, [35, 0, 35, 0]),
+            "gapped record"
+        );
+        assert!(matches!(
+            crate::party::from_save_pokemon(&battle::Dex::new(), &phase.save1.player_party[2]),
+            Err(crate::party::PartyError::InteriorEmptyMove)
+        ));
+    }
+
+    /// `CalculatePPWithBonus` (`pokeemerald/src/pokemon.c:4650-4654`) reads
+    /// each physical slot's own two bonus bits, here 1, 3, 2 and 3 PP Ups.
+    #[test]
+    fn white_out_applies_each_physical_slots_pp_bonus_across_a_gap() {
+        const PP_BONUSES_BYTE: usize = 8;
+
+        let mut gapped = hurt_record([POUND, NONE, SCRATCH, NONE], [255, 9, 255, 9]);
+        let mut substructures = gapped.box_data.substructures().unwrap();
+        substructures.growth[PP_BONUSES_BYTE] = 0b11_10_11_01;
+        gapped.box_data.set_substructures(&substructures);
+
+        let phase = white_out_around_a_lead(1, &[gapped]);
+
+        assert_eq!(
+            phase.save1.player_party[0],
+            healed_as(gapped, [42, 0, 49, 0])
+        );
+        assert_eq!(phase.lead_slot_for_test(), Some(1));
+    }
+
+    /// Upstream's PP refill reads neither the species nor whether any move is
+    /// known, so a record no battler decodes from still refills.
+    #[test]
+    fn white_out_refills_pp_on_records_that_decode_to_no_battler() {
+        const SPECIES_BYTES: std::ops::Range<usize> = 0..2;
+
+        let mut unknown_species = hurt_record([POUND, TACKLE, SCRATCH, NONE], [1, 1, 1, 0]);
+        let mut substructures = unknown_species.box_data.substructures().unwrap();
+        substructures.growth[SPECIES_BYTES].copy_from_slice(&u16::MAX.to_le_bytes());
+        unknown_species.box_data.set_substructures(&substructures);
+        let no_moves = hurt_record([NONE; 4], [7; 4]);
+
+        let phase = white_out_around_a_lead(0, &[unknown_species, no_moves]);
+
+        assert_eq!(
+            phase.save1.player_party[1],
+            healed_as(unknown_species, [35, 35, 35, 0])
+        );
+        assert_eq!(phase.save1.player_party[2], healed_as(no_moves, [0; 4]));
+    }
+
+    /// A record whose moves cannot all be read and looked up keeps its saved
+    /// PP whole, with no checksum laid over corrupt bytes.
+    #[test]
+    fn white_out_leaves_pp_it_cannot_compute_as_saved() {
+        const SECURE_REGION_BYTE: usize = 40;
+
+        let unknown_move = hurt_record([POUND, NONE, u16::MAX, NONE], [1, 0, 1, 0]);
+        let mut bytes = hurt_record([POUND, NONE, SCRATCH, NONE], [1, 0, 1, 0]).to_bytes();
+        bytes[SECURE_REGION_BYTE] ^= 0x80;
+        let corrupt = Pokemon::from_bytes(bytes);
+        assert!(corrupt.box_data.substructures().is_err(), "setup");
+
+        let phase = white_out_around_a_lead(0, &[unknown_move, corrupt]);
+
+        assert_eq!(
+            phase.save1.player_party[1],
+            healed_as(unknown_move, [1, 0, 1, 0])
+        );
+        let mut expected = corrupt;
+        expected.hp = expected.max_hp;
+        expected.status = 0;
+        assert_eq!(phase.save1.player_party[2], expected);
     }
 
     /// An EV-trained record's maximum is the battler's own cache, so the

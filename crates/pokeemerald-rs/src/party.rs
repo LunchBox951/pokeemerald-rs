@@ -202,7 +202,8 @@ pub(crate) use mail::{
 mod take_item;
 pub(crate) use take_item::{take_held_item, TakeHeldItem};
 
-/// Why a saved party member could not be converted into a battler.
+/// Why a saved party member's record could not be read or converted into a
+/// battler.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PartyError {
     /// The encrypted substructures failed checksum validation.
@@ -721,6 +722,33 @@ pub(crate) fn from_save_pokemon(dex: &Dex, saved: &Pokemon) -> Result<BattlePoke
     }
 
     Ok(mon)
+}
+
+/// Refills all four PP bytes of a saved record from its own move IDs and PP
+/// bonuses, an empty slot's to zero (`HealPlayerParty`,
+/// `pokeemerald/src/script_pokemon_util.c:43-50`). No battler is decoded, so
+/// this reaches records [`from_save_pokemon`] refuses.
+///
+/// # Errors
+///
+/// Returns [`PartyError`] when the secure checksum fails or a move ID is
+/// unknown, leaving the record untouched.
+pub(crate) fn restore_saved_pp(dex: &Dex, record: &mut Pokemon) -> Result<(), PartyError> {
+    let mut substructures = record.box_data.substructures()?;
+    let pp_bonuses = battle::PpBonuses::from_bits(substructures.growth[GROWTH_PP_BONUSES]);
+
+    let (move_ids, remaining_pp) = substructures.attacks.split_at_mut(ATTACK_PP_OFFSET);
+    for (slot, (bytes, pp)) in move_ids
+        .chunks_exact(MOVE_ID_WIDTH)
+        .zip(remaining_pp)
+        .enumerate()
+    {
+        let move_id = assets::MoveId(u16::from_le_bytes([bytes[0], bytes[1]]));
+        *pp = battle::calculate_pp_with_bonus(dex.move_data(move_id)?.pp, pp_bonuses, slot);
+    }
+
+    record.box_data.set_substructures(&substructures);
+    Ok(())
 }
 
 /// Whether `record` reads as a real species the way `MON_DATA_SPECIES` does: a secure
