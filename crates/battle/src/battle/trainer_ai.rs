@@ -350,6 +350,12 @@ enum ScoreableEffect {
     /// (`data/battle_ai_scripts.s:177,203,368-376`). Endeavor's viability row
     /// (`:760`) is not ported, so only `CHECK_BAD_MOVE` alone admits either.
     HighRiskForDamage,
+    /// `AI_CBM_HighRiskForDamage`, reached from `EFFECT_LEVEL_DAMAGE` (Seismic
+    /// Toss, Night Shade; `data/battle_ai_scripts.s:154,368-376`). Unlike Sonic
+    /// Boom's row it is admitted under every flag combination: the viability
+    /// dispatch (`:652-776`) and the first-turn setup list (`:2649-2705`) have
+    /// no row for it, and its power of 1 skips `if_can_faint`.
+    LevelDamage,
     /// `EFFECT_FLAIL` (Flail, Reversal): `AI_CheckBadMove` routes it to
     /// `AI_CBM_HighRiskForDamage` (`data/battle_ai_scripts.s:160`) and
     /// `AI_CheckViability` to `AI_CV_Flail` (`:720`, `:1817`-`:1838`). Its power
@@ -400,6 +406,8 @@ impl ScoreableEffect {
             Some(Self::Refresh)
         } else if effect == MoveEffect::SONICBOOM || effect == MoveEffect::ENDEAVOR {
             Some(Self::HighRiskForDamage)
+        } else if effect == MoveEffect::LEVEL_DAMAGE {
+            Some(Self::LevelDamage)
         } else if effect == MoveEffect::FLAIL {
             Some(Self::Flail)
         } else if effect == MoveEffect::SUPER_FANG {
@@ -480,7 +488,8 @@ impl ScoreableEffect {
             | Self::Attract
             | Self::SuperFang
             | Self::Flail
-            | Self::Refresh => true,
+            | Self::Refresh
+            | Self::LevelDamage => true,
         }
     }
 }
@@ -1164,6 +1173,7 @@ fn score_bad_move(
         ScoreableEffect::Attract => attract_penalty(user, target)?,
         ScoreableEffect::Refresh => refresh_penalty(user),
         ScoreableEffect::HighRiskForDamage
+        | ScoreableEffect::LevelDamage
         | ScoreableEffect::SuperFang
         | ScoreableEffect::Flail => high_risk_for_damage_penalty(dex, move_id, user, target)?,
     };
@@ -1239,10 +1249,10 @@ fn paralyze_penalty(
     }
 }
 
-/// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom, Super Fang, Flail and
-/// Endeavor (`data/battle_ai_scripts.s:129,160,177,203`): a chart-immune target or a Wonder
-/// Guard target the move does not hit for exactly double damage ends at `-10`
-/// (`:368-376`). Unlike the prologue, it runs for
+/// `AI_CBM_HighRiskForDamage`, reached from Sonic Boom, `EFFECT_LEVEL_DAMAGE`,
+/// Super Fang, Flail and Endeavor (`data/battle_ai_scripts.s:129,154,160,177,203`): a
+/// chart-immune target or a Wonder Guard target the move does not hit for exactly
+/// double damage ends at `-10` (`:368-376`). Unlike the prologue, it runs for
 /// power-1 moves too, and it draws nothing.
 fn high_risk_for_damage_penalty(
     dex: &Dex,
@@ -1386,7 +1396,8 @@ fn score_viability(
         ScoreableEffect::Hit
         | ScoreableEffect::UnchangedAfterPrologue(_)
         | ScoreableEffect::FocusEnergy
-        | ScoreableEffect::Attract => {}
+        | ScoreableEffect::Attract
+        | ScoreableEffect::LevelDamage => {}
         ScoreableEffect::HighRiskForDamage => {
             return Err(BattleError::UnscoreableMoveEffect(move_id))
         }
@@ -2122,7 +2133,7 @@ mod tests {
     use crate::battle::opponent_ai::EnemyAction;
     use crate::dex::Dex;
     use crate::error::BattleError;
-    use crate::pokemon::{BattlePokemon, Ivs, MAX_MON_MOVES};
+    use crate::pokemon::{BattlePokemon, Ivs, Stats, MAX_MON_MOVES};
     use crate::script_rng::SequenceRng;
     use assets::trainers::AiFlags;
     use assets::{MoveId, SpeciesId};
@@ -2220,7 +2231,7 @@ mod tests {
     }
 
     #[test]
-    fn scoring_flags_still_refuse_fixed_damage_moves() {
+    fn scoring_flags_still_refuse_unaudited_fixed_damage_moves() {
         let dex = Dex::new();
         for flags in [
             AiFlags::CHECK_BAD_MOVE,
@@ -2229,8 +2240,8 @@ mod tests {
             AiFlags::SETUP_FIRST_TURN,
         ] {
             assert_eq!(
-                ensure_scoreable(&dex, SEISMIC_TOSS, flags),
-                Err(BattleError::UnscoreableMoveEffect(SEISMIC_TOSS))
+                ensure_scoreable(&dex, MoveId::PSYWAVE, flags),
+                Err(BattleError::UnscoreableMoveEffect(MoveId::PSYWAVE))
             );
         }
     }
@@ -2811,6 +2822,35 @@ mod tests {
             estimated_damage(&dex, TACKLE, &attacker, &defender, PERCENT_SCALE).unwrap();
 
         assert_eq!(estimated_damage, real_damage);
+    }
+
+    /// A cache-adopted Attack of 32769 doubles to 2 in 16 bits, leaving the
+    /// 1-damage floor plus 2.
+    #[test]
+    fn a_wrapped_huge_power_attack_reaches_the_estimated_damage() {
+        let dex = Dex::new();
+        let attacker = BattlePokemon::new(
+            &dex,
+            MARILL,
+            ROUTE_103_LEVEL,
+            Ivs::default(),
+            DEFAULT_PERSONALITY,
+            vec![TACKLE],
+        )
+        .unwrap()
+        .with_ability_slot(HUGE_POWER_ABILITY_SLOT);
+        let stats = Stats {
+            attack: 32_769,
+            ..attacker.stats()
+        };
+        let current_hp = attacker.current_hp();
+        let attacker = attacker.with_cached_stats(stats, current_hp);
+        let defender = pokemon(SQUIRTLE, vec![TACKLE]);
+
+        assert_eq!(
+            estimated_damage(&dex, TACKLE, &attacker, &defender, PERCENT_SCALE),
+            Ok(3)
+        );
     }
 
     #[test]
@@ -3432,6 +3472,8 @@ mod leech_seed_setup_first_turn_tests;
 mod leech_seed_tests;
 #[cfg(test)]
 mod leech_seed_viability_tests;
+#[cfg(test)]
+mod level_damage_tests;
 #[cfg(test)]
 mod mud_sport_tests;
 #[cfg(test)]

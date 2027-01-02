@@ -92,8 +92,12 @@ pub fn suppresses_critical_hits(defender_ability: AbilityId) -> bool {
 ///
 /// This must run before stat-stage scaling. Upstream doubles raw Attack first,
 /// and integer truncation makes `stage(2 * attack)` differ from
-/// `2 * stage(attack)` (`pokeemerald/src/pokemon.c:3158`, `:3238`). A doubled
-/// value above `u32::MAX` saturates like the other scaling helpers.
+/// `2 * stage(attack)` (`pokeemerald/src/pokemon.c:3158`, `:3238`).
+///
+/// Upstream holds the stored Attack in 16 bits and doubles it there
+/// (`pokeemerald/src/pokemon.c:3112`, `:3159`), so an input that fits in `u16`
+/// wraps: 32768 becomes 0. A wider input has no upstream counterpart; its
+/// doubling stays in `u32` and saturates like the other scaling helpers.
 #[must_use]
 pub fn huge_power_attack(
     attacker_ability: AbilityId,
@@ -102,10 +106,12 @@ pub fn huge_power_attack(
 ) -> u32 {
     let uses_physical_attack = move_category == MoveCategory::Physical;
     let doubles_attack = attacker_ability == HUGE_POWER || attacker_ability == PURE_POWER;
-    if uses_physical_attack && doubles_attack {
-        raw_attack.saturating_mul(2)
-    } else {
-        raw_attack
+    if !(uses_physical_attack && doubles_attack) {
+        return raw_attack;
+    }
+    match u16::try_from(raw_attack) {
+        Ok(stored_attack) => u32::from(stored_attack.wrapping_mul(2)),
+        Err(_) => raw_attack.saturating_mul(2),
     }
 }
 
@@ -407,6 +413,19 @@ mod tests {
                 100,
                 "{ability:?}"
             );
+        }
+    }
+
+    #[test]
+    fn huge_power_and_pure_power_wrap_a_doubled_stored_attack_at_sixteen_bits() {
+        for ability in [HUGE_POWER, PURE_POWER] {
+            for (raw, expected) in [(32_767, 65_534), (32_768, 0), (32_769, 2), (65_535, 65_534)] {
+                assert_eq!(
+                    huge_power_attack(ability, MoveCategory::Physical, raw),
+                    expected,
+                    "{ability:?} {raw}"
+                );
+            }
         }
     }
 
