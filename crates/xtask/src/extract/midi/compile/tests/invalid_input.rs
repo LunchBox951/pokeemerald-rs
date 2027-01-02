@@ -40,6 +40,20 @@ fn a_zero_period_time_signature_with_no_playable_channel_is_an_error() {
 }
 
 #[test]
+fn a_tempo_wider_than_the_operand_byte_is_an_error() {
+    let mut body = Vec::new();
+    push_timed(&mut body, 0, tempo(100_000));
+    push_timed(&mut body, 0, note_on(0, 60, 100));
+    push_timed(&mut body, 4, running_note_off(60));
+    let midi = single_track_midi(24, body);
+
+    assert_eq!(
+        compile(&midi, &cfg()).unwrap_err(),
+        MidiError::TempoOverflow(100_000)
+    );
+}
+
+#[test]
 fn memacc_controllers_are_a_hard_error() {
     for controller in MEMACC_CONTROLLERS {
         let mut body = Vec::new();

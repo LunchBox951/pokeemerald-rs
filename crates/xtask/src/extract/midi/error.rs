@@ -29,7 +29,7 @@ pub(crate) enum MidiError {
     BadTempoLength(u32),
     /// A tempo event declares zero microseconds per quarter note.
     ZeroTempo,
-    /// Tempo conversion produces a BPM that does not fit a `u16`.
+    /// Half the converted BPM does not fit upstream's one-byte tempo operand.
     TempoOverflow(u32),
     /// A time-signature event does not contain four bytes.
     BadTimeSignatureLength(u32),
@@ -119,7 +119,7 @@ impl fmt::Display for MidiError {
             }
             Self::TempoOverflow(microseconds) => write!(
                 f,
-                "tempo {microseconds} microseconds per quarter note computes to a BPM that overflows a u16"
+                "tempo {microseconds} microseconds per quarter note computes to a half-tempo that does not fit the one-byte tempo operand"
             ),
             Self::UnterminatedNote { channel, key } => write!(
                 f,
